@@ -101,12 +101,12 @@ fn submit_reconstruction(
 }
 
 #[test]
-fn delivered_memory_blocks_reject_gpu_failures_before_any_codec_and_allow_reuse_after_errors() {
+fn linear_delivery_rejects_bad_contributors_and_reuses_the_readback() {
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let composition =
         Composition::new([0, 0, 8, 8].into(), Default::default(), Default::default()).unwrap();
-    for (space, target) in [(0, None), (1, None), (0, Some(OutputTarget::Srgb))] {
-        let engine = Reconstructor::new_test(&device, target).unwrap();
+    for space in [0, 1] {
+        let engine = Reconstructor::new(&device).unwrap();
         let mut unit = Unit::new(composition, [0; 2], [1; 2]).unwrap();
         unit.mapping.space[0] = space;
         for (pixel, invalid_working) in [
@@ -121,7 +121,7 @@ fn delivered_memory_blocks_reject_gpu_failures_before_any_codec_and_allow_reuse_
                     engine.read_output(&device, submission, [1; 2]),
                     Err(Error::Gpu(_))
                 ),
-                "failed contributing samples cannot become successful memory output: space={space}, target={target:?}"
+                "failed contributing samples cannot become successful linear output: space={space}"
             );
         }
         let submission = submit_reconstruction(
@@ -244,10 +244,9 @@ fn straightened_sdr_block_keeps_a_nearly_zero_channel_encodable() {
             encoding: SampleEncoding::Rgb16(OutputTarget::Srgb),
         },
         |render, complete| {
-            let OutputBlock::Rgb16 { words, .. } = render([4608; 2], TILE)? else {
+            let OutputBlock::Rgb16 { pixels: codes, .. } = render([4608; 2], TILE)? else {
                 panic!("expected RGB16 block");
             };
-            let codes = rgb16::decode(&words)?;
             // The footprint at (4715, 4715) only grazes the blue impulse, so its
             // blue mean rounds to zero. Other footprints must still show the impulse.
             assert_eq!(codes[107 * TILE[0] as usize + 107], [847, 1693, 0]);

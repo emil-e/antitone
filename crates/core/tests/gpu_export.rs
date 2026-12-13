@@ -309,6 +309,63 @@ fn jpeg_uses_the_same_authored_display_value_as_tiff() {
 }
 
 #[test]
+fn jpeg_and_tiff_write_usable_pixels_despite_display_sample_excursions() {
+    use image::{ImageDecoder, codecs::jpeg::JpegDecoder};
+    use std::{fs::File, io::BufReader};
+
+    let (context, queue) = context();
+    let directory = tempfile::tempdir().unwrap();
+    let width = 64;
+    let definition = evaluation::source(Arc::new(Linear {
+        pixels: (0..width)
+            .map(|x| {
+                if x < 32 {
+                    [-0.25, 1.5, 0.18, 0.]
+                } else {
+                    [0.18, 0.18, 0.18, -1.]
+                }
+            })
+            .collect(),
+    }));
+    let write = |format: FileFormat| {
+        let path = directory
+            .path()
+            .join("recovered")
+            .with_extension(format.extension());
+        antitone::gpu_export::write(
+            &context,
+            &queue,
+            Request {
+                definition: definition.clone(),
+                composition: composition(width),
+                plan: Plan::new(RenderTarget::Display(OutputTarget::Srgb), format).unwrap(),
+            },
+            &path,
+            Overwrite::Refuse,
+        )
+        .unwrap();
+        path
+    };
+
+    let jpeg = write(FileFormat::Jpeg(JpegQuality::new(100).unwrap()));
+    let decoder = JpegDecoder::new(BufReader::new(File::open(jpeg).unwrap())).unwrap();
+    let mut samples = vec![0; decoder.total_bytes() as usize];
+    decoder.read_image(&mut samples).unwrap();
+    for (x, expected) in [(16, [0, 255, 118]), (48, [118; 3])] {
+        assert!(
+            samples[x * 3..x * 3 + 3]
+                .iter()
+                .zip(expected)
+                .all(|(&actual, code)| actual.abs_diff(code) <= 3)
+        );
+    }
+
+    let samples = tiff(&write(FileFormat::Tiff));
+    assert_eq!(&samples[16 * 3..17 * 3], &[0, 65535, 30235]);
+    assert_eq!(&samples[48 * 3..49 * 3], &[30235; 3]);
+}
+
+#[test]
 fn gpu_tiff_preserves_codes_across_full_blocks_and_partial_edges() {
     struct Ramp;
     const SIZE: [u32; 2] = [519, 527];

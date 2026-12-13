@@ -4,6 +4,8 @@ use crate::{Error, photographic::stages::display_rendering::validate_channel};
 
 #[cfg(feature = "gpu")]
 pub(crate) mod attachment;
+#[cfg(all(feature = "gpu", feature = "raw"))]
+pub(crate) mod display_pack;
 #[cfg(all(
     feature = "gpu",
     any(
@@ -32,8 +34,6 @@ pub(crate) mod execution;
 pub mod preview;
 #[cfg(all(feature = "gpu", feature = "raw"))]
 pub(crate) mod recorded_image;
-#[cfg(all(feature = "gpu", feature = "raw"))]
-pub(crate) mod rgb16;
 
 pub use crate::color::OutputTarget;
 

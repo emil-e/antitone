@@ -225,7 +225,7 @@ fn scene_and_display_float_results_match_scalar_and_ocio_before_reconstruction()
 }
 
 #[test]
-fn display_reference_can_deliver_linear_float_or_encoded_rgb16_without_a_file_codec() {
+fn display_reconstruction_can_deliver_linear_or_packed_samples_without_a_codec() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let scan = scan();
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
@@ -239,9 +239,23 @@ fn display_reference_can_deliver_linear_float_or_encoded_rgb16_without_a_file_co
         .unwrap() else {
             panic!("linear result")
         };
+        let OutputBlock::Rgb8 {
+            target: encoded_target,
+            pixels: rgb8,
+        } = render(
+            &device,
+            &queue,
+            &renderer,
+            request(&scan, output, SampleEncoding::Rgb8(target)),
+        )
+        .unwrap()
+        else {
+            panic!("RGB8 result")
+        };
+        assert_eq!(encoded_target, target);
         let OutputBlock::Rgb16 {
             target: encoded_target,
-            words,
+            pixels: rgb16,
         } = render(
             &device,
             &queue,
@@ -262,24 +276,14 @@ fn display_reference_can_deliver_linear_float_or_encoded_rgb16_without_a_file_co
                 .iter()
                 .any(|v| !v.is_finite() || !(0. ..=1.).contains(v)))
         );
-        let expected = target
-            .encode_u16(
-                &linear
-                    .iter()
-                    .map(|pixel| glam::Vec3::new(pixel[0], pixel[1], pixel[2]))
-                    .collect::<Vec<_>>(),
-            )
-            .unwrap();
-        let actual = rgb16::decode(&words).unwrap();
-        assert_eq!(actual.len(), expected.len());
-        for (pixel, reference) in actual.into_iter().zip(expected) {
-            assert!(
-                pixel
-                    .into_iter()
-                    .zip(reference)
-                    .all(|(a, b)| a.abs_diff(b) <= 1),
-                "{target:?}: RGB16 transfer must follow the display-linear result: {pixel:?} vs {reference:?}"
-            );
+        assert_eq!(rgb8.len(), linear.len());
+        assert_eq!(rgb16.len(), linear.len());
+        for ((bytes, words), pixel) in rgb8.into_iter().zip(rgb16).zip(&linear) {
+            for i in 0..3 {
+                let expected = target.encode(f64::from(pixel[i])).unwrap();
+                assert!((f64::from(bytes[i]) - expected * 255.).abs() <= 1.);
+                assert!((f64::from(words[i]) - expected * 65535.).abs() <= 1.);
+            }
         }
         assert!(
             linear

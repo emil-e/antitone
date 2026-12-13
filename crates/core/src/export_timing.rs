@@ -33,7 +33,6 @@ mod recording {
         TileAccess,
         SampleFill,
         WeightedMean,
-        TargetEncode,
         FrameAllocation,
         FormatPack,
         FileEncode,
@@ -52,13 +51,14 @@ mod recording {
     }
 
     impl Stage {
-        const ALL: [Self; 21] = [
+        const FIRST_DETAIL: usize = Self::SourcePrepare as usize;
+
+        const ALL: [Self; 20] = [
             Self::Setup,
             Self::CoveragePlan,
             Self::TileAccess,
             Self::SampleFill,
             Self::WeightedMean,
-            Self::TargetEncode,
             Self::FrameAllocation,
             Self::FormatPack,
             Self::FileEncode,
@@ -105,12 +105,16 @@ mod recording {
             self
         }
 
+        fn accounted_elapsed(&self) -> Duration {
+            self.elapsed[..Stage::FIRST_DETAIL].iter().sum()
+        }
+
         pub(crate) fn report(&self, total: Duration) {
             for stage in Stage::ALL {
                 let i = stage as usize;
                 println!(
                     "{} phase={stage:?} seconds={:.6} calls={}",
-                    if i >= 11 {
+                    if i >= Stage::FIRST_DETAIL {
                         "export_detail"
                     } else {
                         "export_stage"
@@ -119,7 +123,7 @@ mod recording {
                     self.calls[i]
                 );
             }
-            let sum: Duration = self.elapsed[..11].iter().sum();
+            let sum = self.accounted_elapsed();
             println!(
                 "export_stage accounted_seconds={:.6} residual_seconds={:.6} overlap_seconds={:.6} total_seconds={:.6}",
                 sum.as_secs_f64(),
@@ -201,6 +205,16 @@ mod recording {
             timings.elapsed[Stage::TileAccess as usize]
                 >= timings.elapsed[Stage::DeviceWait as usize]
         );
+    }
+
+    #[test]
+    fn accounted_elapsed_excludes_source_prepare_nested_in_file_encode() {
+        let mut timings = Timings::default();
+        timings.elapsed[Stage::FileEncode as usize] = Duration::from_secs(3);
+        timings.elapsed[Stage::DestinationFinalize as usize] = Duration::from_secs(1);
+        timings.elapsed[Stage::SourcePrepare as usize] = Duration::from_secs(2);
+
+        assert_eq!(timings.accounted_elapsed(), Duration::from_secs(4));
     }
 
     #[test]

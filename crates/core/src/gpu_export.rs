@@ -8,9 +8,7 @@ use crate::frame_raster::FrameRaster;
 use crate::rendering::OutputTarget;
 use crate::{
     Error,
-    export::{
-        self, ImageSize, Layout, Overwrite, Plan, RenderTarget, Samples, SceneEncoding, pack_rgb8,
-    },
+    export::{self, ImageSize, Layout, Overwrite, Plan, RenderTarget, Samples, SceneEncoding},
     geometry::Composition,
 };
 #[cfg(test)]
@@ -22,7 +20,7 @@ use crate::{
 };
 #[cfg(test)]
 use authored::Format;
-use glam::{DVec3, Vec3};
+use glam::DVec3;
 use std::{path::Path, sync::Arc};
 
 mod area;
@@ -35,7 +33,7 @@ pub(crate) mod job;
 pub use job::PreparedExport;
 #[cfg(all(test, target_os = "macos", feature = "export"))]
 mod native_resources;
-use crate::{evaluation, rendering::execution::OutputBlock, rendering::rgb16};
+use crate::{evaluation, rendering::execution::OutputBlock};
 
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) mod observation_clock;
@@ -110,41 +108,42 @@ fn encode_with_checked(
         match (plan.target(), layout, block) {
             (
                 RenderTarget::Display(target),
+                Layout::Rgb8,
+                OutputBlock::Rgb8 {
+                    target: encoded_target,
+                    pixels,
+                },
+            ) if encoded_target == target => Ok(Samples::Rgb8(pixels)),
+            (
+                RenderTarget::Display(target),
                 Layout::Rgb16,
                 OutputBlock::Rgb16 {
                     target: encoded_target,
-                    words,
+                    pixels,
                 },
-            ) if encoded_target == target => {
-                timed!(WorkingPack, rgb16::decode(&words)).map(Samples::Rgb16)
-            }
+            ) if encoded_target == target => Ok(Samples::Rgb16(pixels)),
             (RenderTarget::SceneLinearAp0, Layout::Float(_), OutputBlock::Linear(pixels)) => {
                 let scene = scene.as_ref().expect("scene encoding");
                 timed!(WorkingPack, scene.pack(pixels.iter().map(linear_readback)))
             }
-            (RenderTarget::Display(target), Layout::Rgb8, OutputBlock::Linear(pixels)) => timed!(
-                TargetEncode,
-                pack_rgb8(target, pixels.iter().map(linear_readback))
-            )
-            .map(Samples::Rgb8),
             _ => Err(Error::Gpu("unexpected output representation".into())),
         }
     });
     plan.write(destination, size, bands, before_publish)
 }
 
-fn readback_rgb(pixel: &[f32; 4]) -> Result<Vec3, Error> {
+fn linear_readback(pixel: &[f32; 4]) -> Result<DVec3, Error> {
     if pixel[3] < 0. || pixel.iter().any(|v| !v.is_finite()) {
         return Err(Error::Gpu(format!(
             "export reconstruction invalid contributing input/support marker={}",
             pixel[3]
         )));
     }
-    Ok(Vec3::new(pixel[0], pixel[1], pixel[2]))
-}
-
-fn linear_readback(pixel: &[f32; 4]) -> Result<DVec3, Error> {
-    readback_rgb(pixel).map(|rgb| rgb.as_dvec3())
+    Ok(DVec3::new(
+        f64::from(pixel[0]),
+        f64::from(pixel[1]),
+        f64::from(pixel[2]),
+    ))
 }
 
 #[cfg(all(test, target_os = "macos"))]
