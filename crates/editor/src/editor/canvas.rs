@@ -56,7 +56,7 @@ impl Viewer<'_> {
                 .size()
                 .max(egui::vec2(1., 1.));
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-            let selected = editor.composed_view();
+            let selected = editor.selected_composition();
             let (selected, composition_error) = match selected {
                 Ok(selected) => (selected, None),
                 Err(error) => (None, Some(error)),
@@ -90,50 +90,26 @@ impl Viewer<'_> {
     }
 }
 
-#[derive(Clone)]
-struct SelectedImage {
-    composition: Composition,
-    proxy: Option<crate::rendering::preview::GpuProxy>,
-    pending: bool,
-}
-
 /// A canvas surface; its owner chooses which image to compose on it.
 pub(super) struct Surface<'a> {
     pub ui: &'a mut egui::Ui,
     pub response: &'a egui::Response,
     zoom_action: Option<Zoom>,
-    selected: Option<SelectedImage>,
+    selected: Option<Composition>,
 }
 
 impl Surface<'_> {
     pub fn selected(&mut self) -> Option<Canvas<'_>> {
-        let SelectedImage {
-            composition,
-            proxy,
-            pending,
-        } = self.selected.clone()?;
-        Some(Canvas {
-            ui: self.ui,
-            response: self.response,
-            composition,
-            zoom_action: self.zoom_action,
-            proxy,
-            pending,
-        })
+        let composition = self.selected?;
+        Some(self.image(composition))
     }
 
-    pub fn image(
-        &mut self,
-        composition: Composition,
-        proxy: crate::rendering::preview::GpuProxy,
-    ) -> Canvas<'_> {
+    pub fn image(&mut self, composition: Composition) -> Canvas<'_> {
         Canvas {
             ui: self.ui,
             response: self.response,
             composition,
             zoom_action: self.zoom_action,
-            proxy: Some(proxy),
-            pending: false,
         }
     }
 
@@ -182,8 +158,6 @@ pub(super) struct Canvas<'a> {
     pub response: &'a egui::Response,
     pub composition: Composition,
     zoom_action: Option<Zoom>,
-    proxy: Option<crate::rendering::preview::GpuProxy>,
-    pub pending: bool,
 }
 
 impl Canvas<'_> {
@@ -232,19 +206,11 @@ impl Canvas<'_> {
         cx: &UiContext<'_, Editor>,
     ) -> bool {
         editor.document.visit.canvas.last_layout = Some((layout, self.ui.ctx().pixels_per_point()));
-        if let Some((draw, paint)) =
-            editor.canvas_image(self.ui, layout, self.proxy.clone(), self.pending, image, cx)
-        {
-            self.ui.painter().with_clip_rect(self.response.rect).add(
-                egui_wgpu::Callback::new_paint_callback(
-                    draw,
-                    SelectionPaint::new(
-                        paint,
-                        editor.active_canvas().selection_timing.clone(),
-                        self.pending,
-                    ),
-                ),
-            );
+        if let Some((draw, paint)) = editor.canvas_image(self.ui, layout, image, cx) {
+            self.ui
+                .painter()
+                .with_clip_rect(self.response.rect)
+                .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
             true
         } else {
             false
@@ -499,15 +465,9 @@ impl Editor {
         )
     }
 
-    fn composed_view(&self) -> Result<Option<SelectedImage>, Error> {
-        self.selected_view()
-            .map(|(area, proxy, pending)| {
-                Ok(SelectedImage {
-                    composition: self.normal_canvas_composition(area)?,
-                    proxy,
-                    pending,
-                })
-            })
+    fn selected_composition(&self) -> Result<Option<Composition>, Error> {
+        self.selected_canvas_area()
+            .map(|area| self.normal_canvas_composition(area))
             .transpose()
     }
 
@@ -582,11 +542,9 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         geometry: CanvasLayout,
-        proxy: Option<crate::rendering::preview::GpuProxy>,
-        pending: bool,
         image: ImageMode,
         cx: &UiContext<'_, Self>,
-    ) -> Option<(egui::Rect, ImagePaint)> {
+    ) -> Option<(egui::Rect, SelectionPaint)> {
         let pixels_per_point = ui.ctx().pixels_per_point();
         let canvas = geometry.canvas;
         let source_outside_frame = image == ImageMode::Crop;
@@ -617,8 +575,7 @@ impl Editor {
             }
         };
         let target = self.preview_target();
-        let precision = !pending && image.is_sample();
-        let demand = if precision {
+        let demand = if image.is_sample() {
             self.source_context().map(|source| {
                 let area = geometry.visible_area();
                 let frame =
@@ -642,7 +599,8 @@ impl Editor {
         } else {
             None
         };
-        self.canvas_frame.original_requested = demand.is_some();
+        let precision = demand.is_some();
+        self.canvas_frame.original_requested = precision;
         self.observe_original(demand);
         let rendered = match self.working_view(physical_frame, &capture, ui.ctx(), cx) {
             Ok(view) => view,
@@ -691,8 +649,7 @@ impl Editor {
         } else {
             None
         };
-        let paint = if let Some(rendered) = tool.or(rendered) {
-            self.active_canvas_mut().preview.clear();
+        let preferred = tool.or(rendered).and_then(|rendered| {
             let mapping = if source_outside_frame {
                 geometry.uv(draw, composition.area())
             } else {
@@ -703,17 +660,18 @@ impl Editor {
                 })
             };
             self.rendered_paint(rendered, mapping, ui.ctx().clone())
+        });
+
+        let paint = if let Some(paint) = preferred {
+            self.active_canvas_mut().preview.clear();
+            self.document.visit.pending_preview = None;
+            Some(SelectionPaint::new(
+                paint,
+                self.active_canvas().selection_timing.clone(),
+                false,
+            ))
         } else {
-            proxy.as_ref().and_then(|proxy| {
-                self.preview_paint(
-                    proxy,
-                    geometry,
-                    &capture,
-                    source_outside_frame,
-                    ui.ctx(),
-                    cx,
-                )
-            })
+            self.fallback_paint(geometry, &capture, source_outside_frame, ui.ctx(), cx)
         };
         let Some(paint) = paint else {
             let canvas = self.active_canvas();
@@ -734,6 +692,27 @@ impl Editor {
             [draw.width(), draw.height()].map(|v| (v * pixels_per_point).round().max(1.) as u32);
         self.canvas_frame.displayed = paint.displayed(size);
         Some((draw, paint))
+    }
+
+    fn fallback_paint(
+        &mut self,
+        geometry: CanvasLayout,
+        capture: &PhotographRequest,
+        source_outside_frame: bool,
+        context: &egui::Context,
+        cx: &UiContext<'_, Self>,
+    ) -> Option<SelectionPaint> {
+        let visit = &self.document.visit;
+        let cached = visit.pending_preview.as_ref();
+        let proxy = cached
+            .map(|preview| &preview.proxy)
+            .or(visit.canvas.developed_proxy.as_ref())?
+            .clone();
+        let cached_proxy = cached.is_some();
+        let paint =
+            self.preview_paint(&proxy, geometry, capture, source_outside_frame, context, cx)?;
+        let timing = self.active_canvas().selection_timing.clone();
+        Some(SelectionPaint::new(paint, timing, cached_proxy))
     }
 
     fn rendered_paint(
@@ -840,12 +819,8 @@ impl Editor {
         let pixels_per_point = ui.ctx().pixels_per_point();
         let canvas_input = self.canvas_input_allowed(ui, canvas);
         self.canvas_frame.input_id = canvas_input.then_some(response.id);
-        let SelectedImage {
-            composition,
-            proxy,
-            pending,
-        } = match self.composed_view() {
-            Ok(Some(view)) => view,
+        let composition = match self.selected_composition() {
+            Ok(Some(composition)) => composition,
             Err(error) => {
                 canvas_message(ui, canvas, error);
                 return;
@@ -871,18 +846,10 @@ impl Editor {
         let geometry = self.canvas_layout(canvas, composition, pixels_per_point, zoom_action);
         let (geometry, _) = self.canvas_navigation(ui, &response, geometry, canvas_input);
         self.canvas_frame.layout = Some((geometry, pixels_per_point));
-        let image = self.canvas_image(ui, geometry, proxy, pending, ImageMode::Photograph, cx);
-        if let Some((draw, paint)) = image {
+        if let Some((draw, paint)) = self.canvas_image(ui, geometry, ImageMode::Photograph, cx) {
             ui.painter()
                 .with_clip_rect(canvas)
-                .add(egui_wgpu::Callback::new_paint_callback(
-                    draw,
-                    SelectionPaint::new(
-                        paint,
-                        self.active_canvas().selection_timing.clone(),
-                        pending,
-                    ),
-                ));
+                .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
         }
     }
 }

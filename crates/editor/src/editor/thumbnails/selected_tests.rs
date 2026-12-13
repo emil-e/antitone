@@ -589,7 +589,7 @@ fn project_correction_changes_preserve_pending_camera_samples() {
 }
 
 #[test]
-fn authoritative_ready_keeps_pending_until_the_working_view_is_displayed() {
+fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
     let (device, queue) = pollster::block_on(gpu());
     let file = crate::raw_fixture::bayer_dng();
     let path = file.path().to_owned();
@@ -643,7 +643,6 @@ fn authoritative_ready_keeps_pending_until_the_working_view_is_displayed() {
         app.update(|editor| {
             assert!(editor.document.visit.pending_preview.is_some());
             assert!(!editor.interaction_blocked());
-            assert!(editor.selected_view().unwrap().2);
             editor.document.source = false;
             let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
             editor.document.visit.canvas.last_layout = Some((
@@ -666,13 +665,41 @@ fn authoritative_ready_keeps_pending_until_the_working_view_is_displayed() {
             wgpu::TextureFormat::Rgba16Float,
             Default::default(),
         );
-        let deadline = std::time::Instant::now() + Duration::from_secs(15);
-        loop {
+        let mut paint = |app: &crate::application::test_support::TestApplication<'_, Editor>| {
             let output = app.enter(|editor, cx| frame(editor, &context, cx));
             draw(&device, &queue, &context, &mut renderer, output);
-            if app.read(|editor| {
-                editor.scope_request().is_some() && editor.document.visit.pending_preview.is_none()
-            }) {
+        };
+        paint(app);
+        app.run_until(Duration::from_secs(15), |editor| {
+            editor.document.visit.working_view.support_ready()
+        });
+
+        let presentation = app.update(|editor| {
+            std::mem::replace(
+                &mut editor.presentation,
+                Err(Error::Gpu("test presentation unavailable".into())),
+            )
+        });
+        paint(app);
+        app.read(|editor| {
+            assert!(editor.document.visit.working_view.displayed.is_some());
+            assert!(editor.canvas_frame.displayed.is_none());
+            assert!(editor.document.visit.pending_preview.is_some());
+        });
+
+        // A later pass must not mistake the rejected candidate for a drawable frame.
+        paint(app);
+        app.update(|editor| {
+            assert!(editor.canvas_frame.displayed.is_none());
+            assert!(editor.document.visit.pending_preview.is_some());
+            editor.presentation = presentation;
+            editor.document.visit.working_view.clear();
+        });
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        loop {
+            paint(app);
+            if app.read(|editor| editor.document.visit.working_view.displayed.is_some()) {
                 break;
             }
             assert!(
@@ -686,10 +713,21 @@ fn authoritative_ready_keeps_pending_until_the_working_view_is_displayed() {
             let scope = editor.scope_request().unwrap();
             let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
             assert!(scope.view().matches_camera(&ready.developed));
-            assert!(Arc::ptr_eq(
-                scope.view(),
-                editor.canvas_frame.displayed.as_ref().unwrap().view()
-            ));
+            let working = editor
+                .document
+                .visit
+                .working_view
+                .displayed
+                .as_ref()
+                .unwrap();
+            assert!(Arc::ptr_eq(scope.view(), working));
+            assert!(editor.document.visit.pending_preview.is_none());
+            assert!(editor.active_canvas().preview.demand().is_none());
+            let timing = editor.active_canvas().selection_timing.as_ref().unwrap();
+            assert!(
+                timing.ready_was_painted(),
+                "the first preferred paint must count as ready"
+            );
         });
     });
 }

@@ -16,7 +16,7 @@ impl Editor {
             && (self.fullscreen.is_some()
                 || self.showing_lightbox()
                 || self.canvas_frame.layout.is_some()
-                || self.selected_view().is_some())
+                || self.selected_canvas_area().is_some())
     }
 
     pub(super) fn toggle_fullscreen(&mut self, context: &egui::Context) {

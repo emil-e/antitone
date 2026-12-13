@@ -37,7 +37,6 @@ fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, b
         context.run_ui(Default::default(), |ui| {
             app.enter(|editor, cx| {
                 let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
-                let proxy = editor.document.visit.canvas.developed_proxy.clone();
                 let composition = editor.canvas_composition(ready.area);
                 let size = composition.size();
                 let canvas = egui::Rect::from_min_size(
@@ -49,18 +48,74 @@ fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, b
                     composition,
                     1.,
                 );
-                let (_, paint) = editor
-                    .canvas_image(ui, geometry, proxy, false, ImageMode::Photograph, cx)
+                editor
+                    .canvas_image(ui, geometry, ImageMode::Photograph, cx)
                     .unwrap();
+                let paint = editor
+                    .canvas_frame
+                    .displayed
+                    .as_ref()
+                    .expect("canvas presents a frame");
                 result = Some((
-                    paint.texture_mapping(),
-                    paint.view_frame().expect("canvas presents a DisplayFrame"),
+                    paint.mapping(),
+                    paint.view().frame(),
                     editor.document.visit.working_view.displayed.is_some(),
                 ));
             });
         });
     output.textures_delta.clear();
     result.unwrap()
+}
+
+#[test]
+fn source_sampling_demand_uses_acquired_pixels_while_the_cached_proxy_is_still_selected() {
+    let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
+    let ready = editor.active_canvas_mut().ready.take().unwrap();
+    let area = ready.area;
+    let id = editor.document.visit.current_source.unwrap();
+    let services = editor.source_services.as_ref().unwrap();
+    let thumbnails = Thumbnails::without_disk_for_source(services);
+    editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
+    editor.document.thumbnails.seed(
+        &ready.record.development,
+        ready.file.clone(),
+        Arc::new(crate::scan::CameraPixels::from_source(&ready.developed).unwrap()),
+    );
+    editor.document.visit.pending_preview = Some(
+        editor
+            .document
+            .thumbnails
+            .selected_preview(&editor.document.state, id)
+            .unwrap()
+            .expect("compatible cached proxy"),
+    );
+    let context = egui::Context::default();
+    let source = ready.developed.clone();
+    with_application(editor, |app| {
+        let paint_sample = || {
+            let mut output = context.run_ui(Default::default(), |ui| {
+                app.enter(|editor, cx| {
+                    let composition = editor.selected_composition().unwrap().unwrap();
+                    assert_eq!(composition.area(), area);
+                    let canvas =
+                        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.));
+                    let layout = editor.canvas_layout(canvas, composition, 1., None);
+                    editor.canvas_image(ui, layout, ImageMode::SourceSample, cx);
+                });
+            });
+            output.textures_delta.clear();
+        };
+        paint_sample();
+        app.read(|editor| assert!(editor.active_canvas().original.wanted.is_none()));
+
+        app.update(|editor| editor.active_canvas_mut().ready = Some(ready));
+        paint_sample();
+        app.read(|editor| {
+            assert!(editor.document.visit.pending_preview.is_some());
+            let demand = editor.active_canvas().original.wanted.as_ref().unwrap();
+            assert!(Arc::ptr_eq(&demand.source.source, &source));
+        });
+    });
 }
 
 #[test]
