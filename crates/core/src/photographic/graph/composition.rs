@@ -461,7 +461,7 @@ pub(super) fn native_image(camera: Value, interpretation: Interpretation) -> Res
     Ok(Value::from_operation(
         camera.domain(),
         Some(camera),
-        Native::new(interpretation)?,
+        Native::signed(interpretation)?,
     ))
 }
 
@@ -472,11 +472,8 @@ pub(super) fn interpret_camera(
 ) -> Result<Value, Error> {
     let working = Working::new(interpretation.clone(), matrix)?;
     let domain = camera.domain();
-    let native = Value::from_operation(
-        domain,
-        Some(camera),
-        Native::for_camera(interpretation, matrix)?,
-    );
+    let native =
+        Value::from_operation(domain, Some(camera), Native::for_rendering(interpretation)?);
     Ok(Value::from_operation(domain, Some(native), working))
 }
 

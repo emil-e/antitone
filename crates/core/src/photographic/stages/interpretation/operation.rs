@@ -1,6 +1,6 @@
 //! Native camera response and working-space conversion.
 
-use super::{InputTransform, model::camera_luminance};
+use super::InputTransform;
 use crate::{
     Error,
     evaluation::*,
@@ -10,6 +10,7 @@ use crate::{
 };
 use std::hash::{Hash, Hasher};
 
+/// Captured response arguments. Working-space conversion has its own identity.
 #[derive(Clone, Debug)]
 pub enum Interpretation {
     Program(InputTransform),
@@ -21,7 +22,7 @@ pub enum Interpretation {
 impl PartialEq for Interpretation {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Program(a), Self::Program(b)) => a == b,
+            (Self::Program(a), Self::Program(b)) => a.input() == b.input(),
             (Self::Packed(a), Self::Packed(b)) => bytemuck::bytes_of(a) == bytemuck::bytes_of(b),
             #[cfg(test)]
             (Self::Unavailable, Self::Unavailable) => true,
@@ -59,9 +60,6 @@ impl Hash for Interpretation {
                         hash_f64(control, state);
                     }
                 }
-                for coefficient in program.matrix().to_cols_array() {
-                    hash_f64(coefficient, state);
-                }
             }
             Self::Packed(parameters) => bytemuck::bytes_of(parameters).hash(state),
             #[cfg(test)]
@@ -98,37 +96,30 @@ pub struct Native {
 }
 
 impl Native {
-    pub fn new(interpretation: Interpretation) -> Result<Self, Error> {
-        let parameters = native_parameters(&interpretation)?;
-        Ok(Self {
-            identity: NativeIdentity(interpretation, None),
-            parameters,
-        })
+    pub fn signed(interpretation: Interpretation) -> Result<Self, Error> {
+        Self::new(interpretation, false)
     }
 
-    pub fn for_camera(interpretation: Interpretation, matrix: glam::DMat3) -> Result<Self, Error> {
+    pub fn for_rendering(interpretation: Interpretation) -> Result<Self, Error> {
+        Self::new(interpretation, true)
+    }
+
+    fn new(interpretation: Interpretation, clip_negative: bool) -> Result<Self, Error> {
         let parameters = native_parameters(&interpretation)?;
-        let luminance = (parameters.stage == STAGE_NEGATIVE).then(|| camera_luminance(matrix));
         Ok(Self {
-            identity: NativeIdentity(interpretation, luminance),
+            identity: NativeIdentity {
+                interpretation,
+                black_cutoff: clip_negative && parameters.stage == STAGE_NEGATIVE,
+            },
             parameters,
         })
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct NativeIdentity(pub Interpretation, Option<glam::DVec3>);
-
-impl Hash for NativeIdentity {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.hash(state);
-        self.1.is_some().hash(state);
-        if let Some(luminance) = self.1 {
-            for coefficient in luminance.to_array() {
-                hash_f64(coefficient, state);
-            }
-        }
-    }
+#[derive(Clone, Debug, PartialEq, Hash)]
+pub(crate) struct NativeIdentity {
+    pub interpretation: Interpretation,
+    black_cutoff: bool,
 }
 
 impl Operation for Native {
@@ -156,7 +147,7 @@ impl Operation for Native {
             output,
             vec![inputs[0].request(output)?],
             value::Operation::pointwise_function(
-                "native camera interpretation v2",
+                "native camera interpretation v3",
                 self.identity.clone(),
                 self.function(),
             ),
@@ -167,13 +158,12 @@ impl Operation for Native {
 
 impl Native {
     pub(crate) fn function(&self) -> Function {
-        let luminance = self.identity.1;
-        let entry = if luminance.is_some() {
+        let entry = if self.identity.black_cutoff {
             "native_negative"
         } else {
             "native_response"
         };
-        let mut function = Function::new(
+        Function::new(
             format!(
                 "{}\n{}",
                 crate::photographic::stages::shader::functions(),
@@ -181,11 +171,7 @@ impl Native {
             ),
             entry,
         )
-        .with_uniform(2, &self.parameters);
-        if let Some(luminance) = luminance {
-            function = function.with_uniform(4, &luminance.as_vec3().extend(0.));
-        }
-        function
+        .with_uniform(2, &self.parameters)
     }
 }
 

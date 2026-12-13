@@ -102,7 +102,7 @@ fn curve_control_validation_is_independent_of_dmin_availability_and_validity() {
 #[test]
 fn ungraded_positive_excludes_photographic_roll_controls_but_preserves_inversion_and_signed_hdr() {
     let cal = calibration();
-    let matrix = DMat3::from_diagonal(DVec3::new(0.8, 1.1, 1.3));
+    let matrix = DMat3::from_cols(DVec3::new(0.8, -0.1, 0.), DVec3::Y, DVec3::Z);
     let gamma = 0.75;
     let balance = Balance {
         warmth: 0.06,
@@ -119,7 +119,7 @@ fn ungraded_positive_excludes_photographic_roll_controls_but_preserves_inversion
     let neutral =
         antitone::processing::InputPipeline::new(inp(cal, gamma, balance), matrix).unwrap();
     let reference = Inversion::new(neg(cal, gamma, balance)).unwrap();
-    let signed = cal.dmin * DVec3::new(1.1, 0.2, 0.1);
+    let signed = cal.dmin * DVec3::new(0.25, 1., 1.);
     let mid = cal.dmin * 0.25;
     let deep = cal.dmin * 0.01;
     for input in [signed, cal.dmin, mid, deep] {
@@ -138,37 +138,40 @@ fn ungraded_positive_excludes_photographic_roll_controls_but_preserves_inversion
 }
 
 #[test]
-fn negative_working_light_clamps_luminance_not_camera_records_or_channels() {
+fn negative_rendering_blacks_out_mixed_sign_camera_values_but_fitting_keeps_them() {
     use antitone::processing::InputPipeline;
 
-    let cal = calibration();
-    let negative = neg(cal, 1., Balance::default());
+    let negative = neg(calibration(), 1., Balance::default());
     let inversion = Inversion::new(negative).unwrap();
-    let y = AP1_TO_XYZ.row(1);
     let matrix = DMat3::from_cols(-DVec3::Y, DVec3::new(-1., 1., 0.), DVec3::Z);
-    let working = InputPipeline::new(negative, matrix).unwrap();
+
+    for matrix in [DMat3::IDENTITY, matrix] {
+        let pipeline = InputPipeline::new(negative, matrix).unwrap();
+        for channel in 0..3 {
+            let mut transmission = negative.calibration.dmin * 0.25;
+            transmission[channel] = negative.calibration.dmin[channel] * 1.1;
+            let signed = inversion.apply(transmission).unwrap().rgb;
+            assert!(signed[channel] < 0. && signed.max_element() > 0.);
+            assert_eq!(pipeline.apply(transmission).unwrap().rgb, DVec3::ZERO);
+        }
+    }
+}
+
+#[test]
+fn negative_rendering_accepts_film_base_channels_and_preserves_signed_ap1() {
+    use antitone::processing::InputPipeline;
+
+    let negative = neg(calibration(), 1., Balance::default());
+    let matrix = DMat3::from_cols(-DVec3::Y, DVec3::new(-1., 1., 0.), DVec3::Z);
+    let pipeline = InputPipeline::new(negative, matrix).unwrap();
     let red = scan_for_positive(negative, DVec3::X);
-    let green = scan_for_positive(negative, DVec3::Y);
-    close_rgb(inversion.apply(red).unwrap().rgb, DVec3::X);
-    assert_eq!(working.apply(red).unwrap().rgb, DVec3::ZERO);
-    close_rgb(working.apply(green).unwrap().rgb, DVec3::new(-1., 1., 0.));
-
-    let zero_y = DVec3::new(y.y, -y.x, 0.);
-    let matrix = DMat3::from_cols(zero_y, DVec3::Y, DVec3::Z);
-    assert_eq!(y.dot(zero_y), 0.);
-    let working = InputPipeline::new(negative, matrix).unwrap();
-    assert_eq!(working.apply(red).unwrap().rgb, DVec3::ZERO);
-
-    let above_base = cal.dmin * 1.1;
-    assert!(inversion.apply(above_base).unwrap().rgb.max_element() < 0.);
     assert_eq!(
-        InputPipeline::new(negative, DMat3::IDENTITY)
-            .unwrap()
-            .apply(above_base)
-            .unwrap()
-            .rgb,
+        pipeline.apply(negative.calibration.dmin).unwrap().rgb,
         DVec3::ZERO
     );
+    let interpreted = pipeline.apply(red).unwrap().rgb;
+    close_rgb(interpreted, -DVec3::Y);
+    assert!(AP1_TO_XYZ.row(1).dot(interpreted) < 0.);
 }
 
 #[test]

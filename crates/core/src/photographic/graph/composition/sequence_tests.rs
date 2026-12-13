@@ -32,24 +32,26 @@ fn native_and_working_identity_use_captured_values_not_uniform_packing() {
     {
         *gamma = gamma.next_up();
     }
-    let a = Native::new(original.clone()).unwrap();
-    let b = Native::new(capture(changed)).unwrap();
+    let a = Native::signed(original.clone()).unwrap();
+    let b = Native::signed(capture(changed)).unwrap();
     assert!(
         a.function().bindings == b.function().bindings,
         "control must collide in packed native constants"
     );
     assert_ne!(a.key(), b.key());
-    assert_eq!(a.key(), Native::new(capture(input)).unwrap().key());
+    assert_eq!(a.key(), Native::signed(capture(input)).unwrap().key());
 
     let matrix = DMat3::IDENTITY;
-    let rendered = Native::for_camera(original.clone(), matrix).unwrap();
-    let other_camera = Native::for_camera(
-        original.clone(),
-        DMat3::from_diagonal(DVec3::new(1.2, 1., 1.)),
-    )
-    .unwrap();
+    let other_matrix = DMat3::from_diagonal(DVec3::new(1.2, 1., 1.));
+    let other_program = Interpretation::Program(InputTransform::new(input, other_matrix).unwrap());
+    let rendered = Native::for_rendering(original.clone()).unwrap();
+    let other_camera = Native::for_rendering(other_program.clone()).unwrap();
     assert_ne!(a.key(), rendered.key());
-    assert_ne!(rendered.key(), other_camera.key());
+    assert_eq!(rendered.key(), other_camera.key());
+    assert_ne!(
+        Working::new(original.clone(), matrix).unwrap().key(),
+        Working::new(other_program, other_matrix).unwrap().key(),
+    );
 
     let mut changed = matrix;
     changed.x_axis.x = changed.x_axis.x.next_up();
@@ -339,12 +341,12 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
     let mut sensitivity: f64 = 0.;
     let mut saw_black_cutoff = false;
     for (index, input) in camera.into_iter().enumerate() {
-        let converted = matrix * native_response(input);
-        let working = if crate::color::AP1_TO_XYZ.row(1).dot(converted) <= 0. {
-            saw_black_cutoff |= converted != DVec3::ZERO;
+        let signed_response = native_response(input);
+        let working = if signed_response.min_element() < 0. {
+            saw_black_cutoff |= signed_response.max_element() > 0.;
             DVec3::ZERO
         } else {
-            converted
+            matrix * signed_response
         };
         let graded = working * grade_gain;
         let expected = graded * graded * scale.0;

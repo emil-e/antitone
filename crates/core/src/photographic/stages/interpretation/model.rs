@@ -2,7 +2,6 @@
 
 use crate::{
     Error,
-    color::AP1_TO_XYZ,
     processing::{InputInterpretation, NegativeInput, Response, negative_response_controls},
     source::validate_camera_matrix,
 };
@@ -72,7 +71,6 @@ impl NegativeInput {
 #[derive(Debug, Clone)]
 pub struct Inversion {
     parameters: NegativeParameters,
-    luminance: Option<DVec3>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,7 +89,13 @@ enum Interpretation {
 impl Interpretation {
     fn interpret(&self, scan: DVec3) -> Result<InvertedPixel, Error> {
         match self {
-            Self::Negative(inversion) => inversion.apply(scan),
+            Self::Negative(inversion) => {
+                let mut positive = inversion.apply(scan)?;
+                if positive.rgb.min_element() < 0. {
+                    positive.rgb = DVec3::ZERO;
+                }
+                Ok(positive)
+            }
             // A digital source is already a scene-referred positive; no polarity
             // flip or film response.
             Self::Digital => {
@@ -110,17 +114,10 @@ impl Inversion {
     pub fn new(negative: impl Into<NegativeInput>) -> Result<Self, Error> {
         Ok(Self {
             parameters: negative.into().parameters()?,
-            luminance: None,
         })
     }
 
-    fn for_camera(negative: NegativeInput, camera_to_ap1: DMat3) -> Result<Self, Error> {
-        let mut inversion = Self::new(negative)?;
-        inversion.luminance = Some(camera_luminance(camera_to_ap1));
-        Ok(inversion)
-    }
-
-    /// Input light, calibration and output are native-camera RGB.
+    /// Evaluate the signed response in native-camera RGB.
     pub fn apply(&self, scan: DVec3) -> Result<InvertedPixel, Error> {
         let mut rgb = DVec3::ZERO;
         let parameters = &self.parameters;
@@ -150,20 +147,8 @@ impl Inversion {
                 return Err(Error::NumericalOverflow);
             }
         }
-        if let Some(luminance) = self.luminance
-            && luminance.dot(rgb) <= 0.
-        {
-            rgb = DVec3::ZERO;
-        }
         Ok(InvertedPixel { rgb })
     }
-}
-
-pub(super) fn camera_luminance(camera_to_ap1: DMat3) -> DVec3 {
-    let weights = camera_to_ap1.transpose() * AP1_TO_XYZ.row(1);
-    // Only the sign is used. Unit peak weights also avoid overflow in the GPU dot product.
-    let peak = weights.abs().max_element();
-    weights.map(|weight| weight / peak)
 }
 
 /// Input interpretation and conversion to the working positive, before photographic grading.
@@ -188,10 +173,7 @@ impl InputPipeline {
                     channel: 0,
                     reason: "measure Dmin",
                 })?;
-                Interpretation::Negative(Box::new(Inversion::for_camera(
-                    negative,
-                    camera_to_working,
-                )?))
+                Interpretation::Negative(Box::new(Inversion::new(negative)?))
             }
         };
         Ok(Self {

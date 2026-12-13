@@ -123,6 +123,58 @@ fn native_response_preserves_finite_zero_light_and_signed_values() {
     assert!(actual[1][0] > 0. && actual[1][1] < 0. && actual[1][2] < 0.);
 }
 
+#[test]
+fn signed_gpu_response_stays_finite_when_the_transmission_ratio_overflows() {
+    let (device, queue, _) = crate::photographic::test_support::render_context();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let base = 1e-37_f64;
+    let toe = 2.5;
+    let gamma = 0.65;
+    let shoulder = 0.02;
+    let h = shoulder / std::f64::consts::LN_10;
+    let speed_exponent = toe * 0.15 * std::f64::consts::LN_10 / (gamma - shoulder * 0.15);
+    let divisor = speed_exponent.exp_m1().powf(1. / toe) * 6.942004590872447 / 0.18;
+    let samples = [0.25_f32, 1., 64.];
+    assert_eq!(samples[2] / base as f32, f32::INFINITY);
+    let negative = NegativeInput {
+        calibration: Calibration {
+            dmin: DVec3::splat(base),
+        },
+        response: Response { toe, shoulder },
+        gamma,
+        gamma_balance: Default::default(),
+    };
+    let bounds = CellRegion::new([0, 0], [samples.len() as u32, 1]);
+    let camera = source(Arc::new(CameraLight {
+        domain: Domain {
+            bounds: Some(bounds),
+            grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+        },
+        pixels: samples.map(|s| [s, s, s, 0.]).to_vec(),
+    }));
+    let response = normalized(camera, negative).unwrap();
+    let pixels = crate::photographic::test_support::block_readback::read(
+        &context,
+        &queue,
+        response,
+        bounds,
+        [bounds.width, 1],
+    );
+    for (sample, pixel) in samples.into_iter().zip(pixels) {
+        let density = base.ln() - f64::from(sample).ln();
+        let exponent = toe * density / (gamma - h * density);
+        let expected = -(-exponent.exp_m1()).powf(1. / toe) / divisor;
+        assert!(expected < -1e-6);
+        assert_eq!(pixel[3], 0.);
+        for value in &pixel[..3] {
+            assert!(
+                value.is_finite() && (f64::from(*value) - expected).abs() < 2e-5 * expected.abs(),
+                "{sample}: {value} != {expected}"
+            );
+        }
+    }
+}
+
 #[cfg(feature = "ocio-reference")]
 #[test]
 fn classifier_endpoint_applies_the_provisional_grade_then_srgb_without_a_renderer() {

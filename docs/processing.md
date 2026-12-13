@@ -73,7 +73,7 @@ The estimator compares interior luminance quantiles from an as-shot AP1 proxy be
 
 ## Film base and nominal exposure
 
-**Dmin** is a positive, linear camera-RGB measurement of film base, not an optical density. It sets zero in each channel. Denser samples produce more light in the positive, with headroom above one. The dense-tail statistic used in [Analyze](roll-analysis.md#2-measure-film-base-and-the-dense-tail) informs gamma balance; it does not set the exposure scale.
+**Dmin** is a positive, linear camera-RGB measurement of film base, not an optical density. It sets zero in each channel. Denser samples produce more light in the positive, with headroom above one. If any inverted camera channel is negative, the entire pixel maps to black before camera conversion so film-base overshoot cannot become false colour in the grade or paper look. Analysis and gamma fitting use the signed response. The dense-tail statistic used in [Analyze](roll-analysis.md#2-measure-film-base-and-the-dense-tail) informs gamma balance; it does not set the exposure scale.
 
 For camera transmission `s`, base `B`, channel gamma `g`, toe `t` and `h = Shoulder / ln(10)`, let `l = ln(B/s)` and `q = t*l/(g-h*l)`. The unscaled response is `sign(q) * abs(expm1(q))^(1/t)`. Toe 1 with no shoulder reduces this to `(B/s)^(1/g) - 1`. New grades and gamma resets start at **0.60**, a shared response prior rather than a measured film slope.
 
@@ -112,7 +112,7 @@ Each proposed gamma inverts the frozen originals through the shared GPU response
 
 ## Grade in a common working space
 
-After input interpretation, each source's metadata-derived camera matrix maps the positive to AP1/ACEScg with a D60 white. This gives grading and rendering a common basis — a pragmatic colour conversion, not proof that the original scene's spectra or film dyes have been recovered. In the photographic Negative path, inversion uses luminance weights derived from this matrix to set the pixel to black if its AP1 luminance would be zero or lower. Positive-luminance pixels retain signed channels; a negative component alone does not mean the pixel is below black. Film baseline and layer exposures use stops.
+After input interpretation, each source's metadata-derived camera matrix maps the positive to AP1/ACEScg with a D60 white. This gives grading and rendering a common basis — a pragmatic colour conversion, not proof that the original scene's spectra or film dyes have been recovered. Converted working values can still be signed. Film baseline and layer exposures use stops.
 
 ### Ungraded positive and repair placement
 
