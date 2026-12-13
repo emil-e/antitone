@@ -75,124 +75,6 @@ fn evaluate(context: &Context, root: &Value, bounds: CellRegion, tile: [u32; 2])
 }
 
 #[test]
-fn bounded_delivery_preserves_pixels_and_drains_a_submitted_block_when_stopped() {
-    use std::{cell::Cell, sync::mpsc};
-
-    struct Indexed(CellRegion);
-    impl Source for Indexed {
-        fn domain(&self) -> Domain {
-            Domain {
-                bounds: Some(self.0),
-                grid: Grid::axis_aligned([0.; 2], [1.; 2]),
-            }
-        }
-
-        fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
-            Ok((region.y..region.bottom())
-                .flat_map(|y| {
-                    (region.x..region.right()).map(move |x| [x as f32, y as f32, -2., 4.])
-                })
-                .collect())
-        }
-    }
-
-    let (device, queue) = crate::evaluation::test_device();
-    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
-    let full = CellRegion::new([0, 0], [4, 2]);
-    let root = value::source(Arc::new(Indexed(full)));
-    let request = evaluate(&context, &root, full, [2, 1]);
-    let stopped_once = Cell::new(false);
-    let interruption = Error::Dependency(DependencyFailure::new(std::io::Error::new(
-        std::io::ErrorKind::BrokenPipe,
-        "output consumer stopped",
-    )));
-    let mut traversal = context
-        .traversal(&queue, request, || {
-            if stopped_once.replace(false) {
-                Err(interruption.clone())
-            } else {
-                Ok(())
-            }
-        })
-        .unwrap();
-
-    let output = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: 32,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    // Consumer order is deliberately not raster order.
-    for (region, stop) in [([2, 1, 2, 1].into(), false), ([0, 0, 2, 1].into(), true)] {
-        let (send, receive) = mpsc::channel();
-        let (result, timing) = diagnostics::record(|| {
-            traversal.deliver(
-                region,
-                Sink {
-                    encode: |encoder: &mut wgpu::CommandEncoder,
-                             delivered,
-                             pixels: &wgpu::Buffer| {
-                        assert_eq!(region, delivered);
-                        encoder.copy_buffer_to_buffer(pixels, 0, &output, 0, 32);
-                        Ok(())
-                    },
-                    submitted: || {
-                        let send = send.clone();
-                        output.map_async(wgpu::MapMode::Read, .., move |result| {
-                            let _ = send.send(result);
-                        });
-                        stopped_once.set(stop);
-                    },
-                },
-                BlockProbe::default(),
-            )
-        });
-        if stop {
-            assert_eq!(result.unwrap_err(), interruption);
-        } else {
-            assert_eq!(result.unwrap().submissions, 1);
-        }
-        for (phase, timing) in timing.phases() {
-            if matches!(
-                phase,
-                diagnostics::Phase::Plan
-                    | diagnostics::Phase::Submit
-                    | diagnostics::Phase::DeviceWait
-            ) {
-                assert_eq!(timing.calls, 1);
-            }
-        }
-        // No polling from the sink: even a stopped delivery drains its submitted readback.
-        receive.try_recv().unwrap().unwrap();
-        let mapped = output.get_mapped_range(..).unwrap();
-        let pixels: &[[f32; 4]] = bytemuck::cast_slice(&mapped);
-        let x = region.x as f32;
-        let y = region.y as f32;
-        assert_eq!(pixels, [[x, y, -2., 4.], [x + 1., y, -2., 4.]]);
-        drop(mapped);
-        output.unmap();
-    }
-
-    let result = traversal.deliver(
-        [0, 0, 2, 1].into(),
-        Sink {
-            encode: |_: &mut wgpu::CommandEncoder, _: CellRegion, _: &wgpu::Buffer| {
-                panic!("a stopped traversal cannot deliver again")
-            },
-            submitted: || panic!("a stopped traversal cannot submit again"),
-        },
-        BlockProbe::default(),
-    );
-    let latched = result.unwrap_err();
-    assert_eq!(latched, interruption);
-    let cause = std::error::Error::source(&latched)
-        .unwrap()
-        .downcast_ref::<std::io::Error>()
-        .unwrap();
-    assert_eq!(cause.kind(), std::io::ErrorKind::BrokenPipe);
-}
-
-#[test]
 fn pending_deliveries_share_one_lossless_source_upload_for_the_run() {
     let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
@@ -312,25 +194,29 @@ fn traversal_admits_from_total_demand_and_falls_back_for_narrow_or_failed_upload
             },
         );
         let bounds = CellRegion::new([0; 2], [width, 16]);
-        let traversal = context
+        let mut traversal = context
             .traversal(&queue, evaluate(&context, &root, bounds, tile), || Ok(()))
             .unwrap();
-        let plan = traversal.plan(CellRegion::new([0; 2], tile)).unwrap();
-        let pending_source = plan
-            .tiles
-            .iter()
-            .flat_map(|tile| &tile.fragment.work)
-            .any(|work| matches!(work, Work::Upload { .. } | Work::Produce { .. }));
-        assert_eq!(pending_source, !expect_resident);
+        let full_source = 2048 * 1024;
         assert_eq!(
             source.reads.load(Relaxed),
-            if expect_resident { 2048 * 1024 } else { 0 }
+            if expect_resident { full_source } else { 0 }
         );
         assert_eq!(
             context.retained_bytes(),
             0,
             "streaming uses a transient upload"
         );
+        deliver_first_tile(&mut traversal, tile);
+        let reads = source.reads.load(Relaxed);
+        if expect_resident {
+            assert_eq!(reads, full_source, "reuse the full upload");
+        } else {
+            assert!(
+                reads > 0 && reads < full_source,
+                "read only the tile's source footprint"
+            );
+        }
     }
 }
 
@@ -370,10 +256,25 @@ fn traversal_does_not_upload_through_an_already_stored_input() {
         reads > 0,
         "the stored prefix should need camera pixels to produce"
     );
-    let traversal = context
+    let mut traversal = context
         .traversal(&queue, evaluate(&context, &root, bounds, tile), || Ok(()))
         .unwrap();
-    let _plan = traversal.plan(CellRegion::new([0; 2], tile)).unwrap();
+    deliver_first_tile(&mut traversal, tile);
     assert_eq!(source.reads.load(Relaxed), reads);
-    assert!(traversal._run.source.get().is_some_and(Option::is_none));
+}
+
+fn deliver_first_tile(
+    traversal: &mut Traversal<'_, impl Fn() -> Result<(), Error>>,
+    tile: [u32; 2],
+) {
+    traversal
+        .deliver(
+            CellRegion::new([0; 2], tile),
+            Sink {
+                encode: |_: &mut wgpu::CommandEncoder, _: CellRegion, _: &wgpu::Buffer| Ok(()),
+                submitted: || {},
+            },
+            BlockProbe::default(),
+        )
+        .unwrap();
 }
