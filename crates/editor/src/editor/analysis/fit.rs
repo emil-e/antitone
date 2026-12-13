@@ -1,4 +1,4 @@
-//! Roll fitting uses shared original-camera evidence, independent of optional RAW retention.
+//! Roll fitting uses shared original source samples, independent of optional RAW retention.
 use crate::{
     evaluation,
     photographic::graph::camera_response,
@@ -42,12 +42,12 @@ pub(super) struct Resources {
     #[cfg(test)]
     pub hold_correction: Option<super::super::correction::testing::Hold>,
     pub sources: Arc<dyn SourceProvider>,
-    pub sampling_inputs: SamplingInputs,
+    pub sampling_inputs: Sampler,
     pub initialization: Arc<crate::photo_acquisition::Initialization>,
 }
 
-struct Camera {
-    pixels: Arc<crate::scan::AnalysisInput>,
+struct FitFrame {
+    grid: Arc<crate::scan::AnalysisInput>,
     camera_to_ap1: glam::DMat3,
     orientation: crate::geometry::Orientation,
 }
@@ -57,7 +57,7 @@ pub(super) struct Fit {
     queue: crate::gpu::submission::Queue,
     request: Arc<Request>,
     correction: Option<Arc<Correction>>,
-    cameras: Vec<Camera>,
+    frames: Vec<FitFrame>,
     owned: Vec<FrameMeasurements>,
 }
 
@@ -105,22 +105,38 @@ impl Fit {
                 "analysis correction snapshot changed",
             ));
         }
-        let mut cameras = Vec::with_capacity(project.sources.len());
+        let mut frames = Vec::with_capacity(project.sources.len());
         for source in project.source_ids() {
-            let physical = request.document.source_input(source, &initialization)?;
-            let Some(camera) = sampling_inputs
-                .acquire(source, &physical, sources.as_ref(), cancelled)
+            let Some(samples) = sampling_inputs
+                .acquire(
+                    &request.document,
+                    source,
+                    &initialization,
+                    sources.as_ref(),
+                    cancelled,
+                )
                 .await?
             else {
                 return Ok(None);
             };
-            cameras.push(Camera {
-                camera_to_ap1: glam::DMat3::from_cols_array_2d(&camera.development().camera_to_ap1),
-                pixels: camera.pixels(),
-                orientation: physical
-                    .development()
-                    .expect("photograph request")
-                    .orientation(project.source(source)?)?,
+            let record = project.source(source)?;
+            let orientation = record
+                .orientation
+                .or_else(|| {
+                    initialization
+                        .developments
+                        .initial_photo(source, samples.key.file().path())
+                        .and_then(|photo| photo.orientation)
+                })
+                .ok_or(Error::UnusableSample(
+                    "photo orientation has not been acquired",
+                ))?;
+            frames.push(FitFrame {
+                camera_to_ap1: glam::DMat3::from_cols_array_2d(
+                    &samples.key.development().camera_to_ap1,
+                ),
+                grid: samples.grid,
+                orientation,
             });
         }
 
@@ -132,7 +148,7 @@ impl Fit {
             queue,
             request: Arc::new(request),
             correction,
-            cameras,
+            frames,
             owned,
         }))
     }
@@ -147,9 +163,9 @@ impl Fit {
             return Ok(false);
         }
         let active = input.area();
-        if active != self.cameras[index].pixels.area() {
+        if active != self.frames[index].grid.area() {
             return Err(Error::InvalidParameter(
-                "captured camera grid differs from source",
+                "captured sample grid differs from source",
             ));
         }
         let evaluation = self.evaluation.clone();
@@ -194,7 +210,7 @@ impl Fit {
             return Ok(false);
         };
         self.owned.push(FrameMeasurements {
-            camera_to_ap1: self.cameras[index].camera_to_ap1,
+            camera_to_ap1: self.frames[index].camera_to_ap1,
             rebate,
             picture,
         });
@@ -235,16 +251,16 @@ impl Fit {
     ) -> Result<Option<NegativeInput>, Error> {
         let mut scale = 1.;
         let map = self.correction.as_ref().map(|c| c.gpu.field().as_ref());
-        for (index, camera) in self.cameras.iter().enumerate() {
+        for (index, frame) in self.frames.iter().enumerate() {
             if cancelled() {
                 return Ok(None);
             }
             if self.reviewed_areas(index).picture.is_none() {
                 continue;
             }
-            let support = self.sampling_eligibility(index, camera.pixels.area())?;
+            let support = self.sampling_eligibility(index, frame.grid.area())?;
             let Some(frame_scale) =
-                shadows::frame_scale(camera, map, &support, negative, cancelled)?
+                shadows::frame_scale(frame, map, &support, negative, cancelled)?
             else {
                 return Ok(None);
             };
@@ -328,9 +344,9 @@ impl Fit {
         let classifier_wb = crate::color::wb_matrix(proposal.baseline.wb)?;
         let classifier_gain = classifier_ev.exp2();
         let posts: Vec<_> = self
-            .cameras
+            .frames
             .iter()
-            .map(|camera| classifier_wb * camera.camera_to_ap1 * classifier_gain)
+            .map(|frame| classifier_wb * frame.camera_to_ap1 * classifier_gain)
             .collect();
         if posts.iter().any(|matrix| !matrix.is_finite()) {
             return Err(Error::NumericalOverflow);
@@ -396,7 +412,7 @@ impl Fit {
         let sampler = CameraSampler::captured(
             &self.evaluation,
             &self.queue,
-            self.cameras[index].pixels.clone(),
+            self.frames[index].grid.clone(),
             self.correction.as_ref().map(|c| c.gpu.clone()),
         )?;
         let Some(preview) = sampler.preview_centres(bounds, &mut || cancelled())? else {
@@ -421,7 +437,7 @@ impl Fit {
                 height,
             },
             project.input.scan_orientation(),
-            self.cameras[index].orientation,
+            self.frames[index].orientation,
         )?;
         let [w, h] = orientation.size();
         let mut image = image::RgbImage::new(w, h);
@@ -483,8 +499,8 @@ impl Fit {
             if cancelled() {
                 return Ok(None);
             }
-            let area = self.cameras[index].pixels.area();
-            InputTransform::new(&candidate.input, self.cameras[index].camera_to_ap1)?;
+            let area = self.frames[index].grid.area();
+            InputTransform::new(&candidate.input, self.frames[index].camera_to_ap1)?;
             Grading::new(
                 &self.evaluation.device().limits(),
                 candidate.input.film_baseline(),
@@ -493,7 +509,7 @@ impl Fit {
             )?;
             if let Some(correction) = &self.correction {
                 correction.gpu.validate_matrix(
-                    self.cameras[index].camera_to_ap1,
+                    self.frames[index].camera_to_ap1,
                     crate::source::MAX_SOURCE_GAIN,
                 )?;
                 crate::photographic::camera::SourceGeometry::new(
@@ -581,13 +597,13 @@ impl Fit {
         cancelled: &Cancellation,
         mut progress: impl FnMut(usize, usize),
     ) -> Result<Option<Self>, Error> {
-        let total = self.cameras.len();
+        let total = self.frames.len();
         for index in 0..total {
             if cancelled.is_cancelled() {
                 return Ok(None);
             }
             progress(index, total);
-            let input = self.cameras[index].pixels.clone();
+            let input = self.frames[index].grid.clone();
             let retired = cancelled.clone();
             let measured = background::compute(cancelled, move || {
                 let keep = self.sample_input(index, input, || retired.is_cancelled())?;

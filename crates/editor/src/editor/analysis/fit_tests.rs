@@ -226,8 +226,8 @@ fn fit_source_cancellation_preserves_accepted_data_without_blocking_unrelated_cp
     let before = editor.document.state.project.clone();
     with_application(editor, |app| {
         review(app);
-        // Exercise the native-acquisition fallback explicitly; normal confirmation uses patches.
-        app.update(|e| e.document.sampling_inputs = Default::default());
+        // Exercise the native-acquisition fallback explicitly; normal confirmation uses retained grids.
+        app.update(|e| e.document.sampling_inputs.evict_all());
         enabled.store(true, Ordering::Relaxed);
         confirm(app);
         let held = control.wait_in(app, LIMIT);
@@ -263,7 +263,7 @@ fn fallback_acquisition_document_and_application_retirement_reject_late_delivery
         let editor = fixture_with_provider(provider);
         with_application(editor, |app| {
             review(app);
-            app.update(|e| e.document.sampling_inputs = Default::default());
+            app.update(|e| e.document.sampling_inputs.evict_all());
             enabled.store(true, Ordering::Relaxed);
             confirm(app);
             let held = control.wait_in(app, LIMIT);
@@ -306,7 +306,7 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
                 correction: e.correction(),
                 hold_correction: None,
                 sources: e.source_provider().unwrap(),
-                sampling_inputs: e.document.sampling_inputs.clone(),
+                sampling_inputs: e.document.sampling_inputs.access(),
                 initialization: e.document.initialization.clone(),
             };
             e.document.analysis_fit_work = Some(Box::new(move |request, cancelled| {

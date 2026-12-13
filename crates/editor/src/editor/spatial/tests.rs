@@ -165,7 +165,7 @@ fn missing_cached_camera_evidence_and_an_unavailable_worker_preserve_the_entire_
         app.enter(|e, cx| e.request_analysis(cx));
         app.run_until(LIMIT, |e| e.document.analysis_review().is_some());
         assert!(app.read(|e| e.document.sampling_inputs.retained_bytes() > 0));
-        app.update(|e| e.document.sampling_inputs = Default::default());
+        app.update(|e| e.document.sampling_inputs.evict_all());
         scheduler.close();
         app.enter(|e, cx| e.confirm_analysis_review(cx));
         app.run_until(LIMIT, |e| !e.interaction_blocked());
@@ -564,7 +564,7 @@ fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses
 }
 
 #[test]
-fn restored_regions_collect_missing_sampling_pixels_without_replacing_finished_detection() {
+fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
     let (scheduler, starts) = observed();
     let editor = fixture(scheduler.clone());
     with_application(editor, |app| {
@@ -577,29 +577,71 @@ fn restored_regions_collect_missing_sampling_pixels_without_replacing_finished_d
             )
         });
         app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
-        let retained = app.read(|e| {
-            assert!(e.document.sampling_inputs.retained_bytes() > 0);
-            let mut metadata = (*e.document.spatial.ready()).clone();
-            assert!(metadata.groups[0].sources[0].sampling_areas().ready());
-            metadata.groups[0].sources[0].sampling = Default::default();
-            metadata.validate().unwrap();
-            metadata
-        });
         app.update(|e| {
+            assert!(e.document.sampling_inputs.retained_bytes() > 0);
+            assert!(
+                e.document.spatial.ready().groups[0].sources[0]
+                    .sampling_areas()
+                    .ready()
+            );
             e.finish_auto_crop(false);
-            e.document.sampling_inputs = Default::default();
-            e.document.spatial = crate::spatial_metadata::Store::restored(retained.clone());
+            e.document.sampling_inputs.evict_all();
+            // Supply known rebate eligibility so this tests successful fitting, not
+            // whether the automatic detector recognizes the fixture's rebate.
+            analysis::testing::AuthoredRebate::Roll.install(e);
         });
+        let regions = app.read(|e| e.document.spatial.ready());
         let before = starts.load(Ordering::SeqCst);
         app.enter(|e, cx| e.request_analysis(cx));
-        app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |e| e.document.analysis_review().is_some());
+        app.read(|e| {
+            assert!(!e.interaction_blocked());
+            assert!(e.document.spatial_preparing.is_none());
+            assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
+        });
+        assert_eq!(
+            starts.load(Ordering::SeqCst),
+            before,
+            "review does not warm camera grids"
+        );
+
+        app.enter(|e, cx| {
+            let review = e.document.analysis_review_mut().unwrap();
+            for entry in &mut review.approved.entries {
+                entry
+                    .areas
+                    .edit_opening(crate::coverage::Coverage::rectangle(analysis::rect([
+                        8, 8, 496, 496,
+                    ])));
+                entry
+                    .areas
+                    .edit_picture(crate::coverage::Coverage::rectangle(analysis::rect([
+                        96, 96, 320, 320,
+                    ])));
+            }
+            e.confirm_analysis_review(cx);
+        });
+        app.run_until(LIMIT, |e| {
+            !e.interaction_blocked() && e.document.analysis_operation().is_none()
+        });
         app.read(|e| {
             assert_eq!(
-                *e.document.spatial.ready(),
-                retained,
+                e.history_label(history::Direction::Undo),
+                Some("Analyze roll"),
+                "{}",
+                e.status
+            );
+            assert!(
+                Arc::ptr_eq(&e.document.spatial.ready(), &regions),
                 "collecting pixels must not rerun or replace finished detection"
             );
-            assert!(e.document.sampling_inputs.retained_bytes() > 0);
+            for id in e.document.project.source_ids() {
+                let key = e.document.source_key(id).unwrap();
+                assert!(
+                    e.document.sampling_inputs.get(id, &key).is_some(),
+                    "fitting did not acquire the grid for {id:?}"
+                );
+            }
         });
         assert!(
             starts.load(Ordering::SeqCst) > before,

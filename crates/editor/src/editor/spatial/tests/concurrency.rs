@@ -2,11 +2,11 @@ use super::*;
 use crate::editor::source::provider_fixture::HeldSource;
 use crate::source::Priority;
 
-fn held_preparation() -> (Editor, HeldSources, tempfile::TempDir) {
+fn held_preparation(photos: usize, load_limit: usize) -> (Editor, HeldSources, tempfile::TempDir) {
     let files = tempfile::tempdir().unwrap();
     let fixture_root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw");
-    let paths: Vec<_> = (0..4)
+    let paths: Vec<_> = (0..photos)
         .map(|index| {
             let path = files.path().join(format!("source-{index}.dng"));
             std::fs::copy(fixture_root.join(format!("roll-{}.dng", index % 2)), &path).unwrap();
@@ -29,8 +29,8 @@ fn held_preparation() -> (Editor, HeldSources, tempfile::TempDir) {
         source_loading::SourceLoader::new().provider(None),
         move |key, _| {
             assert!(
-                requests.fetch_add(1, Ordering::SeqCst) < 2,
-                "unexpected third acquisition: {:?}",
+                requests.fetch_add(1, Ordering::SeqCst) < load_limit,
+                "unexpected acquisition: {:?}",
                 key.path()
             );
         },
@@ -84,7 +84,7 @@ fn assert_no_regions(
 
 #[test]
 fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
-    let (editor, holds, _files) = held_preparation();
+    let (editor, holds, _files) = held_preparation(4, 2);
     let accepted = editor.document.state.project.clone();
     with_application(editor, |app| {
         // Request the real document producer without requiring a selected-source lease.
@@ -117,8 +117,57 @@ fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
 }
 
 #[test]
+fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
+    let (editor, holds, _files) = held_preparation(2, 3);
+    let first_id = editor.document.project.sources[0].id;
+    with_application(editor, |app| {
+        let waiter = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
+        let [first, sibling] = await_two_sources(app, &holds);
+        let key = first.key.clone();
+        assert!(first.resume());
+        app.run_until(LIMIT, |e| {
+            e.document.sampling_inputs.get(first_id, &key).is_some()
+        });
+        let pixels = app.read(|e| e.document.sampling_inputs.get(first_id, &key).unwrap());
+        assert!(sibling.complete(Err(crate::source::Error::Acquisition(
+            "authored sibling failure".into(),
+        ))));
+        app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
+        assert_no_regions(app, waiter);
+        app.read(|e| {
+            assert!(e.document.spatial.ready().groups.is_empty());
+            assert!(
+                e.status.contains("authored sibling failure"),
+                "{}",
+                e.status
+            );
+            assert!(Arc::ptr_eq(
+                &pixels,
+                &e.document.sampling_inputs.get(first_id, &key).unwrap()
+            ));
+        });
+
+        let _retry = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
+        let pending = holds.wait_in(app, LIMIT);
+        assert!(
+            pending.key.path().ends_with("source-1.dng"),
+            "retry must reuse the valid grid"
+        );
+        assert!(pending.resume());
+        app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
+        app.read(|e| {
+            assert!(
+                !e.document.spatial.ready().groups.is_empty(),
+                "{}",
+                e.status
+            )
+        });
+    });
+}
+
+#[test]
 fn acquisition_failure_retires_the_sibling_without_delivering_its_lease_or_publishing() {
-    let (editor, holds, _files) = held_preparation();
+    let (editor, holds, _files) = held_preparation(4, 2);
     let accepted = editor.document.state.project.clone();
     with_application(editor, |app| {
         let waiter = app.enter(|e, cx| e.prepare_regions(cx).unwrap());

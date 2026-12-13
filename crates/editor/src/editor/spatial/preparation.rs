@@ -1,5 +1,5 @@
 //! Shared acquisition and physical-region preparation, independent of consumer transactions.
-use crate::editor::{Document, Error, document_scope::SamplingInputs};
+use crate::editor::{Document, Error, source_sampling::Sampler};
 use crate::{
     background,
     cancellation::Cancellation,
@@ -10,11 +10,6 @@ use crate::{
 use futures_util::StreamExt;
 use std::sync::Arc;
 
-pub(in crate::editor) struct Prepared {
-    pub metadata: Metadata,
-    pub sampling_inputs: SamplingInputs,
-}
-
 pub(in crate::editor) enum Progress {
     Loading { completed: usize, total: usize },
     Detecting,
@@ -22,7 +17,7 @@ pub(in crate::editor) enum Progress {
 
 struct CapturedSource {
     input: crate::spatial_metadata::Input,
-    camera: crate::photo_acquisition::CameraSamples,
+    grid: Arc<crate::scan::AnalysisInput>,
 }
 
 struct GeometryFrame {
@@ -37,11 +32,10 @@ fn geometry_frames(
     checkpoint: &(impl Fn() -> Result<(), String> + Sync),
 ) -> Result<Vec<GeometryFrame>, Error> {
     workers.map(captures, |capture| {
-        let camera = capture.camera.pixels();
         geometry_frame(
             capture.input,
-            camera.size(),
-            |index| camera.pixel(index).map(|[r, g, b, _]| [r, g, b]),
+            capture.grid.size(),
+            |index| capture.grid.pixel(index).map(|[r, g, b, _]| [r, g, b]),
             checkpoint,
         )
     })
@@ -98,33 +92,35 @@ fn geometry_frame(
 pub(in crate::editor) async fn prepare(
     document: Arc<Document>,
     sources: Arc<dyn SourceProvider>,
-    mut retained: SamplingInputs,
+    samples: Sampler,
     initialization: Arc<crate::photo_acquisition::Initialization>,
     cancelled: Cancellation,
     mut progress: impl FnMut(Progress),
-) -> Result<Option<Prepared>, Error> {
+) -> Result<Option<Metadata>, Error> {
     let known = document.spatial_inputs_with(&initialization);
     let cached = document
         .spatial_metadata
         .matching(&document.project, &known);
-    let regions_ready = cached.groups.iter().map(|g| g.sources.len()).sum::<usize>()
-        == document.project.sources.len();
     let total = document.project.sources.len();
-    retained.retain(&document, &initialization);
-    let mut frames = Vec::with_capacity(total);
-    let mut work = Vec::with_capacity(total);
-    for source in document.project.source_ids() {
-        let physical = document.source_input(source, &initialization)?;
-        if !regions_ready || !retained.contains(source, &physical) {
-            work.push((source, physical));
-        }
+    if cached.groups.iter().map(|g| g.sources.len()).sum::<usize>() == total {
+        return Ok(Some(cached));
     }
-    let mut completed = total - work.len();
-    progress(Progress::Loading { completed, total });
+
+    let mut frames = Vec::with_capacity(total);
+    progress(Progress::Loading {
+        completed: 0,
+        total,
+    });
     {
-        let existing = retained.clone();
-        let captures = futures_util::stream::iter(work.into_iter().map(|(source, physical)| {
-            capture_source(sources.as_ref(), &existing, &cancelled, source, physical)
+        let captures = futures_util::stream::iter(document.project.source_ids().map(|source| {
+            capture_source(
+                sources.as_ref(),
+                &samples,
+                &cancelled,
+                &document,
+                source,
+                &initialization,
+            )
         }))
         .buffered(2);
         let mut captures = std::pin::pin!(captures);
@@ -132,19 +128,14 @@ pub(in crate::editor) async fn prepare(
             let Some(capture) = capture? else {
                 return Ok(None);
             };
-            retained.record(capture.input.source, &capture.camera);
-            if !regions_ready {
-                frames.push(capture);
-            }
-            completed += 1;
+            frames.push(capture);
+            let completed = frames.len();
             if completed < total {
                 progress(Progress::Loading { completed, total });
             }
         }
     }
-    let metadata = if regions_ready {
-        cached
-    } else {
+    let metadata = {
         progress(Progress::Detecting);
         let inputs = document.spatial_inputs_with(&initialization);
         let retired = cancelled.clone();
@@ -185,32 +176,33 @@ pub(in crate::editor) async fn prepare(
         };
         metadata
     };
-    Ok(Some(Prepared {
-        metadata,
-        sampling_inputs: retained,
-    }))
+    Ok(Some(metadata))
 }
 
 async fn capture_source(
     sources: &dyn SourceProvider,
-    retained: &SamplingInputs,
+    sampler: &Sampler,
     cancelled: &Cancellation,
+    document: &Document,
     source: crate::project::SourceId,
-    physical: crate::photo_acquisition::CapturedInput,
+    initialization: &crate::photo_acquisition::Initialization,
 ) -> Result<Option<CapturedSource>, Error> {
-    let Some(camera) = retained
-        .acquire(source, &physical, sources, cancelled)
+    let Some(samples) = sampler
+        .acquire(document, source, initialization, sources, cancelled)
         .await?
     else {
         return Ok(None);
     };
     let input = crate::spatial_metadata::Input {
         source,
-        source_path: camera.file().path().to_path_buf(),
-        development: camera.development().clone(),
+        source_path: samples.key.file().path().to_path_buf(),
+        development: samples.key.development().clone(),
         correction: None,
     };
-    Ok(Some(CapturedSource { input, camera }))
+    Ok(Some(CapturedSource {
+        input,
+        grid: samples.grid,
+    }))
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-use super::{Camera, DVec3, Error, NegativeInput, Rect, SamplingEligibility};
+use super::{DVec3, Error, FitFrame, NegativeInput, Rect, SamplingEligibility};
 use crate::{color::AP1_TO_XYZ, flat_field::FlatField, processing::Inversion};
 
 // A narrow rebate need not occupy much of a sampled frame, but a handful
@@ -23,19 +23,19 @@ pub(super) fn rebate_reference(samples: &[DVec3]) -> Option<DVec3> {
 }
 
 pub(super) fn frame_scale(
-    camera: &Camera,
+    frame: &FitFrame,
     field: Option<&FlatField>,
     support: &SamplingEligibility<'_>,
     negative: NegativeInput,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Option<f64>, Error> {
-    let input = &camera.pixels;
+    let input = &frame.grid;
     let dimensions = input.size().map(|n| n as usize);
     let [width, height] = dimensions;
-    let weights = camera.camera_to_ap1.transpose() * AP1_TO_XYZ.row(1);
+    let weights = frame.camera_to_ap1.transpose() * AP1_TO_XYZ.row(1);
     let original = Inversion::new(negative)?;
     let corrected = |index, position: [u32; 2]| -> Result<DVec3, Error> {
-        let light = input.camera_light(index)?;
+        let light = input.source_light(index)?;
         let gain = field
             .map(|map| map.gain(position.map(|v| f64::from(v) + 0.5)))
             .transpose()?

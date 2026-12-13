@@ -1,4 +1,4 @@
-use super::document_scope::SamplingInputs;
+use super::source_sampling::Sampler;
 use super::*;
 use crate::{background, cancellation::Cancellation, scan_regions::Areas, viewport::CanvasLayout};
 use crate::{semantic_wb::SemanticWb, source::SourceProvider};
@@ -936,7 +936,7 @@ struct FitInput {
     semantic_wb: SemanticWb,
     correction: super::correction::Resources,
     sources: Option<Arc<dyn SourceProvider>>,
-    sampling_inputs: SamplingInputs,
+    sampling_inputs: Sampler,
     initialization: Arc<crate::photo_acquisition::Initialization>,
 }
 
@@ -1134,7 +1134,7 @@ impl Editor {
             return;
         }
         let operation = Operation::new(Phase::Regions);
-        let Some(regions) = self.prepare_analysis_regions(cx) else {
+        let Some(regions) = self.prepare_regions(cx) else {
             return;
         };
 
@@ -1198,7 +1198,7 @@ impl AnalyzeTool {
             semantic_wb: editor.semantic_wb,
             correction: editor.correction(),
             sources: editor.source_provider(),
-            sampling_inputs: editor.document.sampling_inputs.clone(),
+            sampling_inputs: editor.document.sampling_inputs.access(),
             initialization: editor.document.initialization.clone(),
         }
     }

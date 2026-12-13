@@ -1,11 +1,11 @@
 use super::*;
 use crate::geometry::SourceRaster;
 
-/// Bounded original camera sites shared by statistical and spatial analysis.
-/// Camera codes remain uncorrected; positions follow the full active-source grid.
+/// Bounded original sample sites shared by statistical and spatial analysis.
+/// Native RGB remains uncorrected; positions follow the full active-source grid.
 pub struct AnalysisInput {
     grid: SourceRaster,
-    pixels: Box<[[f32; 3]]>,
+    rgb: Box<[[f32; 3]]>,
 }
 
 pub(crate) const ANALYSIS_LONG_EDGE: u32 = 1024;
@@ -32,7 +32,8 @@ impl AnalysisWindow {
 }
 
 impl AnalysisInput {
-    pub(crate) fn capture(
+    /// Copy bounded original sites from an already acquired native raster.
+    pub fn capture(
         source: &DevelopedSource,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<Option<Self>> {
@@ -41,7 +42,7 @@ impl AnalysisInput {
         let size = [width, height];
         let grid = SourceRaster::new(area, size)?;
         let image = source.camera_image()?;
-        let mut pixels = Vec::with_capacity((size[0] * size[1]) as usize);
+        let mut rgb = Vec::with_capacity((size[0] * size[1]) as usize);
         for y in 0..size[1] {
             if cancelled() {
                 return Ok(None);
@@ -49,12 +50,12 @@ impl AnalysisInput {
             for x in 0..size[0] {
                 let [sx, sy] = grid.source_pixel([x, y])?;
                 let p = image.pixel_samples(sx, sy)?;
-                pixels.push([p[0], p[1], p[2]]);
+                rgb.push([p[0], p[1], p[2]]);
             }
         }
         Ok((!cancelled()).then(|| Self {
             grid,
-            pixels: pixels.into_boxed_slice(),
+            rgb: rgb.into_boxed_slice(),
         }))
     }
 
@@ -70,28 +71,28 @@ impl AnalysisInput {
         let [w, h] = self.size();
         if index >= w as usize * h as usize {
             return Err(Error::InvalidParameter(
-                "camera position is outside captured source grid",
+                "position is outside captured source grid",
             ));
         }
         self.grid.source_pixel([index as u32 % w, index as u32 / w])
     }
 
     pub fn pixel(&self, index: usize) -> Result<[f32; 4]> {
-        let p = self.pixels.get(index).ok_or(Error::InvalidParameter(
-            "camera sample is outside captured source grid",
+        let p = self.rgb.get(index).ok_or(Error::InvalidParameter(
+            "sample is outside captured source grid",
         ))?;
         Ok([p[0], p[1], p[2], 0.])
     }
 
-    /// Original camera light in units of nominal sensor white, before correction.
-    pub fn camera_light(&self, index: usize) -> Result<DVec3> {
+    /// Original source light in units of nominal white, before correction.
+    pub fn source_light(&self, index: usize) -> Result<DVec3> {
         let [r, g, b, _] = self.pixel(index)?.map(f64::from);
         Ok(DVec3::new(r, g, b) / 65535.)
     }
 
     /// Explicit owned payload; excludes Arc/allocator bookkeeping and process/driver memory.
     pub fn retained_bytes(&self) -> u64 {
-        (size_of::<Self>() + std::mem::size_of_val(&*self.pixels)) as u64
+        (size_of::<Self>() + std::mem::size_of_val(&*self.rgb)) as u64
     }
 
     pub(crate) fn select(
@@ -162,7 +163,7 @@ impl AnalysisInput {
         let extent = bounds.map(|[low, high]| high - low);
         if extent.contains(&0) {
             return Err(Error::UnusableSample(
-                "picture contains no captured camera sites",
+                "picture contains no captured sample sites",
             ));
         }
         let stride = extent[0].max(extent[1]).div_ceil(limit);

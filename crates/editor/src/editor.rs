@@ -105,6 +105,7 @@ use analysis::AnalyzeTool;
 mod correction;
 mod dust;
 mod flat;
+mod source_sampling;
 mod spatial;
 use correction::Correction;
 #[cfg(test)]

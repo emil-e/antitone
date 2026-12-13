@@ -13,14 +13,14 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
         (size_of::<AnalysisInput>() + area.width as usize * area.height as usize * 12) as u64
     );
     let image = scan.camera_image().unwrap();
-    for (index, &pixel) in input.pixels.iter().enumerate() {
+    for (index, &pixel) in input.rgb.iter().enumerate() {
         let x = area.x + index as u32 % area.width;
         let y = area.y + index as u32 / area.width;
         let expected = image.pixel_samples(x, y).unwrap();
         assert_eq!(pixel, [expected[0], expected[1], expected[2]]);
         assert_eq!(input.position(index).unwrap(), [x, y]);
         assert_eq!(
-            input.camera_light(index).unwrap(),
+            input.source_light(index).unwrap(),
             image.pixel(x, y).unwrap()
         );
     }
@@ -113,7 +113,7 @@ fn selection_does_not_read_excluded_pixels() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([2; 3]);
     let scan = DevelopedSource::open(file.path(), None).unwrap();
     let mut input = AnalysisInput::capture(&scan, || false).unwrap().unwrap();
-    input.pixels[0][0] = f32::NAN;
+    input.rgb[0][0] = f32::NAN;
     let indices = input
         .select(
             input.area(),

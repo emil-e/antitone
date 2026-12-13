@@ -69,20 +69,22 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
             editor.document.analysis_fit_work = Some(Box::new(move |request, stopped| {
                 Box::pin(async move {
                     let id = request.document.project.sources[0].id;
-                    let physical = request
-                        .document
-                        .source_input(id, &Default::default())
-                        .unwrap();
-                    let camera = SamplingInputs::default()
-                        .acquire(id, &physical, provider.as_ref(), &stopped)
+                    let samples = Sampler::default()
+                        .acquire(
+                            &request.document,
+                            id,
+                            &Default::default(),
+                            provider.as_ref(),
+                            &stopped,
+                        )
                         .await
                         .map_err(|error| error.to_string())?
-                        .expect("authored RAW supplies camera evidence");
+                        .expect("authored RAW supplies a sample grid");
                     let captured = background::compute(&stopped, move || {
-                        entered.send(Arc::downgrade(&camera.pixels())).unwrap();
+                        entered.send(Arc::downgrade(&samples.grid)).unwrap();
                         resume.recv_timeout(LIMIT).unwrap();
                         returned.send(()).unwrap();
-                        Ok(camera)
+                        Ok(samples)
                     })
                     .await
                     .map_err(|error| error.to_string())?;

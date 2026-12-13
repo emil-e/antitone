@@ -1,5 +1,8 @@
-use super::{Ready, document::Document, history::History, photo_scope::PhotoScope};
-use crate::{project::SourceId, scan::AnalysisInput, source::SourceKey};
+use super::{
+    Ready, document::Document, history::History, photo_scope::PhotoScope,
+    source_sampling::SamplingInputs,
+};
+use crate::{project::SourceId, source::SourceKey};
 use std::{
     ops::{Deref, DerefMut},
     sync::Arc,
@@ -10,94 +13,6 @@ mod tests;
 
 #[cfg(test)]
 mod spatial_tests;
-
-#[derive(Clone)]
-struct SamplingEntry {
-    source: SourceId,
-    key: SourceKey,
-    input: Arc<AnalysisInput>,
-}
-
-/// One retained original-camera raster per source, keyed by its captured development.
-#[derive(Clone, Default)]
-pub struct SamplingInputs {
-    entries: Arc<Vec<SamplingEntry>>,
-}
-
-impl SamplingInputs {
-    pub async fn acquire(
-        &self,
-        source: SourceId,
-        physical: &crate::photo_acquisition::CapturedInput,
-        provider: &dyn crate::source::SourceProvider,
-        cancelled: &crate::cancellation::Cancellation,
-    ) -> Result<Option<crate::photo_acquisition::CameraSamples>, crate::Error> {
-        let cached = self
-            .entries
-            .iter()
-            .find(|entry| entry.source == source)
-            .map(|entry| (entry.key.clone(), entry.input.clone()));
-        physical.camera_samples(provider, cached, cancelled).await
-    }
-
-    pub fn contains(
-        &self,
-        source: SourceId,
-        physical: &crate::photo_acquisition::CapturedInput,
-    ) -> bool {
-        physical
-            .cached_key()
-            .is_some_and(|key| self.get(source, &key).is_some())
-    }
-
-    pub fn record(&mut self, source: SourceId, camera: &crate::photo_acquisition::CameraSamples) {
-        self.insert(source, camera.key().clone(), camera.pixels());
-    }
-
-    pub fn get(&self, source: SourceId, key: &SourceKey) -> Option<Arc<AnalysisInput>> {
-        self.entries
-            .iter()
-            .find(|e| e.source == source && &e.key == key)
-            .map(|e| e.input.clone())
-    }
-
-    pub fn insert(&mut self, source: SourceId, key: SourceKey, input: Arc<AnalysisInput>) {
-        let entries = Arc::make_mut(&mut self.entries);
-        entries.retain(|e| e.source != source);
-        entries.push(SamplingEntry { source, key, input });
-    }
-
-    pub fn retain(
-        &mut self,
-        document: &Document,
-        initialization: &crate::photo_acquisition::Initialization,
-    ) {
-        let matches = |e: &SamplingEntry| {
-            document
-                .source_input(e.source, initialization)
-                .ok()
-                .and_then(|input| input.cached_key())
-                .is_some_and(|key| key == e.key)
-        };
-        if self.entries.iter().all(&matches) {
-            return;
-        }
-        Arc::make_mut(&mut self.entries).retain(matches);
-    }
-
-    /// Owned camera payloads, once per allocation; lookup/Arc/allocator overhead is excluded.
-    pub fn retained_bytes(&self) -> u64 {
-        let mut seen = std::collections::HashSet::new();
-        self.entries
-            .iter()
-            .filter(|e| seen.insert(Arc::as_ptr(&e.input)))
-            .map(|e| e.input.retained_bytes())
-            .sum()
-    }
-}
-
-#[cfg(test)]
-mod sampling_tests;
 
 /// Accepted document authority, cross-photo tool context and the dependent visit.
 /// Captured documents are data snapshots, not histories or continuation owners.
@@ -391,7 +306,7 @@ impl From<Document> for DocumentScope {
             auto_crop: Default::default(),
             spatial: crate::spatial_metadata::Store::restored((*state.spatial_metadata).clone()),
             spatial_preparing: None,
-            sampling_inputs: Default::default(),
+            sampling_inputs: SamplingInputs::for_document(&state, &initialization),
 
             #[cfg(test)]
             spatial_reply: None,

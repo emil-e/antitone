@@ -40,31 +40,6 @@ pub struct Acquired {
     prepared: PreparedSource,
     record: ResolvedSource,
     key: SourceKey,
-    #[cfg(test)]
-    capture_observer: Option<Box<dyn FnOnce() + Send>>,
-}
-
-/// Original camera sites and the development that supplied them; no full-image lease is retained.
-#[derive(Clone)]
-pub struct CameraSamples {
-    key: SourceKey,
-
-    pixels: Arc<crate::scan::AnalysisInput>,
-}
-
-impl CameraSamples {
-    pub fn key(&self) -> &SourceKey {
-        &self.key
-    }
-    pub fn development(&self) -> &crate::source::Development {
-        self.key.development()
-    }
-    pub fn pixels(&self) -> Arc<crate::scan::AnalysisInput> {
-        self.pixels.clone()
-    }
-    pub fn file(&self) -> &FileKey {
-        self.key.file()
-    }
 }
 
 impl Acquired {
@@ -74,28 +49,6 @@ impl Acquired {
 
     pub fn into_parts(self) -> (PreparedSource, ResolvedSource, FileKey) {
         (self.prepared, self.record, self.key.file().clone())
-    }
-
-    pub async fn camera_samples(
-        self,
-        cancelled: &crate::cancellation::Cancellation,
-    ) -> Result<Option<CameraSamples>, Error> {
-        let key = self.key;
-        let source = self.prepared.source;
-        let stopped = cancelled.clone();
-        #[cfg(test)]
-        let observer = self.capture_observer;
-        let pixels = crate::background::compute(cancelled, move || {
-            #[cfg(test)]
-            if let Some(observer) = observer {
-                observer();
-            }
-            crate::scan::AnalysisInput::capture(&source, || stopped.is_cancelled())
-                .map(|pixels| pixels.map(Arc::new))
-        })
-        .await?
-        .flatten();
-        Ok(pixels.map(|pixels| CameraSamples { key, pixels }))
     }
 }
 
@@ -271,62 +224,7 @@ impl CapturedInput {
             prepared,
             record,
             key,
-            #[cfg(test)]
-            capture_observer: None,
         })
-    }
-
-    pub async fn camera_samples(
-        &self,
-        provider: &dyn SourceProvider,
-        cached: Option<(SourceKey, Arc<crate::scan::AnalysisInput>)>,
-        cancelled: &crate::cancellation::Cancellation,
-    ) -> Result<Option<CameraSamples>, Error> {
-        if cancelled.is_cancelled() {
-            return Ok(None);
-        }
-        let key = futures_lite::future::or(
-            async {
-                cancelled.wait().await;
-                Ok(None)
-            },
-            async {
-                self.inspect(provider)
-                    .await
-                    .map(Some)
-                    .map_err(|error| Error::Raw(format!("{}: {error}", self.path().display())))
-            },
-        )
-        .await?;
-        let Some((key, orientation)) = key else {
-            return Ok(None);
-        };
-        if let Some((stored, pixels)) = cached
-            && stored == key
-        {
-            if pixels.area() != key.development().layout.active_area.into() {
-                return Err(Error::InvalidParameter(
-                    "captured camera grid differs from source",
-                ));
-            }
-            return Ok((!cancelled.is_cancelled()).then_some(CameraSamples { key, pixels }));
-        }
-        let acquired = futures_lite::future::or(
-            async {
-                cancelled.wait().await;
-                Ok(None)
-            },
-            async {
-                self.load_source(provider, key, orientation, Priority::Foreground)
-                    .await
-                    .map(Some)
-            },
-        )
-        .await?;
-        let Some(acquired) = acquired else {
-            return Ok(None);
-        };
-        acquired.camera_samples(cancelled).await
     }
 
     pub async fn proxy(
@@ -455,8 +353,7 @@ mod tests {
     use crate::{
         photo_acquisition::development_request, processing::InputSettings, source::SourceLoader,
     };
-    use futures_lite::future::{block_on, poll_once};
-    use std::{sync::mpsc, time::Duration};
+    use futures_lite::future::block_on;
 
     #[test]
     fn explicit_development_is_loaded_before_checking_negative_compatibility() {
@@ -537,41 +434,5 @@ mod tests {
         ));
         assert!(result.is_err());
         assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
-    }
-
-    #[test]
-    fn cancelling_actual_camera_capture_waits_for_the_running_worker_and_yields_no_samples() {
-        let file = crate::raw::fixture::bayer_dng();
-        let input = CapturedInput::reference(
-            file.path().to_owned(),
-            FileKey::new(file.path()),
-            development_request(InputSettings::default()),
-            InputSettings::default(),
-            Arc::default(),
-        );
-        let (entered, started) = mpsc::channel();
-        let (release, resume) = mpsc::channel();
-        let provider = SourceLoader::new();
-        let mut acquired = block_on(input.source(&provider, Priority::Foreground)).unwrap();
-        acquired.capture_observer = Some(Box::new(move || {
-            entered.send(()).unwrap();
-            resume.recv_timeout(Duration::from_secs(5)).unwrap();
-        }));
-        let original = Arc::downgrade(acquired.developed());
-        let cancelled = crate::cancellation::Cancellation::default();
-        let mut capture = std::pin::pin!(acquired.camera_samples(&cancelled));
-        assert!(block_on(poll_once(&mut capture)).is_none());
-        started.recv_timeout(Duration::from_secs(5)).unwrap();
-        cancelled.cancel();
-        assert!(block_on(poll_once(&mut capture)).is_none());
-        assert!(
-            original.upgrade().is_some(),
-            "the actual capture still owns its source"
-        );
-
-        release.send(()).unwrap();
-        assert!(block_on(capture).unwrap().is_none());
-        assert!(original.upgrade().is_none());
-        provider.close();
     }
 }
