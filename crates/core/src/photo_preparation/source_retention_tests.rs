@@ -124,14 +124,15 @@ fn recorded_exposure_outlives_its_cache_without_retaining_optional_pixels() {
 #[test]
 fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
     use crate::source::{
-        DevelopmentRequest, DevelopmentWhiteBalance, FileKey, Priority, SourceLoader, SourceRequest,
+        DevelopmentRequest, DevelopmentWhiteBalance, FileKey, InspectionRequest, Priority,
+        SourceLoader,
     };
     use futures_lite::future::block_on;
 
     let file = fixture::bayer_dng();
     let loader = SourceLoader::new();
     let provider = loader.provider(Some(Arc::new(SourceCache::new(0))));
-    let request = SourceRequest::new(
+    let request = InspectionRequest::new(
         file.path().to_owned(),
         FileKey::new(file.path()),
         DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot),

@@ -49,6 +49,9 @@ struct AntitoneRawThumbnail {
 
 extern "C" {
 const char *antitone_raw_version();
+// Writes the fixed 20-byte Exif DateTimeOriginal field (zero if absent).
+int antitone_raw_read_capture_time(const char *path, uint8_t *capture_time, char *error,
+                                   size_t error_size);
 void *antitone_raw_open(const char *path, AntitoneRawMetadata *metadata,
                         AntitoneRawTagVisitor visitor, void *context, char *error,
                         size_t error_size);

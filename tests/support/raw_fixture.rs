@@ -43,9 +43,17 @@ pub fn bayer_dng_with_as_shot_samples(
 
 #[allow(dead_code)]
 pub fn bayer_dng_with_exif_date(tag: u16, date: &[u8; 20]) -> FixturePath {
+    bayer_dng_with_exif_date_and_as_shot(tag, date, [1; 3])
+}
+
+pub fn bayer_dng_with_exif_date_and_as_shot(
+    tag: u16,
+    date: &[u8; 20],
+    gains: [u32; 3],
+) -> FixturePath {
     camera_with_neutral(
         XYZ_TO_CAMERA,
-        [(1, 1); 3],
+        gains.map(|gain| (1, gain)),
         |_, _| [8000, 16000, 24000],
         Some((tag, date)),
     )

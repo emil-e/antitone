@@ -47,7 +47,6 @@ fn property_sorts_are_stable_and_keep_undated_photos_last_in_both_directions() {
         .map(|(id, date)| PhotoDate {
             id,
             date: date.map(|date| date.try_into().unwrap()),
-            header: None,
         })
         .collect()
     };
@@ -57,12 +56,31 @@ fn property_sorts_are_stable_and_keep_undated_photos_last_in_both_directions() {
 }
 
 #[test]
-fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_rows() {
+fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
+    use crate::source::{Development, DevelopmentRequest, DevelopmentWhiteBalance};
+
     let directory = tempfile::tempdir().unwrap();
     let older = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
-    let newer = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
+    let newer = crate::raw_fixture::bayer_dng_with_exif_date_and_as_shot(
+        36867,
+        b"2025:01:02 09:00:00\0",
+        [257, 1, 1],
+    );
+    let unity = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
+    Development::read_header(newer.path(), unity).unwrap();
+    let as_shot = DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot);
+    let Err(error) = Development::read_header(newer.path(), as_shot) else {
+        panic!("the fixture's recorded gains exceed the DNG developer's range");
+    };
+    assert!(
+        error
+            .to_string()
+            .contains("Fixed WB exceeds prototype camera range")
+    );
+
     let undated = crate::raw_fixture::bayer_dng();
     let mut document = Document::default();
+    document.project.input = crate::processing::InputSettings::Digital {};
     let paths = [
         Some(older.path()),
         None,
@@ -110,6 +128,12 @@ fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_ro
 
         app.read(|e| {
             assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]);
+            let old_development = e.document.development_for(
+                e.document.project.source(old).unwrap(),
+                e.document.project.input.interpretation(),
+            );
+            assert!(old_development.initial_photo().is_none());
+            assert!(old_development.resolved().is_err());
             assert_eq!(e.export_ids(Scope::Selected), [old, missing]);
             assert_eq!(e.document.visit.current_source, Some(old));
             assert_eq!(
@@ -159,7 +183,8 @@ fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_ro
 }
 
 #[test]
-fn acquired_capture_times_are_reused_after_switching_input_without_reading_raws_again() {
+fn file_dates_from_development_are_reused_across_input_modes_without_orientation() {
+    use crate::source::{DevelopmentRequest, DevelopmentWhiteBalance, InspectionRequest};
     let directory = tempfile::tempdir().unwrap();
     let older = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
     let newer = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
@@ -171,19 +196,19 @@ fn acquired_capture_times_are_reused_after_switching_input_without_reading_raws_
             .document
             .register(crate::project::Source::new(path.clone()))
             .unwrap();
-        let header = editor
-            .document
-            .source_input(id)
-            .unwrap()
-            .development()
-            .unwrap();
-        assert!(
-            pollster::block_on(
-                header.acquire_capture_time(editor.source_provider().unwrap().as_ref())
-            )
-            .unwrap()
-            .is_some()
+        let source = editor.document.project.source(id).unwrap();
+        let file = editor.document.state.file_key(&path);
+        let request = InspectionRequest::new(
+            path.clone(),
+            file,
+            DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
         );
+        let provider = editor.source_provider().unwrap();
+        pollster::block_on(provider.inspect(request)).unwrap();
+        let development = editor
+            .document
+            .development_for(source, editor.document.project.input.interpretation());
+        assert!(development.initial_photo().is_none());
         std::fs::remove_file(path).unwrap();
         id
     };
@@ -191,12 +216,17 @@ fn acquired_capture_times_are_reused_after_switching_input_without_reading_raws_
     let older = register("older.dng", &older);
     editor.document.project.input = crate::processing::InputSettings::Digital {};
     crate::application::test_support::with_application(editor, |app| {
-        app.enter(|e, cx| {
-            e.sort_photos(Sort::CaptureOldest, cx);
-            assert!(!e.document.roll_order.sorting());
-            assert_eq!(e.export_ids(Scope::All), [older, newer]);
-            e.sort_photos(Sort::CaptureOldest, cx);
-            e.restore_history(Direction::Undo, cx);
+        let mut sort = || {
+            app.enter(|e, cx| e.sort_photos(Sort::CaptureOldest, cx));
+            app.run_until(std::time::Duration::from_secs(15), |e| {
+                !e.document.roll_order.sorting()
+            });
+            app.read(|e| assert_eq!(e.export_ids(Scope::All), [older, newer]));
+        };
+        sort();
+        sort();
+        app.enter(|e, cx| e.restore_history(Direction::Undo, cx));
+        app.read(|e| {
             assert_eq!(e.export_ids(Scope::All), [newer, older]);
             assert_eq!(e.history_label(Direction::Undo), None);
         });
@@ -212,8 +242,10 @@ fn header_completion_does_not_change_order_without_a_sort_command() {
     std::fs::copy(other.path(), &path).unwrap();
     let last = editor
         .document
-        .register(crate::project::Source::new(path))
+        .register(crate::project::Source::new(path.clone()))
         .unwrap();
+    let file = editor.document.state.file_key(&path);
+    let cache = editor.document.cache.clone();
     let header = editor
         .document
         .source_input(last)
@@ -224,9 +256,11 @@ fn header_completion_does_not_change_order_without_a_sort_command() {
     let sources = editor.source_provider().unwrap();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| e.sort_photos(Sort::NameAscending, cx));
+        pollster::block_on(header.acquire(sources.as_ref())).unwrap();
+        std::fs::remove_file(path).unwrap();
         assert_eq!(
-            pollster::block_on(header.acquire_capture_time(sources.as_ref())).unwrap(),
-            Some(20250101090000.try_into().unwrap())
+            pollster::block_on(cache.capture_time(file)).unwrap(),
+            Some(20250101090000.try_into().unwrap()),
         );
         app.read(|e| {
             assert_eq!(e.export_ids(Scope::All), sorted);

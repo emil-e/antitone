@@ -424,11 +424,11 @@ impl RecipeCapture {
 
     #[cfg(test)]
     pub(in crate::editor) fn test_recipe(&self) -> Result<ImageRecipe, Error> {
-        use crate::source::{FileKey, SourceProvider, SourceRequest};
+        use crate::source::{FileKey, InspectionRequest, SourceProvider};
         let (development, orientation) = match &self.known_development {
             Some(development) => (development.clone(), self.initial_orientation),
             None => {
-                let request = SourceRequest::new(
+                let request = InspectionRequest::new(
                     self.file.clone(),
                     FileKey::from_locator(&self.file),
                     crate::photo_acquisition::development_request(&self.project.input),

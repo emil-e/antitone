@@ -71,7 +71,7 @@ mod transmission;
 #[cfg(feature = "native")]
 pub use cache::{Charges, SourceCache};
 #[cfg(feature = "native")]
-pub use header::{InspectedHeader, SourceRequest};
+pub use header::{InspectedHeader, InspectionRequest};
 #[cfg(feature = "native")]
 pub use key::SourceKey;
 #[cfg(feature = "native")]
@@ -98,7 +98,7 @@ pub type PreviewResult = Result<Option<std::sync::Arc<embedded_preview::Preview>
 pub trait SourceProvider: Send + Sync {
     fn inspect(
         &self,
-        request: SourceRequest,
+        request: InspectionRequest,
     ) -> BoxFuture<'_, Result<InspectedHeader, crate::Error>> {
         Box::pin(header::read(request))
     }

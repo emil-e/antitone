@@ -1,5 +1,5 @@
 use super::*;
-use crate::{development_metadata::Capture, source::CaptureTime};
+use crate::source::CaptureTime;
 use std::{cmp::Ordering, collections::HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,7 +29,6 @@ fn by_name(project: &crate::project::Project, descending: bool) -> Vec<SourceId>
 struct PhotoDate {
     id: SourceId,
     date: Option<CaptureTime>,
-    header: Option<Capture>,
 }
 
 fn by_date(mut photos: Vec<PhotoDate>, newest_first: bool) -> Vec<SourceId> {
@@ -315,35 +314,18 @@ impl Editor {
         let document = &self.document;
         let photos: Vec<_> = document
             .project
-            .sources
-            .iter()
-            .map(|source| {
-                let header =
-                    document.development_for(source, document.project.input.interpretation());
-                let known_date = header.initial_photo().and_then(|_| {
-                    let locator = document.state.source_path(source.id).ok()?;
-                    document
-                        .cache
-                        .capture_time(&document.state.file_key(&locator))
-                });
-                PhotoDate {
-                    id: source.id,
-                    date: known_date.flatten(),
-                    header: known_date.is_none().then_some(header),
-                }
+            .source_ids()
+            .map(|id| {
+                let file = document
+                    .state
+                    .source_path(id)
+                    .ok()
+                    .map(|path| document.state.file_key(&path));
+                (id, file)
             })
             .collect();
 
-        let pending = photos.iter().filter(|photo| photo.header.is_some()).count();
-        if pending == 0 {
-            self.apply_capture_order(photos, newest_first);
-            return;
-        }
-
-        let Some(sources) = self.source_provider() else {
-            self.status = "Source services unavailable".into();
-            return;
-        };
+        let cache = document.cache.clone();
         let activity =
             self.activities
                 .start(ActivityOptions::new("Reading capture times…").cancellable(
@@ -352,7 +334,7 @@ impl Editor {
                     crate::cancellation::Cancellation::default(),
                 ));
         let task = cx.spawn(move |cx| async move {
-            let before: Vec<_> = photos.iter().map(|photo| photo.id).collect();
+            let before: Vec<_> = photos.iter().map(|&(id, _)| id).collect();
             let progress = activity.reporter();
             let photos = futures_lite::future::or(
                 async {
@@ -360,21 +342,18 @@ impl Editor {
                     None
                 },
                 async {
-                    let mut photos = photos;
-                    let mut read = 0;
-                    progress.progress(read, pending);
-                    for photo in &mut photos {
-                        if let Some(header) = &photo.header {
-                            photo.date = header
-                                .acquire_capture_time(sources.as_ref())
-                                .await
-                                .ok()
-                                .flatten();
-                            read += 1;
-                            progress.progress(read, pending);
-                        }
+                    let total = photos.len();
+                    let mut dates = Vec::with_capacity(total);
+                    progress.progress(0, total);
+                    for (id, file) in photos {
+                        let date = match file {
+                            Some(file) => cache.capture_time(file).await.ok().flatten(),
+                            None => None,
+                        };
+                        dates.push(PhotoDate { id, date });
+                        progress.progress(dates.len(), total);
                     }
-                    Some(photos)
+                    Some(dates)
                 },
             )
             .await;
