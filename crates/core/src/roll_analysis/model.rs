@@ -13,8 +13,10 @@ pub(crate) trait ForwardModel {
     ) -> Result<bool, Error>;
 }
 
+#[cfg(test)]
 pub(super) struct ScalarReference;
 
+#[cfg(test)]
 impl ForwardModel for ScalarReference {
     fn read(
         &mut self,
@@ -23,7 +25,7 @@ impl ForwardModel for ScalarReference {
         cancelled: &mut dyn FnMut() -> bool,
         consume: &mut dyn FnMut(usize, DVec3) -> Result<(), Error>,
     ) -> Result<bool, Error> {
-        let inversion = Inversion::new(negative)?;
+        let inversion = crate::processing::Inversion::new(negative)?;
         for (index, &point) in points.iter().enumerate() {
             if cancelled() {
                 return Ok(false);
@@ -89,6 +91,7 @@ impl SampleBatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::processing::Inversion;
 
     #[test]
     fn ordered_batches_keep_groups_and_local_indices_even_with_empty_groups() {

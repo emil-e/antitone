@@ -1,4 +1,5 @@
 use super::*;
+use crate::processing::Inversion;
 
 fn estimate_anchor_spans(
     frames: &[FrameSamples<'_>],
@@ -6,29 +7,29 @@ fn estimate_anchor_spans(
     base: DVec3,
     model: &mut impl ForwardModel,
     cancelled: &mut impl FnMut() -> bool,
-) -> Result<Option<(Proposal, f64)>, Error> {
+) -> Result<Option<Proposal>, Error> {
     let Some(negative) = estimate_anchors(frames, input, base, cancelled)? else {
         return Ok(None);
     };
-    grade_anchors(frames, negative, model, cancelled)
+    let Some(mut proposal) = prepare_baseline(frames, negative, None, model, cancelled)? else {
+        return Ok(None);
+    };
+    Ok(meter_baseline(&mut proposal, frames, model, cancelled)?.then_some(proposal))
 }
 
 #[test]
-fn independent_sample_contributions_still_grade_the_entire_roll() {
+fn a_photo_without_picture_samples_still_receives_the_roll_baseline() {
     let base = DVec3::splat(0.5);
-    let dense = DVec3::splat(0.05);
-    let film = [base; 1024];
-    let picture = [dense; 512];
-    let frame = |film, picture| FrameSamples {
+    let picture = [DVec3::splat(0.05); 512];
+    let frame = |picture| FrameSamples {
         camera_to_ap1: DMat3::IDENTITY,
-        film,
         picture,
     };
     let frames = [
-        frame(&film[..], &[]),
-        frame(&[], &picture[..]),
-        frame(&[], &[]),
-        frame(&film[..], &picture[..]),
+        frame(&[]),
+        frame(&picture[..]),
+        frame(&[]),
+        frame(&picture[..]),
     ];
     let input = NegativeInput::from(Calibration { dmin: base }).into();
     let analyze = |frames: &[FrameSamples<'_>]| {
@@ -40,19 +41,15 @@ fn independent_sample_contributions_still_grade_the_entire_roll() {
             &mut || false,
         )
     };
-    let (proposal, classifier_ev) = analyze(&frames).unwrap().unwrap();
-    let (reference, reference_ev) = analyze(&[frames[3], frames[1], frames[0]])
+    let proposal = analyze(&frames).unwrap().unwrap();
+    let reference = analyze(&[frames[3], frames[1], frames[0]])
         .unwrap()
         .unwrap();
     assert_eq!(proposal.negative, reference.negative);
     assert_eq!(proposal.baseline, reference.baseline);
-    assert_eq!(classifier_ev, reference_ev);
     assert_eq!(proposal.photos.len(), frames.len());
-    assert_eq!(proposal.frames[0].film_samples, 1024);
-    assert_eq!(proposal.frames[1].film_samples, 0);
     assert_eq!(proposal.frames[1].exposure_samples, 512);
     for index in [0, 2] {
-        assert_eq!(proposal.frames[index].picture_samples, 0);
         assert_eq!(proposal.frames[index].balance_samples, 0);
         assert_eq!(proposal.frames[index].exposure_samples, 0);
     }
@@ -69,11 +66,9 @@ fn anchor_spans_set_proportional_channel_gammas_without_moving_the_base() {
     let spans = DVec3::new(0.8, 1., 1.25);
     let base = DVec3::new(0.24, 0.36, 0.48);
     let dense = base * (-spans).exp();
-    let film = [base; 2048];
     let picture = [dense; 1024];
     let frames = [FrameSamples {
         camera_to_ap1: DMat3::IDENTITY,
-        film: &film,
         picture: &picture,
     }];
     let input = NegativeInput {
@@ -84,7 +79,7 @@ fn anchor_spans_set_proportional_channel_gammas_without_moving_the_base() {
         gamma: 1.,
         ..NegativeInput::from(Calibration { dmin: base })
     };
-    let (result, classifier_ev) = estimate_anchor_spans(
+    let result = estimate_anchor_spans(
         &frames,
         input.into(),
         base,
@@ -108,8 +103,7 @@ fn anchor_spans_set_proportional_channel_gammas_without_moving_the_base() {
     // value is not one: rendering uses the ISO reference rather than the measured tail.
     let speed_positive = 0.18 / 6.942004590872447;
     let dense_positive = speed_positive * 1.0_f64.exp_m1() / (10_f64.powf(0.15) - 1.);
-    assert_eq!(result.baseline.exposure, 0.);
-    assert!((classifier_ev - (0.18 / dense_positive).log2()).abs() < 1e-10);
+    assert!((result.baseline.exposure - (0.18 / dense_positive).log2()).abs() < 1e-10);
 
     // Uniformly deeper tails give the same gamma balance and must not darken
     // an unchanged camera pixel through a hidden white anchor.
@@ -133,21 +127,95 @@ fn anchor_spans_set_proportional_channel_gammas_without_moving_the_base() {
 }
 
 #[test]
-fn classifier_meter_can_exceed_authored_ev_limit_without_changing_proposed_exposure() {
+fn final_exposure_meters_each_frame_once_under_the_accepted_white_balance() {
+    struct PositiveFixture;
+
+    impl ForwardModel for PositiveFixture {
+        fn read(
+            &mut self,
+            _: NegativeInput,
+            samples: &[DVec3],
+            cancelled: &mut dyn FnMut() -> bool,
+            consume: &mut dyn FnMut(usize, DVec3) -> Result<(), Error>,
+        ) -> Result<bool, Error> {
+            for (index, &positive) in samples.iter().enumerate() {
+                if cancelled() {
+                    return Ok(false);
+                }
+                consume(index, positive)?;
+            }
+            Ok(true)
+        }
+    }
+
+    let middle = DVec3::new(0.12, 0.06, 0.03);
+    let dark = [middle * 0.25, DVec3::ZERO, DVec3::new(-0.02, 0.5, 0.4)];
+    let bright = [middle * 3.; 40];
+    let reading = |picture| FrameSamples {
+        camera_to_ap1: DMat3::IDENTITY,
+        picture,
+    };
+    let pictures = [
+        reading(&dark),
+        reading(&[]),
+        reading(std::slice::from_ref(&middle)),
+        reading(&bright),
+    ];
+    let negative = NegativeInput::from(Calibration { dmin: DVec3::ONE });
+    let wb = Balance {
+        warmth: 0.42,
+        tint: -0.15,
+    };
+    let mut proposal = prepare_baseline(
+        &pictures,
+        negative,
+        Some(wb),
+        &mut PositiveFixture,
+        &mut || false,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(proposal.baseline.exposure, 0.);
+
+    assert!(
+        meter_baseline(&mut proposal, &pictures, &mut PositiveFixture, &mut || {
+            false
+        })
+        .unwrap()
+    );
+    let transform = AP1_TO_XYZ * wb_matrix(proposal.baseline.wb).unwrap();
+    let y = (transform * middle).y;
+    let gain = proposal.baseline.exposure.exp2();
+    assert!((y * gain - 0.18).abs() < 1e-12);
+    assert_eq!(
+        proposal
+            .frames
+            .iter()
+            .map(|f| f.exposure_samples)
+            .collect::<Vec<_>>(),
+        [1, 0, 1, 40]
+    );
+    assert!(proposal.photos.iter().all(|photo| photo.exposure == 0.));
+
+    let baseline = proposal.baseline;
+    assert!(!meter_baseline(&mut proposal, &pictures, &mut PositiveFixture, &mut || true).unwrap());
+    assert_eq!(proposal.baseline, baseline);
+}
+
+#[test]
+fn roll_exposure_is_bounded_even_when_the_median_lies_outside_the_range() {
     let base = DVec3::splat(0.5);
     let dense = base * 0.1;
-    let film = [base; 512];
     let picture = [dense; 512];
     let frames = [FrameSamples {
         camera_to_ap1: DMat3::IDENTITY,
-        film: &film,
         picture: &picture,
     }];
     let input = NegativeInput {
         gamma: crate::processing::MIN_GAMMA,
         ..NegativeInput::from(Calibration { dmin: base })
     };
-    let (proposal, classifier_ev) = estimate_anchor_spans(
+    let proposal = estimate_anchor_spans(
         &frames,
         input.into(),
         base,
@@ -156,32 +224,28 @@ fn classifier_meter_can_exceed_authored_ev_limit_without_changing_proposed_expos
     )
     .unwrap()
     .unwrap();
-    assert!(classifier_ev < -crate::processing::MAX_EXPOSURE);
-    assert_eq!(proposal.baseline.exposure, 0.);
     assert_eq!(proposal.frames[0].exposure_samples, picture.len());
-
     let positive = Inversion::new(proposal.negative)
         .unwrap()
         .apply(dense)
         .unwrap()
         .rgb;
     let wb = wb_matrix(proposal.baseline.wb).unwrap();
-    let preview_y = (AP1_TO_XYZ * (wb * positive)).y * classifier_ev.exp2();
-    assert!((preview_y - 0.18).abs() < 1e-12);
+    let unbounded = (0.18 / (AP1_TO_XYZ * (wb * positive)).y).log2();
+    assert!(unbounded < -crate::processing::MAX_EXPOSURE);
+    assert_eq!(proposal.baseline.exposure, -crate::processing::MAX_EXPOSURE);
 }
 
 #[test]
 fn isolated_black_picture_pixels_do_not_block_calibration_but_a_black_anchor_does() {
     let base = DVec3::splat(0.5);
     let dense = DVec3::splat(0.05);
-    let film = [base; 1024];
     let mut picture = [dense; 1024];
     picture[0] = DVec3::ZERO;
     let estimate = |picture: &[DVec3]| {
         estimate_anchor_spans(
             &[FrameSamples {
                 camera_to_ap1: DMat3::IDENTITY,
-                film: &film,
                 picture,
             }],
             NegativeInput::from(Calibration { dmin: base }).into(),
@@ -191,7 +255,7 @@ fn isolated_black_picture_pixels_do_not_block_calibration_but_a_black_anchor_doe
         )
     };
 
-    let (proposal, _) = estimate(&picture).unwrap().unwrap();
+    let proposal = estimate(&picture).unwrap().unwrap();
     let calibration = proposal.negative.calibration;
     assert_eq!(calibration.dmin, base);
     assert_eq!(proposal.negative.gamma_balance, Balance::default());
@@ -204,14 +268,12 @@ fn isolated_black_picture_pixels_do_not_block_calibration_but_a_black_anchor_doe
 }
 
 #[test]
-fn measured_rebate_is_used_as_dmin_or_rejected_without_using_other_film_samples() {
+fn a_measured_rebate_must_be_brighter_than_the_dense_tail() {
     let base = DVec3::new(0.52, 0.4, 0.22);
     let dense = base * 0.1;
-    let film = [base * 1.12; 512];
     let picture = [dense; 512];
     let frames = [FrameSamples {
         camera_to_ap1: DMat3::IDENTITY,
-        film: &film,
         picture: &picture,
     }];
     let input = NegativeInput::from(Calibration { dmin: base }).into();
@@ -228,11 +290,9 @@ fn measured_rebate_is_used_as_dmin_or_rejected_without_using_other_film_samples(
 fn unrepresentable_anchor_spans_keep_the_incoming_balance_without_clamping() {
     let base = DVec3::splat(0.8);
     let dense = base * (-DVec3::new(0.02, 0.2, 2.)).exp();
-    let film = [base; 2048];
     let picture = [dense; 1024];
     let frames = [FrameSamples {
         camera_to_ap1: DMat3::IDENTITY,
-        film: &film,
         picture: &picture,
     }];
     let mut input = NegativeInput::from(Calibration { dmin: base });
@@ -240,7 +300,7 @@ fn unrepresentable_anchor_spans_keep_the_incoming_balance_without_clamping() {
         warmth: 0.25,
         tint: 0.05,
     };
-    let (result, _) = estimate_anchor_spans(
+    let result = estimate_anchor_spans(
         &frames,
         input.into(),
         base,
@@ -264,7 +324,6 @@ fn dense_tails_select_independent_quantiles_and_weight_contributing_frames_equal
         .collect();
     let frame = FrameSamples {
         camera_to_ap1: DMat3::IDENTITY,
-        film: &[],
         picture: &source,
     };
     let dense = estimate_dmax(&[frame], &mut || false).unwrap().unwrap();
@@ -290,6 +349,33 @@ fn dense_tails_select_independent_quantiles_and_weight_contributing_frames_equal
     let two_frames = fit(&source);
     assert!((two_frames - base * 0.05750375).abs().max_element() < 1e-12);
     assert_eq!(two_frames, fit(&repeated));
+}
+
+#[test]
+fn anchor_fit_rejects_invalid_dense_evidence_and_respects_retirement() {
+    let base = DVec3::splat(0.5);
+    let input = NegativeInput::from(Calibration { dmin: base }).into();
+    let frame = |picture| FrameSamples {
+        camera_to_ap1: DMat3::IDENTITY,
+        picture,
+    };
+    let oversize = vec![DVec3::splat(0.05); MAX_SAMPLES_PER_FRAME + 1];
+    assert!(matches!(
+        estimate_anchors(&[frame(&oversize)], input, base, &mut || false),
+        Err(Error::InvalidParameter(
+            "roll analysis sample budget exceeded"
+        ))
+    ));
+    let invalid = [DVec3::new(0.05, f64::NAN, 0.05)];
+    assert!(matches!(
+        estimate_anchors(&[frame(&invalid)], input, base, &mut || false),
+        Err(Error::NonFinitePixel { channel: 1 })
+    ));
+    assert!(
+        estimate_anchors(&[frame(&invalid)], input, base, &mut || true)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

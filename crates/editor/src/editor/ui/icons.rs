@@ -23,6 +23,7 @@ pub(in crate::editor) enum Icon {
     Information,
     Error,
     TurnLeft,
+    Wand,
     TurnRight,
     FlipHorizontal,
     FlipVertical,
@@ -124,6 +125,14 @@ impl Icon {
             Self::Close => {
                 line(&[[4., 4.], [12., 12.]]);
                 line(&[[12., 4.], [4., 12.]]);
+            }
+            Self::Wand => {
+                line(&[[2., 12.], [4., 14.], [12., 6.], [10., 4.], [2., 12.]]);
+                line(&[[8., 6.], [10., 8.]]);
+                line(&[[13., 1.], [13., 4.]]);
+                line(&[[11.5, 2.5], [14.5, 2.5]]);
+                line(&[[5., 1.], [5., 4.]]);
+                line(&[[3.5, 2.5], [6.5, 2.5]]);
             }
             Self::Sort => {
                 line(&[[2., 4.], [8., 4.]]);

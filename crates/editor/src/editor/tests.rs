@@ -17,7 +17,7 @@ pub(super) fn source_grid(document: &Document, id: SourceId) -> Arc<crate::scan:
         document,
         id,
         &Default::default(),
-        &loader,
+        loader.provider(None),
         &Default::default(),
     ))
     .unwrap()

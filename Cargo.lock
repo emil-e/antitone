@@ -236,6 +236,7 @@ dependencies = [
 name = "antitone"
 version = "0.2.0"
 dependencies = [
+ "antitone-dinov2",
  "antitone-evaluation",
  "antitone-gpu",
  "antitone-ocio-reference",
@@ -245,6 +246,9 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "blocking",
+ "burn",
+ "burn-onnx",
+ "burn-store",
  "bytemuck",
  "event-listener",
  "exr",
@@ -264,10 +268,21 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tiff",
  "wgpu",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "antitone-dinov2"
+version = "0.2.0"
+dependencies = [
+ "burn",
+ "burn-onnx",
+ "burn-store",
+ "sha2",
 ]
 
 [[package]]
@@ -286,6 +301,7 @@ name = "antitone-dust-detection"
 version = "0.2.0"
 dependencies = [
  "antitone",
+ "antitone-dinov2",
  "burn",
  "burn-onnx",
  "burn-store",
@@ -300,6 +316,7 @@ name = "antitone-editor"
 version = "0.2.0"
 dependencies = [
  "antitone",
+ "antitone-dinov2",
  "antitone-dust-detection",
  "antitone-ocio-reference",
  "async-executor",
@@ -308,8 +325,6 @@ dependencies = [
  "blake3",
  "blocking",
  "burn",
- "burn-onnx",
- "burn-store",
  "bytemuck",
  "clap",
  "egui",
@@ -339,7 +354,6 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "tiff",
  "wgpu",

@@ -4,7 +4,7 @@ mod inference_models;
 
 fn main() {
     #[cfg(feature = "search")]
-    inference_models::embed_from("models/");
+    inference_models::embed_from("model/inference.sha256");
 
     #[cfg(any(feature = "search", feature = "measure"))]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {

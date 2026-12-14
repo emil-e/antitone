@@ -8,7 +8,6 @@ pub mod editor;
 mod inference;
 pub mod paint;
 pub mod platform;
-mod semantic_wb;
 mod thumbnails;
 pub mod viewport;
 

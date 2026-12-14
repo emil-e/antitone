@@ -263,9 +263,7 @@ impl Editor {
             return;
         }
         let scope = &mut self.document;
-        scope
-            .sampling_inputs
-            .retain(&scope.state, &scope.initialization);
+        scope.retain_source_evidence();
         scope.roll_selection = RollSelection::default();
         let sources = &scope.project.sources;
         if let Some(id) = sources

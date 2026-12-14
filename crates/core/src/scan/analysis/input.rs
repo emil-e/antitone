@@ -9,36 +9,50 @@ pub struct AnalysisInput {
 }
 
 pub(crate) const ANALYSIS_LONG_EDGE: u32 = 1024;
-
-/// A regular, integer-strided view into the captured source grid; no resampled pixels.
-#[derive(Clone, Copy)]
-pub struct AnalysisWindow {
-    origin: [u32; 2],
-    stride: u32,
-    size: [u32; 2],
-    source_width: u32,
-}
-
-impl AnalysisWindow {
-    pub(crate) fn size(self) -> [usize; 2] {
-        self.size.map(|v| v as usize)
-    }
-
-    pub(crate) fn index(self, local: usize) -> usize {
-        let x = self.origin[0] + local as u32 % self.size[0] * self.stride;
-        let y = self.origin[1] + local as u32 / self.size[0] * self.stride;
-        (y * self.source_width + x) as usize
-    }
-}
+const PHOTO_ANALYSIS_LONG_EDGE: u32 = 384;
 
 impl AnalysisInput {
     /// Copy bounded original sites from an already acquired native raster.
     pub fn capture(
         source: &DevelopedSource,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<Option<Self>> {
+        Self::capture_at(source, ANALYSIS_LONG_EDGE, cancelled)
+    }
+
+    /// Capture the region-analysis and photo-analysis grids from the same development.
+    /// Each grid selects its own original camera sites; neither is derived from the other.
+    pub fn capture_with_photo_grid(
+        source: &DevelopedSource,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> Result<Option<(Arc<Self>, Arc<Self>)>> {
+        let Some(grid) = Self::capture(source, &mut cancelled)? else {
+            return Ok(None);
+        };
+        let grid = Arc::new(grid);
+        let photo_grid = if grid
+            .size()
+            .into_iter()
+            .all(|edge| edge <= PHOTO_ANALYSIS_LONG_EDGE)
+        {
+            grid.clone()
+        } else {
+            let Some(photo_grid) = Self::capture_at(source, PHOTO_ANALYSIS_LONG_EDGE, cancelled)?
+            else {
+                return Ok(None);
+            };
+            Arc::new(photo_grid)
+        };
+        Ok(Some((grid, photo_grid)))
+    }
+
+    fn capture_at(
+        source: &DevelopedSource,
+        maximum: u32,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<Option<Self>> {
         let area = source.area();
-        let (width, height) = source.preview_dimensions(ANALYSIS_LONG_EDGE)?;
+        let (width, height) = source.preview_dimensions(maximum)?;
         let size = [width, height];
         let grid = SourceRaster::new(area, size)?;
         let image = source.camera_image()?;
@@ -107,8 +121,7 @@ impl AnalysisInput {
         }
         // Statistical populations mask one source-wide grid rather than rephasing
         // its strata whenever the reviewed region moves.
-        let window = self.window(self.area(), u32::MAX)?;
-        let [width, height] = window.size();
+        let [width, height] = self.size().map(|edge| edge as usize);
         let columns = ((budget as f64 * width as f64 / height as f64).sqrt() as usize)
             .max(1)
             .min(budget)
@@ -122,7 +135,7 @@ impl AnalysisInput {
             let sy = (2 * y + 1) * height / (2 * rows);
             for x in 0..columns {
                 let sx = (2 * x + 1) * width / (2 * columns);
-                let index = window.index(sy * width + sx);
+                let index = sy * width + sx;
                 let [x, y] = self.position(index)?;
                 let cell = Rect {
                     x,
@@ -136,43 +149,6 @@ impl AnalysisInput {
             }
         }
         Ok((!cancelled()).then_some(selected))
-    }
-
-    pub(crate) fn window(&self, area: Rect, limit: u32) -> Result<AnalysisWindow> {
-        if !self.area().contains_region(area) || limit == 0 {
-            return Err(Error::InvalidParameter("invalid spatial sampling window"));
-        }
-        let size = self.size();
-        let bounds: [[u32; 2]; 2] = std::array::from_fn(|axis| {
-            let low = [area.x, area.y][axis];
-            let high = low + [area.width, area.height][axis];
-            let at = |i| {
-                self.grid
-                    .source_pixel(if axis == 0 { [i, 0] } else { [0, i] })
-                    .expect("captured grid position")[axis]
-            };
-            [
-                (0..size[axis])
-                    .find(|&i| at(i) >= low)
-                    .unwrap_or(size[axis]),
-                (0..size[axis])
-                    .find(|&i| at(i) >= high)
-                    .unwrap_or(size[axis]),
-            ]
-        });
-        let extent = bounds.map(|[low, high]| high - low);
-        if extent.contains(&0) {
-            return Err(Error::UnusableSample(
-                "picture contains no captured sample sites",
-            ));
-        }
-        let stride = extent[0].max(extent[1]).div_ceil(limit);
-        Ok(AnalysisWindow {
-            origin: bounds.map(|v| v[0]),
-            stride,
-            size: extent.map(|v| v.div_ceil(stride)),
-            source_width: size[0],
-        })
     }
 }
 

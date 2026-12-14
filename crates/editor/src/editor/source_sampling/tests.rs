@@ -7,7 +7,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
         mpsc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 struct NativeOnly {
@@ -54,8 +54,14 @@ impl SourceProvider for NativeOnly {
 }
 
 #[test]
-fn a_cold_grid_uses_native_pixels_without_orientation_or_a_metering_preview() {
-    let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
+fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_preview() {
+    let raw = crate::dng_fixture::Fixture {
+        side: 512,
+        orientation: 6,
+        neutral: [(1, 2), (1, 1), (1, 3)],
+        ..Default::default()
+    }
+    .write();
     let mut document = Document::default();
     document.import(&[raw.path().into()]).unwrap();
     document.project.input = InputSettings::Digital {};
@@ -68,12 +74,12 @@ fn a_cold_grid_uses_native_pixels_without_orientation_or_a_metering_preview() {
     let (_, capture) = document.source_development(id, &initialization).unwrap();
     assert!(capture.resolved().is_err());
     let retained = SamplingInputs::for_document(&document, &initialization);
-    let provider = NativeOnly::default();
+    let provider = Arc::new(NativeOnly::default());
     let sampler = retained.access();
     let cancelled = Cancellation::default();
     cancelled.cancel();
     assert!(
-        block_on(sampler.acquire(&document, id, &initialization, &provider, &cancelled))
+        block_on(sampler.acquire(&document, id, &initialization, provider.clone(), &cancelled))
             .unwrap()
             .is_none()
     );
@@ -86,7 +92,7 @@ fn a_cold_grid_uses_native_pixels_without_orientation_or_a_metering_preview() {
             &document,
             id,
             &initialization,
-            &provider,
+            provider.clone(),
             &Cancellation::default(),
         ))
         .unwrap()
@@ -99,29 +105,75 @@ fn a_cold_grid_uses_native_pixels_without_orientation_or_a_metering_preview() {
             .orientation(document.project.source(id).unwrap())
             .is_err()
     );
-    assert!(Arc::ptr_eq(&sample.grid, &acquire().grid));
+    assert_eq!(
+        sample.capture_orientation,
+        Some(Orientation {
+            turns: crate::geometry::QuarterTurns::One,
+            ..Default::default()
+        })
+    );
+    assert_eq!(sample.photo_grid.size().into_iter().max(), Some(384));
+    assert_eq!(sample.photo_grid.area(), sample.grid.area());
+    assert_eq!(
+        retained.retained_bytes(),
+        sample.grid.retained_bytes() + sample.photo_grid.retained_bytes(),
+    );
+    let reused = acquire();
+    assert!(Arc::ptr_eq(&sample.grid, &reused.grid));
+    assert!(Arc::ptr_eq(&sample.photo_grid, &reused.photo_grid));
+    assert_eq!(sample.capture_orientation, reused.capture_orientation);
     assert_eq!(provider.inspections.load(Ordering::Relaxed), 1);
     assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
+
+    document.project.input = InputSettings::default();
+    retained.retain(&document, &initialization);
+    assert_eq!(retained.retained_bytes(), 0);
+    let changed = block_on(sampler.acquire(
+        &document,
+        id,
+        &initialization,
+        provider.clone(),
+        &Cancellation::default(),
+    ))
+    .unwrap()
+    .unwrap();
+    assert_eq!(changed.key.development().white_balance, [1.; 4]);
+    assert_eq!(provider.loads.load(Ordering::Relaxed), 2);
+    assert!(!Arc::ptr_eq(&sample.photo_grid, &changed.photo_grid));
     provider.loader.close();
 }
 
 #[test]
-fn grading_does_not_invalidate_original_inputs_but_development_changes_do() {
+fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
     let editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     let mut document = editor.document.capture();
     let id = document.project.sources[0].id;
-    let input = crate::editor::tests::source_grid(&document, id);
-    let inputs = SamplingInputs::for_document(&document, &Initialization::default());
-    inputs.insert(id, document.source_key(id).unwrap(), input.clone());
+    let initialization = Initialization::default();
+    let inputs = SamplingInputs::for_document(&document, &initialization);
+    let sampler = inputs.access();
+    let loader = source::SourceLoader::new();
+    let acquire = |document: &Document| {
+        block_on(sampler.acquire(
+            document,
+            id,
+            &initialization,
+            loader.provider(None),
+            &Cancellation::default(),
+        ))
+        .unwrap()
+        .unwrap()
+    };
+    let input = acquire(&document);
     document.project.input.film_baseline_mut().unwrap().exposure = 2.;
-    inputs.retain(&document, &Initialization::default());
-    assert!(Arc::ptr_eq(
-        &inputs.get(id, &document.source_key(id).unwrap()).unwrap(),
-        &input
-    ));
+    inputs.retain(&document, &initialization);
+    loader.close();
+    let reused = acquire(&document);
+    assert!(Arc::ptr_eq(&input.grid, &reused.grid));
+    assert!(Arc::ptr_eq(&input.photo_grid, &reused.photo_grid));
+
     document.project.source_mut(id).unwrap().path = "unavailable.dng".into();
     assert!(document.source_key(id).is_err());
-    inputs.retain(&document, &Initialization::default());
+    inputs.retain(&document, &initialization);
     assert_eq!(inputs.retained_bytes(), 0);
 }
 
@@ -136,12 +188,13 @@ fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
         &captured,
         id,
         &editor.document.initialization,
-        &loader,
+        loader.provider(None),
         &Cancellation::default(),
     ))
     .unwrap()
     .unwrap();
     let weak = Arc::downgrade(&samples.grid);
+    let weak_photo = Arc::downgrade(&samples.photo_grid);
     assert!(editor.document.sampling_inputs.retained_bytes() > 0);
 
     let mut removed = captured.clone();
@@ -149,12 +202,12 @@ fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
     editor.document.install(removed);
     assert_eq!(editor.document.sampling_inputs.retained_bytes(), 0);
     assert!(
-        weak.upgrade().is_some(),
-        "a consumer retains its acquired grid"
+        weak.upgrade().is_some() && weak_photo.upgrade().is_some(),
+        "a consumer retains both acquired grids"
     );
     drop(samples);
     assert!(
-        weak.upgrade().is_none(),
+        weak.upgrade().is_none() && weak_photo.upgrade().is_none(),
         "document snapshots and waiters don't pin other grids"
     );
 
@@ -162,7 +215,7 @@ fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
         &captured,
         id,
         &editor.document.initialization,
-        &loader,
+        loader.provider(None),
         &Cancellation::default(),
     ))
     .unwrap()
@@ -186,13 +239,8 @@ fn unrelated_document_publication_keeps_a_pending_grid_eligible_for_retention() 
     let loader = source::SourceLoader::new();
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
     let cancelled = Cancellation::default();
-    let mut pending = std::pin::pin!(sampler.acquire(
-        &captured,
-        id,
-        &initialization,
-        provider.as_ref(),
-        &cancelled,
-    ));
+    let sampling = sampler.acquire(&captured, id, &initialization, provider, &cancelled);
+    let mut pending = std::pin::pin!(sampling);
     assert!(block_on(poll_once(&mut pending)).is_none());
     let held = control.wait(Duration::from_secs(5));
 
@@ -211,23 +259,82 @@ fn unrelated_document_publication_keeps_a_pending_grid_eligible_for_retention() 
 }
 
 #[test]
-fn cancelling_a_running_capture_keeps_the_native_lease_until_the_worker_stops() {
+fn cacheless_waiters_share_acquisition_and_both_grids_when_one_cancels() {
+    use crate::editor::source::provider_fixture::ProviderFixture;
+
+    let raw = crate::dng_fixture::Fixture {
+        side: 512,
+        ..Default::default()
+    }
+    .write();
+    let mut document = Document::default();
+    document.import(&[raw.path().into()]).unwrap();
+    let id = document.project.sources[0].id;
+    let initialization = Initialization::default();
+    let retained = SamplingInputs::for_document(&document, &initialization);
+    let sampler = retained.access();
+    let loader = source::SourceLoader::new();
+    let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
+
+    let first_stop = Cancellation::default();
+    let keep_going = Cancellation::default();
+    let acquire =
+        |cancelled| sampler.acquire(&document, id, &initialization, provider.clone(), cancelled);
+    let mut first = std::pin::pin!(acquire(&first_stop));
+    let mut second = std::pin::pin!(acquire(&keep_going));
+    let mut third = std::pin::pin!(acquire(&keep_going));
+    assert!(block_on(poll_once(&mut first)).is_none());
+    let held = control.wait(Duration::from_secs(5));
+    assert!(block_on(poll_once(&mut second)).is_none());
+    assert!(block_on(poll_once(&mut third)).is_none());
+    assert!(
+        control.take().is_none(),
+        "one provider request for all three waiters"
+    );
+
+    first_stop.cancel();
+    assert!(block_on(first).unwrap().is_none());
+    assert!(!held.is_retired());
+    assert!(held.resume());
+    let second = block_on(second).unwrap().unwrap();
+    let third = block_on(third).unwrap().unwrap();
+    assert!(Arc::ptr_eq(&second.grid, &third.grid));
+    assert!(Arc::ptr_eq(&second.photo_grid, &third.photo_grid));
+    assert_ne!(second.grid.size(), second.photo_grid.size());
+    assert_eq!(
+        retained.retained_bytes(),
+        second.grid.retained_bytes() + second.photo_grid.retained_bytes(),
+    );
+    loader.close();
+}
+
+#[test]
+fn retiring_a_running_capture_keeps_the_native_lease_until_the_worker_stops() {
     let raw = crate::raw_fixture::bayer_dng();
     let native = DevelopedSource::open(raw.path(), Some([1.; 4])).unwrap();
+    let development =
+        source::Development::from_developed(&native, source::DevelopmentWhiteBalance::AsShot)
+            .unwrap();
+    let key = SourceKey::capture(raw.path(), &development).unwrap();
     let weak = Arc::downgrade(&native);
     let (entered, started) = mpsc::channel();
     let (release, resume) = mpsc::channel();
-    let cancelled = Cancellation::default();
-    let mut capture = std::pin::pin!(capture_grid(native, &cancelled, move || {
-        entered.send(()).unwrap();
+    let mut capture = Box::pin(capture_grids(key, native, move |stop| {
+        entered.send(stop.clone()).unwrap();
         resume.recv_timeout(Duration::from_secs(5)).unwrap();
     }));
     assert!(block_on(poll_once(&mut capture)).is_none());
-    started.recv_timeout(Duration::from_secs(5)).unwrap();
-    cancelled.cancel();
-    assert!(block_on(poll_once(&mut capture)).is_none());
+    let stop = started.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(capture);
+    assert!(stop.is_cancelled());
     assert!(weak.upgrade().is_some());
     release.send(()).unwrap();
-    assert!(block_on(capture).unwrap().is_none());
-    assert!(weak.upgrade().is_none());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while weak.upgrade().is_some() {
+        assert!(
+            Instant::now() < deadline,
+            "native lease outlived capture cleanup"
+        );
+        std::thread::yield_now();
+    }
 }

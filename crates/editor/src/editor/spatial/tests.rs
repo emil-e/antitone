@@ -79,6 +79,16 @@ fn confirm_with_cached_camera_evidence(
 ) {
     let retained = app.read(|e| e.document.sampling_inputs.retained_bytes());
     assert!(retained > 0);
+    let detected = app.update(|editor| {
+        // These tests need a successful fit, not a second assertion about inferred rebate.
+        let mut document = editor.document.capture();
+        document.spatial_metadata = Arc::default();
+        let authored = analysis::testing::AuthoredRebate::Roll.metadata(&document);
+        std::mem::replace(
+            &mut editor.document.spatial,
+            crate::spatial_metadata::Store::restored(authored),
+        )
+    });
     let metadata = app.read(|e| e.document.spatial.ready());
     let acquired = starts.load(Ordering::SeqCst);
     app.enter(|editor, cx| editor.confirm_analysis_review(cx));
@@ -95,6 +105,9 @@ fn confirm_with_cached_camera_evidence(
             acquired,
             "confirmation must use cached camera evidence, not reacquire originals"
         );
+    });
+    app.update(|editor| {
+        editor.document.spatial = detected;
     });
 }
 

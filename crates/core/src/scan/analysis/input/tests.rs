@@ -5,7 +5,13 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
     let scan = DevelopedSource::open(file.path(), None).unwrap();
     let native = Arc::downgrade(&scan);
-    let input = AnalysisInput::capture(&scan, || false).unwrap().unwrap();
+    let (input, photo_grid) = AnalysisInput::capture_with_photo_grid(&scan, || false)
+        .unwrap()
+        .unwrap();
+    assert!(
+        Arc::ptr_eq(&input, &photo_grid),
+        "no upscaling for tiny RAWs"
+    );
     let area = scan.area();
     assert_eq!(input.size(), [area.width, area.height]);
     assert_eq!(
@@ -46,7 +52,7 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
 }
 
 #[test]
-fn regular_windows_and_statistical_edits_reuse_original_source_positions() {
+fn direct_grids_and_regional_selection_keep_original_source_positions() {
     let file = crate::dng_fixture::Fixture {
         side: 2048,
         ramp: true,
@@ -54,58 +60,57 @@ fn regular_windows_and_statistical_edits_reuse_original_source_positions() {
     }
     .write();
     let scan = DevelopedSource::open(file.path(), None).unwrap();
-    let input = AnalysisInput::capture(&scan, || false).unwrap().unwrap();
-    let maximum = u64::from(scan.area().width.max(scan.area().height));
-    let expected_size = [scan.area().width, scan.area().height]
-        .map(|extent| ((2 * u64::from(extent) * 1024 + maximum) / (2 * maximum)) as u32);
-    assert_eq!(input.size(), expected_size);
-    let [width, height] = expected_size.map(|v| v as usize);
+    let (input, photo_grid) = AnalysisInput::capture_with_photo_grid(&scan, || false)
+        .unwrap()
+        .unwrap();
+    let active = scan.area();
+    let extent = [active.width, active.height].map(u64::from);
+    let maximum = extent[0].max(extent[1]);
+    let image = scan.camera_image().unwrap();
     assert!(input.retained_bytes() <= (12 * 1024 * 1024 + size_of::<AnalysisInput>()) as u64);
-    for index in [0usize, width - 1, 515 * width + 391, width * height - 1] {
-        let x = scan.area().x
-            + (((2 * (index % width) + 1) as u64 * u64::from(scan.area().width))
-                / (2 * width) as u64) as u32;
-        let y = scan.area().y
-            + (((2 * (index / width) + 1) as u64 * u64::from(scan.area().height))
-                / (2 * height) as u64) as u32;
-        assert_eq!(input.position(index).unwrap(), [x, y]);
-        let [r, g, b, _] = scan.camera_image().unwrap().pixel_samples(x, y).unwrap();
-        assert_eq!(input.pixel(index).unwrap(), [r, g, b, 0.]);
+    assert_ne!(photo_grid.position(0).unwrap(), input.position(0).unwrap());
+    for (edge, grid, interior) in [(1024, &input, [391, 515]), (384, &photo_grid, [217, 191])] {
+        let size = extent.map(|length| ((2 * length * edge + maximum) / (2 * maximum)) as u32);
+        assert_eq!(grid.area(), active);
+        assert_eq!(grid.size(), size);
+        let [width, height] = size;
+        for site in [[0, 0], [width - 1, 0], interior, [width - 1, height - 1]] {
+            let index = (site[1] * width + site[0]) as usize;
+            let [x, y] = std::array::from_fn(|axis| {
+                [active.x, active.y][axis]
+                    + ((2 * u64::from(site[axis]) + 1) * extent[axis] / (2 * u64::from(size[axis])))
+                        as u32
+            });
+            assert_eq!(grid.position(index).unwrap(), [x, y]);
+            let [r, g, b, _] = image.pixel_samples(x, y).unwrap();
+            assert_eq!(grid.pixel(index).unwrap(), [r, g, b, 0.]);
+        }
     }
+
     let area = Rect {
         x: scan.area().x + 37,
         y: scan.area().y + 51,
         width: 1501,
         height: 1037,
     };
-    let window = input.window(area, 512).unwrap();
-    let size = window.size();
-    assert!(size.iter().all(|&v| v > 0 && v <= 512));
-    let mut previous = None;
-    for local in 0..size[0] {
-        let index = window.index(local);
-        let [x, y] = input.position(index).unwrap();
-        assert!(area.contains_region(Rect {
-            x,
-            y,
-            width: 1,
-            height: 1
-        }));
-        if let Some(previous) = previous {
-            assert_eq!(index - previous, 2);
-        }
-        previous = Some(index);
-    }
+    let whole = input
+        .select(active, 128, |_| true, &mut || false)
+        .unwrap()
+        .unwrap();
+    let expected: Vec<_> = whole
+        .into_iter()
+        .filter(|&i| {
+            let [x, y] = input.position(i).unwrap();
+            (area.x + 400..area.x + area.width).contains(&x)
+                && (area.y..area.y + area.height).contains(&y)
+        })
+        .collect();
     let indices = input
         .select(area, 128, |p| p.x >= area.x + 400, &mut || false)
         .unwrap()
         .unwrap();
     assert!(!indices.is_empty() && indices.len() <= 128);
-    assert!(
-        indices
-            .iter()
-            .all(|&i| input.position(i).unwrap()[0] >= area.x + 400)
-    );
+    assert_eq!(indices, expected);
 }
 
 #[test]

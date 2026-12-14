@@ -877,7 +877,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
                     &editor.document.state,
                     id,
                     &editor.document.initialization,
-                    &loader,
+                    Arc::new(loader.clone()),
                     &Default::default(),
                 ))
                 .unwrap()
@@ -955,7 +955,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
         &editor.document.state,
         id,
         &editor.document.initialization,
-        &loader,
+        Arc::new(loader.clone()),
         &Default::default(),
     ))
     .unwrap()

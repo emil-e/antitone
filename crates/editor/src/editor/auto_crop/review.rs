@@ -1,15 +1,18 @@
 use crate::{
     Error, auto_crop as framing,
     crop::Crop,
-    editor::document::Document,
-    photo_acquisition::Initialization,
+    editor::document_scope::DocumentScope,
     project::{Project, SourceId},
     raw::Rect,
     source::Development,
     source::FileKey,
     spatial_metadata::{Input, Metadata},
 };
-use std::{cell::OnceCell, collections::HashSet, sync::Arc};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 pub(super) struct LoadedPhoto<'a> {
     pub(super) file: &'a FileKey,
@@ -24,36 +27,37 @@ pub(super) struct SelectedPhoto<'a> {
 }
 
 pub(super) struct Inputs<'a> {
-    pub(super) document: &'a Document,
+    pub(super) document: &'a DocumentScope,
     pub(super) selected: Option<SelectedPhoto<'a>>,
     spatial: Arc<Metadata>,
-    initialization: &'a Initialization,
-    spatial_inputs: OnceCell<Vec<Input>>,
+    spatial_inputs: OnceCell<HashMap<SourceId, Input>>,
 }
 
 impl<'a> Inputs<'a> {
-    pub(super) fn new(
-        document: &'a Document,
-        selected: Option<SelectedPhoto<'a>>,
-        spatial: Arc<Metadata>,
-        initialization: &'a Initialization,
-    ) -> Self {
+    pub(super) fn new(document: &'a DocumentScope, selected: Option<SelectedPhoto<'a>>) -> Self {
         Self {
             document,
             selected,
-            spatial,
-            initialization,
+            spatial: document.spatial.ready(),
             spatial_inputs: OnceCell::new(),
         }
     }
 
     fn spatial_matches(&self, metadata: &Metadata) -> bool {
         let inputs = self.spatial_inputs.get_or_init(|| {
-            let mut document = self.document.clone();
-            document.capture_initialization(self.initialization);
-            document.spatial_inputs()
+            self.document
+                .state
+                .spatial_inputs_with(&self.document.initialization)
+                .into_iter()
+                .map(|input| (input.source, input))
+                .collect()
         });
-        metadata.matching(&self.document.project, inputs) == *metadata
+        // The store validates geometry on publication. Only its live source bindings can change.
+        metadata
+            .groups
+            .iter()
+            .flat_map(|group| &group.sources)
+            .all(|row| inputs.get(&row.input.source) == Some(&row.input))
     }
 
     pub(super) fn loaded_source_matches(&self, id: SourceId, file: &FileKey) -> bool {
@@ -64,7 +68,7 @@ impl<'a> Inputs<'a> {
             .and_then(|photo| photo.loaded.as_ref());
         loaded.is_none_or(|loaded| {
             self.document
-                .source_input(id, self.initialization)
+                .source_input(id)
                 .and_then(|input| input.known_development().cloned())
                 .is_ok_and(|development| {
                     loaded.development == &development
@@ -109,7 +113,7 @@ impl Entry {
             .ok_or(Error::UnusableSample("no prepared picture regions"))?;
         let development = inputs
             .document
-            .source_input(id, inputs.initialization)?
+            .source_input(id)?
             .known_development()?
             .clone();
         if regions.input.development != development || file.path() != regions.input.source_path {
@@ -144,7 +148,7 @@ impl Entry {
                 .is_none_or(|photo| photo.id != self.source || photo.effective_crop == self.before)
             && inputs
                 .document
-                .source_input(self.source, inputs.initialization)
+                .source_input(self.source)
                 .and_then(|input| input.known_development().cloned())
                 .is_ok_and(|development| development == self.development)
     }
@@ -153,17 +157,67 @@ impl Entry {
         self.draft
             .unwrap_or_else(|| Crop::from_region(self.development.layout.active_area.into()))
     }
+
+    fn crop_current(&self, inputs: &Inputs<'_>) -> bool {
+        inputs
+            .document
+            .project
+            .source(self.source)
+            .is_ok_and(|source| source.crop == self.before)
+            && inputs
+                .selected
+                .as_ref()
+                .is_none_or(|photo| photo.id != self.source || photo.effective_crop == self.before)
+    }
+
+    pub(super) fn preview_problem(
+        &self,
+        inputs: &Inputs<'_>,
+        check_loaded: bool,
+    ) -> Option<&'static str> {
+        if !self.crop_current(inputs) {
+            Some("Crop proposal is out of date")
+        } else if check_loaded && !self.loaded_matches(inputs) {
+            Some("Loaded photo no longer matches the crop proposal")
+        } else {
+            None
+        }
+    }
+
+    fn loaded_matches(&self, inputs: &Inputs<'_>) -> bool {
+        inputs
+            .selected
+            .as_ref()
+            .filter(|photo| photo.id == self.source)
+            .and_then(|photo| photo.loaded.as_ref())
+            .is_none_or(|loaded| {
+                loaded.file == &self.file
+                    && loaded.development == &self.development
+                    && loaded.area == Rect::from(self.development.layout.active_area)
+            })
+    }
+}
+
+#[derive(Clone)]
+struct PreviewEvidence {
+    project: Arc<Project>,
+    path: Option<std::path::PathBuf>,
+    developments: Arc<crate::development_metadata::Metadata>,
+    current: bool,
 }
 
 #[derive(Clone)]
 pub(in crate::editor) struct Draft {
     spatial: Arc<Metadata>,
     roll_photos: HashSet<SourceId>,
+    preview_evidence: RefCell<Option<PreviewEvidence>>,
+    #[cfg(test)]
+    validations: std::cell::Cell<usize>,
     pub(super) scope: &'static str,
     pub(super) attempted: usize,
     pub(super) summary: String,
     pub(super) entries: Vec<Entry>,
-    problems: Vec<(SourceId, String)>,
+    pub(super) problems: Vec<(SourceId, String)>,
     pub(super) show_outline: bool,
 }
 
@@ -191,6 +245,9 @@ impl Draft {
         Self {
             spatial: inputs.spatial.clone(),
             roll_photos: inputs.document.project.source_ids().collect(),
+            preview_evidence: RefCell::default(),
+            #[cfg(test)]
+            validations: Default::default(),
             scope,
             attempted,
             summary,
@@ -200,12 +257,54 @@ impl Draft {
         }
     }
 
+    #[cfg(test)]
+    pub(in crate::editor) fn validation_count(&self) -> usize {
+        self.validations.get()
+    }
+
     pub(super) fn belongs_to(&self, inputs: &Inputs<'_>) -> bool {
+        #[cfg(test)]
+        self.validations.set(self.validations.get() + 1);
         let ids = inputs.document.project.source_ids();
         self.roll_photos.len() == ids.len()
             && ids.into_iter().all(|id| self.roll_photos.contains(&id))
             && Arc::ptr_eq(&self.spatial, &inputs.spatial)
             && inputs.spatial_matches(&self.spatial)
+    }
+
+    /// Reuse source validation across paints of the same accepted evidence. Apply checks live inputs.
+    pub(super) fn preview_current(&self, inputs: &Inputs<'_>) -> bool {
+        if !Arc::ptr_eq(&self.spatial, &inputs.spatial) {
+            return false;
+        }
+        let document = &inputs.document.state;
+        let project = document.project.snapshot();
+        let mut memo = self.preview_evidence.borrow_mut();
+        if let Some(known) = memo.as_ref()
+            && Arc::ptr_eq(&known.project, &project)
+            && known.path == document.path
+            && (Arc::ptr_eq(&known.developments, &document.development_metadata)
+                || known.developments == document.development_metadata)
+        {
+            return known.current;
+        }
+        let current = self.belongs_to(inputs);
+        *memo = Some(PreviewEvidence {
+            project,
+            path: document.path.clone(),
+            developments: document.development_metadata.clone(),
+            current,
+        });
+        current
+    }
+
+    pub(super) fn preview_valid(&self, inputs: &Inputs<'_>) -> bool {
+        self.preview_current(inputs)
+            && !self.entries.is_empty()
+            && self.entries.iter().all(|entry| {
+                entry.crop_current(inputs)
+                    && !self.problems.iter().any(|(id, _)| *id == entry.source)
+            })
     }
 
     pub(super) fn valid(&self, inputs: &Inputs<'_>) -> bool {
@@ -235,7 +334,8 @@ impl Draft {
                 crop.region(entry.development.layout.active_area.into())
                     .map_err(reject)?;
             }
-            candidate.source_mut(entry.source).map_err(reject)?.crop = entry.draft;
+            let source = candidate.source_mut(entry.source).map_err(reject)?;
+            source.crop = entry.draft;
         }
         Ok(candidate.snapshot())
     }
@@ -248,18 +348,13 @@ impl Draft {
     ) -> Option<String> {
         let entry = self.entries.iter().find(|entry| entry.source == id);
         let problem = self.problems.iter().find(|(source, _)| *source == id);
-        if (entry.is_some() || problem.is_some()) && !self.belongs_to(inputs) {
+        if (entry.is_some() || problem.is_some()) && !self.preview_current(inputs) {
             return Some("Crop proposals are out of date".into());
         }
-        if let Some(entry) = entry {
-            if !entry.current(inputs) {
-                return Some("Crop proposal is out of date".into());
-            }
-            if check_loaded && !inputs.loaded_source_matches(id, &entry.file) {
-                return Some("Loaded photo no longer matches the crop proposal".into());
-            }
-        }
-        problem.map(|(_, reason)| reason.clone())
+        entry
+            .and_then(|entry| entry.preview_problem(inputs, check_loaded))
+            .map(str::to_owned)
+            .or_else(|| problem.map(|(_, reason)| reason.clone()))
     }
 
     pub(super) fn record_problem(&mut self, source: SourceId, reason: String) {
@@ -270,12 +365,12 @@ impl Draft {
         }
     }
 
-    pub(super) fn margin_entry(&self, inputs: &Inputs<'_>) -> Option<&Entry> {
+    pub(super) fn selected_entry(&self, inputs: &Inputs<'_>) -> Option<&Entry> {
         let id = inputs.selected.as_ref()?.id;
         self.entries
             .iter()
             .find(|entry| entry.source == id)
-            .filter(|entry| entry.current(inputs) && inputs.loaded_source_matches(id, &entry.file))
+            .filter(|entry| entry.preview_problem(inputs, true).is_none())
     }
 }
 
@@ -317,15 +412,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn browsing_reuses_the_review_checks_until_supporting_inputs_change() {
+        let (mut editor, _directory) = super::super::tests::fixture();
+        let document = &mut editor.document;
+        let ids: Vec<_> = document.project.source_ids().collect();
+        let first = Inputs::new(document, None);
+        let draft = Draft::capture(&first, ids.clone(), "Whole roll", 0.);
+        assert!(draft.preview_valid(&first));
+        assert!(
+            first.spatial_inputs.get().is_some(),
+            "first presentation checks evidence"
+        );
+
+        for &id in &ids {
+            let visit = Inputs::new(
+                document,
+                Some(SelectedPhoto {
+                    id,
+                    effective_crop: None,
+                    loaded: None,
+                }),
+            );
+            assert!(draft.preview_valid(&visit));
+            assert!(
+                visit.spatial_inputs.get().is_none(),
+                "browsing must not capture the roll's spatial inputs again"
+            );
+        }
+
+        document.project.source_mut(ids[1]).unwrap().path = "replaced.ARW".into();
+        let changed = Inputs::new(document, None);
+        assert!(!draft.preview_valid(&changed));
+        assert!(changed.spatial_inputs.get().is_some());
+        assert!(draft.candidate(&changed).is_err());
+    }
+
+    #[test]
     fn review_candidate_preserves_order_and_only_crops_captured_targets() {
-        let (editor, _directory) = super::super::tests::fixture();
-        let mut document = editor.document.capture();
-        let spatial = editor.document.spatial.ready();
+        let (mut editor, _directory) = super::super::tests::fixture();
+        let document = &mut editor.document;
         let mut order = document.project.source_ids().collect::<Vec<_>>();
         let (target, peer) = (order[0], order[1]);
-        let initialization = Initialization::default();
         let draft = Draft::capture(
-            &Inputs::new(&document, None, spatial.clone(), &initialization),
+            &Inputs::new(document, None),
             vec![target],
             "Selection",
             framing::DEFAULT_MARGIN_PERCENT,
@@ -333,7 +462,7 @@ mod tests {
 
         order.swap(0, 1);
         document.project.reorder_photos(&order).unwrap();
-        let inputs = Inputs::new(&document, None, spatial.clone(), &initialization);
+        let inputs = Inputs::new(document, None);
         let candidate = draft.candidate(&inputs).unwrap();
         assert!(candidate.source_ids().eq(order));
         assert!(candidate.source(target).unwrap().crop.is_some());
@@ -343,27 +472,29 @@ mod tests {
         let selected = SelectedPhoto {
             id: target,
             effective_crop: Some(Crop::from_region([200, 150, 100, 90].into())),
+
             loaded: None,
         };
-        let inputs = Inputs::new(&document, Some(selected), spatial.clone(), &initialization);
+        let inputs = Inputs::new(document, Some(selected));
         assert!(
             draft.candidate(&inputs).is_err(),
             "a changed effective crop invalidates the proposal"
         );
 
         let foreign_file = FileKey::from_locator(std::path::Path::new("foreign.ARW"));
-        let physical = document.source_input(target, &initialization).unwrap();
+        let physical = document.source_input(target).unwrap();
         let development = physical.known_development().unwrap();
         let selected = SelectedPhoto {
             id: target,
             effective_crop: None,
+
             loaded: Some(LoadedPhoto {
                 file: &foreign_file,
                 development,
                 area: development.layout.active_area.into(),
             }),
         };
-        let inputs = Inputs::new(&document, Some(selected), spatial.clone(), &initialization);
+        let inputs = Inputs::new(document, Some(selected));
         assert!(
             draft.valid(&inputs),
             "the captured evidence itself is still current"
@@ -371,7 +502,7 @@ mod tests {
         assert_eq!(draft.candidate(&inputs).unwrap_err().source, Some(target));
 
         document.project.remove_from_filmstrip(peer).unwrap();
-        let inputs = Inputs::new(&document, None, spatial, &initialization);
+        let inputs = Inputs::new(document, None);
         assert!(
             draft.candidate(&inputs).is_err(),
             "even an untargeted photo is part of captured roll membership"

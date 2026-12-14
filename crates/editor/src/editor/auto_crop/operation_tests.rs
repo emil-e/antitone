@@ -226,6 +226,29 @@ fn apply_accepts_the_current_batch_atomically_and_ends_the_interaction() {
 }
 
 #[test]
+fn a_crop_review_never_waits_for_or_applies_photo_orientation() {
+    let (editor, _files) = super::tests::fixture();
+    let before = editor.document.project.clone();
+    with_application(editor, |app| {
+        let pending = app.enter(|editor, cx| {
+            let pending = editor.program_photo_turns();
+            start_review(editor, before.source_ids().collect(), "Whole roll", cx);
+            pending
+        });
+        app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
+        app.update(|editor| editor.finish_auto_crop(true));
+        app.read(|editor| {
+            let mut project = editor.document.project.clone();
+            for id in before.source_ids() {
+                assert!(project.source_mut(id).unwrap().crop.take().is_some());
+            }
+            assert_eq!(project, before);
+        });
+        drop(pending);
+    });
+}
+
+#[test]
 fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
     for changed_crop in [false, true] {
         let (mut editor, _files) = super::tests::fixture();

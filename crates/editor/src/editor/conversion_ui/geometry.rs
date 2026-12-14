@@ -22,7 +22,7 @@ impl Editor {
                 default_open: Some(false),
             },
             |ui| {
-                self.scan_orientation_controls(ui, changed);
+                self.scan_orientation_controls(ui, cx, changed);
                 if can_auto_crop {
                     self.auto_crop_roll_control(ui, cx);
                 }
@@ -30,7 +30,12 @@ impl Editor {
         );
     }
 
-    fn scan_orientation_controls(&mut self, ui: &mut egui::Ui, changed: bool) {
+    fn scan_orientation_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &UiContext<'_, Self>,
+        changed: bool,
+    ) {
         let enabled = !self.interaction_blocked()
             && self.selected_area().is_some()
             && !self.tool_interacting()
@@ -75,6 +80,17 @@ impl Editor {
                 {
                     self.apply_scan_orientation(action);
                 }
+            }
+            if ToolButton::command(
+                Icon::Wand,
+                "Auto Orient roll",
+                "Turn individual photos upright across the whole roll.",
+            )
+            .enabled(self.can_auto_orient())
+            .show(ui)
+            .clicked()
+            {
+                self.auto_orient_roll(cx);
             }
         });
     }

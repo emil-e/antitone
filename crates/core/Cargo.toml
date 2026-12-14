@@ -10,10 +10,13 @@ readme = "../../README.md"
 links = "antitone_core"
 
 [dependencies]
+antitone-dinov2 = { path = "../dinov2", optional = true }
 antitone-evaluation = { path = "../evaluation", optional = true }
 antitone-gpu = { path = "../gpu", optional = true }
 antitone-raw = { path = "../raw", default-features = false }
 antitone-source = { path = "../source", default-features = false }
+burn = { workspace = true, features = ["std", "flex"], optional = true }
+burn-store = { workspace = true, optional = true }
 log.workspace = true
 glam.workspace = true
 wgpu = { version = "=30.0.1", optional = true, default-features = false, features = ["std", "metal", "dx12", "vulkan", "glsl", "wgsl"] }
@@ -49,7 +52,12 @@ wgpu = { version = "=30.0.1", optional = true, default-features = false, feature
 ash = { version = "=0.38.0", optional = true, default-features = false }
 windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation"] }
 
+[build-dependencies]
+burn-onnx = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+
 [features]
+photo-inference = ["dep:antitone-dinov2", "dep:burn", "dep:burn-store", "dep:burn-onnx", "dep:sha2"]
 logging = ["dep:serde_json", "dep:tempfile"]
 project = ["antitone-source/metadata", "dep:serde", "dep:serde_json", "dep:tempfile", "dep:blake3", "dep:base64", "dep:flate2", "dep:libc", "dep:half", "dep:rayon", "glam/serde"]
 raw = ["antitone-source/native", "dep:libc", "dep:blake3", "dep:image", "dep:lcms2"]

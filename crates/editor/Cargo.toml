@@ -8,8 +8,9 @@ license = "MIT"
 
 
 [dependencies]
+antitone-dinov2 = { path = "../dinov2" }
 antitone-dust-detection = { path = "../dust-detection", features = ["search"] }
-antitone = { path = "../core", default-features = false, features = ["gpu", "raw", "project", "render", "dng-sdk", "export", "logging"] }
+antitone = { path = "../core", default-features = false, features = ["gpu", "raw", "project", "render", "dng-sdk", "export", "logging", "photo-inference"] }
 blake3.workspace = true
 glam.workspace = true
 log.workspace = true
@@ -37,11 +38,6 @@ futures-util = { version = "=0.3.34", default-features = false, features = ["std
 blocking = { version = "=1.6.1" }
 
 burn = { workspace = true, features = ["std", "flex", "wgpu"] }
-burn-store.workspace = true
-
-[build-dependencies]
-burn-onnx.workspace = true
-sha2.workspace = true
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 burn = { workspace = true, features = ["vulkan"] }

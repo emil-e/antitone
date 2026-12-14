@@ -34,6 +34,7 @@ pub(super) struct DocumentScope {
     pub export: super::export::State,
     pub importing: Option<crate::application::Task<()>>,
     pub input_change: Option<crate::application::Task<()>>,
+    pub auto_orient: Option<crate::application::Task<()>>,
     pub correction: super::correction::State,
     pub flat_preview_bypass: std::sync::Weak<crate::flat_field::FlatField>,
     pub flat_correction: Option<crate::application::Task<()>>,
@@ -43,6 +44,7 @@ pub(super) struct DocumentScope {
     pub initialization: Arc<crate::photo_acquisition::Initialization>,
     pub spatial: crate::spatial_metadata::Store,
     pub sampling_inputs: SamplingInputs,
+    pub photo_analysis: super::photo_analysis::Analysis,
 
     pub spatial_preparing: Option<super::spatial::Pending>,
     #[cfg(test)]
@@ -212,13 +214,20 @@ impl DocumentScope {
             &document.project,
             |id| document.exposure_origin(id),
         );
-        self.sampling_inputs.retain(&document, &self.initialization);
         self.initialization
             .exposures
             .restore(&document.exposure_metadata, |id| {
                 document.exposure_origin(id)
             });
         self.state = document;
+        self.retain_source_evidence();
+    }
+
+    pub(super) fn retain_source_evidence(&self) {
+        self.sampling_inputs
+            .retain(&self.state, &self.initialization);
+        self.photo_analysis
+            .retain(&self.state, &self.initialization);
     }
 
     pub(super) fn exposure_value(
@@ -299,6 +308,7 @@ impl From<Document> for DocumentScope {
             export: Default::default(),
             importing: None,
             input_change: None,
+            auto_orient: None,
             gamma_pivot: Default::default(),
 
             source: true,
@@ -307,6 +317,7 @@ impl From<Document> for DocumentScope {
             spatial: crate::spatial_metadata::Store::restored((*state.spatial_metadata).clone()),
             spatial_preparing: None,
             sampling_inputs: SamplingInputs::for_document(&state, &initialization),
+            photo_analysis: Default::default(),
 
             #[cfg(test)]
             spatial_reply: None,

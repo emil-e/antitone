@@ -31,7 +31,7 @@ function Assert-PortableApplication {
         if ($LASTEXITCODE -ne 0 -or $smoke.Count -ne 1 -or $smoke[0] -ne $Version) {
             throw "Packaged executable failed version check: '$smoke' (exit $LASTEXITCODE)"
         }
-        foreach ($flag in @('--check-semantic-wb-runtime', '--check-dust-runtime')) {
+        foreach ($flag in @('--check-photo-analysis-runtime', '--check-dust-runtime')) {
             $result = @(& '.\antitone.exe' $flag | ForEach-Object { $_ })
             if ($LASTEXITCODE -ne 0 -or $result.Count -ne 1 -or $result[0] -ne 'Burn Flex') {
                 throw "Packaged inference failed for ${flag}: '$result' (exit $LASTEXITCODE)"
@@ -90,16 +90,11 @@ Assert-LlvmOpenMPImports -Lines $imageInfo
 
 # Notices travel with the package; NOTICE.md explains their scope.
 $notices = Join-Path $stage 'Licenses'
-$segFormerNotices = Join-Path $notices 'SegFormer'
 $dinoNotices = Join-Path $notices 'DINOv2'
-New-Item -ItemType Directory -Force $segFormerNotices, $dinoNotices | Out-Null
-Copy-Item -LiteralPath (Join-Path $root 'assets/models/DINOv2-LICENSE') -Destination $dinoNotices
+New-Item -ItemType Directory -Force $dinoNotices | Out-Null
+Copy-Item -LiteralPath (Join-Path $root 'crates/dinov2/DINOv2-LICENSE') -Destination $dinoNotices
 & python (Join-Path $PSScriptRoot 'rust_notices.py') x86_64-pc-windows-msvc $notices
 if ($LASTEXITCODE -ne 0) { throw 'Could not inventory production Rust licenses' }
-$segFormerNoticeNames = @('README.md', 'KERAS-MODEL-CARD.md', 'MIT.txt')
-foreach ($name in $segFormerNoticeNames) {
-    Copy-Item -LiteralPath (Join-Path $root "assets/analysis/$name") -Destination $segFormerNotices
-}
 foreach ($path in @(
     'LICENSE',
     'NOTICE.md',
@@ -190,7 +185,6 @@ try {
     $unpacked = Join-Path $relocated 'Antitone-windows-x64'
     $files = @('antitone.exe', 'libomp.dll', 'Licenses/DINOv2/DINOv2-LICENSE', 'Licenses/rust-dependencies.json')
     $files += @($redistributables | ForEach-Object { Split-Path -Leaf $_ })
-    $files += @($segFormerNoticeNames | ForEach-Object { "Licenses/SegFormer/$_" })
     foreach ($name in $files) {
         $expected = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $stage $name)).Hash
         $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $unpacked $name)).Hash

@@ -182,11 +182,6 @@ fn headroom_measurements_compose_with_residual_flat_field() {
             .max_element()
             > 1.
     );
-    let samples =
-        antitone::roll_analysis::scalar::samples(&scan, None, region, 1, |_| true, || false)
-            .unwrap()
-            .unwrap();
-    assert_eq!(samples.pixels.len(), 1);
     let estimated = antitone::flat_field::reference::estimate(&scan, scan.area()).unwrap();
     let center_camera = antitone::sampling::camera::sample_mean(
         &scan.camera_image().unwrap(),

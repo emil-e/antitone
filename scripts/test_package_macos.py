@@ -304,29 +304,30 @@ class NoticeCollection(unittest.TestCase):
 
 
 class ModelResources(unittest.TestCase):
-    def test_inference_inputs_are_sha_pinned(self):
-        assets = packager.ROOT / "assets"
-        manifest = (assets / "models/inference.sha256").read_text().splitlines()
-        paths = set()
-        for line in manifest:
-            expected, path = line.split("  ", 1)
-            self.assertNotIn(path, paths)
-            paths.add(path)
-            self.assertEqual(hashlib.sha256((assets / path).read_bytes()).hexdigest(), expected)
-        self.assertEqual(
-            paths,
-            {
-                "models/local.onnx",
-                "models/dino.onnx",
-                "models/verify.onnx",
-                "analysis/segformer-b0.onnx",
-            },
-        )
+    def test_each_consumer_pins_its_own_inference_inputs(self):
+        owned_inputs = {
+            "crates/dinov2/model": {"backbone.onnx", "position-210.f32", "position-336.f32"},
+            "crates/dust-detection/model": {"local.onnx", "verify.onnx"},
+            "crates/core/model/photo": {"clockwise-turn.f64", "expected-colour.onnx"},
+        }
+        for directory, expected_names in owned_inputs.items():
+            with self.subTest(directory=directory):
+                owner = packager.ROOT / directory
+                manifest = (owner / "inference.sha256").read_text().splitlines()
+                recorded = set()
+                for line in manifest:
+                    expected, name = line.split("  ", 1)
+                    self.assertIn(name, expected_names)
+                    self.assertNotIn(name, recorded)
+                    recorded.add(name)
+                    digest = hashlib.sha256((owner / name).read_bytes()).hexdigest()
+                    self.assertEqual(digest, expected, name)
+                self.assertEqual(recorded, expected_names)
 
-    def test_export_sources_exclude_training_traces(self):
-        for name in ("local", "dino", "verify"):
-            path = packager.ROOT / f"assets/models/{name}.pt"
-            with self.subTest(model=path.name), zipfile.ZipFile(path) as model:
+    def test_dust_export_sources_exclude_training_traces(self):
+        sources = packager.ROOT / "crates/dust-detection/model/export"
+        for name in ("local.pt", "verify.pt"):
+            with self.subTest(model=name), zipfile.ZipFile(sources / name) as model:
                 for member in model.namelist():
                     self.assertFalse(member.endswith((".debug_pkl", "/traced_inputs.pkl")), member)
                     self.assertNotIn("/traced_inputs/", member)
@@ -372,7 +373,7 @@ int fixture_value(void);
 
 int main(int argc, char **argv) {
     if (argc != 2 || fixture_value() != 7) return 1;
-    if (strcmp(argv[1], "--check-semantic-wb-runtime") == 0 || strcmp(argv[1], "--check-dust-runtime") == 0) {
+    if (strcmp(argv[1], "--check-photo-analysis-runtime") == 0 || strcmp(argv[1], "--check-dust-runtime") == 0) {
         puts("Burn Flex");
     } else if (strcmp(argv[1], "--lightroom-protocol-version") == 0) {
         puts("2");

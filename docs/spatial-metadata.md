@@ -1,6 +1,6 @@
 # Shared film and picture metadata
 
-Spatial metadata describes the developed source rather than a tool's preferred crop or sampling inset. Analyze and Auto-crop request the same document-owned preparation through normal source/CPU services. Ready regions are reused within the open document independently of either consumer's accepted choices.
+Spatial metadata describes the developed source rather than a tool's preferred crop or sampling inset. Analyze, Auto-crop and Auto Orient request the same document-owned preparation through normal source/CPU services. Ready regions are reused within the open document independently of their accepted choices.
 
 ## One description, independent consumers
 
@@ -8,9 +8,9 @@ The document owns reusable source-keyed data: picture regions, available film li
 
 A camera-limited side records unavailable physical extent, not a measured line at the sensor edge. Missing film or holder coverage describes availability separately from where the original picture frame would be. Unknown data cannot certify a full frame. Coarse material labels and pooled holder limits are estimates, not exact contours or calibrated confidence probabilities.
 
-Auto-crop derives nominal picture framing within the available camera raster, independently of film, holder and material exclusions. Its inward margin is a photographic choice. Analyze uses [film eligibility and reviewed picture areas](roll-analysis.md#1-choose-what-to-sample) to qualify original sample footprints. Both consumers leave shared facts unchanged.
+Auto-crop derives nominal picture framing within the available camera raster, independently of film, holder and material exclusions. Its inward margin is a photographic choice. Analyze uses [film eligibility and reviewed picture areas](roll-analysis.md#1-choose-what-to-sample) to qualify original sample footprints. These edits leave shared facts unchanged.
 
-Either feature triggers preparation when ready metadata does not match current inputs. Analyze-first leaves reusable data even if grading/review is subsequently cancelled. Auto-crop-first does not invoke Analyze or accept sampling. Browsing or changing grades/margins does not redetect compatible sources. Requests capture batch target IDs before awaiting preparation, so changed selection cannot retarget a queued operation. A queued Photo proposal belongs to its original manual Crop visit.
+Each feature can prepare regions on demand, leaving reusable data even if the feature is cancelled. Auto Orient can request [provisional photo analysis](roll-analysis.md#4-set-shared-photographic-wb) without accepting an Analyze grade. Browsing or changing grades/margins does not redetect compatible sources. Requests capture batch target IDs before awaiting preparation, so changed selection cannot retarget a queued operation. A queued Photo proposal belongs to its original manual Crop visit.
 
 ## Preparation and common dimensions
 
@@ -34,7 +34,7 @@ Runtime estimates use measurements from the same roll they describe. The legacy 
 
 Runtime metadata records source IDs, captured locators, development, measurement correction and a preparation version. Group results depend on that source set and its observations; a numerically reused source ID does not substitute for the original locator. Selecting, hiding, reordering, grading and changing consumer insets do not themselves change the observations.
 
-The document's [source-sampling owner](../crates/editor/src/editor/source_sampling.rs) loads native pixels on a grid miss and retains each compatible grid independently of region detection and the full-image cache. A failed region calculation leaves completed grids reusable. Analyze requests missing grids at fit time; both Analyze's review and Auto-crop can use finished regions without loading pixels.
+The document's [source-sampling owner](../crates/editor/src/editor/source_sampling.rs) loads native pixels on a grid miss and retains both compatible original-site grids independently of region detection and the full-image cache. A failed region calculation leaves completed grids reusable. Numerical fitting requests missing grids on demand.
 
 The region store's request token belongs to its publication epoch: cancelled, superseded or foreign requests cannot publish. Captured data snapshots carry no publication authority. Consumers use ready regions matching current inputs. Completing a project write preserves live metadata and independent preparation.
 

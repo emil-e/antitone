@@ -77,6 +77,7 @@ impl Editor {
     }
 
     pub(super) fn retire_input_mode(&mut self) {
+        self.document.auto_orient = None;
         self.document.gamma_pivot.retire_gesture();
         self.cancel_spatial();
         self.document.hosted_tool = Default::default();
@@ -88,9 +89,7 @@ impl Editor {
             .state
             .capture_initialization(&self.document.initialization);
         self.retire_input_mode();
-        self.document
-            .sampling_inputs
-            .retain(&self.document.state, &self.document.initialization);
+        self.document.retain_source_evidence();
         self.reinterpret_photo();
         if let Some(id) = self.document.visit.current_source {
             self.start_source_acquisition(id, cx);

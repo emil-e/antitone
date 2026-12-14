@@ -114,7 +114,7 @@ pub(in crate::editor) async fn prepare(
     {
         let captures = futures_util::stream::iter(document.project.source_ids().map(|source| {
             capture_source(
-                sources.as_ref(),
+                sources.clone(),
                 &samples,
                 &cancelled,
                 &document,
@@ -180,7 +180,7 @@ pub(in crate::editor) async fn prepare(
 }
 
 async fn capture_source(
-    sources: &dyn SourceProvider,
+    sources: Arc<dyn SourceProvider>,
     sampler: &Sampler,
     cancelled: &Cancellation,
     document: &Document,

@@ -76,6 +76,8 @@ pub mod looks;
 mod numeric_fixture;
 #[cfg(feature = "project")]
 pub mod photo_acquisition;
+#[cfg(feature = "photo-inference")]
+pub mod photo_inference;
 #[cfg(all(feature = "raw", feature = "project"))]
 pub mod photo_preparation;
 pub mod photographic;
@@ -121,6 +123,15 @@ mod refinement;
 pub mod rendering;
 #[cfg(feature = "raw")]
 pub mod repair_source;
+#[cfg(any(
+    test,
+    all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    )
+))]
 pub mod roll_analysis;
 pub mod sampling;
 #[cfg(feature = "raw")]

@@ -74,6 +74,17 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
     let mut metadata = supplied(&mut editor);
+    let rebate = analysis::testing::AuthoredRebate::Roll.metadata(&editor.document.capture());
+    let peer = &mut metadata.groups[0].sources[1];
+    // The clipped photo still supplies geometry; a supporting peer supplies the roll's Dmin.
+    peer.sampling = rebate
+        .groups
+        .iter()
+        .flat_map(|group| &group.sources)
+        .find(|row| row.input.source == peer.input.source)
+        .unwrap()
+        .sampling
+        .clone();
     let source = &mut metadata.groups[0].sources[0];
     source.observation.as_mut().unwrap().boundaries[0] = Boundary::Unknown;
     source.picture.as_mut().unwrap().boundaries[0] = Boundary::Inferred {
@@ -113,7 +124,7 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
                 cx,
             )
         });
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.enter(|editor, _| editor.finish_auto_crop(true));
         app.run_until(LIMIT, |editor| !editor.document.auto_crop.reviewing());
         let accepted = app.read(|editor| {

@@ -7,10 +7,10 @@ use antitone::{
     geometry::{Composition, SourceRegion},
     scan::DevelopedSource,
 };
-use burn::tensor::Device;
+use antitone_dinov2::Encoder;
 use std::{
     collections::HashSet,
-    sync::{Arc, LazyLock, OnceLock},
+    sync::{Arc, OnceLock},
 };
 
 mod models;
@@ -47,21 +47,21 @@ impl SuggestionGroup {
 /// A clone keeps the same model cache alive for outstanding searches.
 #[derive(Clone)]
 pub struct FindDust {
-    device: &'static LazyLock<Device>,
+    encoder: &'static Encoder,
     models: Arc<OnceLock<models::Models>>,
 }
 
 impl FindDust {
-    pub fn new(device: &'static LazyLock<Device>) -> Self {
+    pub fn new(encoder: &'static Encoder) -> Self {
         Self {
-            device,
+            encoder,
             models: Arc::new(OnceLock::new()),
         }
     }
 
     fn models(&self) -> &models::Models {
         self.models
-            .get_or_init(|| models::Models::load(self.device))
+            .get_or_init(|| models::Models::load(self.encoder))
     }
 
     /// Search captured source pixels, returning the review order at all sensitivities.

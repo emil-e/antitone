@@ -40,7 +40,7 @@ The recipe evaluates that field as exact integer ratios before rounding to senso
 
 `roll-0.dng` and `roll-1.dng` are each 524,934 bytes with 512×512 sensors and crop (8,8,496,496). Their neutral picture rectangle is (96,96,320,320): a two-axis signal ramp from 256 to 2048, with the second frame's picture signal multiplied by 3/4. A 32-pixel transition joins each picture to a broad neutral film-base plateau of 3000. The recipe uses integer arithmetic and the same camera basis as the other fixtures.
 
-[Roll tests](../../../crates/core/tests/raw_roll.rs) sample the declared plateau and ramp through production 8×8 capture footprints. Corrected [framework Analyze cases](../../../docs/development.md#roll-analysis) use the correction pair and a temporary second copy of the illuminated negative to meet complete-roll sample minimums. Working-view cases use `roll-0.dng`'s 496×496 active area to exercise native-pixel navigation with a bounded viewport. The neutral ramp supplies known statistics, not photographic tonal-colour fitting or material identity.
+[Framework Analyze cases](../../../docs/development.md#roll-analysis) fit the plateau and ramp through the production sampling path. Corrected cases use the correction pair and a temporary second copy of the illuminated negative to meet roll sample minimums. Working-view cases use `roll-0.dng`'s 496×496 active area to exercise native-pixel navigation with a bounded viewport. The neutral ramp supplies known statistics, not photographic tonal-colour fitting or material identity.
 
 ## Embedded preview
 
@@ -59,8 +59,8 @@ Cache tests use temporary copies to distinguish saved development identity from 
 From the repository root, after normal native setup:
 
 ```sh
-cargo test --locked --offline --features raw --test raw_dng --test raw_flat_field --test raw_roll
-cargo test --locked --offline --features raw,export,project,ocio-reference --test raw_dng --test raw_flat_field --test raw_roll
+cargo test --locked --offline --features raw --test raw_dng --test raw_flat_field
+cargo test --locked --offline --features raw,export,project,ocio-reference --test raw_dng --test raw_flat_field
 # Native/editor/Metal worker checks; no desktop window, preferences or user thumbnail cache:
 cargo test --locked --offline -p antitone-editor --lib authored_
 # Independent ImageIO storage/profile check; Apple Clang, temporary products, no window:

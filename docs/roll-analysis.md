@@ -8,19 +8,19 @@ The distinction from [processing](processing.md) matters: processing transforms 
 eligible camera samples
   → measured film base and independent-channel dense tail
   → density spans for channel balance; picture shadows for effective Dmin
-  → provisional grade and semantic filtering for shared Film white balance
-  → ISO-model exposure baseline; Film and Photo EV zero
+  → bounded working positive; shared photo inference for Film WB and optional turns
+  → median picture luminance for shared Film EV; Photo EV zero
 ```
 
 ## 1. Choose what to sample
 
-Analysis retains one regular raster of uncorrected original camera samples per source, currently capped at a 1024-pixel long edge. It stores RGB f32 camera codes and implicit original coordinates, without interpolation or upscaling. Accepted scan correction is evaluated at those coordinates when measurements are requested — never on a displayed preview or embedded camera JPEG.
+Analysis retains two regular grids of uncorrected original camera samples: up to 1024 pixels on the long edge for regions and statistics, and up to 384 for photo inference. Both capture camera RGB f32 directly at original sites from the same development lease. A small source can share one grid. Accepted scan correction is evaluated at the original coordinates when measurements are requested.
 
 Rebate and picture statistics select bounded two-dimensional strata on this source-wide grid, then check their respective support. Rebate samples supply the low-density reference; picture samples supply dense tails and WB evidence. Reviewed regions can move or resize without recapturing either population.
 
 Spatial support excludes the holder and unsuitable material. Pooled density and colour statistics limit the influence of isolated extremes.
 
-**Analyze roll…** in Conversion's Calibration section requests reusable [shared film/picture metadata and automatic sampling windows](spatial-metadata.md), then opens one review for the roll. Either Analyze or Auto-crop can prepare the shared description without accepting the other's edits. The viewer shows the full source in its scan and photo orientation with one editable picture outline. Draw or drag the picture area on the canvas and resize it by its edges or corners. Film-support and holder geometry stay internal to sampling. Warning icons identify missing picture areas and the consequence of replacing existing Photo adjustments. Browsing, selection and reordering remain available during review. Reviewed areas follow source IDs, so reordering neither retargets the areas nor changes which photos Analyze fits. Browse to edit individual exceptions, then confirm with **Analyze roll**. Missing areas are warnings, not a block on fitting. Cancel leaves the grade unchanged. Finishing or cancelling keeps the currently displayed photo.
+**Analyze roll…** in Conversion's Calibration section requests reusable [shared film/picture metadata and automatic sampling windows](spatial-metadata.md), then opens one review for the roll. Analyzing, cropping and orienting can each prepare the shared description without accepting another feature’s edits. The viewer shows the full source in its scan and photo orientation with one editable picture outline. Draw or drag the picture area on the canvas and resize it by its edges or corners. Film-support and holder geometry stay internal to sampling. Warning icons identify missing picture areas and the consequence of replacing existing Photo adjustments. Browsing, selection and reordering remain available during review. Reviewed areas follow source IDs, so reordering neither retargets the areas nor changes which photos Analyze fits. Browse to edit individual exceptions, then confirm with **Analyze roll**. Missing areas are warnings, not a block on fitting. Cancel leaves the grade unchanged. Finishing or cancelling keeps the currently displayed photo.
 
 The suggestions assume photographs from one actual roll/stock and a consistent scanning setup. Compatible captures strengthen one conservative holder interior — recurring edge-connected darkness supplies pooled exterior evidence, and an inscribed rectangle avoids rounded corners and terminal intrusions rather than merely intersecting four fitted rails. Opposing measured rails can support a translated photo exception; substantial inward departures stay local, and uncorroborated evidence can abstain and leave coverage bounds for review. Picture evidence remains independent inside that opening: own-source transitions, recurring material appearance and peer layout suggest frame edges and holder/gap exclusions, but weak transitions can supply statistical support without certifying a physical frame or crop. The film base supported by framing also qualifies material exclusions for sampling, without moving the holder evidence. These estimates define statistical support, not an exact physical aperture or every pixel's material identity.
 
@@ -50,23 +50,25 @@ If needed, Analyze raises all three Dmin channels by the same small factor so th
 
 ## 4. Set shared photographic WB
 
-With effective Dmin and fitted gamma balance, Analyze estimates provisional WB and meters a working exposure for segmentation. Each contributing photo supplies one median AP1 luminance; the median across photos is mapped to 0.18 for this preview. The [photographic graph](../crates/core/src/photographic/graph/camera_response.rs) uses that provisional grade to build a target-linear sRGB endpoint. Analyze orients and encodes those pixels for semantic segmentation. The segmentation vetoes confident sky, vegetation and earth at original WB sample sites; it does not treat other materials as neutral. Chroma comes from the original camera samples after inversion and that photograph's camera mapping, not from the previews.
+With effective Dmin and fitted gamma balance, the photographic evaluator applies the selected gamma and response to the corrected 384 grid, producing working AP1 before Film WB, EV and creative stages. The fixed capture pose uses the scan transform and captured photo orientation, not a crop or any accepted Photo turns. Analysis uses the supported picture window to prepare a luminance-normalized, chroma-centred RGB image for the 336-pixel DINOv2 input.
 
-Each photo with at least 256 retained sites contributes one negative mean log-chroma vote. The coordinate-wise median of these votes sets the Film white balance, limited to the control range. If fewer than half the picture contributors can vote, Analyze keeps the unfiltered grade. If no photo has usable colour measurements in the initial fit, Analyze declines to install a grade.
+The WB head predicts patch chroma in the aligned 24-by-24 token grid. Each photo supplies one vote: the mean difference between predicted and observed patch chroma. The coordinate-wise roll median sets Film WB, within its control range. With no usable model votes, Analyze tries the original-site statistical balance; it leaves the grade unchanged if neither estimate is available.
 
-## 5. Start at the nominal exposure
+The same encoder pass supplies quarter-turn suggestions for [Auto Orient roll](editor.md#auto-orient-roll-applies-photo-turns-directly). Auto Orient uses automatic picture windows and the installed Film inversion, whether set manually or by Analyze. It doesn’t require clear rebate or refit calibration. Analyze fits its own inversion and reuses photo predictions when the picture evidence and inversion match. Auto-crop uses regions only. Find dust uses the same embedded DINOv2 backbone with separate input preparation and outputs.
 
-Analyze installs **0 EV** for the Film baseline and every Photo, using the [ISO-model scale](processing.md#one-shared-exposure-divisor). The metered classifier preview has no effect on the accepted exposure. The shared starting point preserves frame-to-frame brightness differences; use Conversion exposure to adjust the baseline and Photo exposure for exceptions.
+## 5. Meter one exposure for the roll
+
+With the final Film white balance, each contributing photo supplies one median of its positive AP1 luminance samples. Analyze takes the median of those frame medians and sets the shared Film EV to place it at 0.18 in working space, within the Film exposure control’s range. It meters the [ISO-model positive](processing.md#one-shared-exposure-divisor), not the look or display rendering.
+
+Every photo receives the same gain and starts at **0 Photo EV**. This preserves relative brightness across the roll. Use Conversion exposure to adjust the whole roll and Photo exposure for individual exceptions.
 
 ## Review uses finished detection
 
 The document-placed [Analyze tool](../crates/editor/src/editor/analysis.rs) owns its unfinished task, source-keyed sampling edits, gestures and temporary view. Its task awaits shared detection and review confirmation before fitting. Confirmation captures the accepted document and the reviewed areas for each photo; fitting remains provisional until validated installation. Browsing replaces the photo visit while the tool's drafts survive ([architecture](architecture.md#scopes-nested-disposable-ui-state) owns that model). Reusable original sampling inputs belong to the document; active fitting retains its own input snapshot.
 
-Shared preparation captures the camera raster while each original is available, then releases its lease. Document-owned rasters are keyed by source development, independent of reviewed regions, flat-field choices and the optional full-image LRU. Closing the document or removing a source releases them. Payload is at most 12 MiB per source, excluding ownership overhead; reported retained bytes are not process memory.
+The [source sampler](../crates/editor/src/editor/source_sampling.rs) joins compatible captures and retains both grids independently of the optional full-image LRU. The maximum RGB payload is 13.69 MiB per source. Reopening starts without retained camera grids or analysis. Physical-correction, interpretation, support and pose changes can require a new prediction without developing the RAW again.
 
-Before numerical fitting, Analyze acquires every captured photograph's camera raster, reusing matching retained evidence and resolving missing interpretation facts through source acquisition. Each raster retains its photograph's acquired camera-to-AP1 matrix for WB, metering, classifier rendering and final numerical admission; Dmin and the Film baseline are shared. Fitting owns bounded original-camera rasters rather than full-image leases. The shadow check reuses these camera rasters without reacquiring a RAW.
-
-Review needs only geometry and material classification; it does not develop RAWs or run image-based refinement. Within an open document, Auto-crop reuses ready regions without acquiring pixels; Analyze collects missing camera rasters on demand. Reopening starts without regions, and either feature can trigger shared preparation.
+The [document’s analysis owner](../crates/editor/src/editor/photo_analysis.rs) joins compatible Analyze fits and shares the photo-prediction cache across commands. Closing the document releases the cache. Each command validates its own result before editing the project.
 
 ## Install the baseline, not a partial result
 
@@ -74,7 +76,7 @@ Analyze replaces calibration, channel balance, the Film baseline and all Photo g
 
 Every run reviews sampling areas. Nondefault layer settings or a stack other than the initial global layer add an explicit reset warning to that same review, not a second modal; the warning names layer replacement, and the accepted installation is one undoable history entry. Complete numeric entry to include it in the accepted settings captured at confirmation. Switching tools retires the unfinished analysis. Selected global gamma/response, accepted correction and scan orientation and individual framing are preserved; no review draft is saved.
 
-Fitting validates the complete proposal—including every photo's resulting numerical domain—using each photo's acquired camera matrix and captured correction before one atomic installation of the grade and calibration. The segmentation branch omits the project’s output looks. Acceptance installs that checked result through a live edit, without repeating rendering admission against viewing-resolved facts. Failure or cancellation preserves accepted processing and multi-selection. Replacing Analyze leaves the displayed photo in place for the next tool. Explicit cancellation waits for worker acknowledgement; tool replacement retires the action immediately while native/GPU work cleans up cooperatively.
+Core fits from captured source evidence and validates the resulting numerical domain using each photo’s acquired camera matrix and correction. The editor installs the checked grade and calibration in one atomic edit after checking that the captured inputs still match. Failure or cancellation preserves accepted processing and multi-selection. Replacing Analyze leaves the displayed photo in place for the next tool. Explicit cancellation waits for worker acknowledgement; tool replacement retires the action immediately while native/GPU work cleans up cooperatively.
 
 ## Where the estimate can fail
 
@@ -83,10 +85,10 @@ Faint/off-image or scene-confounded boundaries can defeat area suggestions; hold
 ## Working on this area
 
 - [Original camera evidence](../crates/core/src/scan/analysis/input.rs) and [GPU camera sampling](../crates/core/src/roll_analysis/gpu/sampling.rs): eligible original pixels.
-- [Anchor span estimator](../crates/core/src/roll_analysis/anchor_spans.rs) and [roll analysis](../crates/core/src/roll_analysis.rs): the editor proposal and shared span/WB measurements.
+- [Core Film fit](../crates/core/src/roll_analysis/gpu/fit.rs) and [photo inference](../crates/core/src/photo_inference.rs): eligible sites, provisional inversion, photo heads, and numerical grade validation.
 - [Spatial hypotheses](../crates/core/src/scan_regions.rs), [shared preparation](../crates/editor/src/editor/spatial/preparation.rs) and [document retention](../crates/editor/src/editor/document_scope.rs): reusable source-owned support and original sampling inputs.
 - [Editor Analyze](../crates/editor/src/editor/analysis.rs): tool interaction, review assembly, awaited preparation, cancellation acknowledgement and atomic installation of the grade.
-- [Captured sampling/fitting](../crates/editor/src/editor/analysis/fit.rs): original-site eligibility, GPU measurements and validated numerical proposals.
-- [Scalar seed tests](../crates/core/tests/roll_analysis.rs), [GI tests](../crates/core/src/roll_analysis/gi/tests.rs), [spatial GPU sampling tests](../crates/core/src/roll_analysis/gpu/sampling/spatial/tests.rs) and [editor tests](../crates/editor/src/editor/analysis/tests.rs): synthetic recovery, abstention, original-coordinate eligibility and transaction behavior.
+- [Editor fit orchestration](../crates/editor/src/editor/roll_fit.rs): captured inputs, worker scheduling and prediction reuse.
+- [Anchor and baseline tests](../crates/core/src/roll_analysis/anchor_spans/tests.rs), [GPU camera sampling tests](../crates/core/src/roll_analysis/gpu/sampling/tests.rs) and [editor tests](../crates/editor/src/editor/analysis/tests.rs): synthetic recovery, abstention, original-coordinate eligibility and transaction behavior.
 
 Use [development checks](development.md#roll-analysis) for changes and [diagnostics](diagnostics.md#analyze-roll) for real-RAW exercises.

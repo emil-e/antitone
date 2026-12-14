@@ -74,7 +74,7 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
                             &request.document,
                             id,
                             &Default::default(),
-                            provider.as_ref(),
+                            provider,
                             &stopped,
                         )
                         .await
