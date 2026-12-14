@@ -64,8 +64,8 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
     });
     let path = editor.document.source_path(id).unwrap();
     let key = editor.thumbnail_key(&source, &path);
-    assert!(key.recipe.as_ref().unwrap().is_none());
-    let job = service_job(&editor.document.thumbnails, key, path, source, true);
+    assert!(matches!(key.version, Version::Camera));
+    let job = service_job(&editor.document.thumbnails, key, path, true);
     complete_service_request(&mut editor.document.thumbnails, &editor.document.state, job);
     let context = egui::Context::default();
     with_application(editor, |app| {
@@ -126,8 +126,8 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
     assert!(correction.pending());
     let path = editor.document.source_path(id).unwrap();
     let key = editor.thumbnail_key(&source, &path);
-    assert!(key.recipe.as_ref().unwrap().is_none());
-    let job = service_job(&editor.document.thumbnails, key.clone(), path, source, true);
+    assert!(matches!(key.version, Version::Camera));
+    let job = service_job(&editor.document.thumbnails, key.clone(), path, true);
     complete_service_request(&mut editor.document.thumbnails, &editor.document.state, job);
     assert!(
         editor
@@ -193,7 +193,7 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
     let path = editor.document.source_path(id).unwrap();
     let key = editor.thumbnail_key(&source, &path);
     assert_eq!(key.field(), Some(&map));
-    assert!(key.recipe.as_ref().unwrap().is_some());
+    assert!(matches!(key.version, Version::Graded(_)));
     let worker = thumbnails.processed.services.clone().unwrap();
     let sources = thumbnails.source_provider();
     let cancelled = crate::cancellation::Cancellation::default();
@@ -204,7 +204,7 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
             cancelled.clone(),
             crate::cancellation::Cancellation::default(),
         ] {
-            let mut job = service_job(&thumbnails, key.clone(), path.clone(), source.clone(), true);
+            let mut job = service_job(&thumbnails, key.clone(), path.clone(), true);
             job.cancelled = stop;
             let worker = worker.clone();
             let sources = sources.clone();
@@ -247,7 +247,6 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
         &thumbnails,
         editor.thumbnail_key(&source, &path),
         path,
-        source,
         true,
     );
     let uncorrected = run_service_request(&thumbnails, job)

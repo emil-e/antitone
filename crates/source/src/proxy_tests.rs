@@ -75,6 +75,31 @@ fn restored_proxy_identity_tracks_storage_without_retaining_samples() {
 }
 
 #[test]
+fn known_proxy_provenance_checks_file_and_applied_gains() {
+    let scan = authored_scan();
+    let development =
+        crate::Development::from_developed(&scan, crate::DevelopmentWhiteBalance::AsShot).unwrap();
+    let file = crate::FileKey::from_locator(scan.path());
+    let other = crate::FileKey::from_locator(&scan.path().with_file_name("another.dng"));
+    let proxy = CameraPixels::from_source(&scan).unwrap();
+    let restored = CameraPixels::from_verified_cache(
+        file.clone(),
+        proxy.dimensions(),
+        proxy.pixels().to_vec(),
+        proxy.camera_to_ap1(),
+    )
+    .unwrap();
+    for pixels in [&proxy, &restored] {
+        assert!(pixels.matches_provenance(&file, &development));
+        assert!(!pixels.matches_provenance(&other, &development));
+    }
+
+    let mut different = development;
+    different.white_balance[0] *= 2.;
+    assert!(!proxy.matches_provenance(&file, &different));
+}
+
+#[test]
 fn native_sized_camera_proxy_preserves_samples_without_upscaling() {
     let scan = authored_scan();
     let proxy = CameraPixels::from_source(&scan).unwrap();

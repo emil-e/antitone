@@ -6,7 +6,9 @@ use crate::rendering::preview::PhotographRequest;
 use crate::rendering::preview::{CameraCalculation, DisplayTexture, PreviewRenderer};
 pub(super) use crate::source::FileKey;
 use crate::source::SourceKey as NativeKey;
-use crate::thumbnails::{ImageKey, Outcome, Processed, Product, Services, SourceKey, Worker, disk};
+use crate::thumbnails::{
+    ImageKey, Outcome, Processed, Product, Services, SourceKey, Version, Worker, disk,
+};
 #[cfg(test)]
 use crate::thumbnails::{Job, Stopped, Submission, lru::Cache, shared_look_bytes};
 const REFRESH_QUIET_PERIOD: Duration = Duration::from_millis(150);
@@ -21,11 +23,13 @@ pub(super) use crate::scan::CameraPixels as Proxy;
 
 impl SourceKey {
     fn for_document(source: &Source, file: FileKey, document: &Document) -> Self {
-        let development = document
-            .source_input(source.id, &Default::default())
-            .expect("registered photo input")
-            .development()
-            .expect("photo development");
+        let mode = crate::photo_acquisition::development_request(&document.project.input).mode;
+        let development = crate::development_metadata::Capture::for_source(
+            source,
+            file.path(),
+            mode,
+            &document.development_metadata,
+        );
         Self {
             id: source.id,
             file,
@@ -36,12 +40,12 @@ impl SourceKey {
 
 impl ImageKey {
     fn current_recipe(&self, document: &Document) -> bool {
-        match &self.recipe {
-            Ok(None) => true,
-            Ok(Some(recipe)) => document
+        match &self.version {
+            Version::Camera => true,
+            Version::Graded(recipe) => document
                 .image_recipe(self.source.id)
                 .is_ok_and(|current| &current == recipe.as_ref()),
-            Err(reason) => document
+            Version::Unavailable(reason) => document
                 .image_recipe(self.source.id)
                 .is_err_and(|error| error.to_string() == *reason),
         }
@@ -407,10 +411,8 @@ impl Thumbnails {
                 value.is_ok()
                     && key.target == target
                     && key.current_recipe(document)
-                    && key
-                        .recipe
-                        .as_ref()
-                        .is_ok_and(|recipe| recipe.is_some() == document.project.input.ready())
+                    && !matches!(&key.version, Version::Unavailable(_))
+                    && (key.version.recipe().is_some() == document.project.input.ready())
                     && document
                         .project
                         .source(key.source.id)
@@ -450,11 +452,15 @@ impl Editor {
         let development = self
             .document
             .development_for(source, self.input().interpretation());
-        let recipe = if development.resolved().is_ok() {
-            self.thumbnail_recipe(source.id)
+        let version = if development.resolved().is_ok() {
+            match self.thumbnail_recipe(source.id) {
+                Ok(None) => Version::Camera,
+                Ok(Some(recipe)) => Version::Graded(recipe),
+                Err(reason) => Version::Unavailable(reason),
+            }
         } else {
             // Acquire the camera proxy before binding edits to a raster.
-            Ok(None)
+            Version::Camera
         };
         ImageKey {
             source: SourceKey {
@@ -462,7 +468,7 @@ impl Editor {
                 file: self.document.file_key(path),
                 development,
             },
-            recipe,
+            version,
             target: self.preview_target(),
         }
     }
@@ -892,27 +898,6 @@ fn start_next_embedded_preview(
 }
 
 impl Editor {
-    fn thumbnail_source_input(&self, key: &ImageKey) -> crate::photo_acquisition::CapturedInput {
-        let source = self
-            .document
-            .project
-            .source(key.source.id)
-            .expect("registered thumbnail source");
-        let input = match &key.recipe {
-            Ok(Some(recipe)) => recipe.neutral.input,
-            _ => self.input().interpretation(),
-        };
-        crate::photo_acquisition::CapturedInput::photo(
-            self.document
-                .source_path(source.id)
-                .expect("thumbnail locator"),
-            key.source.file.clone(),
-            input,
-            source.clone(),
-            key.source.development.clone(),
-        )
-    }
-
     fn request_thumbnail(
         &mut self,
         key: ImageKey,
@@ -920,10 +905,13 @@ impl Editor {
         priority: source_loading::Priority,
         cx: &UiContext<'_, Self>,
     ) {
-        let physical = self.thumbnail_source_input(&key);
+        let locator = self
+            .document
+            .source_path(key.source.id)
+            .expect("thumbnail locator");
         let sources = self.document.thumbnails.source_provider();
         let processed = &mut self.document.thumbnails.processed;
-        let Some((request, task)) = processed.request(key, physical, render, priority, sources)
+        let Some((request, task)) = processed.request(key, locator, render, priority, sources)
         else {
             return;
         };

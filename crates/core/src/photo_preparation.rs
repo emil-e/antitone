@@ -52,8 +52,9 @@ pub fn prepare_developed(
     })
 }
 
+/// Resolve and memoize Digital starting exposure from an acquired camera proxy.
 #[cfg(any(feature = "gpu", test))]
-pub(crate) fn meter_proxy(
+pub fn meter_proxy(
     reference: &OnceLock<ReferenceExposure>,
     input: InputInterpretation,
     proxy: &Arc<CameraPixels>,

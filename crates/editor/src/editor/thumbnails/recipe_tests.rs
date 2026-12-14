@@ -76,7 +76,6 @@ fn complete(
         thumbnails,
         key.clone(),
         document.source_path(id).unwrap(),
-        document.project.source(id).unwrap().clone(),
         true,
     );
     tests::complete_service_request(thumbnails, document, job);
@@ -592,7 +591,7 @@ fn previous_card_presentation_requires_matching_source_framing_and_target() {
     assert!(original.same_presentation(&graded));
     document.project.set_gamma(1.2);
     let interpreted = tests::key(&document, id);
-    assert_ne!(original.recipe, interpreted.recipe);
+    assert_ne!(original.version, interpreted.version);
     assert!(
         original.same_presentation(&interpreted),
         "interpretation updates can show an explicitly pending previous grade"
@@ -602,7 +601,7 @@ fn previous_card_presentation_requires_matching_source_framing_and_target() {
     assert!(!original.same_presentation(&other));
     other = graded.clone();
     let area = document.fixture_area(id);
-    Arc::make_mut(other.recipe.as_mut().unwrap().as_mut().unwrap())
+    Arc::make_mut(other.version.recipe_mut().unwrap())
         .neutral
         .correction = Some(Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::splat(1.1); 4]).unwrap(),
@@ -874,7 +873,7 @@ fn repair_instructions_do_not_block_graded_navigation_cards() {
         .unwrap();
     let key = tests::key(&document, id);
     assert_eq!(
-        key.recipe.as_ref().unwrap().as_ref().unwrap().repairs.len(),
+        key.version.recipe().unwrap().repairs.len(),
         1,
         "navigation captures complete intent even though proxy quality omits repair execution"
     );

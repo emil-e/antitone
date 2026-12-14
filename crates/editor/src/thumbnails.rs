@@ -5,15 +5,15 @@ use crate::{
     rendering::preview::{CameraCalculation, DisplayFrame, DisplayTexture, PreviewRenderer},
     source::{self as source_loading, FileKey, SourceKey as NativeKey},
 };
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 pub(crate) mod disk;
 pub(crate) mod lru;
 mod worker;
 use lru::Cache;
-#[cfg(test)]
-pub(crate) use worker::Submission;
 pub(crate) use worker::Worker;
 pub(crate) use worker::{Job, Outcome, Services, Stopped};
+#[cfg(test)]
+pub(crate) use worker::{Submission, prepare_proxy};
 const SOURCE_SIZE: u32 = Proxy::MAX_EDGE;
 
 pub(crate) struct Thumbnail {
@@ -99,7 +99,7 @@ impl Processed {
     pub(crate) fn request(
         &mut self,
         key: ImageKey,
-        physical: crate::photo_acquisition::CapturedInput,
+        locator: PathBuf,
         render: bool,
         priority: source_loading::Priority,
         sources: Option<Arc<dyn source_loading::SourceProvider>>,
@@ -129,7 +129,7 @@ impl Processed {
             cancelled,
             ticket,
             key: key.clone(),
-            physical,
+            locator,
             render,
             priority,
             previous,
@@ -261,9 +261,7 @@ impl Processed {
     }
 
     pub(crate) fn source_product(&self, key: &ImageKey) -> Option<(&ImageKey, &Arc<Product>)> {
-        if !matches!(&key.recipe, Ok(Some(_))) {
-            return None;
-        }
+        key.version.recipe()?;
         self.cache.entries.iter().rev().find_map(|(old, product)| {
             let product = product.as_ref().ok()?;
             (key.source.same_pixels(&old.source) && product.positive().is_some())
@@ -286,7 +284,7 @@ impl Processed {
 
     pub(crate) fn retain_field(&mut self, field: Option<&Arc<crate::flat_field::FlatField>>) {
         self.cache
-            .retain(|key, _| !matches!(&key.recipe, Ok(Some(_))) || key.field() == field);
+            .retain(|key, _| key.version.recipe().is_none() || key.field() == field);
     }
 
     pub(crate) fn touch_visible(&mut self, keys: &[ImageKey]) {
@@ -407,7 +405,30 @@ impl SourceKey {
 pub(crate) struct ImageKey {
     pub(crate) source: SourceKey,
     pub(crate) target: OutputTarget,
-    pub(crate) recipe: Result<Option<Arc<crate::image_recipe::ImageRecipe>>, String>,
+    pub(crate) version: Version,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Version {
+    Camera,
+    Graded(Arc<crate::image_recipe::ImageRecipe>),
+    Unavailable(String),
+}
+
+impl Version {
+    pub(crate) fn recipe(&self) -> Option<&Arc<crate::image_recipe::ImageRecipe>> {
+        match self {
+            Self::Graded(recipe) => Some(recipe),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn recipe_mut(&mut self) -> Option<&mut Arc<crate::image_recipe::ImageRecipe>> {
+        match self {
+            Self::Graded(recipe) => Some(recipe),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) enum Product {
@@ -468,30 +489,22 @@ impl Product {
 
 impl ImageKey {
     pub(crate) fn field(&self) -> Option<&Arc<crate::flat_field::FlatField>> {
-        self.recipe
-            .as_ref()
-            .ok()?
-            .as_ref()?
-            .neutral
-            .correction
-            .as_ref()
+        self.version.recipe()?.neutral.correction.as_ref()
     }
 
     pub(crate) fn luts(&self) -> crate::looks::LutChain {
-        self.recipe
-            .as_ref()
-            .ok()
-            .and_then(Option::as_ref)
+        self.version
+            .recipe()
             .map_or_else(Default::default, |recipe| recipe.luts.clone())
     }
 
     pub(crate) fn retained_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.source.file.retained_path_bytes()
-            + match &self.recipe {
-                Ok(Some(recipe)) => recipe.retained_bytes(),
-                Err(reason) => reason.capacity(),
-                Ok(None) => 0,
+            + match &self.version {
+                Version::Graded(recipe) => recipe.retained_bytes(),
+                Version::Unavailable(reason) => reason.capacity(),
+                Version::Camera => 0,
             }
     }
 
@@ -499,15 +512,16 @@ impl ImageKey {
         self.source.same_pixels(&other.source)
             && self.field() == other.field()
             && self.target == other.target
-            && matches!((&self.recipe, &other.recipe), (Ok(Some(a)), Ok(Some(b)))
+            && matches!((self.version.recipe(), other.version.recipe()), (Some(a), Some(b))
                 if a.composition == b.composition)
     }
 
     pub(crate) fn estimated_product_bytes(&self) -> Option<usize> {
-        let positive = matches!(&self.recipe, Ok(Some(_)));
+        let recipe = self.version.recipe();
+        let positive = recipe.is_some();
         let mut bytes =
             256_u64 * 256 * if positive { 64 } else { 48 } + Product::overhead(positive) as u64;
-        if let Ok(Some(recipe)) = &self.recipe {
+        if let Some(recipe) = recipe {
             if recipe.grain.enabled {
                 bytes = bytes.checked_add(256 * 256 * 16)?;
             }

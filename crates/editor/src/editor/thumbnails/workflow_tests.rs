@@ -199,24 +199,39 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let cache = Arc::new(crate::source::SourceCache::new(1 << 20));
     let provider = loader.provider(Some(cache.clone()));
     let priority = source_loading::Priority::Visible;
-    let unity_input = editor.thumbnail_source_input(&accepted);
-    let unity = pollster::block_on(unity_input.proxy(provider.as_ref(), priority)).unwrap();
+    let unity = pollster::block_on(crate::thumbnails::prepare_proxy(
+        &accepted.source,
+        raw.path(),
+        provider.as_ref(),
+        priority,
+        None,
+        None,
+    ))
+    .unwrap();
     let unity_key = accepted.source.store_key().unwrap();
     assert_eq!(
         accepted.source.development.mode(),
         DevelopmentWhiteBalance::Unity
     );
-    assert!(unity_input.reference_exposure().get().is_none());
+    assert!(accepted.source.development.reference_slot().get().is_none());
     assert!(Arc::ptr_eq(&cache.get_proxy(&unity_key).unwrap(), &unity));
 
     let mut draft = editor.edit_project("Digital input").unwrap();
     draft.update(|project| project.input = InputSettings::Digital {});
     let cold = editor.thumbnail_key(&source, raw.path());
-    assert!(matches!(cold.recipe, Ok(None)));
-    let physical = editor.thumbnail_source_input(&cold);
-    let acquired = pollster::block_on(physical.proxy(provider.as_ref(), priority)).unwrap();
-    let key = editor.thumbnail_key(&source, raw.path());
-    let recipe = key.recipe.as_ref().unwrap().as_ref().unwrap();
+    assert!(matches!(cold.version, Version::Camera));
+    let acquired = pollster::block_on(crate::thumbnails::prepare_proxy(
+        &cold.source,
+        raw.path(),
+        provider.as_ref(),
+        priority,
+        None,
+        None,
+    ))
+    .unwrap();
+    assert!(cold.source.development.reference_slot().get().is_none());
+    let mut key = editor.thumbnail_key(&source, raw.path());
+    let recipe = key.version.recipe_mut().unwrap();
 
     assert_eq!(
         recipe.neutral.binding.development().mode,
@@ -227,25 +242,26 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
         InputSettings::Digital {}.interpretation()
     );
     assert_eq!(
-        physical.development().unwrap().mode(),
+        key.source.development.mode(),
         DevelopmentWhiteBalance::AsShot
     );
 
-    let (proxy, reference) = pollster::block_on(physical.metered_proxy(
-        &recipe.neutral,
+    let proxy = pollster::block_on(crate::thumbnails::prepare_proxy(
+        &key.source,
+        raw.path(),
         provider.as_ref(),
         priority,
         Some(acquired),
+        Some(recipe),
     ))
     .unwrap();
-    assert!(
-        reference.is_some(),
-        "the physical request must use Digital interpretation"
-    );
+    let memo = key.source.development.reference_slot();
+    assert!(memo.get().is_some(), "graded Digital must resolve exposure");
+    assert_eq!(recipe.neutral.starting_exposure(), memo.get());
     let resolved = recipe.neutral.binding.development();
     assert_eq!(resolved.white_balance, [2., 1., 3., 1.]);
     let cache_key = key.source.store_key().unwrap();
-    assert_eq!(cache_key, physical.cached_key().unwrap());
+    assert_eq!(cache_key, cold.source.store_key().unwrap());
     assert_ne!(cache_key, unity_key);
     assert!(!Arc::ptr_eq(&proxy, &unity));
     assert!(Arc::ptr_eq(&cache.get_proxy(&cache_key).unwrap(), &proxy));

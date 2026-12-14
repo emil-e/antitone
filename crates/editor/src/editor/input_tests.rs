@@ -201,6 +201,31 @@ fn replacing_the_document_retires_the_input_continuation_but_not_its_unanswered_
     });
 }
 
+fn camera_thumbnail_proxy(
+    document: &DocumentScope,
+    id: SourceId,
+    provider: &dyn crate::source::SourceProvider,
+) -> Arc<crate::source::CameraPixels> {
+    let (file, development) = document
+        .state
+        .source_development(id, &document.initialization)
+        .unwrap();
+    let key = crate::thumbnails::SourceKey {
+        id,
+        file: file.key,
+        development,
+    };
+    pollster::block_on(crate::thumbnails::prepare_proxy(
+        &key,
+        &file.locator,
+        provider,
+        source_loading::Priority::Visible,
+        None,
+        None,
+    ))
+    .unwrap()
+}
+
 #[test]
 fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
@@ -243,9 +268,7 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
             .white_balance,
         scan.white_balance()
     );
-    let proxy =
-        pollster::block_on(second.proxy(provider.as_ref(), source_loading::Priority::Visible))
-            .unwrap();
+    let proxy = camera_thumbnail_proxy(&scope, id, provider.as_ref());
     assert!(proxy.dimensions().into_iter().all(|side| side > 0));
     assert_eq!(
         starts.load(Ordering::SeqCst),

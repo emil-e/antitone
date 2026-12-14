@@ -30,15 +30,12 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
             &thumbnails,
             super::tests::key(&document, id),
             file.path().to_owned(),
-            source.clone(),
             true,
         );
         assert!(
             job.key
-                .recipe
-                .as_ref()
-                .unwrap()
-                .as_ref()
+                .version
+                .recipe()
                 .unwrap()
                 .neutral
                 .reference
@@ -51,8 +48,10 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
                 spread: 0.,
             },
         );
-        job.physical
-            .reference_exposure()
+        job.key
+            .source
+            .development
+            .reference_slot()
             .set(reference.clone())
             .unwrap();
         job.previous = previous;
@@ -98,7 +97,6 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
     document.project.set_dmin(Some([0.8; 3]));
     document.import(&[file.path().to_owned()]).unwrap();
     let id = document.project.sources[0].id;
-    let source = document.project.source(id).unwrap().clone();
     let (device, queue) = super::recipe_tests::gpu();
     let loader = source_loading::SourceLoader::new();
     let thumbnails = Thumbnails::with_developments(
@@ -113,7 +111,6 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
             &thumbnails,
             super::tests::key(document, id),
             file.path().to_owned(),
-            source.clone(),
             true,
         )
     };
@@ -147,10 +144,8 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
     assert!(
         digital
             .key
-            .recipe
-            .as_ref()
-            .unwrap()
-            .as_ref()
+            .version
+            .recipe()
             .unwrap()
             .neutral
             .starting_exposure()
@@ -351,7 +346,6 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
             &thumbnails,
             super::tests::key(&document, id),
             document.source_path(id).unwrap(),
-            document.project.source(id).unwrap().clone(),
             true,
         );
         job.priority = priority;

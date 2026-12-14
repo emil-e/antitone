@@ -314,6 +314,21 @@ impl CameraPixels {
         })
     }
 
+    /// Match any known file and native development facts. A restored proxy's
+    /// cache key has already established its development.
+    pub fn matches_provenance(
+        &self,
+        file: &crate::FileKey,
+        development: &crate::Development,
+    ) -> bool {
+        self.identity.as_ref().is_none_or(|identity| {
+            identity.file() == file.path() && identity.matches_development(development)
+        }) && self
+            .cached_file
+            .as_ref()
+            .is_none_or(|cached| cached == file)
+    }
+
     pub fn identity(&self) -> Option<&CameraIdentity> {
         self.identity.as_ref()
     }
