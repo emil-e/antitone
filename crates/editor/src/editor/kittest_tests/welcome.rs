@@ -3,6 +3,8 @@ use crate::platform::menu::Action;
 use egui::accesskit::Role;
 
 fn wait_welcome_layout(harness: &mut Harness<'_, Editor>) {
+    // Replace the previous workspace's accessibility tree before querying its shared label.
+    harness.step();
     scroll_to_control(harness, Role::Button, "Add Scans…");
 }
 

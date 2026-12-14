@@ -50,6 +50,7 @@ pub(in crate::editor) enum Icon {
     ChevronRight,
     ChevronDown,
     Sort,
+    Add,
     Import,
     Folder,
     Project,
@@ -91,6 +92,10 @@ impl Icon {
                         egui::StrokeKind::Inside,
                     );
                 }
+            }
+            Self::Add => {
+                line(&[[3., 8.], [13., 8.]]);
+                line(&[[8., 3.], [8., 13.]]);
             }
             Self::Import => {
                 line(&[[2., 8.], [2., 14.], [14., 14.], [14., 8.]]);

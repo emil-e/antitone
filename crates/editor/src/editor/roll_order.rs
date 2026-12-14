@@ -43,13 +43,14 @@ fn by_date(mut photos: Vec<PhotoDate>, newest_first: bool) -> Vec<SourceId> {
     photos.into_iter().map(|photo| photo.id).collect()
 }
 
-pub(super) fn sort_control(ui: &mut egui::Ui, enabled: bool) -> Option<Sort> {
-    let button = ui::icons::button(
+pub(super) fn sort_control(ui: &mut egui::Ui, enabled: bool, size: f32) -> Option<Sort> {
+    let button = ui::icons::button_at(
         ui,
         ui::icons::Icon::Sort,
         enabled,
         "Sort photos",
         "Sort photos",
+        size,
     );
     egui::Popup::menu(&button)
         .align(egui::RectAlign::TOP_START)

@@ -1,7 +1,7 @@
 //! Shared egui components and visual conventions. Features compose them and own application state.
 
 mod actions;
-pub(super) use actions::{InspectorAction, TextAction};
+pub(super) use actions::{InspectorAction, TextAction, style_standalone_action};
 
 mod application;
 pub(super) use application::{app_header, embedded_texture};

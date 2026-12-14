@@ -108,7 +108,83 @@ fn lossless_linear_dng_import_paints_a_developed_photo() {
 }
 
 #[test]
-fn adding_photos_updates_the_filmstrip_without_revisiting_the_active_photo() {
+fn empty_viewer_add_scans_respects_modal_input_and_imports_the_first_photo() {
+    editor_harness(|mut harness, _| {
+        let role = egui::accesskit::Role::Button;
+        let label = "Add Scans…";
+        let click_viewer = |harness: &Harness<'_, Editor>| {
+            let mut buttons: Vec<_> = harness.query_all_by_role_and_label(role, label).collect();
+            assert_eq!(
+                buttons.len(),
+                2,
+                "one button in the viewer and one in the filmstrip"
+            );
+            buttons.sort_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
+            // The caption in the lower half is part of the button's hit target.
+            let viewer = buttons[0].rect();
+            let pos = viewer.center() + egui::vec2(0., viewer.height() * 0.24);
+            harness.hover_at(pos);
+            for pressed in [true, false] {
+                harness.event(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+        };
+
+        harness.try_run_realtime().unwrap();
+        if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
+            save_capture(&harness.render().unwrap(), "empty-viewer-add-scans");
+        }
+
+        let block = harness.update(|editor| {
+            editor.picker_results.scans = Some(Box::new(|| None));
+            editor.workspace_input.block()
+        });
+        harness.step();
+        let disabled: Vec<_> = harness.query_all_by_role_and_label(role, label).collect();
+        assert_eq!(disabled.len(), 2);
+        for button in disabled {
+            assert!(button.accesskit_node().is_disabled());
+            button.click_accesskit();
+        }
+        harness.step();
+        harness.read(|editor| assert!(editor.picker_results.scans.is_some()));
+
+        drop(block);
+        harness.step();
+        click_viewer(&harness);
+        harness.step();
+        harness.read(|editor| {
+            assert!(editor.picker_results.scans.is_none());
+            assert!(editor.document.project.sources.is_empty());
+            assert!(!editor.document.dirty());
+        });
+
+        // A roll can become empty while still in Lightbox mode.
+        let scan = fixture("patches.dng");
+        harness.update(|editor| {
+            editor.set_view_mode(viewer_ui::Mode::Lightbox);
+            editor.picker_results.scans = Some(Box::new(|| Some(vec![scan])));
+        });
+        harness.step();
+        click_viewer(&harness);
+        harness.step();
+        harness.read(|editor| assert!(editor.picker_results.scans.is_none()));
+        wait_opened_photo(&mut harness);
+        harness.read(|editor| {
+            assert!(editor.document.dirty());
+            assert_eq!(editor.document.project.sources.len(), 1);
+            assert!(editor.document.visit.current_source.is_some());
+        });
+        assert_eq!(harness.query_all_by_role_and_label(role, label).count(), 1);
+    });
+}
+
+#[test]
+fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
     let directory = tempfile::tempdir().unwrap();
     let first = directory.path().join("first.dng");
     let added = directory.path().join("added.dng");
@@ -135,9 +211,13 @@ fn adding_photos_updates_the_filmstrip_without_revisiting_the_active_photo() {
                     .clone(),
             )
         });
-        harness.enter(|editor, cx| {
-            editor.add_raws(vec![first.clone(), added.clone(), added.clone()], cx)
-        });
+        let chosen = vec![first.clone(), added.clone(), added.clone()];
+        harness.update(|editor| editor.picker_results.scans = Some(Box::new(|| Some(chosen))));
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Add Scans…")
+            .click();
+        harness.step();
+        harness.read(|editor| assert!(editor.picker_results.scans.is_none()));
         wait_for(&mut harness, |editor| editor.document.importing.is_none());
         harness.try_run_realtime().unwrap();
         harness.read(|editor| {

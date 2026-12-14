@@ -88,9 +88,7 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         let strip_demand = self.show_filmstrip(ui, cx);
-        if self.dialogs.is_open() {
-            ui.disable();
-        }
+        self.disable_blocked_workspace(ui);
         let scope_slot = self.show_inspector(ui, cx);
         self.correction_feedback();
         if !self.input().ready() {
