@@ -14,7 +14,7 @@ The [shared menu model](../crates/editor/src/platform/menu.rs) supplies actions,
 
 The [Windows host's menu hook](../crates/editor/src/platform/menu/windows.rs) translates Control-based accelerators against the attached menu before winit dispatches keyboard input. Translated shortcuts follow the same path as menu clicks. Unmodified shortcuts stay with the editor so focused controls and popups can handle typing first.
 
-The [application panel host](../crates/editor/src/editor/panels.rs) owns the active modal's input reservation. Each modal supplies its view and actions, which the workspace dispatches after painting. [Welcome](../crates/editor/src/editor/welcome.rs) exposes New, Open and Add Scans; buttons, menus and shortcuts enter the same [file workflows](../crates/editor/src/editor/files.rs). Recent projects supply the path to Open without a picker.
+The [application panel host](../crates/editor/src/editor/panels.rs) owns the active modal's input reservation. On a plain launch, [Welcome](../crates/editor/src/editor/welcome.rs) takes the place of the photo workspace without reserving input. Its buttons, menus and shortcuts enter the same [file workflows](../crates/editor/src/editor/files.rs). Recent projects pass a path to Open without a picker.
 
 ### Native quit negotiation
 

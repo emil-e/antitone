@@ -1,17 +1,12 @@
 use super::{
     Editor,
-    panels::{self, Action, ApplicationModal},
+    panels::{self, ApplicationModal},
 };
 
 pub(super) struct Help;
 
 impl ApplicationModal for Help {
-    fn show(
-        &self,
-        _editor: &mut Editor,
-        context: &egui::Context,
-        escape_available: bool,
-    ) -> Option<Action> {
+    fn show(&self, _editor: &mut Editor, context: &egui::Context, escape_available: bool) -> bool {
         panels::closeable(
             context,
             egui::Id::new("help-panel"),

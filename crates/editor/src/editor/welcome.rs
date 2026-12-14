@@ -1,9 +1,4 @@
-use super::{
-    Editor,
-    files::FileAction,
-    panels::{self, ApplicationModal},
-    ui::Icon,
-};
+use super::{Editor, UiContext, files::FileAction, ui::Icon};
 use std::path::PathBuf;
 
 mod view;
@@ -32,49 +27,44 @@ const LAUNCHERS: [(FileAction, Icon, &str, &str); 3] = [
     ),
 ];
 
-enum Action {
+enum Choice {
     Dismiss,
     File(FileAction),
     Recent(PathBuf),
     Guide,
 }
 
-struct Welcome;
-
-impl ApplicationModal for Welcome {
-    fn offers_file_command(&self, command: FileAction) -> bool {
-        LAUNCHERS.iter().any(|&(action, ..)| action == command)
-    }
-
-    fn show(
-        &self,
-        editor: &mut Editor,
-        context: &egui::Context,
-        escape_available: bool,
-    ) -> Option<panels::Action> {
-        let choice = view::show(
-            context,
-            escape_available,
-            editor.preferences.recent_projects.entries(),
-        )?;
-        Some(match choice {
-            Action::Dismiss => panels::Action::Dismiss,
-            Action::File(command) => {
-                panels::Action::run(move |editor, _, cx| editor.file_action(command, cx))
-            }
-            Action::Recent(path) => panels::Action::run(move |editor, _, cx| {
-                editor.request_open_project(Some(path), cx)
-            }),
-            Action::Guide => panels::Action::run(|_, context, _| {
-                context.open_url(egui::OpenUrl::new_tab(GETTING_STARTED_GUIDE));
-            }),
-        })
-    }
-}
-
 impl Editor {
     /// Present Welcome on a desktop launch without an incoming document or edit request.
     pub fn show_startup_welcome(&mut self) {
-        self.open_application_panel(Welcome);
+        self.welcome = true;
+    }
+
+    pub(super) fn show_welcome(
+        &mut self,
+        ui: &mut egui::Ui,
+        escape_available: bool,
+        cx: &UiContext<'_, Self>,
+    ) {
+        let Some(choice) = view::show(
+            ui,
+            escape_available,
+            self.preferences.recent_projects.entries(),
+        ) else {
+            return;
+        };
+        let context = ui.ctx();
+        match choice {
+            Choice::Dismiss => {
+                self.welcome = false;
+                super::ui::surrender_keyboard_focus(context);
+            }
+            Choice::File(command) => self.file_action(command, context, cx),
+            Choice::Recent(path) => self.request_open_project(Some(path), context, cx),
+            Choice::Guide => context.open_url(egui::OpenUrl::new_tab(GETTING_STARTED_GUIDE)),
+        }
+        if !self.welcome {
+            context.request_repaint();
+        }
     }
 }

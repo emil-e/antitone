@@ -113,11 +113,11 @@ impl Editor {
                 .history_label(history::Direction::Redo)
                 .map(|label| format!("Redo {label}"));
         }
-        state.enabled.extend(
-            FILE_MENU_ACTIONS
-                .iter()
-                .filter_map(|&(menu, file)| self.file_command_available(file).then_some(menu)),
-        );
+        if self.file_command_available() {
+            state
+                .enabled
+                .extend(FILE_MENU_ACTIONS.iter().map(|&(menu, _)| menu));
+        }
         if let Some(panel) = &self.panel {
             if !self.allow_close && !panel.is_covered() {
                 state.enabled.insert(Close);
@@ -229,7 +229,7 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         if let Some(file) = command.file {
-            self.file_action(file, cx);
+            self.file_action(file, context, cx);
         } else if self.menu_targets_text(command.action) {
             // Menu clicks arrive after text widgets have rendered.
             self.menus.pending.push_front(command.action);

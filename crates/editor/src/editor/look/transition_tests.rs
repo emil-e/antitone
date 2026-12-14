@@ -52,7 +52,7 @@ fn successful_new_or_open_retires_pending_publication_while_physical_inputs_surv
                 if open {
                     editor.guard_transition(Transition::Open(next.clone()), cx);
                 } else {
-                    editor.file_action(FileAction::New, cx);
+                    editor.file_action(FileAction::New, &egui::Context::default(), cx);
                 }
             });
             app.run_until(Duration::from_secs(15), |editor| {
@@ -151,7 +151,9 @@ fn cancelling_a_dirty_transition_preserves_pending_or_newly_accepted_choice_unde
         let chosen = tests::asset(0.7);
         with_application(editor, |app| {
             let call = pending(app, Slot::Lut, Source::Loaded(chosen.clone()));
-            app.enter(|editor, cx| editor.file_action(FileAction::New, cx));
+            app.enter(|editor, cx| {
+                editor.file_action(FileAction::New, &egui::Context::default(), cx)
+            });
             app.run_until(Duration::from_secs(15), |editor| editor.dialogs.is_open());
             let call = if finish_under_question {
                 call.finish();

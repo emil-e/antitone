@@ -35,7 +35,9 @@ impl Editor {
         if self.interaction_blocked() {
             context.request_repaint_after(Duration::from_millis(50));
         }
-        self.workspace_shortcuts(ui, cx, popup_was_open, text_was_focused);
+        if !self.welcome {
+            self.workspace_shortcuts(ui, cx, popup_was_open, text_was_focused);
+        }
 
         let was_dirty = self.document.dirty();
         self.disable_blocked_workspace(ui);
@@ -47,6 +49,44 @@ impl Editor {
         }
 
         self.workspace_status(ui);
+        if self.welcome {
+            self.show_welcome(ui, panel_escape_available, cx);
+        } else {
+            self.show_workspace(ui, command, cx);
+        }
+        let text_focused = context.text_edit_focused();
+        context.data_mut(|data| data.insert_temp(text_focus_id, text_focused));
+        if self.document.dirty() != was_dirty {
+            context.request_repaint();
+        }
+
+        let dismiss_panel = self.application_panel(&context, panel_escape_available);
+        // A workspace control may have opened a dialog or started a transaction.
+        if command.is_none_or(|command| self.menu_command_available(command)) {
+            if return_requested && !command.is_some_and(menu::Command::is_file) {
+                self.queue_external_return(cx);
+            } else if let Some(command) = command {
+                self.run_menu_command(command, &context, cx);
+            } else if dismiss_panel {
+                self.dismiss_application_panel(&context);
+            }
+        }
+        self.show_document_overlays(&context, cx, !popup_was_open);
+
+        if self.allow_close {
+            context.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        self.menus.text_focused = context.text_edit_focused();
+        self.menus.history_input_blocked =
+            egui::Popup::is_any_open(&context) || ui.input(|input| input.pointer.any_down());
+    }
+
+    fn show_workspace(
+        &mut self,
+        ui: &mut egui::Ui,
+        command: Option<menu::Command>,
+        cx: &UiContext<'_, Self>,
+    ) {
         let strip_demand = self.show_filmstrip(ui, cx);
         if self.dialogs.is_open() {
             ui.disable();
@@ -59,33 +99,8 @@ impl Editor {
         let menu_zoom = command.and_then(|command| viewer_ui::menu_zoom(command.action));
         let mut demand = self.show_viewer(ui, menu_zoom, cx);
         demand.append(strip_demand);
-        demand.publish_demand(self, &context, cx);
-        let text_focused = context.text_edit_focused();
-        context.data_mut(|data| data.insert_temp(text_focus_id, text_focused));
+        demand.publish_demand(self, ui.ctx(), cx);
         self.paint_scope(scope_slot);
-        if self.document.dirty() != was_dirty {
-            context.request_repaint();
-        }
-
-        let panel_action = self.application_panel(&context, panel_escape_available);
-        // A workspace control may have opened a dialog or started a transaction.
-        if command.is_none_or(|command| self.menu_command_available(command)) {
-            if return_requested && !command.is_some_and(menu::Command::is_file) {
-                self.queue_external_return(cx);
-            } else if let Some(command) = command {
-                self.run_menu_command(command, &context, cx);
-            } else if let Some(action) = panel_action {
-                self.run_panel_action(action, &context, cx);
-            }
-        }
-        self.show_document_overlays(&context, cx, !popup_was_open);
-
-        if self.allow_close {
-            context.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        self.menus.text_focused = context.text_edit_focused();
-        self.menus.history_input_blocked =
-            egui::Popup::is_any_open(&context) || ui.input(|input| input.pointer.any_down());
     }
 
     fn workspace_shortcuts(

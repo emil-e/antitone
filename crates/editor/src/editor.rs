@@ -257,6 +257,7 @@ pub struct Editor {
     started: bool,
     menus: menu::Menus,
     panel: Option<panels::Panel>,
+    welcome: bool,
     #[cfg(test)]
     picker_results: files::PickerResults,
     scopes: Scopes,
@@ -353,6 +354,7 @@ impl Editor {
     fn install_project(&mut self, document: Document) {
         self.cancel_active_tool();
         self.document = self.document.replacement(document);
+        self.welcome = false;
         self.apply_cache_budgets();
         self.canvas_frame = Default::default();
         self.remember_imported_look();
@@ -423,6 +425,7 @@ impl Editor {
             started: false,
             menus: menu::Menus::default(),
             panel: None,
+            welcome: false,
             #[cfg(test)]
             picker_results: Default::default(),
             look: Default::default(),

@@ -271,12 +271,7 @@ impl Editor {
 pub(super) struct Settings;
 
 impl ApplicationModal for Settings {
-    fn show(
-        &self,
-        editor: &mut Editor,
-        context: &egui::Context,
-        escape_available: bool,
-    ) -> Option<panels::Action> {
+    fn show(&self, editor: &mut Editor, context: &egui::Context, escape_available: bool) -> bool {
         panels::closeable(
             context,
             egui::Id::new("settings-panel"),

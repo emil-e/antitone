@@ -1,17 +1,8 @@
-use super::{Editor, UiContext, files::FileAction, ui, workspace_input::WorkspaceBlock};
+use super::{Editor, ui, workspace_input::WorkspaceBlock};
 use std::rc::Rc;
 
 pub(super) trait ApplicationModal {
-    fn show(
-        &self,
-        editor: &mut Editor,
-        context: &egui::Context,
-        escape_available: bool,
-    ) -> Option<Action>;
-
-    fn offers_file_command(&self, _command: FileAction) -> bool {
-        false
-    }
+    fn show(&self, editor: &mut Editor, context: &egui::Context, escape_available: bool) -> bool;
 }
 
 pub(super) struct Panel {
@@ -23,25 +14,6 @@ impl Panel {
     pub fn is_covered(&self) -> bool {
         self.workspace.is_covered()
     }
-
-    pub fn offers_file_command(&self, command: FileAction) -> bool {
-        self.modal.offers_file_command(command)
-    }
-}
-
-type Command = Box<dyn FnOnce(&mut Editor, &egui::Context, &UiContext<'_, Editor>)>;
-
-pub(super) enum Action {
-    Dismiss,
-    Run(Command),
-}
-
-impl Action {
-    pub fn run(
-        command: impl FnOnce(&mut Editor, &egui::Context, &UiContext<'_, Editor>) + 'static,
-    ) -> Self {
-        Self::Run(Box::new(command))
-    }
 }
 
 pub(super) fn closeable(
@@ -49,13 +21,13 @@ pub(super) fn closeable(
     id: egui::Id,
     escape_available: bool,
     body: impl FnOnce(&mut egui::Ui),
-) -> Option<Action> {
+) -> bool {
     let actions = [ui::DialogAction::new((), "Close", ui::DialogRole::Primary)];
     let (_, close) = ui::Dialog::new(&actions)
         .initial_focus(())
         .escape(escape_available, ())
         .show(context, id, body);
-    close.map(|()| Action::Dismiss)
+    close.is_some()
 }
 
 impl Editor {
@@ -66,53 +38,30 @@ impl Editor {
         });
     }
 
-    pub(super) fn take_panel_for_file(&mut self, command: FileAction) -> Option<Panel> {
-        if self
-            .panel
-            .as_ref()
-            .is_some_and(|panel| panel.offers_file_command(command))
-        {
-            self.panel.take()
-        } else {
-            None
-        }
-    }
-
     pub(super) fn application_panel(
         &mut self,
         context: &egui::Context,
         escape_available: bool,
-    ) -> Option<Action> {
-        let panel = self.panel.as_ref()?;
+    ) -> bool {
+        let Some(panel) = &self.panel else {
+            return false;
+        };
         let escape_available = escape_available && !panel.is_covered();
         // Lend the modal editor access without moving the slot or its reservation.
         let modal = Rc::clone(&panel.modal);
-        let action = modal.show(self, context, escape_available);
-        self.panel
-            .as_ref()
-            .filter(|panel| Rc::ptr_eq(&panel.modal, &modal))
-            .and(action)
+        modal.show(self, context, escape_available)
+            && self
+                .panel
+                .as_ref()
+                .is_some_and(|panel| Rc::ptr_eq(&panel.modal, &modal))
     }
 
-    pub(super) fn run_panel_action(
-        &mut self,
-        action: Action,
-        context: &egui::Context,
-        cx: &UiContext<'_, Self>,
-    ) {
-        let Some(panel) = &self.panel else {
-            return;
-        };
-        if panel.is_covered() || self.allow_close {
+    pub(super) fn dismiss_application_panel(&mut self, context: &egui::Context) {
+        if self.allow_close || self.panel.as_ref().is_none_or(Panel::is_covered) {
             return;
         }
-        match action {
-            Action::Dismiss => self.panel = None,
-            Action::Run(command) => command(self, context, cx),
-        }
-        if self.panel.is_none() {
-            ui::surrender_keyboard_focus(context);
-        }
+        self.panel = None;
+        ui::surrender_keyboard_focus(context);
         context.request_repaint();
     }
 }
@@ -125,15 +74,15 @@ mod tests {
     struct Replacement;
 
     impl ApplicationModal for Replacing {
-        fn show(&self, editor: &mut Editor, _: &egui::Context, _: bool) -> Option<Action> {
+        fn show(&self, editor: &mut Editor, _: &egui::Context, _: bool) -> bool {
             editor.open_application_panel(Replacement);
-            Some(Action::Dismiss)
+            true
         }
     }
 
     impl ApplicationModal for Replacement {
-        fn show(&self, _: &mut Editor, _: &egui::Context, _: bool) -> Option<Action> {
-            Some(Action::Dismiss)
+        fn show(&self, _: &mut Editor, _: &egui::Context, _: bool) -> bool {
+            true
         }
     }
 
@@ -143,12 +92,12 @@ mod tests {
         let context = egui::Context::default();
         editor.open_application_panel(Replacing);
 
-        assert!(editor.application_panel(&context, true).is_none());
+        assert!(!editor.application_panel(&context, true));
         assert!(editor.workspace_input.is_blocked());
         assert!(!editor.panel.as_ref().unwrap().is_covered());
 
-        let close = editor.application_panel(&context, true).unwrap();
-        editor.run_panel_action(close, &context, &UiContext::render_only());
+        assert!(editor.application_panel(&context, true));
+        editor.dismiss_application_panel(&context);
         assert!(editor.panel.is_none());
         assert!(!editor.workspace_input.is_blocked());
     }

@@ -704,7 +704,7 @@ fn cancelling_new_preserves_batch_proposals_and_discarding_retires_them_without_
             let state = editor.document.auto_crop.current().unwrap();
             (editor.document.state.project.clone(), Rc::downgrade(&state))
         });
-        app.enter(|editor, cx| editor.file_action(FileAction::New, cx));
+        app.enter(|editor, cx| editor.file_action(FileAction::New, &egui::Context::default(), cx));
         app.run_until(Duration::from_secs(5), |editor| editor.dialogs.is_open());
         assert!(review.upgrade().is_some());
         app.update(|editor| editor.dialogs.answer_for_test("Cancel"));
@@ -715,7 +715,7 @@ fn cancelling_new_preserves_batch_proposals_and_discarding_retires_them_without_
             assert!(editor.document.auto_crop.reviewing());
             assert_eq!(editor.document.state.project, before);
         });
-        app.enter(|editor, cx| editor.file_action(FileAction::New, cx));
+        app.enter(|editor, cx| editor.file_action(FileAction::New, &egui::Context::default(), cx));
         app.run_until(Duration::from_secs(5), |editor| editor.dialogs.is_open());
         app.update(|editor| editor.dialogs.answer_for_test("Discard changes"));
         app.run_until(Duration::from_secs(5), |editor| {

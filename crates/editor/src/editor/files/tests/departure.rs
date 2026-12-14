@@ -58,7 +58,7 @@ fn clean_new_and_close_accept_unapplied_crop_or_armed_mask_without_a_draft_loss_
                         assert!(editor.application_menu_state().enabled(command));
                     }
                     assert!(editor.application_menu_state().enabled(Action::AddScans));
-                    editor.file_action(action, cx);
+                    editor.file_action(action, &egui::Context::default(), cx);
                 });
                 settle(app);
                 app.read(|editor| {
@@ -97,7 +97,7 @@ fn dirty_departure_keeps_save_discard_cancel_and_never_applies_the_crop_proposal
             let accepted = editor.document.state.project.clone();
             let draft = draft_crop(&mut editor);
             with_application(editor, |app| {
-                app.enter(|editor, cx| editor.file_action(action, cx));
+                app.enter(|editor, cx| editor.file_action(action, &egui::Context::default(), cx));
                 app.run_until(Duration::from_secs(15), |editor| editor.dialogs.is_open());
                 app.read(|editor| {
                     assert!(!editor.allow_close);
@@ -289,7 +289,7 @@ fn failed_open_keeps_a_picker_waiting_but_successful_new_retires_its_continuatio
             assert_eq!(editor.document.state.project, before);
         });
         app.update(|editor| editor.dialogs.answer_for_test("OK"));
-        app.enter(|editor, cx| editor.file_action(FileAction::New, cx));
+        app.enter(|editor, cx| editor.file_action(FileAction::New, &egui::Context::default(), cx));
         settle(app);
         app.pump();
         app.read(|editor| {
@@ -321,7 +321,7 @@ fn live_edit_and_input_reservation_reject_direct_departure_without_retiring_thei
                     for command in [Action::New, Action::Open, Action::Close, Action::Quit] {
                         assert!(!editor.application_menu_state().enabled(command));
                     }
-                    editor.file_action(action, cx);
+                    editor.file_action(action, &egui::Context::default(), cx);
                     assert_eq!(editor.document.state.project, before);
                     assert!(
                         !editor.document.files.pending()
@@ -337,7 +337,9 @@ fn live_edit_and_input_reservation_reject_direct_departure_without_retiring_thei
             app.read(|editor| {
                 assert!(editor.application_menu_state().enabled(Action::New));
             });
-            app.enter(|editor, cx| editor.file_action(FileAction::New, cx));
+            app.enter(|editor, cx| {
+                editor.file_action(FileAction::New, &egui::Context::default(), cx)
+            });
             app.run_until(Duration::from_secs(15), |editor| editor.dialogs.is_open());
             app.update(|editor| editor.dialogs.answer_for_test("Discard changes"));
             settle(app);

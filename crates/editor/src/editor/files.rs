@@ -161,7 +161,6 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Importing RAWs…").modal());
         let progress = activity.reporter();
-        drop(self.take_panel_for_file(FileAction::Add));
         self.document.importing = cx.spawn(move |cx| async move {
             let result = crate::background::run(move |cancelled| {
                 document.import_with_progress(&paths, &cancelled, |done, total| {
@@ -203,6 +202,7 @@ impl Editor {
                     &editor.document.state.project,
                     editor.document.visit.current_source,
                 );
+                editor.welcome = false;
                 editor.status = "Photos added".into();
                 let load = if editor.document.visit.current_source.is_none() {
                     editor.document.project.source_ids().next()
@@ -230,8 +230,6 @@ impl Editor {
             .start(ActivityOptions::new("Opening project…").modal());
         let block = self.workspace_input.block();
         let looks = self.look.services.clone();
-        // Keep the launching panel offscreen until loading either replaces the project or fails.
-        let panel = self.take_panel_for_file(FileAction::Open);
         self.document.files.open = cx.spawn(move |cx| async move {
             let _workspace = block;
             let read_path = path.clone();
@@ -246,14 +244,10 @@ impl Editor {
             drop(activity);
             cx.update(|editor| match result {
                 Ok(document) => {
-                    drop(panel);
                     editor.record_recent_project(document.path.as_deref());
                     editor.activate_project(document, None, &cx);
                 }
                 Err(error) => {
-                    if let Some(panel) = panel {
-                        editor.panel = Some(panel);
-                    }
                     let details = format!("File: {}\n{error}", path.display());
                     let reason = match error {
                         Error::Project(reason) => reason,
@@ -275,10 +269,7 @@ impl Editor {
 
     pub(super) fn perform_transition(&mut self, transition: Transition, cx: &UiContext<'_, Self>) {
         match transition {
-            Transition::New => {
-                drop(self.take_panel_for_file(FileAction::New));
-                self.new_project();
-            }
+            Transition::New => self.new_project(),
             Transition::Open(path) => self.open_project(path, cx),
             Transition::Close => self.allow_close = true,
         }
@@ -419,32 +410,45 @@ impl Editor {
         !self.workspace_input.is_blocked() && !self.editing() && !self.allow_close
     }
 
-    pub(super) fn file_command_available(&self, action: FileAction) -> bool {
-        if self.document.files.pending() {
-            return false;
-        }
-        if let Some(panel) = &self.panel {
-            return !self.allow_close
-                && !self.editing()
-                && !panel.is_covered()
-                && panel.offers_file_command(action);
-        }
-        self.document_command_available()
+    pub(super) fn file_command_available(&self) -> bool {
+        !self.document.files.pending() && self.document_command_available()
     }
 
-    pub(super) fn request_open_project(&mut self, path: Option<PathBuf>, cx: &UiContext<'_, Self>) {
-        if !self.file_command_available(FileAction::Open) {
+    pub(super) fn request_open_project(
+        &mut self,
+        path: Option<PathBuf>,
+        context: &egui::Context,
+        cx: &UiContext<'_, Self>,
+    ) {
+        if !self.file_command_available() {
             return;
         }
-        if let Some(path) = path.or_else(|| self.pick_project()) {
+
+        // A cancelled picker releases input synchronously. Don't open it again
+        // for a competing Open request already dispatched in this frame.
+        let frame = context.cumulative_frame_nr();
+        let id = egui::Id::new(("open-project-request", context.viewport_id()));
+        let claimed = context.data_mut(|data| {
+            if data.get_temp::<u64>(id) == Some(frame) {
+                return false;
+            }
+            data.insert_temp(id, frame);
+            true
+        });
+        if claimed && let Some(path) = path.or_else(|| self.pick_project()) {
             self.guard_transition(Transition::Open(path), cx);
         }
     }
 
-    pub(super) fn file_action(&mut self, action: FileAction, cx: &UiContext<'_, Self>) {
+    pub(super) fn file_action(
+        &mut self,
+        action: FileAction,
+        context: &egui::Context,
+        cx: &UiContext<'_, Self>,
+    ) {
         match action {
-            FileAction::Open => self.request_open_project(None, cx),
-            action if !self.file_command_available(action) => {}
+            FileAction::Open => self.request_open_project(None, context, cx),
+            _ if !self.file_command_available() => {}
             FileAction::New => self.guard_transition(Transition::New, cx),
             FileAction::Close => self.guard_transition(Transition::Close, cx),
             FileAction::Add => {
