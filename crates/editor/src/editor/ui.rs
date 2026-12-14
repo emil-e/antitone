@@ -4,7 +4,7 @@ mod actions;
 pub(super) use actions::{InspectorAction, TextAction};
 
 mod application;
-pub(super) use application::{AppPanel, app_header, app_panel, embedded_texture};
+pub(super) use application::{app_header, embedded_texture};
 
 mod balance;
 pub(super) use balance::{BalanceControl, ColorControl, balance_pick_tool, white_balance_section};

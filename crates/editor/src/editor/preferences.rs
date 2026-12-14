@@ -2,6 +2,7 @@ use super::{
     Editor,
     cache_limits::{self, CacheLimits},
     filmstrip,
+    panels::{self, ApplicationModal},
     recent_projects::RecentProjects,
     ui,
 };
@@ -264,6 +265,31 @@ impl Editor {
             self.set_cache_limits(limits);
             self.persist_preferences();
         }
+    }
+}
+
+pub(super) struct Settings;
+
+impl ApplicationModal for Settings {
+    fn show(
+        &self,
+        editor: &mut Editor,
+        context: &egui::Context,
+        escape_available: bool,
+    ) -> Option<panels::Action> {
+        panels::closeable(
+            context,
+            egui::Id::new("settings-panel"),
+            escape_available,
+            |ui| {
+                ui.heading("Settings");
+                ui.strong("Memory");
+                ui.label(
+                    "These limits control optional cached data, not total application memory.",
+                );
+                editor.cache_preferences(ui);
+            },
+        )
     }
 }
 

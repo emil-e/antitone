@@ -354,11 +354,9 @@ impl Editor {
         match action {
             Undo => self.restore_history(history::Direction::Undo, cx),
             Redo => self.restore_history(history::Direction::Redo, cx),
-            About => self.open_application_panel(panels::Kind::Information(ui::AppPanel::About)),
-            Settings => {
-                self.open_application_panel(panels::Kind::Information(ui::AppPanel::Settings))
-            }
-            Help => self.open_application_panel(panels::Kind::Information(ui::AppPanel::Help)),
+            About => self.open_application_panel(about::About),
+            Settings => self.open_application_panel(preferences::Settings),
+            Help => self.open_application_panel(help::Help),
             Close => self.panel = None,
             Quit => {
                 // Closing Settings commits its focused field before the next frame's

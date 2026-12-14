@@ -34,6 +34,7 @@ use glam::DVec3;
 use std::sync::mpsc;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
+mod about;
 mod cache_limits;
 
 use crate::source as source_loading;
@@ -44,6 +45,7 @@ mod document;
 mod document_scope;
 use document_scope::DocumentScope;
 mod editing;
+mod help;
 mod history;
 mod menu;
 mod panels;

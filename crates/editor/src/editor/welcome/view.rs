@@ -14,7 +14,7 @@ const COLUMN_GAP: f32 = 24.;
 const HEADER_GAP: f32 = 14.;
 const ROW_HEIGHT: f32 = 52.;
 
-pub(in crate::editor) fn show(
+pub(super) fn show(
     context: &Context,
     escape_available: bool,
     recent: &[RecentProject],

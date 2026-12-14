@@ -318,13 +318,8 @@ fn getting_started_requests_the_online_guide_without_dismissing_welcome() {
             urls,
             ["https://github.com/emil-e/antitone/blob/main/guide/getting-started.md"]
         );
-        harness.read(|editor| {
-            assert!(editor.workspace_input.is_blocked());
-            assert_eq!(
-                editor.panel.as_ref().map(|panel| panel.kind),
-                Some(panels::Kind::Welcome)
-            );
-        });
+        harness.read(|editor| assert!(editor.workspace_input.is_blocked()));
+        harness.get_by_role_and_label(Role::Button, "Add Scans…");
     });
 }
 

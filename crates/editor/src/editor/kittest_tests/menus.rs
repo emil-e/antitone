@@ -88,12 +88,7 @@ fn native_paste_reaches_the_field_before_enter_commits_it() {
         harness.key_press(egui::Key::Enter);
         harness.try_run_realtime().unwrap();
         harness.read(|editor| assert_eq!(editor.cache_limits().cpu_bytes, 37 * cache_limits::MIB));
-        harness.read(|editor| {
-            assert_eq!(
-                editor.panel.as_ref().map(|panel| panel.kind),
-                Some(panels::Kind::Information(ui::AppPanel::Settings))
-            )
-        });
+        harness.get_by_role_and_label(egui::accesskit::Role::SpinButton, "CPU cache");
     });
 }
 
@@ -117,13 +112,10 @@ fn operation_failure_owns_escape_above_settings_without_closing_settings() {
         harness.try_run_realtime().unwrap();
         harness.read(|editor| {
             assert!(!editor.dialogs.is_open());
-            assert_eq!(
-                editor.panel.as_ref().map(|panel| panel.kind),
-                Some(panels::Kind::Information(ui::AppPanel::Settings))
-            );
             assert!(editor.workspace_input.is_blocked());
             assert!(editor.application_menu_state().enabled(Action::Close));
         });
+        harness.get_by_role_and_label(egui::accesskit::Role::SpinButton, "CPU cache");
         native_action(&mut harness, Action::Close);
         harness.read(|editor| {
             assert!(editor.panel.is_none());
@@ -146,12 +138,7 @@ fn settings_escape_cancels_numeric_text_before_dismissing_the_panel() {
         harness.step();
         harness.key_press(egui::Key::Escape);
         harness.try_run_realtime().unwrap();
-        harness.read(|editor| {
-            assert_eq!(
-                editor.panel.as_ref().map(|panel| panel.kind),
-                Some(panels::Kind::Information(ui::AppPanel::Settings))
-            )
-        });
+        harness.get_by_role_and_label(egui::accesskit::Role::SpinButton, "CPU cache");
         harness.read(|editor| assert_eq!(editor.cache_limits(), before));
         harness.key_press(egui::Key::Escape);
         harness.try_run_realtime().unwrap();
