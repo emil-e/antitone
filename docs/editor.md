@@ -14,6 +14,8 @@ The [shared menu model](../crates/editor/src/platform/menu.rs) supplies actions,
 
 The [Windows host's menu hook](../crates/editor/src/platform/menu/windows.rs) translates Control-based accelerators against the attached menu before winit dispatches keyboard input. Translated shortcuts follow the same path as menu clicks. Unmodified shortcuts stay with the editor so focused controls and popups can handle typing first.
 
+The [application panel host](../crates/editor/src/editor/panels.rs) owns the active modal's input reservation. On a plain launch, [Welcome](../crates/editor/src/editor/welcome.rs) takes the place of the photo workspace without reserving input. Its buttons, menus and shortcuts enter the same [file workflows](../crates/editor/src/editor/files.rs). Recent projects pass a path to Open without a picker.
+
 ### Native quit negotiation
 
 Dock and system Quit enter the same unsaved-change guard as menu Quit: the editor reports live close continuations, and reserved input or live scoped edits decline the request without accepting or discarding anything. The [termination bridge](../crates/editor/src/platform/termination.rs) uses AppKit's deferred decision — winit owns its delegate, so the bridge adds only the missing optional decision method — and coalesces repeated termination requests while a decision is pending.
@@ -244,7 +246,7 @@ Settings controls CPU/GPU optional retention in whole MiB, including zero, indep
 
 Use the existing component families rather than copying their painting or interaction logic:
 
-- [UI](../crates/editor/src/editor/ui.rs): the shared entry point; [theme](../crates/editor/src/editor/ui/theme.rs) owns colours and typography, [application](../crates/editor/src/editor/ui/application.rs) owns header/branding and panels.
+- [UI](../crates/editor/src/editor/ui.rs): the shared entry point; [theme](../crates/editor/src/editor/ui/theme.rs) owns colours and typography, [application](../crates/editor/src/editor/ui/application.rs) owns header/branding.
 - [Inspector](../crates/editor/src/editor/ui/inspector.rs), [parameter rows](../crates/editor/src/editor/ui/parameter.rs), [balance](../crates/editor/src/editor/ui/balance.rs): section hierarchy, row layout and value widgets.
 - [Viewer framing](../crates/editor/src/editor/ui/viewer.rs), [tools](../crates/editor/src/editor/ui/tools.rs), [actions](../crates/editor/src/editor/ui/actions.rs), [icons](../crates/editor/src/editor/ui/icons.rs), [cards](../crates/editor/src/editor/ui/cards.rs): shared framing and interaction components.
 - [Dialogs](../crates/editor/src/editor/ui/dialogs.rs), [feedback](../crates/editor/src/editor/ui/feedback.rs), [working](../crates/editor/src/editor/ui/progress.rs): shared modal layout, notices and progress presentation.

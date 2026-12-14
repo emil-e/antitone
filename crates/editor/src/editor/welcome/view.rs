@@ -1,11 +1,10 @@
-use super::{
-    Dialog, Icon, application::embedded_texture, icons, instrument_label, theme::instrument_font,
-};
+use super::{Choice, LAUNCHERS};
 use crate::editor::{
-    menu::{PanelAction, PanelCommand},
+    files::FileAction,
     recent_projects::{RecentProject, now},
+    ui::{Icon, embedded_texture, icons, instrument_font, instrument_label},
 };
-use egui::{Align, Align2, Color32, Context, FontId, Id, Layout, Rect, Response, Ui, pos2, vec2};
+use egui::{Align, Align2, Color32, FontId, Id, Layout, Rect, Response, Ui, pos2, vec2};
 use std::path::{Path, PathBuf};
 
 const COMPACT_WIDTH: f32 = 400.;
@@ -14,31 +13,68 @@ const SPLIT_WIDTH: f32 = 596.;
 const COLUMN_GAP: f32 = 24.;
 const HEADER_GAP: f32 = 14.;
 const ROW_HEIGHT: f32 = 52.;
-const GETTING_STARTED_GUIDE: &str =
-    "https://github.com/emil-e/antitone/blob/main/guide/getting-started.md";
+const CARD_MARGIN: i8 = 20;
+const SURFACE_GUTTER: f32 = 8.;
 
-pub(in crate::editor) fn welcome_panel(
-    context: &Context,
+pub(super) fn show(
+    ui: &mut Ui,
     escape_available: bool,
     recent: &[RecentProject],
-) -> Option<PanelAction> {
-    let width = if recent.is_empty() {
+) -> Option<Choice> {
+    let bounds = ui.available_rect_before_wrap().shrink(SURFACE_GUTTER);
+    let card = egui::Frame::popup(ui.style()).inner_margin(CARD_MARGIN);
+    let available = (bounds.size() - card.total_margin().sum()).max(egui::Vec2::splat(1.));
+    let max_width = if recent.is_empty() {
         COMPACT_WIDTH
     } else {
         WIDE_BODY_WIDTH
     };
-    let (choice, escape) = Dialog::new(&[])
-        .max_body_width(width)
-        .escape(escape_available, ())
-        .show(context, Id::new("welcome-panel"), |ui| body(ui, recent));
-    if escape.is_some() {
-        Some(PanelAction::Dismiss)
+    let width = available.x.min(max_width);
+    let enabled = ui.is_enabled();
+    let context = ui.ctx();
+    let id = Id::new("welcome-screen");
+    let response = egui::Area::new(id)
+        .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .constrain_to(bounds)
+        .movable(false)
+        .sense(egui::Sense::hover())
+        .fade_in(false)
+        .enabled(enabled)
+        .show(context, |ui| {
+            card.show(ui, |ui| {
+                ui.set_width(width);
+                ui.set_max_height(available.y);
+                ui.spacing_mut().item_spacing = egui::Vec2::splat(8.);
+                egui::ScrollArea::vertical()
+                    .min_scrolled_height(1.)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| body(ui, recent))
+                    .inner
+            })
+            .inner
+        });
+    // The area positions itself using its previous measured size after a resize.
+    let size = response.response.rect.size();
+    let resized = context.data_mut(|data| {
+        let key = id.with("previous-size");
+        let previous = data.get_temp::<egui::Vec2>(key);
+        data.insert_temp(key, size);
+        previous != Some(size)
+    });
+    if resized {
+        context.request_repaint();
+    }
+    if enabled
+        && escape_available
+        && context.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        Some(Choice::Dismiss)
     } else {
-        choice
+        response.inner
     }
 }
 
-fn body(ui: &mut Ui, recent: &[RecentProject]) -> Option<PanelAction> {
+fn body(ui: &mut Ui, recent: &[RecentProject]) -> Option<Choice> {
     let subtitle = if recent.is_empty() {
         "Develop your camera-scanned film negatives."
     } else {
@@ -79,12 +115,12 @@ fn body(ui: &mut Ui, recent: &[RecentProject]) -> Option<PanelAction> {
         })
         .inner;
     if dismiss {
-        Some(PanelAction::Dismiss)
+        Some(Choice::Dismiss)
     } else {
         start
-            .map(PanelAction::Command)
-            .or_else(|| resume.map(PanelAction::OpenProject))
-            .or_else(|| guide.then_some(PanelAction::OpenLink(GETTING_STARTED_GUIDE)))
+            .map(Choice::File)
+            .or_else(|| resume.map(Choice::Recent))
+            .or_else(|| guide.then_some(Choice::Guide))
     }
 }
 
@@ -134,32 +170,13 @@ fn column<R>(ui: &mut Ui, width: f32, body: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
-fn start_actions(ui: &mut Ui) -> Option<PanelCommand> {
+fn start_actions(ui: &mut Ui) -> Option<FileAction> {
     ui.label(instrument_label("Get started", 11.));
     let mut choice = None;
-    for (action, icon, title, detail) in [
-        (
-            PanelCommand::AddScans,
-            Icon::Import,
-            "Add Scans…",
-            "Start with camera RAW files",
-        ),
-        (
-            PanelCommand::PickProject,
-            Icon::Folder,
-            "Open Project…",
-            "Browse for a saved project",
-        ),
-        (
-            PanelCommand::New,
-            Icon::Project,
-            "New Empty Project",
-            "Open a blank workspace",
-        ),
-    ] {
+    for (action, icon, title, detail) in LAUNCHERS {
         let shortcut = action
             .menu_action()
-            .shortcut()
+            .and_then(|action| action.shortcut())
             .map_or_else(String::new, |shortcut| ui.ctx().format_shortcut(&shortcut));
         let response = ui
             .push_id(action, |ui| {
@@ -171,7 +188,7 @@ fn start_actions(ui: &mut Ui) -> Option<PanelCommand> {
                         detail,
                         note: &shortcut,
                         recent: false,
-                        primary: action == PanelCommand::AddScans,
+                        primary: action == FileAction::Add,
                     },
                 )
             })

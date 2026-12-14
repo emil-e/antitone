@@ -76,6 +76,7 @@ impl Editor {
                             editor.record_recent_project(document.path.as_deref());
                         }
                         editor.document.accept_save(document);
+                        editor.welcome = false;
                         editor.status = "Project saved".into();
                         if let Err(error) = notification {
                             editor.external_failed(format!(

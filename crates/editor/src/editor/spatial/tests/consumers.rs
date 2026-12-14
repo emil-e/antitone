@@ -461,7 +461,11 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
                         .application_menu_state()
                         .enabled(crate::platform::menu::Action::Save)
                 );
-                editor.file_action(crate::editor::files::FileAction::Save, cx);
+                editor.file_action(
+                    crate::editor::files::FileAction::Save,
+                    &egui::Context::default(),
+                    cx,
+                );
                 assert!(!editor.document.write.pending() && !editor.document.files.pending());
                 assert!(editor.document.spatial_preparing.is_some());
                 accepted
@@ -511,7 +515,11 @@ fn save_after_finishing_the_consumer_reports_real_file_failure_without_losing_ac
                 "Whole roll",
                 cx,
             );
-            editor.file_action(crate::editor::files::FileAction::Save, cx);
+            editor.file_action(
+                crate::editor::files::FileAction::Save,
+                &egui::Context::default(),
+                cx,
+            );
             assert!(!editor.document.write.pending());
         });
         app.pump();

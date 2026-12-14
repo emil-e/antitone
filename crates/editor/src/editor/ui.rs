@@ -4,7 +4,7 @@ mod actions;
 pub(super) use actions::{InspectorAction, TextAction};
 
 mod application;
-pub(super) use application::{AppPanel, app_header, app_panel};
+pub(super) use application::{app_header, embedded_texture};
 
 mod balance;
 pub(super) use balance::{BalanceControl, ColorControl, balance_pick_tool, white_balance_section};
@@ -47,7 +47,8 @@ pub(super) use segments::{SegmentLayout, Segments};
 
 mod theme;
 pub(super) use theme::{
-    CONTROL_HEIGHT, configure_branding, configure_fonts, instrument_label, instrument_readout,
+    CONTROL_HEIGHT, configure_branding, configure_fonts, instrument_font, instrument_label,
+    instrument_readout,
 };
 
 mod tools;
@@ -55,9 +56,6 @@ pub(super) use tools::{ToolBar, ToolButton, ToolGroup, ToolIdentity, drawer_body
 
 mod viewer;
 pub(super) use viewer::{ViewerBar, viewer_surface};
-
-mod welcome;
-pub(super) use welcome::welcome_panel;
 
 #[cfg(test)]
 pub(in crate::editor) mod test_support;

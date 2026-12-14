@@ -250,7 +250,7 @@ fn cancelling_guarded_new_from_rendering_preserves_tab_document_and_preferences(
     let project = editor.document.state.project.clone();
     let context = egui::Context::default();
     crate::application::test_support::with_application(editor, |app| {
-        app.enter(|editor, cx| editor.file_action(FileAction::New, cx));
+        app.enter(|editor, cx| editor.file_action(FileAction::New, &context, cx));
         app.pump();
         app.update(|editor| {
             assert!(editor.document.files.pending() && editor.dialogs.is_open());

@@ -2,49 +2,71 @@ use super::*;
 use crate::platform::menu::Action;
 use egui::accesskit::Role;
 
+fn wait_welcome_layout(harness: &mut Harness<'_, Editor>) {
+    scroll_to_control(harness, Role::Button, "Add Scans…");
+}
+
 #[test]
-fn first_launch_blocks_workspace_but_allows_dismissal_and_quit() {
+fn first_launch_replaces_the_workspace_without_capturing_input() {
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
             editor.show_startup_welcome();
-            // Reservation applies before the next paint, even before egui knows about the modal.
-            assert!(editor.workspace_input.is_blocked());
+            assert!(!editor.workspace_input.is_blocked());
             let state = editor.application_menu_state();
-            assert!(state.enabled(Action::New));
-            assert!(state.enabled(Action::Close));
-            assert!(state.enabled(Action::Quit));
-            assert!(!state.enabled(Action::Settings));
-            assert!(!state.enabled(Action::Save));
+            for action in [
+                Action::New,
+                Action::Open,
+                Action::AddScans,
+                Action::Settings,
+                Action::Close,
+                Action::Quit,
+            ] {
+                assert!(
+                    state.enabled(action),
+                    "{action:?} should be available on Welcome"
+                );
+            }
         });
-        wait_dialog_layout(&mut harness);
+        wait_welcome_layout(&mut harness);
         assert!(
-            !harness
-                .get_by_role_and_label(Role::Button, "Add Scans…")
-                .accesskit_node()
-                .is_disabled()
+            harness
+                .ctx
+                .memory(|memory| memory.top_modal_layer().is_none())
         );
-        let modal = harness.ctx.memory(|memory| {
-            let layer = memory.top_modal_layer().expect("welcome modal");
-            memory.area_rect(layer.id).expect("modal bounds")
-        });
-        assert!(modal.width() < harness.ctx.content_rect().width() / 2.);
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, "Viewer help")
+                .is_none()
+        );
+        let add = harness
+            .get_by_role_and_label(Role::Button, "Add Scans…")
+            .rect();
+        assert!(add.width() < harness.ctx.content_rect().width() / 2.);
         assert!(harness.query_by_label("RECENT PROJECTS").is_none());
-        assert!(harness.query_by_label("YOUR FIRST ROLL").is_none());
         save_capture(&harness.render().unwrap(), "welcome-first-launch-offscreen");
 
+        harness.update(|editor| host::App::menu_action(editor, Action::Settings));
+        wait_dialog_layout(&mut harness);
+        harness.get_by_role_and_label(Role::SpinButton, "CPU cache");
         harness.key_press(egui::Key::Escape);
-        harness.step();
+        wait_for(&mut harness, |editor| editor.panel.is_none());
+        wait_welcome_layout(&mut harness);
+        harness.read(|editor| {
+            assert!(editor.welcome);
+            assert!(!editor.workspace_input.is_blocked());
+        });
+
+        harness.key_press(egui::Key::Escape);
+        wait_for(&mut harness, |editor| !editor.welcome);
         harness.read(|editor| {
             assert!(!editor.workspace_input.is_blocked());
-            assert!(editor.application_menu_state().enabled(Action::Save));
-            assert!(editor.menus.panel.is_none());
             assert!(!editor.document.dirty());
         });
     });
 
     editor_harness(|mut harness, _| {
         harness.update(Editor::show_startup_welcome);
-        wait_dialog_layout(&mut harness);
+        wait_welcome_layout(&mut harness);
         harness.update(host::App::request_quit);
         wait_for(&mut harness, |editor| editor.allow_close);
         harness.read(|editor| {
@@ -58,14 +80,14 @@ fn first_launch_blocks_workspace_but_allows_dismissal_and_quit() {
 }
 
 #[test]
-fn welcome_picker_cancellation_preserves_the_panel_and_accepting_scans_hands_off() {
+fn picker_cancellation_keeps_welcome_and_successful_import_enters_the_workspace() {
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
             editor.show_startup_welcome();
             editor.picker_results.project = Some(Box::new(|| None));
             editor.picker_results.scans = Some(Box::new(|| None));
         });
-        wait_dialog_layout(&mut harness);
+        wait_welcome_layout(&mut harness);
         harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::O);
         harness.step();
         harness.read(|editor| {
@@ -73,8 +95,8 @@ fn welcome_picker_cancellation_preserves_the_panel_and_accepting_scans_hands_off
                 editor.picker_results.project.is_none(),
                 "Open shortcut reached the picker"
             );
-            assert!(editor.workspace_input.is_blocked());
-            assert!(editor.menus.panel.is_some());
+            assert!(!editor.workspace_input.is_blocked());
+            assert!(editor.welcome);
         });
         harness.update(host::App::native_menu_installed);
         harness.update(|editor| host::App::menu_action(editor, Action::AddScans));
@@ -84,8 +106,8 @@ fn welcome_picker_cancellation_preserves_the_panel_and_accepting_scans_hands_off
                 editor.picker_results.scans.is_none(),
                 "native command reached the picker"
             );
-            assert!(editor.workspace_input.is_blocked());
-            assert!(editor.menus.panel.is_some());
+            assert!(!editor.workspace_input.is_blocked());
+            assert!(editor.welcome);
             assert!(editor.document.project.sources.is_empty());
         });
 
@@ -98,7 +120,7 @@ fn welcome_picker_cancellation_preserves_the_panel_and_accepting_scans_hands_off
             !editor.document.project.sources.is_empty()
         });
         harness.read(|editor| {
-            assert!(editor.menus.panel.is_none());
+            assert!(!editor.welcome);
             assert!(!editor.workspace_input.is_blocked());
             assert!(editor.document.dirty());
         });
@@ -106,7 +128,129 @@ fn welcome_picker_cancellation_preserves_the_panel_and_accepting_scans_hands_off
 }
 
 #[test]
-fn recent_rows_restore_after_a_failed_open_and_open_the_selected_project() {
+fn cancelled_welcome_open_does_not_block_menu_add_scans_in_the_same_frame() {
+    editor_harness(|mut harness, _| {
+        harness.update(|editor| {
+            editor.show_startup_welcome();
+            host::App::native_menu_installed(editor);
+            editor.picker_results.project = Some(Box::new(|| None));
+            editor.picker_results.scans = Some(Box::new(|| None));
+        });
+        wait_welcome_layout(&mut harness);
+
+        harness.update(|editor| host::App::menu_action(editor, Action::AddScans));
+        // kittest advances a frame per event; use a single activation event.
+        harness
+            .get_by_role_and_label(Role::Button, "Open Project…")
+            .click_accesskit();
+        harness.step();
+        harness.read(|editor| {
+            assert!(editor.picker_results.project.is_none());
+            assert!(editor.picker_results.scans.is_none());
+            assert!(editor.welcome);
+        });
+    });
+}
+
+#[test]
+fn menu_open_rechecks_availability_after_welcome_starts_an_import() {
+    editor_harness(|mut harness, _| {
+        let scan = fixture("patches.dng");
+        harness.update(|editor| {
+            editor.show_startup_welcome();
+            host::App::native_menu_installed(editor);
+            editor.picker_results.project = Some(Box::new(|| None));
+            editor.picker_results.scans = Some(Box::new(|| Some(vec![scan])));
+        });
+        wait_welcome_layout(&mut harness);
+
+        harness.update(|editor| host::App::menu_action(editor, Action::Open));
+        harness
+            .get_by_role_and_label(Role::Button, "Add Scans…")
+            .click_accesskit();
+        harness.step();
+        harness.read(|editor| {
+            assert!(editor.document.importing.is_some());
+            assert!(editor.picker_results.project.is_some());
+        });
+        wait_for(&mut harness, |editor| !editor.welcome);
+        harness.read(|editor| {
+            assert!(editor.picker_results.project.is_some());
+            assert!(!editor.document.project.sources.is_empty());
+        });
+    });
+}
+
+#[test]
+fn welcome_open_button_and_native_menu_use_the_same_guarded_open() {
+    editor_harness(|mut harness, _| {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Saved roll.antitone");
+        harness.enter(|editor, cx| {
+            editor.save_project(path.clone(), crate::project::Save::New, None, cx)
+        });
+        wait_for(&mut harness, |editor| {
+            editor.document.path.as_ref() == Some(&path)
+        });
+        harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
+        wait_for(&mut harness, |editor| editor.document.dirty());
+        harness.update(Editor::show_startup_welcome);
+        wait_welcome_layout(&mut harness);
+
+        let before = harness.read(|editor| editor.document.project.clone());
+        for native in [false, true] {
+            let chosen = path.clone();
+            harness.update(|editor| {
+                editor.picker_results.project = Some(Box::new(|| Some(chosen)));
+            });
+            if native {
+                harness.update(host::App::native_menu_installed);
+                harness.update(|editor| host::App::menu_action(editor, Action::Open));
+            } else {
+                harness
+                    .get_by_role_and_label(Role::Button, "Open Project…")
+                    .click();
+            }
+            wait_for_with_timeout(&mut harness, Duration::from_secs(8), |editor| {
+                editor.dialogs.is_open()
+            });
+            wait_dialog_layout(&mut harness);
+            harness.read(|editor| {
+                assert!(editor.picker_results.project.is_none());
+                assert_eq!(editor.document.project, before);
+                assert!(!editor.application_menu_state().enabled(Action::Open));
+            });
+            if !native {
+                harness
+                    .get_by_role_and_label(Role::Button, "Cancel")
+                    .click();
+                wait_for(&mut harness, |editor| {
+                    !editor.document.files.pending() && !editor.dialogs.is_open()
+                });
+                wait_welcome_layout(&mut harness);
+                harness.read(|editor| {
+                    assert!(editor.welcome);
+                    assert_eq!(editor.document.project, before);
+                    assert!(editor.application_menu_state().enabled(Action::Open));
+                });
+            } else {
+                harness
+                    .get_by_role_and_label(Role::Button, "Discard changes")
+                    .click();
+                wait_for(&mut harness, |editor| !editor.document.dirty());
+                harness.read(|editor| {
+                    assert_eq!(editor.document.path.as_ref(), Some(&path));
+                    assert!(editor.document.project.sources.is_empty());
+                    assert!(!editor.welcome);
+                    assert!(!editor.workspace_input.is_blocked());
+                });
+            }
+        }
+    });
+}
+
+#[test]
+fn failed_recent_open_leaves_welcome_and_success_enters_the_workspace() {
     editor_harness(|mut harness, _| {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("Autumn in the mountains.antitone");
@@ -142,9 +286,11 @@ fn recent_rows_restore_after_a_failed_open_and_open_the_selected_project() {
                 preferences::Store::open(preferences.clone(), defaults).unwrap();
             editor.apply_preferences(restored);
             editor.preference_store = Some(store);
+            editor.picker_results.project =
+                Some(Box::new(|| panic!("a recent row must bypass the picker")));
             editor.show_startup_welcome();
         });
-        wait_dialog_layout(&mut harness);
+        wait_welcome_layout(&mut harness);
         let name = "Autumn in the mountains";
         let add = "Add Scans…";
         assert!(
@@ -160,7 +306,7 @@ fn recent_rows_restore_after_a_failed_open_and_open_the_selected_project() {
         save_capture(&harness.render().unwrap(), "welcome-returning-offscreen");
 
         harness.set_size(egui::vec2(585., 680.));
-        wait_dialog_layout(&mut harness);
+        wait_welcome_layout(&mut harness);
         assert!(
             harness
                 .get_by_role_and_label(Role::Button, name)
@@ -176,9 +322,10 @@ fn recent_rows_restore_after_a_failed_open_and_open_the_selected_project() {
             .rect();
         assert!(
             harness.ctx.interactive_rects_last_pass().contains(&row),
-            "the resized dialog must expose its row without scrolling when it fits"
+            "the resized welcome card must expose its row without scrolling when it fits"
         );
         save_capture(&harness.render().unwrap(), "welcome-narrow-offscreen");
+
         harness
             .get_by_role_and_label(Role::Button, "Unplugged roll")
             .click();
@@ -188,18 +335,19 @@ fn recent_rows_restore_after_a_failed_open_and_open_the_selected_project() {
         wait_dialog_layout(&mut harness);
         harness.read(|editor| {
             assert_eq!(editor.document.path, None);
+            assert!(editor.welcome);
             assert!(editor.workspace_input.is_blocked());
             assert!(!editor.application_menu_state().enabled(Action::Open));
         });
         harness.get_by_role_and_label(Role::Button, "OK").click();
         wait_for(&mut harness, |editor| !editor.dialogs.is_open());
-        wait_dialog_layout(&mut harness);
+        wait_welcome_layout(&mut harness);
         harness.get_by_role_and_label(Role::Button, name).click();
         wait_for(&mut harness, |editor| {
             editor.document.path.as_ref() == Some(&path)
         });
         harness.read(|editor| {
-            assert!(editor.menus.panel.is_none());
+            assert!(!editor.welcome);
             assert!(!editor.workspace_input.is_blocked());
         });
         let (_, restored) = preferences::Store::open(preferences, defaults).unwrap();
@@ -215,7 +363,7 @@ fn recent_rows_restore_after_a_failed_open_and_open_the_selected_project() {
 fn getting_started_requests_the_online_guide_without_dismissing_welcome() {
     editor_harness(|mut harness, _| {
         harness.update(Editor::show_startup_welcome);
-        wait_dialog_layout(&mut harness);
+        wait_welcome_layout(&mut harness);
         let link = "Read the getting-started guide ↗";
         let opens_url =
             |command: &egui::OutputCommand| matches!(command, egui::OutputCommand::OpenUrl(_));
@@ -250,30 +398,36 @@ fn getting_started_requests_the_online_guide_without_dismissing_welcome() {
             ["https://github.com/emil-e/antitone/blob/main/guide/getting-started.md"]
         );
         harness.read(|editor| {
-            assert!(editor.workspace_input.is_blocked());
-            assert_eq!(
-                editor.menus.panel.as_ref().map(|panel| panel.kind),
-                Some(menu::PanelKind::Welcome)
-            );
+            assert!(editor.welcome);
+            assert!(!editor.workspace_input.is_blocked());
         });
+        harness.get_by_role_and_label(Role::Button, "Add Scans…");
     });
 }
 
 #[test]
-fn new_project_shortcut_dismisses_welcome_without_reopening_it() {
-    editor_harness(|mut harness, _| {
-        harness.update(|editor| {
-            editor.inspector_tab = ui::InspectorTab::Photo;
-            editor.show_startup_welcome();
+fn new_project_button_and_shortcut_leave_welcome_for_an_empty_workspace() {
+    for shortcut in [false, true] {
+        editor_harness(|mut harness, _| {
+            harness.update(|editor| {
+                editor.inspector_tab = ui::InspectorTab::Photo;
+                editor.show_startup_welcome();
+            });
+            wait_welcome_layout(&mut harness);
+            if shortcut {
+                harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::N);
+            } else {
+                harness
+                    .get_by_role_and_label(Role::Button, "New Empty Project")
+                    .click();
+            }
+            harness.try_run_realtime().unwrap();
+            harness.read(|editor| {
+                assert!(!editor.workspace_input.is_blocked());
+                assert!(!editor.welcome);
+                assert!(editor.document.project.sources.is_empty());
+                assert_eq!(editor.inspector_tab, ui::InspectorTab::Conversion);
+            });
         });
-        wait_dialog_layout(&mut harness);
-        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::N);
-        harness.try_run_realtime().unwrap();
-        harness.read(|editor| {
-            assert!(!editor.workspace_input.is_blocked());
-            assert!(editor.menus.panel.is_none());
-            assert!(editor.document.project.sources.is_empty());
-            assert_eq!(editor.inspector_tab, ui::InspectorTab::Conversion);
-        });
-    });
+    }
 }

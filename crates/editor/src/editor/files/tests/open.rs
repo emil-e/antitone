@@ -57,6 +57,38 @@ fn saved(directory: &Path) -> Document {
 }
 
 #[test]
+fn cancelled_open_rejects_another_open_in_the_same_frame_but_allows_a_retry() {
+    with_application(Editor::state(), |app| {
+        let context = egui::Context::default();
+        context
+            .run_ui(Default::default(), |_| {
+                app.enter(|editor, cx| {
+                    editor.picker_results.project = Some(Box::new(|| None));
+                    editor.file_action(FileAction::Open, &context, cx);
+                    assert!(editor.picker_results.project.is_none());
+                    assert!(editor.file_command_available());
+
+                    // Try both a second picker and a recent project without a picker.
+                    editor.picker_results.project = Some(Box::new(|| None));
+                    editor.file_action(FileAction::Open, &context, cx);
+                    editor.request_open_project(Some("recent.antitone".into()), &context, cx);
+                    assert!(editor.picker_results.project.is_some());
+                    assert!(!editor.document.files.pending());
+                });
+            })
+            .drop_without_applying_deltas();
+        context
+            .run_ui(Default::default(), |_| {
+                app.enter(|editor, cx| {
+                    editor.file_action(FileAction::Open, &context, cx);
+                    assert!(editor.picker_results.project.is_none());
+                });
+            })
+            .drop_without_applying_deltas();
+    });
+}
+
+#[test]
 fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
     let directory = tempfile::tempdir().unwrap();
     let saved = saved(directory.path());

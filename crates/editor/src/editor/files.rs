@@ -12,7 +12,7 @@ pub(super) const RAW_EXTENSIONS: &[&str] = &[
     "mos", "mrw", "nef", "nrw", "orf", "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum FileAction {
     New,
     Open,
@@ -49,7 +49,7 @@ pub(super) struct PickerResults {
 }
 
 impl Editor {
-    pub(super) fn pick_project(&mut self) -> Option<PathBuf> {
+    fn pick_project(&mut self) -> Option<PathBuf> {
         #[cfg(test)]
         if let Some(result) = self.picker_results.project.take() {
             return result();
@@ -62,7 +62,7 @@ impl Editor {
         })
     }
 
-    pub(super) fn pick_scans(&mut self) -> Option<Vec<PathBuf>> {
+    fn pick_scans(&mut self) -> Option<Vec<PathBuf>> {
         #[cfg(test)]
         if let Some(result) = self.picker_results.scans.take() {
             return result();
@@ -202,6 +202,7 @@ impl Editor {
                     &editor.document.state.project,
                     editor.document.visit.current_source,
                 );
+                editor.welcome = false;
                 editor.status = "Photos added".into();
                 let load = if editor.document.visit.current_source.is_none() {
                     editor.document.project.source_ids().next()
@@ -224,15 +225,6 @@ impl Editor {
     }
 
     pub(super) fn open_project(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
-        self.open_project_or(path, cx, |_| {});
-    }
-
-    pub(super) fn open_project_or(
-        &mut self,
-        path: PathBuf,
-        cx: &UiContext<'_, Self>,
-        on_failure: impl FnOnce(&mut Self) + 'static,
-    ) {
         let activity = self
             .activities
             .start(ActivityOptions::new("Opening project…").modal());
@@ -252,12 +244,10 @@ impl Editor {
             drop(activity);
             cx.update(|editor| match result {
                 Ok(document) => {
-                    drop(on_failure);
                     editor.record_recent_project(document.path.as_deref());
                     editor.activate_project(document, None, &cx);
                 }
                 Err(error) => {
-                    on_failure(editor);
                     let details = format!("File: {}\n{error}", path.display());
                     let reason = match error {
                         Error::Project(reason) => reason,
@@ -370,9 +360,6 @@ impl Editor {
     }
 
     fn save_dialog(&mut self, save_as: bool, cx: &UiContext<'_, Self>) {
-        if self.document.files.pending() || self.workspace_input.is_blocked() || self.editing() {
-            return;
-        }
         let Some(destination) = self.save_destination(save_as) else {
             return;
         };
@@ -419,38 +406,58 @@ impl Editor {
             .map(|task| Pending { closing, task });
     }
 
-    pub(super) fn file_action(&mut self, action: FileAction, cx: &UiContext<'_, Self>) {
-        if self.document.files.pending() {
+    pub(super) fn document_command_available(&self) -> bool {
+        !self.workspace_input.is_blocked() && !self.editing() && !self.allow_close
+    }
+
+    pub(super) fn file_command_available(&self) -> bool {
+        !self.document.files.pending() && self.document_command_available()
+    }
+
+    pub(super) fn request_open_project(
+        &mut self,
+        path: Option<PathBuf>,
+        context: &egui::Context,
+        cx: &UiContext<'_, Self>,
+    ) {
+        if !self.file_command_available() {
             return;
         }
-        match action {
-            FileAction::Save => {
-                self.save_dialog(false, cx);
-                return;
+
+        // A cancelled picker releases input synchronously. Don't open it again
+        // for a competing Open request already dispatched in this frame.
+        let frame = context.cumulative_frame_nr();
+        let id = egui::Id::new(("open-project-request", context.viewport_id()));
+        let claimed = context.data_mut(|data| {
+            if data.get_temp::<u64>(id) == Some(frame) {
+                return false;
             }
-            FileAction::SaveAs => {
-                self.save_dialog(true, cx);
-                return;
-            }
-            _ => {}
+            data.insert_temp(id, frame);
+            true
+        });
+        if claimed && let Some(path) = path.or_else(|| self.pick_project()) {
+            self.guard_transition(Transition::Open(path), cx);
         }
-        if !self.document_command_available() {
-            return;
-        }
+    }
+
+    pub(super) fn file_action(
+        &mut self,
+        action: FileAction,
+        context: &egui::Context,
+        cx: &UiContext<'_, Self>,
+    ) {
         match action {
+            FileAction::Open => self.request_open_project(None, context, cx),
+            _ if !self.file_command_available() => {}
             FileAction::New => self.guard_transition(Transition::New, cx),
             FileAction::Close => self.guard_transition(Transition::Close, cx),
-            FileAction::Open => {
-                if let Some(path) = self.pick_project() {
-                    self.guard_transition(Transition::Open(path), cx);
-                }
-            }
             FileAction::Add => {
                 if let Some(paths) = self.pick_scans() {
                     self.add_raws(paths, cx);
                 }
             }
-            FileAction::Save | FileAction::SaveAs => unreachable!(),
+            FileAction::Save => self.save_dialog(false, cx),
+            FileAction::SaveAs => self.save_dialog(true, cx),
         }
     }
 }

@@ -280,7 +280,9 @@ fn cancelled_new_keeps_refinement_and_actual_new_retires_it_without_applying() {
         start(&mut editor);
         let before = editor.document.state.project.clone();
         crate::application::test_support::with_application(editor, |app| {
-            app.enter(|editor, cx| editor.file_action(FileAction::New, cx));
+            app.enter(|editor, cx| {
+                editor.file_action(FileAction::New, &egui::Context::default(), cx)
+            });
             app.run_until(Duration::from_secs(5), |editor| editor.dialogs.is_open());
             app.update(|editor| editor.dialogs.answer_for_test("Cancel"));
             app.run_until(Duration::from_secs(5), |editor| {
@@ -290,7 +292,9 @@ fn cancelled_new_keeps_refinement_and_actual_new_retires_it_without_applying() {
                 assert!(editor.masking());
                 assert_eq!(editor.document.state.project, before);
             });
-            app.enter(|editor, cx| editor.file_action(FileAction::New, cx));
+            app.enter(|editor, cx| {
+                editor.file_action(FileAction::New, &egui::Context::default(), cx)
+            });
             app.run_until(Duration::from_secs(5), |editor| editor.dialogs.is_open());
             app.update(|editor| editor.dialogs.answer_for_test("Discard changes"));
             app.run_until(Duration::from_secs(5), |editor| {

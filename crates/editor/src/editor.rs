@@ -34,6 +34,7 @@ use glam::DVec3;
 use std::sync::mpsc;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
+mod about;
 mod cache_limits;
 
 use crate::source as source_loading;
@@ -44,8 +45,10 @@ mod document;
 mod document_scope;
 use document_scope::DocumentScope;
 mod editing;
+mod help;
 mod history;
 mod menu;
+mod panels;
 mod preferences;
 mod recent_projects;
 mod tool;
@@ -60,6 +63,7 @@ use files::Transition;
 mod dialogs;
 
 mod activity;
+mod welcome;
 mod workspace;
 mod workspace_input;
 #[cfg(test)]
@@ -252,6 +256,8 @@ struct GpuHandles {
 pub struct Editor {
     started: bool,
     menus: menu::Menus,
+    panel: Option<panels::Panel>,
+    welcome: bool,
     #[cfg(test)]
     picker_results: files::PickerResults,
     scopes: Scopes,
@@ -348,6 +354,7 @@ impl Editor {
     fn install_project(&mut self, document: Document) {
         self.cancel_active_tool();
         self.document = self.document.replacement(document);
+        self.welcome = false;
         self.apply_cache_budgets();
         self.canvas_frame = Default::default();
         self.remember_imported_look();
@@ -417,6 +424,8 @@ impl Editor {
             effective_preview_target: None,
             started: false,
             menus: menu::Menus::default(),
+            panel: None,
+            welcome: false,
             #[cfg(test)]
             picker_results: Default::default(),
             look: Default::default(),

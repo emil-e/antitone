@@ -36,7 +36,7 @@ pub(in crate::editor) fn configure_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-pub(super) fn instrument_font(size: f32) -> egui::FontId {
+pub(in crate::editor) fn instrument_font(size: f32) -> egui::FontId {
     egui::FontId::new(size, egui::FontFamily::Name(INSTRUMENT_FONT.into()))
 }
 
