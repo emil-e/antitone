@@ -43,6 +43,29 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
             toolbar
         );
         save_capture(&h.render().unwrap(), "viewer-toolbar-find-dust-narrow");
+
+        let inspect = "Inspect candidate 1";
+        scroll_to_control(&mut h, Role::Button, inspect);
+        h.get_by_role_and_label(Role::Button, inspect).focus();
+        h.step();
+        h.key_press(egui::Key::Enter);
+        wait_for(&mut h, |editor| {
+            editor.active_canvas().viewport.zoom == Some(1.)
+        });
+        assert_eq!(
+            h.get_by_label("#1").accesskit_node().toggled(),
+            Some(egui::accesskit::Toggled::True),
+            "inspection must not uncheck the repair"
+        );
+        let inspected = h.read(|editor| editor.active_canvas().viewport);
+        h.get_by_label("#1").click();
+        h.step();
+        assert_eq!(
+            h.get_by_label("#1").accesskit_node().toggled(),
+            Some(egui::accesskit::Toggled::False)
+        );
+        h.read(|editor| assert_eq!(editor.active_canvas().viewport, inspected));
+
         h.get_by_role_and_label(Role::Button, "Cancel").click();
         h.step();
         h.read(|editor| {
@@ -207,7 +230,7 @@ fn private_find_dust_review_and_repaired_canvas() {
             let until = std::time::Instant::now() + Duration::from_secs(30);
             while h
                 .query_by_label(&format!("Inspect candidate {rank}"))
-                .is_none()
+                .is_none_or(|node| node.accesskit_node().description().is_some())
             {
                 assert!(
                     std::time::Instant::now() < until,

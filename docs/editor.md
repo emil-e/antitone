@@ -261,6 +261,8 @@ Use [`Segments`](../crates/editor/src/editor/ui/segments.rs) for a short set of 
 
 The [viewer bar](../crates/editor/src/editor/ui/viewer.rs) lays out navigation and photo commands with the same [toolbar metrics](../crates/editor/src/editor/ui/tools.rs), including when the photo commands stack below navigation. Inspector tool rows use the denser preset. Compact segmented selectors share the normal control glyph weight but keep their selection frame.
 
+[Anchored popups](../crates/editor/src/editor/ui/popovers.rs) use a command menu for one-shot selections and a control popover for in-place interaction. Both close when their launcher becomes disabled. Dismissing a keyboard-opened popup returns focus to its launcher if focus stayed within it; outside clicks keep their own target.
+
 ### Dialog bodies and actions
 
 Supply modal content and typed actions separately to [`Dialog`](../crates/editor/src/editor/ui/dialogs.rs). It scrolls the body as needed and keeps the action footer visible. The footer follows macOS order: Cancel leads a row or sits last in a stack. Use primary emphasis for a recommended action and the destructive role for an action that discards work or replaces data. Initial focus and Escape are explicit and independent of visual emphasis.
@@ -294,7 +296,7 @@ Use the named [contextual status pattern](../crates/editor/src/editor/ui/feedbac
 | Failed operation | Error with the specific reason: a repair mask reaches the edge of the processed area |
 | Current/complete | No indicator; the presence of repairs is not a warning |
 
-Error takes precedence over warning, then activity, and concurrent reasons combine into one indicator per surface. Give icon-only status a meaningful accessible name; retire each condition when its owning work completes.
+Error takes precedence over warning, then activity, and concurrent reasons combine into one indicator per surface. Give icon-only status a meaningful accessible name; retire each condition when its owning work completes. Photo cards and Find Dust describe preview readiness on the existing action so the target stays focusable as its image changes.
 
 ### Tooltips and contextual help
 

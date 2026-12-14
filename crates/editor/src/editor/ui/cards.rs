@@ -216,13 +216,7 @@ impl ContactSheetCard {
             super::StatusLevel::Error => "Photo error",
         };
         let response = super::feedback::status_icon(ui, response, name, status.level, reason);
-        ui.ctx().accesskit_node_builder(self.response.id, |node| {
-            node.set_description(if self.active {
-                format!("Active photo. {reason}")
-            } else {
-                reason.to_owned()
-            })
-        });
+        status.describe(&self.response, self.active.then_some("Active photo"));
         response
     }
 

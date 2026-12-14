@@ -489,18 +489,26 @@ fn decision_dialogs_expose_safe_actions_and_fit_normal_and_narrow_viewports() {
         harness.run();
         assert!(egui::Popup::is_any_open(&harness.ctx));
         harness.enter(|editor, cx| editor.guard_transition(Transition::New, cx));
-        harness.run();
-        harness.event(super::ui::test_support::key(egui::Key::Escape).remove(0));
+        // Deliver Escape on the first frame of the modal reservation, before the disabled
+        // launcher has closed its popup. The pass started with two competing owners.
+        assert!(egui::Popup::is_any_open(&harness.ctx));
+        harness.key_press(egui::Key::Escape);
         harness.step();
         assert!(!egui::Popup::is_any_open(&harness.ctx));
         harness.read(|editor| {
             assert!(
-                editor.document.files.pending(),
-                "popover Escape also cancelled the decision"
+                editor.dialogs.is_open(),
+                "first Escape dismissed the decision"
             )
         });
-        harness.event(super::ui::test_support::key(egui::Key::Escape).remove(0));
+        harness.key_press(egui::Key::Escape);
         harness.step();
+        harness.read(|editor| {
+            assert!(
+                !editor.dialogs.is_open(),
+                "second Escape did not dismiss the decision"
+            )
+        });
         wait_for(&mut harness, |editor| !editor.document.files.pending());
         for (size, decision, confirm) in [
             (egui::vec2(1100., 800.), 0, "Save changes"),
@@ -1312,7 +1320,21 @@ fn tight_viewer_keeps_orientation_and_navigation_reachable() {
         );
         scroll_to_control(&mut h, Role::Button, "Photo orientation");
         h.get_by_role_and_label(Role::Button, "Photo orientation")
-            .click();
+            .focus();
+        h.step();
+        h.key_press(egui::Key::Enter);
+        h.run_steps(2);
+        h.get_by_role_and_label(Role::Button, "Turn right");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        assert!(
+            h.get_by_role_and_label(Role::Button, "Photo orientation")
+                .is_focused()
+        );
+        assert!(!egui::Popup::is_any_open(&h.ctx));
+        h.read(|editor| assert_eq!(editor.photo_orientation(), before));
+
+        h.key_press(egui::Key::Enter);
         scroll_to_control(&mut h, Role::Button, "Turn right");
         h.get_by_role_and_label(Role::Button, "Turn right").click();
         h.step();

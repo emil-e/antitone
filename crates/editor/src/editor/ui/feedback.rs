@@ -41,6 +41,31 @@ impl ContextualStatus {
         }
     }
 
+    pub fn preview_pending(showing_previous: bool) -> Self {
+        Self::new(
+            StatusLevel::Activity,
+            if showing_previous {
+                "Updating preview; showing the previous image."
+            } else {
+                "Preparing preview."
+            },
+        )
+    }
+
+    pub fn preview_unavailable(summary: &str, detail: &str) -> Self {
+        Self::new(StatusLevel::Error, format!("{summary}: {detail}"))
+    }
+
+    pub fn describe(&self, response: &egui::Response, context: Option<&str>) {
+        response.ctx.accesskit_node_builder(response.id, |node| {
+            if let Some(context) = context {
+                node.set_description(format!("{context}. {}", self.reason));
+            } else {
+                node.set_description(self.reason.clone());
+            }
+        });
+    }
+
     pub fn compact(&self, ui: &mut Ui) -> egui::Response {
         ui.horizontal(|ui| {
             let (_, response) =

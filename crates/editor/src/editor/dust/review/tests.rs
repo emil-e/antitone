@@ -3,6 +3,60 @@ use crate::application::test_support::with_application;
 use antitone_dust_detection::{CALIBRATED_SCORE, search::Outline};
 use std::time::Duration;
 
+#[test]
+fn candidate_inspection_keeps_its_button_and_focus_across_preview_states() {
+    use crate::editor::ui::test_support::{frame, key};
+    use egui::accesskit::Role;
+
+    let context = egui::Context::default();
+    let id = egui::Id::new("candidate-inspection");
+    let draw = |thumbnail, events| {
+        frame(&context, 315., true, events, |ui| {
+            candidate_preview(ui, id, 100., 2, thumbnail)
+        })
+    };
+    let texture = Ok(context.load_texture(
+        "authored candidate",
+        egui::ColorImage::filled([3, 3], egui::Color32::WHITE),
+        egui::TextureOptions::LINEAR,
+    ));
+    let unavailable = Err("test render failed".to_owned());
+
+    let mut previous_rect = None;
+    for (thumbnail, description) in [
+        (None, Some("Preparing preview.")),
+        (
+            Some(&unavailable),
+            Some("Preview unavailable: test render failed"),
+        ),
+        (Some(&texture), None),
+    ] {
+        let (response, output) = draw(thumbnail, vec![]);
+        assert_eq!(response.id, id);
+        let node = output
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .find_map(|(_, node)| (node.label() == Some("Inspect candidate 2")).then_some(node))
+            .expect("inspection must be named regardless of preview readiness");
+        assert_eq!(node.role(), Role::Button);
+        assert_eq!(node.description(), description);
+        if let Some(previous) = previous_rect {
+            assert_eq!(response.rect, previous);
+            assert!(
+                response.has_focus(),
+                "rendering must not replace the focused button"
+            );
+        } else {
+            response.request_focus();
+            previous_rect = Some(response.rect);
+        }
+        assert!(draw(thumbnail, key(egui::Key::Enter)).0.clicked());
+    }
+}
+
 fn review_candidate(point: [u32; 2], spot_score: Option<f64>, checked: bool) -> Candidate {
     Candidate {
         suggestion: SuggestionGroup {

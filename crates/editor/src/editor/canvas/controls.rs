@@ -431,7 +431,6 @@ impl Editor {
     }
 
     fn source_controls(&mut self, ui: &mut egui::Ui, navigating: bool) {
-        let inspection_id = ui.make_persistent_id("source-inspection-popup");
         let exposure = format!("Source {:+.2} EV", self.source_exposure);
         let inspection = ui::icons::button(
             ui,
@@ -440,33 +439,27 @@ impl Editor {
             "Source inspection",
             "Adjust source-preview white balance and brightness.",
         );
-        egui::Popup::from_toggle_button_response(&inspection)
-            .id(inspection_id)
-            .layout(egui::Layout::top_down(egui::Align::Min))
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.set_width(240.);
-                ui.label(egui::RichText::new("Source inspection").strong());
-                ui.add_enabled_ui(navigating, |ui| {
-                    if self.input().is_negative() {
-                        use crate::raw::SourceWhiteBalance;
-                        ui::labelled_row(ui, "Viewing WB", None, |ui, _| {
-                            ui.selectable_value(
-                                &mut self.source_white_balance,
-                                SourceWhiteBalance::AsShot,
-                                "As shot",
-                            );
-                            ui.selectable_value(
-                                &mut self.source_white_balance,
-                                SourceWhiteBalance::Daylight,
-                                "Daylight",
-                            );
-                        });
-                    }
-                    ui::ParameterRow::exposure().show(ui, &mut self.source_exposure);
+        ui::control_popover(&inspection, |ui| {
+            ui.set_width(240.);
+            ui.label(egui::RichText::new("Source inspection").strong());
+            if self.input().is_negative() {
+                use crate::raw::SourceWhiteBalance;
+                ui::labelled_row(ui, "Viewing WB", None, |ui, _| {
+                    ui.selectable_value(
+                        &mut self.source_white_balance,
+                        SourceWhiteBalance::AsShot,
+                        "As shot",
+                    );
+                    ui.selectable_value(
+                        &mut self.source_white_balance,
+                        SourceWhiteBalance::Daylight,
+                        "Daylight",
+                    );
                 });
-                ui.small("Canvas and source thumbnails · not saved");
-            });
+            }
+            ui::ParameterRow::exposure().show(ui, &mut self.source_exposure);
+            ui.small("Canvas and source thumbnails · not saved");
+        });
         let readout =
             ui::instrument_readout(&exposure, egui::TextStyle::Small.resolve(ui.style()).size);
         let width = ui
@@ -523,71 +516,68 @@ fn viewer_help(
         "Viewer help",
         "Navigation and active-tool shortcuts.",
     );
-    egui::Popup::from_toggle_button_response(&help)
-        .layout(egui::Layout::top_down(egui::Align::Min))
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| {
-            ui.set_width(290.);
-            if let Some(tool) = hosted {
-                ui.strong(tool.identity.title);
-                ui.small(tool.help);
-                if let Some((_, label)) = tool.actions.enter() {
-                    ui.small(format!("Enter: {label}"));
-                }
-                if !fullscreen {
-                    ui.small(format!("Escape: {}", tool.actions.dismiss_label()));
-                }
-                ui.separator();
+    ui::control_popover(&help, |ui| {
+        ui.set_width(290.);
+        if let Some(tool) = hosted {
+            ui.strong(tool.identity.title);
+            ui.small(tool.help);
+            if let Some((_, label)) = tool.actions.enter() {
+                ui.small(format!("Enter: {label}"));
             }
+            if !fullscreen {
+                ui.small(format!("Escape: {}", tool.actions.dismiss_label()));
+            }
+            ui.separator();
+        }
 
-            ui.strong("Viewer navigation");
-            let actual_size = compact_zoom.is_some_and(|zoom| {
-                ui.horizontal(|ui| {
-                    ui.small(format!("Current zoom: {zoom}"));
-                    ui::TextAction::new("Zoom to 100%")
-                        .enabled(navigating)
-                        .show(ui)
-                        .clicked()
-                })
-                .inner
-            });
-            ui.small(
-                hosted
-                    .and_then(|tool| tool.navigation_help)
-                    .unwrap_or("Scroll pans · Cmd/Ctrl-scroll or pinch zooms"),
-            );
-            let zoom = ui.ctx().format_shortcut(&TOGGLE_FIT);
-            let toggle = ui.ctx().format_shortcut(&TOGGLE_FULLSCREEN);
-            if fullscreen {
-                let exit = ui.ctx().format_shortcut(&EXIT_FULLSCREEN);
-                ui.small(format!(
-                    "{zoom}: Fit / 100% · {toggle} or {exit}: return to the workspace"
-                ));
-            } else {
-                ui.small(format!("{zoom}: Fit / 100% · {toggle}: Fullscreen"));
-            }
-            if hosted.is_none() {
-                ui.small("Click image: Fit / 100% outside canvas tools");
-                ui.small("Zoomed drag pans · Space-drag / middle-drag always pans");
-            } else {
-                ui.small("Space-drag / middle-drag pans");
-            }
-            if !fullscreen && hosted.is_none() {
-                ui.separator();
-                ui.strong("Filmstrip selection");
-                let toggle = ui.ctx().format_modifiers(TOGGLE_CLICK);
-                let range = ui.ctx().format_modifiers(RANGE_CLICK);
-                let select_active = ui.ctx().format_shortcut(&SELECT_ACTIVE);
-                ui.small(format!(
-                    "{toggle}-click toggles selection · {range}-click selects a range"
-                ));
-                ui.small(format!("{select_active}: select active photo only"));
-            }
+        ui.strong("Viewer navigation");
+        let actual_size = compact_zoom.is_some_and(|zoom| {
+            ui.horizontal(|ui| {
+                ui.small(format!("Current zoom: {zoom}"));
+                ui::TextAction::new("Zoom to 100%")
+                    .enabled(navigating)
+                    .show(ui)
+                    .clicked()
+            })
+            .inner
+        });
+        ui.small(
+            hosted
+                .and_then(|tool| tool.navigation_help)
+                .unwrap_or("Scroll pans · Cmd/Ctrl-scroll or pinch zooms"),
+        );
+        let zoom = ui.ctx().format_shortcut(&TOGGLE_FIT);
+        let toggle = ui.ctx().format_shortcut(&TOGGLE_FULLSCREEN);
+        if fullscreen {
+            let exit = ui.ctx().format_shortcut(&EXIT_FULLSCREEN);
+            ui.small(format!(
+                "{zoom}: Fit / 100% · {toggle} or {exit}: return to the workspace"
+            ));
+        } else {
+            ui.small(format!("{zoom}: Fit / 100% · {toggle}: Fullscreen"));
+        }
+        if hosted.is_none() {
+            ui.small("Click image: Fit / 100% outside canvas tools");
+            ui.small("Zoomed drag pans · Space-drag / middle-drag always pans");
+        } else {
+            ui.small("Space-drag / middle-drag pans");
+        }
+        if !fullscreen && hosted.is_none() {
+            ui.separator();
+            ui.strong("Filmstrip selection");
+            let toggle = ui.ctx().format_modifiers(TOGGLE_CLICK);
+            let range = ui.ctx().format_modifiers(RANGE_CLICK);
+            let select_active = ui.ctx().format_shortcut(&SELECT_ACTIVE);
+            ui.small(format!(
+                "{toggle}-click toggles selection · {range}-click selects a range"
+            ));
+            ui.small(format!("{select_active}: select active photo only"));
+        }
 
-            if actual_size {
-                ui.close();
-            }
-            actual_size
-        })
-        .is_some_and(|popup| popup.inner)
+        if actual_size {
+            ui.close();
+        }
+        actual_size
+    })
+    .unwrap_or(false)
 }
