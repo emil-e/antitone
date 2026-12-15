@@ -25,8 +25,7 @@ impl GpuFlatField {
         let a = field.area();
         SourceGeometry::new(a, [1, 1])?;
         let nodes: Vec<[f32; 3]> = field
-            .nodes()
-            .iter()
+            .padded_nodes()
             .map(|g| g.as_vec3().to_array())
             .collect();
         if nodes.iter().flatten().any(|v| !v.is_finite()) {
@@ -144,7 +143,12 @@ impl FieldGeometry {
         let grid = field.field.size();
         Self {
             support: field.field.area(),
-            grid: [grid[0] as u32, grid[1] as u32, 1, 0],
+            grid: [
+                grid[0] as u32,
+                grid[1] as u32,
+                1,
+                crate::flat_field::FALLOFF_DIVISOR,
+            ],
             source: SourceCoordinates::new(source),
         }
     }
@@ -186,7 +190,7 @@ mod tests {
             )
             .unwrap();
             let field = Arc::new(GpuFlatField::new(&device, Arc::new(field)).unwrap());
-            assert_eq!(field.byte_len(), 6 * 3 * size_of::<f32>() as u64);
+            assert_eq!(field.byte_len(), 5 * 4 * 3 * size_of::<f32>() as u64);
 
             // A 4×4 resident raster samples every second original pixel. Its four inner
             // centres are at 3/8 and 7/8 of the support on each axis; the border is outside.
@@ -222,13 +226,15 @@ mod tests {
             let pixels = crate::evaluation_gpu::read_rgba32f(&device, &queue, &output);
             assert_eq!(pixels.len(), 16);
             for (index, pixel) in pixels.iter().enumerate() {
-                let [r, g, b] = match index {
-                    5 => [2.5, 1.375, 1.140625],
-                    6 => [1.5, 1.375, 1.328125],
-                    9 => [2.5, 1.875, 1.328125],
-                    10 => [1.5, 1.875, 1.765625],
-                    _ => [1.; 3],
-                };
+                // The outside centres lie 1/8 and 3/8 beyond the edge. With a
+                // 1/16 reach their effective distances are 1/24 and 3/56.
+                let positions: [f32; 4] = [-1. / 24., 0.375, 0.875, 1. + 3. / 56.];
+                let u = positions[index % 4];
+                let v = positions[index / 4];
+                let r = 1. + 4. * u.min(1. - u);
+                let g = 1. + v;
+                // At corners extend the tangent plane, not the mixed uv term.
+                let b = 1. + u * v - (u - u.clamp(0., 1.)) * (v - v.clamp(0., 1.));
                 // Camera RGB is [1, 1/3, 2/3]; the matrix maps corrected RGB to BRG.
                 for (actual, expected) in pixel.iter().zip([2. * b / 3., r, g / 3.]) {
                     assert!(

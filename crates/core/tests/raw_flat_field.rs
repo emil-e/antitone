@@ -163,18 +163,20 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
             .max_element()
             > 0.02
     );
-    assert_eq!(map.gain([8.5, 8.5]).unwrap(), DVec3::ONE);
-    assert_eq!(
-        sample_camera_light(&scan, Some(&map), [8, 8]).unwrap(),
-        plain.pixel(8, 8).unwrap()
-    );
+    // The authored illumination continues beyond the measurement rectangle.
+    // Even at the active corner the estimate should remove most of the shading.
+    let illumination = DVec3::ONE
+        + DVec3::new(0.08, -0.05, 0.03) * ((8.5 - 192.) / 192.)
+        + DVec3::new(-0.04, 0.06, 0.08) * ((8.5 - 160.) / 160.);
+    let corrected = illumination * map.gain([8.5, 8.5]).unwrap();
+    assert!((corrected - DVec3::ONE).abs().max_element() < 0.01);
     let partial = Arc::new(
         FlatField::from_nodes([372, 0, 16, 16], [2, 2], vec![DVec3::splat(3.); 4]).unwrap(),
     );
     let before = sample_camera_light(&scan, Some(&map), [32, 32]).unwrap();
     assert_eq!(
         sample_camera_light(&scan, Some(&partial), [32, 32]).unwrap(),
-        plain.pixel(32, 32).unwrap(),
+        plain.pixel(32, 32).unwrap() * 3.,
     );
     assert_eq!(
         sample_camera_light(&scan, Some(&partial), [374, 10]).unwrap(),

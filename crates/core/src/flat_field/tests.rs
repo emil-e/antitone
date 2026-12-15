@@ -43,7 +43,7 @@ fn production_rectangle_proposal_handles_different_openings_dust_and_ambiguity()
 }
 
 #[test]
-fn bilinear_source_coordinates_and_identity_outside_support_are_explicit() {
+fn bilinear_field_continues_edge_slopes_then_levels_off_including_corners() {
     let field = FlatField::from_nodes(
         [100, 200, 80, 40],
         [2, 2],
@@ -57,11 +57,46 @@ fn bilinear_source_coordinates_and_identity_outside_support_are_explicit() {
     .unwrap();
     assert_eq!(field.gain([100., 200.]).unwrap(), DVec3::ONE);
     assert_eq!(field.gain([140., 220.]).unwrap(), DVec3::splat(2.5));
-    for p in [[99.5, 200.5], [180., 220.], [140., 240.], [0., 0.]] {
-        assert_eq!(field.gain(p).unwrap(), DVec3::ONE);
-    }
+    assert_eq!(field.gain([180., 240.]).unwrap(), DVec3::splat(4.));
     assert!(field.gain([f64::NAN, 0.]).is_err());
-    assert_eq!(field.bounds(), (DVec3::ONE, DVec3::splat(4.)));
+
+    // The plane gains one unit across 80 pixels and two down 40 pixels.
+    for (edge, direction, slope) in [
+        ([100., 220.], [-1., 0.], -1. / 80.),
+        ([180., 220.], [1., 0.], 1. / 80.),
+        ([140., 200.], [0., -1.], -2. / 40.),
+        ([140., 240.], [0., 1.], 2. / 40.),
+        ([180., 240.], [1., 1.], 1. / 80. + 2. / 40.),
+    ] {
+        let gain = |d: f64| {
+            let p = [edge[0] + direction[0] * d, edge[1] + direction[1] * d];
+            field.gain(p).unwrap().x
+        };
+        let h = 1e-5;
+        for delta in [h, -h] {
+            assert!(((gain(delta) - gain(0.)) / delta - slope).abs() < 3e-7);
+        }
+        let steps = [0., 5., 10., 15.].map(gain);
+        let changes = std::array::from_fn::<_, 3, _>(|i| (steps[i + 1] - steps[i]) / slope);
+        assert!(changes[0] > changes[1] && changes[1] > changes[2] && changes[2] > 0.);
+    }
+    let (low, high) = field.bounds();
+    assert_eq!(low, DVec3::splat(1. - 3. / 16.));
+    assert_eq!(high, DVec3::splat(4. + 3. / 16.));
+    assert_eq!(field.gain([-f64::MAX; 2]).unwrap(), low);
+    assert_eq!(field.gain([f64::MAX; 2]).unwrap(), high);
+}
+
+#[test]
+fn steep_edges_keep_even_distant_gains_positive_and_within_one_stop() {
+    let edge = DVec3::new(1., 2., 3.);
+    let mut gains = vec![DVec3::new(100., 0.01, 3.); 65 * 65];
+    gains[0] = edge;
+    let field = FlatField::from_nodes([500, 500, 10, 10], [65, 65], gains).unwrap();
+    let far = field.gain([0., 0.]).unwrap();
+    assert!((0.5..0.51).contains(&far.x));
+    assert!((3.99..=4.).contains(&far.y));
+    assert_eq!(far.z, 3.);
 }
 
 #[test]

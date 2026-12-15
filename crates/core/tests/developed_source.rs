@@ -106,12 +106,12 @@ fn leases_keep_native_storage_alive_with_independent_correction_contexts() {
     let outside = FlatField::from_nodes(
         [area.width, area.height, 1, 1],
         [2, 2],
-        vec![DVec3::splat(3.); 4],
+        vec![DVec3::splat(4.); 4],
     )
     .unwrap();
     assert_eq!(
         sample_camera_light(&corrected_lease, Some(&outside), point).unwrap(),
-        original
+        original * 4.
     );
     assert_eq!(source.preview_source(8).unwrap(), baseline_proxy);
     drop(source);

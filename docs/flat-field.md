@@ -24,7 +24,9 @@ The [reference tool](../crates/editor/src/editor/flat.rs) owns preparation, sele
 
 ## Apply gains before inversion
 
-The map is evaluated at original developed-source pixel centres. It interpolates inside its support and gives identity gains outside it — there is no extrapolated correction over the holder. Correction belongs in camera RGB because it compensates the light measured by the scan; inversion is nonlinear, so a gain applied afterward to the positive would mean something different. Crop, turn and straightening do not relocate the illumination pattern in source coordinates, and the retained camera source is unchanged by illumination gains.
+The rectangle limits measurement, not correction. Antitone applies the map across the whole scan at original developed-source pixel centres. Inside the rectangle it interpolates the measured gains. Beyond each edge the gain follows the local slope, gradually levelling off to avoid a visible step or an unbounded correction. At corners both slopes contribute. The extension is limited to one stop per channel relative to the nearest edge or corner. Include as much clean illumination as possible to minimise reliance on extrapolation.
+
+Correction belongs in camera RGB because it compensates the light measured by the scan; inversion is nonlinear, so a gain applied afterward to the positive would mean something different. Crop, turn and straightening do not relocate the illumination pattern in source coordinates, and the retained camera source is unchanged by illumination gains.
 
 Sony embedded shading/geometric development and DNG SDK opcodes run before measured correction. The map therefore estimates residual setup illumination in developed-source coordinates. Reopening reuses the accepted numeric map with the current decoder. Capture the reference with matching optics and illumination, and remeasure when the physical setup changes.
 
@@ -34,7 +36,7 @@ Changing correction changes the camera light measured by the pickers, but preser
 
 ## Save the accepted result
 
-Film input saves the numeric map and reference filename in `input.flat_field`. Reopening applies the accepted Film map without rereading the reference.
+Film input saves the numeric map and reference filename in `input.flat_field`. Reopening derives the extension from the saved gains without rereading the reference.
 
 Correction owns shared GPU preparation of the accepted numeric map. Processing requests retain the correction current when captured and await its working copy when needed; later edits or document replacement leave their inputs unchanged. Open and Undo/Redo restore accepted values independently of preparation. Preparation failures are reported here and can fall back to source inspection; Save retains the accepted map.
 
