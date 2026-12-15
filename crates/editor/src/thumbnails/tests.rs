@@ -40,16 +40,13 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     let source = project.source(id).unwrap().clone();
     let locator = FileKey::new(file.path());
     let initialization = crate::photo_acquisition::Initialization::default();
-    let physical = initialization
-        .input(
-            &project,
-            id,
-            file.path().to_owned(),
-            locator.clone(),
-            &Default::default(),
-        )
-        .unwrap();
-    let development = physical.development().unwrap();
+    let development = initialization.development(
+        &source,
+        locator.path(),
+        project.input.interpretation(),
+        &Default::default(),
+    );
+    let reference = development.reference_slot();
     let source_key = SourceKey {
         id,
         file: locator,
@@ -60,16 +57,16 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     let provider = loader.provider(Some(cache.clone()));
     let target = OutputTarget::Srgb;
 
-    let mut thumbnail = |recipe| {
+    let mut thumbnail = |version| {
         let key = ImageKey {
             source: source_key.clone(),
             target,
-            recipe: Ok(recipe),
+            version,
         };
         let (render, ticket) = processed
             .request(
                 key,
-                physical.clone(),
+                file.path().to_owned(),
                 true,
                 source_loading::Priority::Visible,
                 Some(provider.clone()),
@@ -87,7 +84,11 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         thumbnail.product
     };
 
-    let fresh = thumbnail(None);
+    let fresh = thumbnail(Version::Camera);
+    assert!(
+        reference.get().is_none(),
+        "a Digital camera card must not meter"
+    );
     let Product::Camera(camera) = fresh.as_ref() else {
         panic!("expected resident camera pixels")
     };
@@ -126,10 +127,20 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
                 )
                 .unwrap(),
         );
-        let graded = thumbnail(Some(recipe));
+        let graded = thumbnail(Version::Graded(recipe));
         let Product::Graded(frame) = graded.as_ref() else {
             panic!("expected finished graded thumbnail")
         };
+        let resolved = reference.get().expect("graded Digital meters the capture");
+        assert_eq!(
+            frame
+                .capture()
+                .recipe()
+                .unwrap()
+                .neutral
+                .starting_exposure(),
+            Some(resolved),
+        );
         assert_eq!(frame.texture().size(), proxy.dimensions());
         assert!(!frame.in_flight());
         let pixels = image_pixels(&device, &queue, frame.texture());

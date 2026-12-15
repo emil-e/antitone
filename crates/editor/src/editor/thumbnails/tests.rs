@@ -16,8 +16,7 @@ pub(super) type ServiceResults = Vec<Result<Outcome, Stopped>>;
 pub(super) fn service_job(
     thumbnails: &Thumbnails,
     key: ImageKey,
-    path: PathBuf,
-    source: Source,
+    locator: PathBuf,
     render: bool,
 ) -> Job {
     let previous = render
@@ -28,32 +27,8 @@ pub(super) fn service_job(
                 .map(|(old, product)| (old.source.id, product.clone()))
         })
         .flatten();
-    let resolved_reference = key.recipe.as_ref().ok().and_then(|recipe| {
-        recipe
-            .as_ref()
-            .and_then(|recipe| recipe.neutral.reference.clone())
-    });
-    let input = key
-        .recipe
-        .as_ref()
-        .ok()
-        .and_then(|recipe| recipe.as_ref())
-        .map_or_else(crate::processing::InputInterpretation::default, |recipe| {
-            recipe.neutral.input
-        });
-    let physical = crate::photo_acquisition::CapturedInput::photo(
-        path,
-        key.source.file.clone(),
-        input,
-        source,
-        key.source.development.clone(),
-    );
-    let reference = physical.reference_exposure();
-    if let Some(resolved) = resolved_reference {
-        reference.set(resolved).unwrap();
-    }
     Job {
-        physical,
+        locator,
         generation: thumbnails.processed.generation.clone(),
         cancelled: crate::cancellation::Cancellation::default(),
         ticket: thumbnails
@@ -160,13 +135,13 @@ pub(super) fn fixture() -> Document {
 
 pub(super) fn key(document: &Document, id: SourceId) -> ImageKey {
     ImageKey {
-        recipe: if document.project.input.ready() {
-            document
-                .image_recipe(id)
-                .map(|recipe| Some(Arc::new(recipe)))
-                .map_err(|error| error.to_string())
+        version: if document.project.input.ready() {
+            match document.image_recipe(id) {
+                Ok(recipe) => Version::Graded(Arc::new(recipe)),
+                Err(error) => Version::Unavailable(error.to_string()),
+            }
         } else {
-            Ok(None)
+            Version::Camera
         },
         source: SourceKey::for_document(
             document.project.source(id).unwrap(),
@@ -329,7 +304,7 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
     assert_ne!(corrected, plain);
     assert_eq!(corrected.source, plain.source);
     let mut recreated = corrected.clone();
-    Arc::make_mut(recreated.recipe.as_mut().unwrap().as_mut().unwrap())
+    Arc::make_mut(recreated.version.recipe_mut().unwrap())
         .neutral
         .correction = Some(Arc::new((**corrected.field().unwrap()).clone()));
     assert_eq!(corrected, recreated);
@@ -1164,7 +1139,6 @@ fn worker_completion_wakes_an_awaiting_service_consumer_without_frame_polling() 
             &thumbnails,
             key(&document, id),
             document.source_path(id).unwrap(),
-            document.project.source(id).unwrap().clone(),
             true,
         );
         complete_service_request(&mut thumbnails, &document, job);
@@ -1329,7 +1303,7 @@ fn offscreen_positive_demand_stays_cpu_only_without_space_for_its_complete_produ
         app.enter(|e, cx| filmstrip_frame(e, &egui::Context::default(), budgets, cx));
         let submitted = take_submission(app, &requests);
         assert_eq!(submitted.job.key.source.id, last);
-        assert!(matches!(submitted.job.key.recipe, Ok(Some(_))));
+        assert!(matches!(submitted.job.key.version, Version::Graded(_)));
         assert!(
             !submitted.job.render,
             "positive forecast includes the complete retained product"
@@ -2051,13 +2025,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
         let mut thumbnails =
             Thumbnails::with_disk(device.clone(), queue.clone(), renderers.clone(), Some(disk));
-        let job = service_job(
-            &thumbnails,
-            key(&document, id),
-            path.clone(),
-            source.clone(),
-            true,
-        );
+        let job = service_job(&thumbnails, key(&document, id), path.clone(), true);
         complete_service_request(&mut thumbnails, &document, job);
         assert_eq!(
             thumbnails.ready_count(&document, OutputTarget::DisplayP3),
@@ -2070,13 +2038,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
             renderers.clone(),
             Some(disk::DiskCache::at(directory.path().join("cache"))),
         );
-        let job = service_job(
-            &positive,
-            key(&document, id),
-            path.clone(),
-            source.clone(),
-            true,
-        );
+        let job = service_job(&positive, key(&document, id), path.clone(), true);
         complete_service_request(&mut positive, &document, job);
         assert!(
             positive

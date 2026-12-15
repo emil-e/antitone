@@ -150,7 +150,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
                 &document.development_metadata,
             ),
             target: OutputTarget::DisplayP3,
-            recipe: Ok(None),
+            version: Version::Camera,
         };
         let scan = DevelopedSource::open(&path, wb(&document)).unwrap();
         let seed = Arc::new(crate::scan::CameraPixels::from_source(&scan).unwrap());
@@ -167,13 +167,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
             "a seed is not yet a durable completed attempt"
         );
         thumbnails.release_selected();
-        let job = tests::service_job(
-            &thumbnails,
-            image_key.clone(),
-            path.clone(),
-            source.clone(),
-            false,
-        );
+        let job = tests::service_job(&thumbnails, image_key.clone(), path.clone(), false);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert!(thumbnails.processed.pending.is_none());
         assert!(
@@ -189,7 +183,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
         drop(seed);
         thumbnails.processed.cache.protect(vec![image_key.clone()]);
         document.cache.protect_proxies(vec![key(&document)]);
-        let job = tests::service_job(&thumbnails, image_key.clone(), path, source.clone(), true);
+        let job = tests::service_job(&thumbnails, image_key.clone(), path, true);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert!(thumbnails.processed.pending.is_none());
         assert!(thumbnails.processed.cache.get(&image_key).unwrap().is_ok());
@@ -226,10 +220,10 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
                 &document.development_metadata,
             ),
             target: OutputTarget::DisplayP3,
-            recipe: Ok(None),
+            version: Version::Camera,
         };
         // Exercise the same serial worker and publication path used by filmstrip demand.
-        let job = tests::service_job(&thumbnails, image_key, path, source.clone(), true);
+        let job = tests::service_job(&thumbnails, image_key, path, true);
         let outcome = tests::run_service_request(&thumbnails, job).unwrap();
         assert!(outcome.image.unwrap().is_some());
         let native = document.cache.get(&key(&document)).unwrap();
@@ -287,15 +281,9 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
                 &document.development_metadata,
             ),
             target: OutputTarget::Srgb,
-            recipe: Ok(None),
+            version: Version::Camera,
         };
-        let job = tests::service_job(
-            &thumbnails,
-            key.clone(),
-            path.clone(),
-            expected.clone(),
-            true,
-        );
+        let job = tests::service_job(&thumbnails, key.clone(), path.clone(), true);
         crate::application::test_support::with_application(Vec::new(), |app| {
             let _task = tests::start_service_request(&thumbnails, job, &app.access());
             let background = held.wait_in(app, Duration::from_secs(5));
@@ -379,37 +367,17 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
                     &document.development_metadata,
                 ),
                 target: OutputTarget::Srgb,
-                recipe: Ok(None),
+                version: Version::Camera,
             }
         };
-        let job = tests::service_job(
-            &thumbnails,
-            image_key(0),
-            path_a.clone(),
-            document
-                .project
-                .source(document.project.sources[0].id)
-                .unwrap()
-                .clone(),
-            false,
-        );
+        let job = tests::service_job(&thumbnails, image_key(0), path_a.clone(), false);
         crate::application::test_support::with_application(Vec::new(), |app| {
             let _eager = tests::start_service_request(&thumbnails, job, &app.access());
             let background = held.wait_in(app, Duration::from_secs(5));
             assert_eq!(background.priority, source_loading::Priority::Eager);
             assert_eq!(background.key.path(), path_a);
             thumbnails.processed.cancel();
-            let job = tests::service_job(
-                &thumbnails,
-                image_key(1),
-                path_b.clone(),
-                document
-                    .project
-                    .source(document.project.sources[1].id)
-                    .unwrap()
-                    .clone(),
-                true,
-            );
+            let job = tests::service_job(&thumbnails, image_key(1), path_b.clone(), true);
             let _visible = tests::start_service_request(&thumbnails, job, &app.access());
             let foreground = held.wait_in(app, Duration::from_secs(5));
             assert_eq!(foreground.priority, source_loading::Priority::Visible);

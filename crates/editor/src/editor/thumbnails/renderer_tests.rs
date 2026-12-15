@@ -340,8 +340,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
                 OutputTarget::DisplayP3,
             )
             .unwrap();
-        let photograph =
-            PhotographRequest::Recipe(key.recipe.as_ref().unwrap().as_ref().unwrap().clone());
+        let photograph = PhotographRequest::Recipe(key.version.recipe().unwrap().clone());
         let calculation = image.capture_calculation(&photograph).unwrap();
         let luts = photograph.luts();
         let composition = Composition::with_crop(
@@ -375,7 +374,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             egui::Context::default(),
         )
         .unwrap();
-        let job = tests::service_job(&seeded, key.clone(), paths[2].clone(), source.clone(), true);
+        let job = tests::service_job(&seeded, key.clone(), paths[2].clone(), true);
         let mut encoder = device.create_command_encoder(&Default::default());
         scope.prepare_frame(&device, &mut encoder);
         assert!(
@@ -421,7 +420,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             Some(disk::DiskCache::at(directory.path().into())),
             provider,
         );
-        let job = tests::service_job(&restarted, key, paths[2].clone(), source.clone(), true);
+        let job = tests::service_job(&restarted, key, paths[2].clone(), true);
         tests::complete_service_request(&mut restarted, &document, job);
         assert_eq!(restarted.ready_count(&document, OutputTarget::DisplayP3), 1);
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -460,7 +459,6 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
             .unwrap();
         let id = document.project.sources[0].id;
         document.project.source_mut(id).unwrap().path = "../inputs/scan.dng".into();
-        let source = document.project.source(id).unwrap().clone();
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
@@ -473,13 +471,7 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
             Some(disk::DiskCache::at(directory.path().join("cache"))),
         );
         let key = tests::key(&document, id);
-        let job = tests::service_job(
-            &thumbnails,
-            key,
-            document.source_path(id).unwrap(),
-            source,
-            true,
-        );
+        let job = tests::service_job(&thumbnails, key, document.source_path(id).unwrap(), true);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert_eq!(
             thumbnails.ready_count(&document, OutputTarget::DisplayP3),

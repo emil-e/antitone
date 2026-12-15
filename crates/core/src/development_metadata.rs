@@ -181,10 +181,9 @@ impl Capture {
         self
     }
 
+    /// Shared starting exposure for this registered photo, independent of pixel retention.
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(crate) fn reference_slot(
-        &self,
-    ) -> Arc<OnceLock<crate::exposure_reference::ReferenceExposure>> {
+    pub fn reference_slot(&self) -> Arc<OnceLock<crate::exposure_reference::ReferenceExposure>> {
         self.reference.clone()
     }
 
@@ -198,14 +197,6 @@ impl Capture {
         provider: &dyn crate::source::SourceProvider,
     ) -> Result<Development, Error> {
         resolve_development(provider, self).await
-    }
-
-    #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(crate) async fn inspect(
-        &self,
-        provider: &dyn crate::source::SourceProvider,
-    ) -> Result<crate::source::InspectedHeader, Error> {
-        inspect_development(provider, self).await
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
@@ -253,8 +244,9 @@ pub async fn resolve_development(
     Ok(header.key().development().clone())
 }
 
+/// Acquire header facts even if the development has already been recorded.
 #[cfg(all(feature = "gpu", feature = "raw"))]
-async fn inspect_development(
+pub async fn inspect_development(
     provider: &dyn crate::source::SourceProvider,
     capture: &Capture,
 ) -> Result<crate::source::InspectedHeader, Error> {

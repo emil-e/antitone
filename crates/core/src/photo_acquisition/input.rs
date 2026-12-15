@@ -7,7 +7,7 @@ use crate::source::{
 use crate::{
     Error, development_metadata::Capture, exposure_reference::ReferenceExposure,
     geometry::Orientation, photo_preparation::PreparedSource, processing::InputInterpretation,
-    project::Source, scan::CameraPixels,
+    project::Source,
 };
 use std::{
     path::{Path, PathBuf},
@@ -226,69 +226,6 @@ impl CapturedInput {
             record,
             key,
         })
-    }
-
-    pub async fn proxy(
-        &self,
-        provider: &dyn SourceProvider,
-        priority: Priority,
-    ) -> Result<Arc<CameraPixels>, Error> {
-        let previously_bound = self.cached_key().is_some();
-        let (key, _) = self.inspect(provider).await?;
-        let proxy = provider.load_proxy(key.clone(), priority).await?;
-        if let Definition::Photo(photo) = &self.definition
-            && previously_bound
-            && provider.known_viewing(&key).is_none()
-        {
-            photo.development.inspect(provider).await?;
-        }
-        Ok(proxy)
-    }
-
-    #[cfg(feature = "render")]
-    pub async fn metered_proxy(
-        &self,
-        recipe: &crate::image_recipe::SourceRecipe,
-        provider: &dyn SourceProvider,
-        priority: Priority,
-        cached: Option<Arc<CameraPixels>>,
-    ) -> Result<(Arc<CameraPixels>, Option<ReferenceExposure>), Error> {
-        let (key, _) = self.inspect(provider).await?;
-        let captured = &recipe.binding;
-        if !captured.matches_file(key.file().path()) || captured.development() != key.development()
-        {
-            return Err(Error::Raw(
-                "proxy request differs from the photographic recipe".into(),
-            ));
-        }
-        let pixels = match cached {
-            Some(pixels) => pixels,
-            None => provider.load_proxy(key.clone(), priority).await?,
-        };
-        let identity = crate::photographic::camera::identity::Identity::proxy(&pixels);
-        if !key.matches_proxy(&pixels)
-            || identity
-                .file()
-                .is_some_and(|file| file != key.file().path())
-            || !identity.matches_development(key.development())
-        {
-            return Err(Error::Raw("proxy differs from requested source".into()));
-        }
-        if recipe.input.is_negative() || recipe.starting_exposure().is_some() {
-            return Ok((pixels, recipe.starting_exposure().cloned()));
-        }
-        let reference = self.reference_exposure();
-        if let Some(known) = reference.get() {
-            return Ok((pixels, Some(known.clone())));
-        }
-        let preview = provider.load_preview(key).await;
-        let input = recipe.input;
-        crate::background::run(move |_| {
-            crate::photo_preparation::meter_proxy(&reference, input, &pixels, preview);
-            (pixels, reference.get().cloned())
-        })
-        .await
-        .map_err(|_| Error::UnusableSample("proxy preparation worker panicked"))
     }
 
     pub fn matches(&self, path: &Path, file: &FileKey, record: &ResolvedSource) -> bool {
