@@ -22,7 +22,7 @@ impl ApplicationModal for Help {
 fn help_contents(ui: &mut egui::Ui) {
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
     ui.strong("Start a roll");
-    ui.label("Choose File → Add Scans… to add camera RAW files. Originals stay in place and are never modified.");
+    ui.label("Choose File → Add Scans… or drop RAW files into the window. Originals stay in place and are never modified.");
     ui.strong("Develop your photographs");
     ui.label("Use Roll to set calibration and scan orientation. Analyze proposes sampling areas for review before applying a starting grade. Use Photo for individual grading, cropping and cleanup; Rendering chooses the preview and TIFF colour space.");
     ui.strong("Save and export");

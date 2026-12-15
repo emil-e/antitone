@@ -6,7 +6,7 @@ mod input_tests;
 #[cfg(test)]
 mod tests;
 
-// Picker hints only; decoded sensor data and metadata determine compatibility.
+// File extensions for RAW selection; decoding determines actual compatibility.
 pub(super) const RAW_EXTENSIONS: &[&str] = &[
     "3fr", "arw", "bay", "cr2", "cr3", "crw", "dcr", "dng", "erf", "fff", "iiq", "kdc", "mef",
     "mos", "mrw", "nef", "nrw", "orf", "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw",
@@ -29,7 +29,7 @@ pub(super) enum Transition {
     Close,
 }
 
-/// File-picker hint; RAW inspection determines whether a source can be developed.
+/// Recognize a candidate RAW path by extension, without inspecting its contents.
 pub(super) fn is_raw_path(path: &std::path::Path) -> bool {
     path.extension().is_some_and(|extension| {
         RAW_EXTENSIONS
@@ -70,7 +70,7 @@ impl Editor {
         crate::platform::menu::with_native_dialog(|| {
             rfd::FileDialog::new()
                 .set_title("Add Scans")
-                .add_filter("Camera RAW files", RAW_EXTENSIONS)
+                .add_filter("RAW files", RAW_EXTENSIONS)
                 .pick_files()
         })
     }
@@ -145,6 +145,48 @@ pub(super) struct Destination {
 }
 
 impl Editor {
+    pub(super) fn take_dropped_scans(&self, context: &egui::Context) -> Option<Vec<PathBuf>> {
+        let dropped = context.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
+        if dropped.is_empty() || !self.file_command_available() {
+            return None;
+        }
+        Some(
+            dropped
+                .iter()
+                .map(|file| file.path())
+                .filter(|path| is_raw_path(path))
+                .map(PathBuf::from)
+                .collect(),
+        )
+    }
+
+    pub(super) fn import_dropped_scans(&mut self, paths: Vec<PathBuf>, cx: &UiContext<'_, Self>) {
+        if !self.file_command_available() {
+            return;
+        }
+        if paths.is_empty() {
+            self.status = "No RAW files were dropped".into();
+        } else {
+            self.add_raws(paths, cx);
+        }
+    }
+
+    pub(super) fn scan_drop_hint(&self, context: &egui::Context) -> Option<&'static str> {
+        context.input(|input| {
+            let hovered = &input.raw.hovered_files;
+            if hovered.is_empty() || !self.file_command_available() {
+                None
+            } else if hovered
+                .iter()
+                .any(|file| file.path.as_deref().is_some_and(is_raw_path))
+            {
+                Some("Drop to add scans")
+            } else {
+                Some("Drop RAW files to add scans")
+            }
+        })
+    }
+
     pub(super) fn add_raws(&mut self, paths: Vec<PathBuf>, cx: &UiContext<'_, Self>) {
         if paths.is_empty() {
             return;

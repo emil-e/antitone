@@ -11,7 +11,7 @@ const LAUNCHERS: [(FileAction, Icon, &str, &str); 3] = [
         FileAction::Add,
         Icon::Import,
         "Add Scans…",
-        "Start with camera RAW files",
+        "Start with RAW files",
     ),
     (
         FileAction::Open,

@@ -1,6 +1,7 @@
 //! Compose the editor surfaces and arbitrate their input in one UI pass.
 
 use super::{Editor, UiContext, menu, scopes::Slot as ScopeSlot, ui, viewer_ui};
+use crate::platform::menu::Action;
 use std::time::Duration;
 
 impl Editor {
@@ -12,10 +13,23 @@ impl Editor {
             context.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
+        let dropped_scans = self.take_dropped_scans(&context).filter(|_| {
+            !self.text_input_pending(ui)
+                && !ui.input(|input| input.viewport().close_requested())
+                && !self
+                    .menus
+                    .pending
+                    .iter()
+                    .any(|action| matches!(action, Action::Close | Action::Quit))
+        });
         if !self.started {
             self.started = true;
             ui::configure_branding(ui);
             ui::configure_fonts(&context);
+            // A drop can arrive before the first paint. No controls need to commit yet.
+            if let Some(paths) = dropped_scans {
+                self.import_dropped_scans(paths, cx);
+            }
             // Named font families become available at the start of the next pass.
             context.request_discard("Initialize editor typography");
             return;
@@ -44,6 +58,9 @@ impl Editor {
         let return_requested = self.fullscreen.is_none() && self.workspace_header(ui);
         if return_requested
             || command.is_some_and(|command| !self.menu_targets_text(command.action))
+            || dropped_scans
+                .as_ref()
+                .is_some_and(|paths| !paths.is_empty())
         {
             ui::surrender_keyboard_focus(&context);
         }
@@ -70,6 +87,11 @@ impl Editor {
             } else if dismiss_panel {
                 self.dismiss_application_panel(&context);
             }
+        }
+        // Let focused fields and earlier commands finish before import reserves input.
+        if let Some(paths) = dropped_scans {
+            self.import_dropped_scans(paths, cx);
+            context.request_repaint();
         }
         self.show_document_overlays(&context, cx, !popup_was_open);
 
@@ -153,6 +175,8 @@ impl Editor {
             .show(ui, |ui| {
                 if let Some(view) = self.activities.view() {
                     view.compact(ui);
+                } else if let Some(hint) = self.scan_drop_hint(ui.ctx()) {
+                    ui.add(egui::Label::new(hint).truncate());
                 } else if let Some((status, error)) = self.preview_failure_status() {
                     status.compact(ui).on_hover_text(error.to_string());
                 } else {

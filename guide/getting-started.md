@@ -1,19 +1,19 @@
 # Convert a roll of film negatives
 
-This walkthrough takes one roll of camera RAW scans from import to a JPEG.
+This walkthrough takes one roll of RAW scans from import to a JPEG.
 [Install Antitone](../README.md#download) before starting.
 
 ## 1. Add your scans
 
-Use the exposed frames from one roll, photographed with the same camera, lens, light
-and exposure settings. When scanning, leave some clear film around the picture for
-measuring the film base. Leave out the leader and blank frames.
+Use the exposed frames from one roll, with consistent scan setup and exposure settings.
+Leave some clear film around the picture for measuring the film base. Leave out the
+leader and blank frames.
 
-Choose **Add Scans…** on the Welcome screen or in an empty viewer, then select the RAW
-files. They appear in the filmstrip. To add more, click **+** in the filmstrip toolbar
-or choose **File → Add Scans…**. Choose **File → Save** to create an Antitone project
-alongside your scans. The project stores your edits; the RAW files stay separate
-and unchanged.
+Drag RAW files from Finder or File Explorer into the Antitone window, or choose
+**Add Scans…** on the Welcome screen or in an empty viewer. The scans appear in the
+filmstrip. You can also add more with **+** in the filmstrip toolbar or **File → Add Scans…**.
+Choose **File → Save** to create an Antitone project alongside your scans. The project
+stores your edits; the RAW files stay separate and unchanged.
 
 ## 2. Check the scan setup
 
