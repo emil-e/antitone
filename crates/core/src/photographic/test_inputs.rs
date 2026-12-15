@@ -13,6 +13,15 @@ use crate::{
 use glam::{DMat3, DVec3};
 use std::sync::Arc;
 
+/// Deterministic broadband texture, independent of tile traversal.
+pub(crate) fn noise(x: i32, y: i32) -> f32 {
+    let mut hash = (x as u32).wrapping_add((y as u32).wrapping_mul(0x9e37_79b9));
+    hash = (hash ^ (hash >> 16)).wrapping_mul(0x7feb_352d);
+    hash = (hash ^ (hash >> 15)).wrapping_mul(0x846c_a68b);
+    hash ^= hash >> 16;
+    (hash >> 8) as f32 / 8_388_608. - 1.
+}
+
 /// Mathematical controls shared by fixtures, separate from application recipe capture.
 #[derive(Clone)]
 pub struct AuthoredPhotograph {

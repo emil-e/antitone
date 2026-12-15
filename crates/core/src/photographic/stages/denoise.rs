@@ -8,68 +8,33 @@ use crate::{
 };
 use std::sync::Arc;
 
-mod directional;
-use directional::Signal;
+mod spectral;
 
 const UNIT_SIDE: u32 = 256;
 
 pub(crate) fn apply(source: Value, settings: FilmNoiseReduction) -> Result<Value, Error> {
-    if !settings.enabled() {
+    let amounts = settings.amounts();
+    if amounts == [0.; 2] {
         return Ok(source);
     }
     settings.validate()?;
 
     let domain = source.domain();
-    let mut inputs = vec![source.clone()];
-    let [luminance, chroma] = settings.amounts();
-    for (signal, amount) in [(Signal::Luminance, luminance), (Signal::Chroma, chroma)] {
-        if amount > 0. {
-            inputs.push(directional::correction(
-                &source,
-                signal,
-                settings.grain_size as f32,
-            )?);
-        }
-    }
-    let blend = match (luminance > 0., chroma > 0.) {
-        (true, true) => Blend::Both { luminance, chroma },
-        (true, false) => Blend::Luminance(luminance),
-        (false, true) => Blend::Chroma(chroma),
-        (false, false) => return Ok(source),
-    };
+    let correction = spectral::correction(&source, settings.grain_size as f32, amounts[1] > 0.)?;
     Ok(Value::from_operation(
         domain,
-        inputs,
+        [source, correction],
         Finish {
             bounds: domain.finite()?,
-            blend,
+            amounts,
         },
     ))
 }
 
-/// The two estimates are reusable independently of Amount and of each other.
-/// Reading both in one aligned unit avoids materializing a raster between blends.
+/// Amounts fade the original texture in linear AP1, never changing the separation.
 struct Finish {
     bounds: CellRegion,
-    blend: Blend,
-}
-
-#[derive(Clone, Copy)]
-enum Blend {
-    Luminance(f32),
-    Chroma(f32),
-    Both { luminance: f32, chroma: f32 },
-}
-
-impl Blend {
-    fn amounts(self) -> [f32; 4] {
-        let (luminance, chroma) = match self {
-            Self::Luminance(a) => (a, 0.),
-            Self::Chroma(a) => (0., a),
-            Self::Both { luminance, chroma } => (luminance, chroma),
-        };
-        [luminance, chroma, 0., 0.]
-    }
+    amounts: [f32; 2],
 }
 
 impl Operation for Finish {
@@ -77,7 +42,7 @@ impl Operation for Finish {
         Some(RetainedKey::new((
             "Film noise correction",
             self.bounds,
-            self.blend.amounts().map(f32::to_bits),
+            self.amounts.map(f32::to_bits),
         )))
     }
 
@@ -86,12 +51,7 @@ impl Operation for Finish {
     }
 
     fn reads(&self, out: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
-        let count = if matches!(self.blend, Blend::Both { .. }) {
-            3
-        } else {
-            2
-        };
-        Ok((0..count).map(|i| Read::new(i, out)).collect())
+        Ok(vec![Read::new(0, out), Read::new(1, out)])
     }
 
     fn work_units(
@@ -109,40 +69,26 @@ impl Operation for Finish {
         out: CellRegion,
         _: Tiling,
     ) -> Result<Option<Calculation>, crate::evaluation::Error> {
-        let code = match self.blend {
-            Blend::Luminance(_) => {
-                "fn pixel(p: vec2i, pos: vec2f, a: vec4f, l: vec4f, u: vec4f) -> vec4f {
-                return vec4f(a.rgb + vec3f(u.x * l.x), a.w);
-            }"
-            }
-            Blend::Chroma(_) => {
-                "fn pixel(p: vec2i, pos: vec2f, a: vec4f, c: vec4f, u: vec4f) -> vec4f {
-                return vec4f(a.rgb + u.y * c.rgb, a.w);
-            }"
-            }
-            Blend::Both { .. } => {
-                "fn pixel(p: vec2i, pos: vec2f, a: vec4f, l: vec4f, c: vec4f, u: vec4f) -> vec4f {
-                return vec4f((a.rgb + vec3f(u.x * l.x)) + u.y * c.rgb, a.w);
-            }"
-            }
-        };
-        let values = inputs
-            .iter()
-            .map(|v| v.request(out).map(Calculation::input))
-            .collect::<Result<Vec<_>, _>>()?;
-        let amounts = self.blend.amounts();
+        let code = "fn pixel(p: vec2i, pos: vec2f, a: vec4f, delta: vec4f, u: vec4f) -> vec4f {
+            let rgb = a.rgb + vec3f(u.x * delta.w) + u.y * delta.rgb;
+            return vec4f(rgb, a.w);
+        }";
+        let [light, colour] = self.amounts;
         Calculation::new(
             domain,
             out,
-            values,
+            vec![
+                Calculation::input(inputs[0].request(out)?),
+                Calculation::input(inputs[1].request(out)?),
+            ],
             value::Operation::new(
                 "Film noise correction",
-                amounts.map(f32::to_bits),
+                self.amounts.map(f32::to_bits),
                 code,
                 "pixel",
                 Access::Pointwise,
             )
-            .with_uniform("vec4f", &amounts),
+            .with_uniform("vec4f", &[light, colour, 0., 0.]),
         )
         .map(Some)
     }

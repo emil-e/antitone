@@ -130,11 +130,13 @@ Healing and nonlinear grading do not commute, so pre-grade donor matching can di
 
 ### Negative noise reduction
 
-**Noise Reduction** in Conversion is a shared Film negative setting. It starts off, survives Analyze, and follows the [input stage's switch and undo behavior](editor.md#input-stage-changes). **Grain Size** is in original-image pixels; raising it extends noise reduction into broader texture. It changes the expected noise spectrum, not the size of the neighbourhood examined. **Luminance** and **Chroma** independently blend their corrections into the repaired, ungraded AP1 positive in linear light. An amount of zero skips that estimate.
+**Noise Reduction** in Conversion fades the grain already in a Film negative. It starts off, survives Analyze, and follows the [input stage's switch and undo behavior](editor.md#input-stage-changes). Set **Grain Size** once for the roll at 1:1, starting at 2 original-image pixels. Raising it shifts the expected noise spectrum toward coarser texture and can cost fine detail.
 
-[Directional Wiener filtering](../crates/core/src/photographic/stages/denoise/directional.rs) uses overlapping tapered windows, subtracting a local plane before estimating how much power in each frequency bin could be noise. Agreement in two frequency ranges reduces rejection along coherent structure. Luminance uses a brightness-conditioned signal and adds a neutral AP1 correction. Chroma estimates joint power in two Lab hue axes and projects its correction to preserve AP1 luminance. Each model sees the same positive, never the other model's corrected pixels.
+[Local Wiener filtering](../crates/core/src/photographic/stages/denoise/spectral.rs) subtracts a plane in each overlapping, tapered window. The spectrum's shape is generic; each window estimates its level and adjusts its slope within bounds. Pooling neighbouring frequencies limits the influence of isolated peaks. Excess low-frequency luminance power helps protect detail in all channels.
 
-From Fit through 1:1, the target context is 128 original pixels across. On the view grid, apertures and noise power account for the sampling pitch. Source-aligned work units read a bounded halo and can reuse completed corrections across amount changes. Digital, temporary navigation, proxies, measurements and repair donors skip the stage.
+**Luminance** and **Chroma** independently scale the estimated corrections in linear AP1. Chroma uses red and blue differences relative to local brightness, so it needs the luminance estimate even when only Chroma is active. Its correction preserves luminance. With both amounts zero, the graph bypasses separation entirely.
+
+From Fit through 1:1, the target window spans 128 original pixels. The view grid's pitch scales both window and grain size. Source-aligned units read a bounded halo and can reuse corrections across amount edits. Digital, temporary navigation, proxies, measurements and repair donors skip the stage.
 
 ### One complete image recipe
 
@@ -216,7 +218,7 @@ Continuous signed contrast and the film-base continuation retain explicit zero-i
 
 ### Physical-view processing is an approximation
 
-Interpretation and repair precede affine-footprint reconstruction of the signed/HDR f32 AP1 positive. Settled Detail then applies [negative noise reduction](#negative-noise-reduction) on the view grid before the Film baseline and layer grading, from Fit through 1:1. Export applies noise reduction on original samples before grading and output reconstruction.
+Interpretation and repair precede affine-footprint reconstruction of the signed/HDR f32 AP1 positive. From Fit through 1:1, settled Detail applies [negative noise reduction](#negative-noise-reduction) on the reconstructed view grid. Above 1:1 it filters original samples before enlargement, so repeated display pixels cannot distort the grain estimate. Both paths grade on the view grid. Export filters and grades original samples before output reconstruction.
 
 The normal canvas reconstructs directly onto the presentation grid, then applies grading, MTF, halation, footprint-integrated grain and display rendering. Filters read real neighbours beyond the viewport on that grid. At fit-to-window, MTF or halation narrower than a preview pixel can be understated; zooming in resolves finer effects. Grain's Gaussian footprint approximation omits signal–grain correlation within a pixel. Original-sample evaluation for precision tools and export applies the complete photograph before output reconstruction. Framed proxy views use the same presentation-grid grading and effects, starting from reduced camera samples instead of repaired originals. Graded thumbnails use the proxy's own resolution.
 

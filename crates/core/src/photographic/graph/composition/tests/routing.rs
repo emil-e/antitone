@@ -290,9 +290,9 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     }
 }
 
-struct Alternating(evaluation::CellRegion);
+struct NoisyCodes(evaluation::CellRegion);
 
-impl evaluation::Source for Alternating {
+impl evaluation::Source for NoisyCodes {
     fn identity(&self) -> Option<evaluation::RetainedKey> {
         Some(evaluation::RetainedKey::new((
             "denoise routing fixture",
@@ -311,7 +311,7 @@ impl evaluation::Source for Alternating {
         Ok((region.y..region.bottom())
             .flat_map(|y| {
                 (region.x..region.right()).map(move |x| {
-                    let code = 24000. + if x % 2 == 0 { 100. } else { -100. };
+                    let code = 24000. + 160. * crate::photographic::test_inputs::noise(x, y);
                     let stain = if (5..10).contains(&x) && (4..9).contains(&y) {
                         2000.
                     } else {
@@ -325,7 +325,7 @@ impl evaluation::Source for Alternating {
 }
 
 #[test]
-fn negative_detail_denoises_after_reconstruction_and_export_before_it() {
+fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let limits = device.limits();
     let (mut project, id) = project(InputSettings::Digital {});
@@ -339,7 +339,7 @@ fn negative_detail_denoises_after_reconstruction_and_export_before_it() {
             [48, 0],
         )
         .unwrap();
-    let codes = evaluation::source(Arc::new(Alternating(area.try_into().unwrap())));
+    let codes = evaluation::source(Arc::new(NoisyCodes(area.try_into().unwrap())));
     let recipe = |project: &Project| {
         let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
         recipe.neutral.binding = crate::source::Development::synthetic(
@@ -403,7 +403,10 @@ fn negative_detail_denoises_after_reconstruction_and_export_before_it() {
         );
         let noisy = read(&renderer, &queue, export(&off));
         let clean = read(&renderer, &queue, sharp_originals);
-        let contrast = |pixels: &[[f32; 4]]| (pixels[53][0] - pixels[54][0]).abs();
+        let contrast = |pixels: &[[f32; 4]]| {
+            let mean = pixels.iter().map(|p| p[0]).sum::<f32>() / pixels.len() as f32;
+            (pixels.iter().map(|p| (p[0] - mean).powi(2)).sum::<f32>() / pixels.len() as f32).sqrt()
+        };
         assert!(contrast(&noisy) > 1e-4);
         assert!(contrast(&clean) < 0.5 * contrast(&noisy));
 
@@ -420,9 +423,100 @@ fn negative_detail_denoises_after_reconstruction_and_export_before_it() {
                 .ancestors()
                 .all(|value| !value.same_definition(&denoised))
         );
+        let reduced = pixels(&renderer, &queue, sharp_view.clone());
+        let unfiltered = pixels(&renderer, &queue, view(&off, PreviewQuality::Detail));
+        assert!(contrast(&reduced) < 0.5 * contrast(&unfiltered));
+        let full = physical_view(
+            &limits,
+            codes.clone(),
+            None,
+            &on,
+            (
+                FrameRaster::full(on.composition).unwrap(),
+                PreviewQuality::Detail,
+            ),
+        )
+        .unwrap();
+        let unity = read(&renderer, &queue, full);
+        assert_eq!(unity.len(), clean.len());
+        for (preview, original) in unity.iter().zip(&clean) {
+            assert!((preview[0] - original[0]).abs() < 1e-6);
+        }
         let navigation = view(&on, PreviewQuality::Navigation);
         assert!(navigation.same_definition(&view(&off, PreviewQuality::Detail)));
         assert!(!navigation.same_definition(&sharp_view));
+    }
+}
+
+#[test]
+fn magnified_detail_enlarges_the_denoised_source_pixels() {
+    use crate::geometry::FramePoint;
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let limits = device.limits();
+    let (project, id) = project(InputSettings::negative(crate::processing::Calibration {
+        dmin: DVec3::splat(0.8),
+    }));
+    let area = [0, 0, 96, 32];
+    let codes = evaluation::source(Arc::new(NoisyCodes(area.try_into().unwrap())));
+    let off = project.fixture_recipe(id, area.into()).unwrap();
+    let on = ImageRecipe {
+        denoise: Some(FilmNoiseReduction {
+            luminance: 1.,
+            chroma: 1.,
+            ..Default::default()
+        }),
+        ..off.clone()
+    };
+    let originals = processed_originals(&limits, codes.clone(), None, &on).unwrap();
+    for side in [32, 16, 12] {
+        let frame = FrameRaster::new(
+            on.composition,
+            FramePoint([48., 12.]),
+            FramePoint([56., 20.]),
+            [side; 2],
+        )
+        .unwrap();
+        let render = |v| {
+            pixels(
+                &renderer,
+                &queue,
+                window(v, CellRegion::new([0; 2], [side; 2])).unwrap(),
+            )
+        };
+        let preview = |recipe| {
+            render(
+                physical_view(
+                    &limits,
+                    codes.clone(),
+                    None,
+                    recipe,
+                    (frame, PreviewQuality::Detail),
+                )
+                .unwrap(),
+            )
+        };
+        // With neutral grading, magnification should agree with enlarging
+        // the original-grid export, including fractional pixel footprints.
+        let expected = render(reconstruct_neutral(originals.clone(), frame).unwrap());
+        let error = |actual: Vec<[f32; 4]>| {
+            assert_eq!(actual.len(), expected.len());
+            actual
+                .iter()
+                .zip(&expected)
+                .flat_map(|(a, b)| (0..3).map(move |i| (a[i] - b[i]).powi(2)))
+                .sum::<f32>()
+                .sqrt()
+        };
+        let untreated = error(preview(&off));
+        let residual = error(preview(&on));
+        assert!(untreated > 1e-4);
+        assert!(
+            residual < 0.001 * untreated,
+            "{}×: remaining error {}",
+            f64::from(side) / 8.,
+            residual / untreated
+        );
     }
 }
 
@@ -448,7 +542,7 @@ fn detail_denoise_keeps_its_source_lattice_across_effect_edits_and_integer_pans(
     *noise_reduction = settings;
     let area = [0, 0, 96, 32];
     let recipe = project.fixture_recipe(id, area.into()).unwrap();
-    let codes = evaluation::source(Arc::new(Alternating(area.try_into().unwrap())));
+    let codes = evaluation::source(Arc::new(NoisyCodes(area.try_into().unwrap())));
     let at = |offset: f64| {
         FrameRaster::new(
             recipe.composition,

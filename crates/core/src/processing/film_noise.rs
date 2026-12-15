@@ -17,7 +17,7 @@ pub struct FilmNoiseReduction {
 impl Default for FilmNoiseReduction {
     fn default() -> Self {
         Self {
-            grain_size: 1.,
+            grain_size: 2.,
             luminance: 0.,
             chroma: 0.,
         }

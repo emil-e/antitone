@@ -151,7 +151,9 @@ impl Editor {
                     .logarithmic(true)
                     .step(0.05)
                     .unit("px")
-                    .help("Raise to target broader film noise. Measured in original-image pixels.")
+                    .help(
+                        "Match the grain at 1:1 in original-image pixels; raise for coarser grain.",
+                    )
                     .show(ui, &mut grain_size)
                     .edit;
                     edit_noise_reduction(self, response, |settings| {

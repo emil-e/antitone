@@ -1,13 +1,13 @@
-// The signal module supplies conditioning, a noise spectrum, coefficient power,
-// and conversion back to a linear AP1 correction. Each invocation sees one signal.
+// Process one real signal at a time: conditioned luminance, then relative
+// red and blue. The FFT matrices are reused for every window batch. Only the
+// luminance detail guard and overlap-added deltas survive between signals.
 struct Parameters {
     source: vec4i,
     output: vec4i,
     bounds: vec4i,
     blocks: vec4i,
-    shape: vec4u, // aperture for reduced view grids
-    window_parameters: vec4f, // pitch, direction relief and inverse weighted plane moment
-    prior: vec4f,
+    shape: vec4u, // aperture, current channel, channel count
+    window_parameters: vec4f, // pitch, grain size and inverse weighted plane moment
 }
 
 @group(0) @binding(0)
@@ -25,7 +25,13 @@ var<storage, read> source: array<vec4f>;
 @group(0) @binding(6)
 var<storage, read_write> correction: array<vec4f>;
 @group(0) @binding(7)
-var<storage, read_write> prepared: array<Prepared>;
+var<storage, read_write> prepared: array<f32>;
+@group(0) @binding(8)
+var<storage, read_write> protection: array<f32>;
+@group(0) @binding(9)
+var<storage, read_write> deltas: array<f32>;
+
+const CONDITIONING_SCALE = 0.015;
 
 const PI = 3.141592653589793;
 const Y = vec3f(0.27222872, 0.67408177, 0.05368951);
@@ -35,7 +41,7 @@ var<workgroup> sums_a: array<vec4f, LANES>;
 var<workgroup> sums_b: array<vec4f, LANES>;
 
 fn aperture() -> u32 {
-    if FULL_APERTURE {
+    if PACKED {
         return LANES;
     }
     return p.shape.x;
@@ -83,10 +89,6 @@ fn signed_bin(k: u32, n: u32) -> f32 {
     return f32(select(i32(k), i32(k) - i32(n), k >= n / 2u));
 }
 
-fn bell(v: f32) -> f32 {
-    return exp(-0.5 * v * v);
-}
-
 @compute @workgroup_size(64)
 fn table(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) wg: vec3u) {
     let k = index_1d(id, wg);
@@ -96,18 +98,34 @@ fn table(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) wg: 
         tables[k] = vec4f(cos(angle), sin(angle), sin(PI * (f32(k) + 0.5) / f32(n)), 0.0);
     }
     if k < n * (n / 2u + 1u) {
-        let f = vec2f(f32(k / n), signed_bin(k % n, n));
-        let r2 = max(dot(f, f), 1e-20);
-        let r = sqrt(r2);
-        let angle = vec2f(f.x * f.x - f.y * f.y, 2.0 * f.x * f.y) / r2;
-        let low = bell(log2(r / 3.0) / 0.44);
-        let high = bell(log2(r / 8.0) / 0.44);
-        tables[n + 2u * k] = vec4f(angle, low, high);
-        tables[n + 2u * k + 1u] = vec4f(
-                noise_prior(r / (f32(n) * p.window_parameters.x)),
-                0.0,
-                0.0,
+        let frequency = vec2f(f32(k / n), signed_bin(k % n, n));
+        let r = length(frequency);
+
+        // Scale the generic spectrum horizontally in original pixels. Its
+        // amplitude comes from the window, not the Grain Size control.
+        let channel = p.shape.y;
+        let size = p.window_parameters.y / p.window_parameters.x;
+        let bin = r * 128.0 / f32(n);
+        let corner = vec3f(9.0, 12.0, 10.0)[channel];
+        let slope = vec3f(1.0, 1.7, 1.72)[channel];
+        let f = bin * size * 0.5 / corner;
+        let inverse_power = pow(1.0 + f * f, slope);
+        let tilt = clamp(log2(41.0 / max(1.0, bin)), 0.0, 1.85);
+        let broad = clamp((27.0 - bin) / 17.0, 0.0, 1.0);
+        let middle = vec2f(15.0, 24.0);
+        let shoulder = smoothstep(5.0, middle.x, bin) * (1.0 - smoothstep(middle.y, 35.0, bin));
+
+        // Accumulate level, slope, structure and white floor, respectively.
+        // Keep at least the first nonzero ring in the structure test on
+        // small preview grids. Never estimate from the fitted DC component.
+        let weights = vec4f(
+                select(0.0, 1.0, bin > 29.44 && bin < 55.04),
+                select(0.0, 1.0, bin >= middle.x && bin < middle.y),
+                select(0.0, 1.0, bin >= 3.0 && (bin < 11.0 || r <= 1.0)),
+                select(0.0, 1.0, bin > 55.04),
             );
+        tables[n + 2u * k] = vec4f(inverse_power, tilt, broad, shoulder);
+        tables[n + 2u * k + 1u] = weights;
     }
 }
 
@@ -128,11 +146,53 @@ fn times_i(x: vec2f) -> vec2f {
     return vec2f(-x.y, x.x);
 }
 
+fn condition(y: f32) -> f32 {
+    let scale = CONDITIONING_SCALE;
+    let magnitude = abs(y);
+    if magnitude > 1e8 * scale {
+        return sign(y) * (log(magnitude) - log(scale * 0.5));
+    }
+    return sign(y) * asinh(magnitude / scale);
+}
+
+fn linear_change(y: f32, delta: f32) -> f32 {
+    let scale = CONDITIONING_SCALE;
+    if delta == 0.0 {
+        return 0.0;
+    }
+    // The sinh difference identity avoids subtracting two nearly equal linear values.
+    if abs(delta) < 1.0 {
+        let magnitude = max(abs(y), scale);
+        let scaled = vec2f(y, scale) / magnitude;
+        let mid = 0.5 * delta;
+        return magnitude * (2.0 * sinh(mid) * (length(scaled) * cosh(mid) + scaled.x * sinh(mid)));
+    }
+    let after = condition(y) + delta;
+    let m = abs(after);
+    if m > 12.0 {
+        return sign(after) * exp(m + log(scale * 0.5)) - y;
+    }
+    return sign(after) * scale * sinh(m) - y;
+}
+
+fn magnitude(y: f32) -> f32 {
+    let scale = max(abs(y), CONDITIONING_SCALE);
+    return scale * length(vec2f(y, CONDITIONING_SCALE) / scale);
+}
+
 @compute @workgroup_size(64)
-fn prepare(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) wg: vec3u) {
-    let k = index_1d(id, wg);
-    if k < u32(p.source.z * p.source.w) {
-        prepared[k] = prepare_sample(source[k].rgb);
+fn prepare(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+    let k = index_1d(id, groups);
+    if k >= u32(p.source.z * p.source.w) {
+        return;
+    }
+    let rgb = source[k].rgb;
+    let y = dot(Y, rgb);
+    if p.shape.y == 0u {
+        prepared[k] = condition(y);
+    } else {
+        let component = select(rgb.r, rgb.b, p.shape.y == 2u);
+        prepared[k] = (component - y) / magnitude(y);
     }
 }
 
@@ -153,38 +213,25 @@ fn reduce(lane: u32, second: bool) {
 fn fit(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) lane: u32) {
     let n = aperture();
     let origin = block_origin(g.xy);
-    let reference = components(prepared[read_index(origin + vec2i(i32(n / 2u)))]);
-    var s = vec3f(0.0);
-    var t = vec3f(0.0);
+    let reference = prepared[read_index(origin + vec2i(i32(n / 2u)))];
+    var sum = vec3f(0.0);
     for(var k = lane; k < n * n; k += LANES) {
         let q = point(k, n);
-        let z = components(prepared[read_index(origin + vec2i(q))]) - reference;
+        let v = prepared[read_index(origin + vec2i(q))] - reference;
         let w = window(q);
-        let basis = w * w * coord(q);
-        s += z.x * basis;
-        if PAIRED {
-            t += z.y * basis;
-        }
+        sum += v * w * w * coord(q);
     }
-    sums_a[lane] = vec4f(s, 0.0);
-    if PAIRED {
-        sums_b[lane] = vec4f(t, 0.0);
-    }
-    reduce(lane, PAIRED);
+    sums_a[lane] = vec4f(sum, 0.0);
+    reduce(lane, false);
     if lane == 0u {
-        let i = block_index(g.xy) * STATE_ROWS;
         let weights = vec3f(4.0 / f32(n * n), p.window_parameters.zz);
-        state[i] = vec4f(sums_a[0].xyz * weights, reference.x);
-        if PAIRED {
-            state[i + 1u] = vec4f(sums_b[0].xyz * weights, reference.y);
-        }
+        state[block_index(g.xy)] = vec4f(sums_a[0].xyz * weights, reference);
     }
 }
 
-fn residual(q: vec2u, origin: vec2i, u: vec4f, v: vec4f) -> vec2f {
-    let c = coord(q);
-    let z = components(prepared[read_index(origin + vec2i(q))]) - vec2f(u.w, v.w);
-    return (z - vec2f(dot(c, u.xyz), dot(c, v.xyz))) * window(q);
+fn residual(q: vec2u, origin: vec2i, plane: vec4f) -> f32 {
+    let z = prepared[read_index(origin + vec2i(q))] - plane.w;
+    return (z - dot(coord(q), plane.xyz)) * window(q);
 }
 
 fn permutation(k: u32, len: u32) -> u32 {
@@ -268,15 +315,10 @@ fn forward_rows(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index
     if l.valid {
         let q = vec2u(select(l.k, 2u * l.k, PACKED), l.line);
         let origin = block_origin(g.xy);
-        let i = STATE_ROWS * block_index(g.xy);
-        let u = state[i];
-        var v = vec4f(0.0);
-        if PAIRED {
-            v = state[i + 1u];
-        }
-        var pair = residual(q, origin, u, v);
+        let plane = state[block_index(g.xy)];
+        var pair = vec2f(residual(q, origin, plane), 0.0);
         if PACKED {
-            pair.y = residual(q + vec2u(1u, 0u), origin, u, v).x;
+            pair.y = residual(q + vec2u(1u, 0u), origin, plane);
         }
         samples[l.slot + permutation(l.k, len)] = pair;
     }
@@ -322,42 +364,79 @@ fn canonical(xy: vec2u, n: u32) -> u32 {
 }
 
 @compute @workgroup_size(LANES)
-fn directions(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) lane: u32) {
+fn estimate(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) lane: u32) {
     let n = aperture();
     let block = block_index(g.xy);
     let base = block * stored_columns() * n;
-    var low = vec3f(0.0);
-    var high = vec3f(0.0);
+    var sum = vec4f(0.0);
+    var count = vec4f(0.0);
     for(var k = lane; k < (n / 2u + 1u) * n; k += LANES) {
-        let xy = vec2u(k / n, k % n);
-        let m = tables[n + 2u * k];
-        // Each interior column stands for both members of a conjugate pair.
-        let w = select(2.0, 1.0, xy.x == 0u || xy.x == n / 2u);
-        let vote = vec3f(m.xy, 1.0) * w * observed_power(base, xy, a[base + k]);
-        low += m.z * vote;
-        high += m.w * vote;
+        let x = k / n;
+        let z = a[base + k];
+        let t = tables[n + 2u * k];
+        let weight = tables[n + 2u * k + 1u] * select(2.0, 1.0, x == 0u || x == n / 2u);
+        // The outer ring estimates an unshaped noise floor. Without it a
+        // spatial impulse has more high-frequency power than the film model
+        // allows and the surviving frequencies ring around the speck.
+        let power = dot(z, z);
+        sum += weight * log2(max(vec4f(1.e-14), vec4f(vec3f(power * t.x), power)));
+        count += weight;
     }
-    sums_a[lane] = vec4f(low, 0.0);
-    sums_b[lane] = vec4f(high, 0.0);
+    sums_a[lane] = sum;
+    sums_b[lane] = count;
     reduce(lane, true);
     if lane == 0u {
-        let lo = sums_a[0].xy / max(sums_a[0].z, 1e-12);
-        let hi = sums_b[0].xy / max(sums_b[0].z, 1e-12);
-        let l = length(lo);
-        let h = length(hi);
-        let agree = max(0.0, dot(lo, hi) / max(l * h, 1e-14));
-        let confidence =
-            p.window_parameters.y * smoothstep(0.12, 0.48, l) * smoothstep(0.04, 0.23, h) * agree;
-        let axis = (lo + hi) / max(length(lo + hi), 1e-7);
-        state[STATE_ROWS * block] = vec4f(axis, confidence, 0.0);
+        // For exponentially distributed bin power, mean(log power) is
+        // log(mean power) minus Euler's constant. Strong peaks have little leverage.
+        let energy = sums_a[0] / sums_b[0] + vec4f(0.832746177);
+        let measured = energy.y - energy.x;
+        let tilt = clamp(measured, log2(.65), log2(1.55));
+        var shoulder = 0.0;
+        if p.shape.y == 0u {
+            // Excess broad luminance power protects structure in all channels.
+            let excess = exp2(energy.z - energy.x - 1.85 * tilt);
+            protection[block] = clamp((excess - 1.25) / 1.4, 0.0, 1.0);
+
+            // Coarse grain over finer scanner noise can exceed the slope
+            // limit in the middle band alone. Fit up to one more stop of
+            // power there without extrapolating it into broader detail.
+            let confidence = 1.0 - smoothstep(1.1, 1.85, excess);
+            shoulder = confidence * clamp(measured - tilt, 0.0, 1.0);
+        }
+        state[block] = vec4f(exp2(-energy.x), tilt, exp2(-energy.w), shoulder);
     }
 }
 
-fn rejection(f: u32, observed: f32, guard: vec4f) -> f32 {
-    let projection = max(0.0, dot(guard.xy, tables[f].xy));
-    let prior = tables[f + 1u].xy;
-    let expected = prior.x + prior.y * (1.0 - guard.z * projection * projection);
-    return min(1.0, expected / max(1e-20, observed));
+// Pool capped power in a 7 by 7 frequency neighbourhood. Reuse the
+// transform's spare matrix between the horizontal and vertical sums.
+fn nearby(slot: u32, k: u32, n: u32) -> f32 {
+    var total = 0.0;
+    for(var i = 0u; i < 7u; i++) {
+        total += samples[slot + (k + i + n - 3u) % n].y;
+    }
+    return total / 7.0;
+}
+
+@compute @workgroup_size(LANES)
+fn pool(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) lane: u32) {
+    let n = aperture();
+    let l = lane_for(g, lane, n, n);
+    let block = block_index(g.xy);
+    var ratio = 0.0;
+    if l.valid {
+        let k = canonical(vec2u(l.k, l.line), n);
+        let z = a[l.base + k];
+        let t = tables[n + 2u * k];
+        let stats = state[block];
+        let adjustment = stats.y * t.y + stats.w * t.w;
+        ratio = dot(z, z) * min(stats.z, t.x * stats.x * exp2(-adjustment))
+            * (1.0 + 1.25 * protection[block] * t.z);
+        samples[l.slot + l.k] = vec2f(ratio, min(10.0, ratio));
+    }
+    workgroupBarrier();
+    if l.valid && l.k < stored_columns() {
+        b[l.base + l.k * n + l.line] = vec2f(ratio, nearby(l.slot, l.k, n));
+    }
 }
 
 @compute @workgroup_size(LANES)
@@ -365,23 +444,24 @@ fn inverse_columns(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_in
     let n = aperture();
     let l = lane_for(g, lane, n, stored_columns());
     let at = l.base + l.line * n + l.k;
+    var ratio = 0.0;
     if l.valid {
-        let z = a[at];
-        let xy = vec2u(l.line, l.k);
-        let f = n + 2u * canonical(xy, n);
-        var guard = vec4f(0.0);
-        if p.window_parameters.y > 0.0 {
-            guard = state[STATE_ROWS * block_index(g.xy)];
-        }
-        let observed = observed_power(l.base, xy, z);
-        var remove = rejection(f, observed, guard);
-        // A real inverse projects out the antisymmetric part at horizontal
-        // Nyquist. Do so explicitly for paired real signals to avoid cross-talk.
-        if PAIRED && xy.x == n / 2u {
-            let other = n + 2u * canonical(vec2u(xy.x, (n - xy.y) % n), n);
-            remove = 0.5 * (remove + rejection(other, observed, guard));
-        }
-        samples[l.slot + permutation(l.k, n)] = z * remove;
+        let v = b[at];
+        ratio = v.x;
+        samples[l.slot + l.k] = v;
+    }
+    workgroupBarrier();
+    var remove = 0.0;
+    if l.valid {
+        // Wiener rejection is noise power / observed power. Allow some
+        // scatter around the noise floor, but protect narrow peaks even
+        // when their neighbours contain only grain.
+        let local = nearby(l.slot, l.k, n);
+        remove = min(1.0, 1.30 / max(1.e-14, max(local, ratio * (1.30 / 4.0))));
+    }
+    workgroupBarrier();
+    if l.valid {
+        samples[l.slot + permutation(l.k, n)] = a[at] * remove;
     }
     workgroupBarrier();
     let value = fft(l.slot, l.k, n, true, l.valid);
@@ -447,5 +527,31 @@ fn overlap(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) gr
         }
     }
     // Squared sine tapers sum to four at this overlap in two dimensions.
-    correction[k] = uncondition(read_index(pixel), -0.25 * total);
+    deltas[k + p.shape.y * size.x * size.y] = -0.25 * total.x;
+}
+
+@compute @workgroup_size(64)
+fn separate(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+    let k = index_1d(id, groups);
+    let size = vec2u(p.output.zw);
+    let count = size.x * size.y;
+    if k >= count {
+        return;
+    }
+    let pixel = p.output.xy + vec2i(point(k, size.x));
+    let rgb = source[read_index(pixel)].rgb;
+    let y = dot(Y, rgb);
+    let light = linear_change(y, deltas[k]);
+    var colour = vec3f(0.0);
+    if p.shape.z == 3u {
+        // Undo the chroma conditioning at the separated brightness, then
+        // project the change into the constant-luminance plane. Equal amounts
+        // interpolate to the joint result, without coupling the two sliders.
+        let before = magnitude(y);
+        let after = magnitude(y + light);
+        let change = vec2f(deltas[k + count], deltas[k + count * 2u]);
+        let rb = change * after + (rgb.rb - vec2f(y)) * ((after - before) / before);
+        colour = vec3f(rb.x, -dot(Y.rb, rb) / Y.g, rb.y);
+    }
+    correction[k] = vec4f(colour, light);
 }
