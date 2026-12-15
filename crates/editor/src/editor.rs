@@ -320,10 +320,7 @@ impl Editor {
         // Active GPU work has a separate budget from retained pixels.
         // When RAM is unknown, leave source development on CPU.
         let working_bytes = (crate::sys::physical_memory() / 4).min(3 << 30);
-        let developments =
-            source_loading::SourceLoader::with_gpu(device, queue, working_bytes, || {
-                crate::sys::memory_pressure() == crate::sys::MemoryPressure::Normal
-            });
+        let developments = source_loading::SourceLoader::with_gpu(device, queue, working_bytes);
         let thumbnails = Thumbnails::new(display.clone(), developments.clone());
         let scopes = Scopes::new(device);
         let device = device.clone();
