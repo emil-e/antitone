@@ -33,7 +33,7 @@ The editor supplies source loading with the host's device and guarded queue. The
 
 One shared loader serializes GPU demosaicing. The [accelerator](../crates/raw/src/raw/demosaic/gpu.rs) runs the compute passes over the whole frame, but batches upload, buffer initialization and readback separately. The worker completes each batch before submitting the next, using callbacks and nonblocking device polls: a blocking wgpu poll can hold a device lock needed by presentation.
 
-The editor caps the accelerator's working allowance at the smaller of one quarter of physical RAM and 3 GiB. This covers full-frame buffers, readback and one upload staging batch. Pipelines survive calls; scratch is call-owned and independent of optional image retention. After taking its execution lock, the accelerator checks whether the host permits new GPU work. The editor defers it under warning or critical memory pressure. When deferred, limited by the device, or unable to complete GPU work, the decoder falls back to CPU DHT without publishing partial output. `gpu_bayer_demosaic` debug events identify successful acceleration; rejection events explain CPU fallback.
+The editor caps the accelerator's working allowance at the smaller of one quarter of physical RAM and 3 GiB. This covers full-frame buffers, readback and one upload staging batch. Pipelines survive calls; scratch is call-owned and independent of optional image retention. If the work exceeds device or scratch limits, or GPU execution fails, the decoder falls back to CPU DHT without publishing partial output. `gpu_bayer_demosaic` debug events identify successful acceleration; rejection events explain CPU fallback.
 
 ## Interpreting hardware scaling
 

@@ -305,18 +305,14 @@ impl SourceLoader {
     }
 
     /// Allow source development to use the host's device and its matching guarded queue.
-    /// The allowance is for active GPU work, not retained pixels. The worker checks
-    /// `can_start_gpu` immediately before starting admitted GPU work; declining it
-    /// leaves CPU development available.
+    /// The allowance is for active GPU work, not retained pixels.
     #[cfg(feature = "gpu")]
     pub fn with_gpu(
         device: &wgpu::Device,
         queue: &antitone_gpu::submission::Queue,
         working_bytes: u64,
-        can_start_gpu: fn() -> bool,
     ) -> Self {
-        let demosaicer = crate::raw::demosaic::Demosaicer::new(device, queue, working_bytes)
-            .with_start_permission(can_start_gpu);
+        let demosaicer = crate::raw::demosaic::Demosaicer::new(device, queue, working_bytes);
         Self::start_native(
             #[cfg(test)]
             Arc::new(|_, _, _| Ok(())),

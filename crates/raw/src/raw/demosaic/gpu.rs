@@ -29,7 +29,6 @@ pub struct Demosaicer {
     device: wgpu::Device,
     queue: antitone_gpu::submission::Queue,
     working_bytes: u64,
-    can_start: fn() -> bool,
     execution: Mutex<()>,
     programs: OnceLock<Result<Programs, String>>,
 }
@@ -138,16 +137,9 @@ impl Demosaicer {
             device: device.clone(),
             queue: queue.clone(),
             working_bytes,
-            can_start: || true,
             execution: Mutex::new(()),
             programs: OnceLock::new(),
         }
-    }
-
-    /// Check host permission after taking the execution lock, before GPU allocation or submission.
-    pub fn with_start_permission(mut self, can_start: fn() -> bool) -> Self {
-        self.can_start = can_start;
-        self
     }
 
     pub fn demosaic(
@@ -163,9 +155,6 @@ impl Demosaicer {
             .execution
             .lock()
             .map_err(|_| "demosaic execution failed")?;
-        if !(self.can_start)() {
-            return Err("host deferred GPU work".into());
-        }
         let programs = self
             .programs
             .get_or_init(|| self.create_programs())
