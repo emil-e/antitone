@@ -2,6 +2,7 @@
   "source": {
     "file": "ColorData.dat",
     "sha256": "63eb501f0626cf169a3c60c7f4ba91cfad1dccf0bf7e77bdfe671b87f5eddcf1",
+    "bank_mapping": "Antitone Standard and Soft correspond to the first and second negative banks (A and B in the extraction notes), respectively. These are descriptive names, not Fujifilm mode labels.",
     "native_cube_offsets_hex": [
       "0x3c000",
       "0x84000"
@@ -26,9 +27,9 @@
   "positive_input": {
     "source_model": "crates/core/src/colour_treatments/frontier/positive.rs",
     "basis": "Fixed standard AP1/D60 to floating-point linear Rec.709/sRGB D65, Bradford adaptation. No sRGB transfer encoding or input clipping.",
-    "encoding": "Radial mixed-drive compression -> shared reference-negative characteristic -> per-bank diagonal neutral slopes -> grey-centred native codes.",
+    "encoding": "Radial mixed-drive compression -> reference soft-log shape with per-channel knees -> native codes anchored at black and grey.",
     "colour_fitting": false,
-    "neutral_calibration": "Three code slopes per bank calibrated on neutral exposures with a soft baseline-brightness penalty; not photographic or colour-matrix fitting.",
+    "neutral_calibration": "Diagonal slopes from neutral exposures with a soft baseline-brightness penalty. Native black coordinates solved independently per bank for neutral sRGB 4/255 through the authored response and reference ACES output.",
     "neutral_artifact_sha256": "934aba72614242c793c95b6f3fe4f1517bee9d27aa3e95c69f9e8286ef177213"
   },
   "stock_input": {
@@ -44,10 +45,10 @@
     "sensor_status": "Approximate digitization of attributed SP3000 illumination, original measurement provenance unverified; detector/optics treated constant within each band"
   },
   "tone_reference": {
-    "stock_scale": "Generic-reference Frontier/A neutral exposure curve aligned to Fuji Crystal Archive TypeII/None over33 exposures from-5to+3EV. Selected stocks inherit the density readout, not individually fitted tone curves.",
-    "positive_scale": "Already-positive encoding aligned to that frozen neutral reference, with separate bank neutral slopes.",
+    "stock_scale": "Generic-reference Frontier Standard neutral exposure curve aligned to Fuji Crystal Archive TypeII/None over33 exposures from-5to+3EV. Selected stocks inherit the density readout, not individually fitted tone curves.",
+    "positive_scale": "Shared 1.30 times the Crystal Archive-aligned positive scale. Chosen using paired white-light captures and Frontier scans of 18 Gold 200 and ColorPlus 200 frames, with exposure and white balance adjusted per frame. Neither factory settings nor the scanner operator grade are known.",
     "stock_scale_artifact_sha256": "2b29dfd19b5de44df8fc9dcb89c4f91edc4c26927ef081f4c53ff8bc7b17d5aa",
-    "rendering": "Shared A/B response after formation, without output gamma or pedestal subtraction. Grey anchors fix scene 18% grey. Stock floors and colour-brightness coupling follow from formed codes rather than stock-specific correction."
+    "rendering": "Shared native response after formation, without output gamma or pedestal subtraction. Grey anchors fix scene 18% grey. Stock floors and colour-brightness coupling follow from formed codes rather than stock-specific correction."
   },
   "response_derivation": {
     "input_domain_RGB": [
@@ -90,17 +91,16 @@
     },
     "final_grid": 65,
     "downsampling": "even nodes",
-    "A_toe": "After downsampling, reallocates near-neutral shadow codes using a fixed positive-input reference, with a fade for saturated codes. Both input adapters sample this same A volume.",
     "preparation_interpolation": "trilinear",
     "spatial_blur": false,
     "generator": "antitone-frontier-bake; user-supplied ColorData.dat and ez171autoc-nega.dat",
     "asset_sha256": {
-      "density-a.f32.z": "c898953da5843efd0d591e17b69c0e5bef8d4384ac371a3177ad75377eb523c3",
-      "density-b.f32.z": "419941d72f1482e410c30dc616a5778bea965944c7baf6d3c0d9e444ccf4c0a5"
+      "density-standard.f32.z": "4b9f02cd22ad3ab902c3b125c36f5a12843a89431beb4bb6e40b8f80988340ac",
+      "density-soft.f32.z": "419941d72f1482e410c30dc616a5778bea965944c7baf6d3c0d9e444ccf4c0a5"
     },
     "raw_samples_sha256": {
-      "a": "300efe746afdde38d6ed874e6c3f6ba4c97d574f1f4a11b9a96d8eed7168bb4b",
-      "b": "8584c0243743e0ab6c310150ed726f80290b27a4f2184cf2f9b6258e2304ae10"
+      "standard": "e5da8e73f8bd17e78b4ba964e6bf415052ae6528ce68af390ad3254ea4f74d56",
+      "soft": "8584c0243743e0ab6c310150ed726f80290b27a4f2184cf2f9b6258e2304ae10"
     }
   }
 }

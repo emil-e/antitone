@@ -46,11 +46,7 @@ fn prepared_frontier_preserves_the_accepted_appearance() {
             "none" => None,
             id => Some(spektrafilm::Negative::from_id(id).unwrap()),
         };
-        let variant = match row["variant"].as_str().unwrap() {
-            "A" => Variant::A,
-            "B" => Variant::B,
-            _ => panic!("unknown bank"),
-        };
+        let variant = Variant::from_id(row["variant"].as_str().unwrap()).unwrap();
         let selection = Selection { negative, variant };
         let model = Model::new(selection, &cancel).unwrap();
         let actual = model.bake(65, &cancel).unwrap();
@@ -94,11 +90,7 @@ fn prepared_frontier_preserves_the_accepted_appearance() {
             assert_eq!(actual as f32, expected, "{label}/creative65/{index}");
         }
         if let Some(path) = &output {
-            let stem = format!(
-                "{}-{}",
-                row["stock"].as_str().unwrap(),
-                row["variant"].as_str().unwrap()
-            );
+            let stem = format!("{}-{}", row["stock"].as_str().unwrap(), variant.id());
             let asset_path = path.join(format!("{stem}.json"));
             let stored = crate::colour_treatments::storage::StandaloneLook::new(
                 actual.clone(),

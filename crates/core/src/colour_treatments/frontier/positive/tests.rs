@@ -100,10 +100,11 @@ fn neutral_readout_matches_independently_sampled_bank_controls() {
     .unwrap();
     let inputs: Vec<DVec3> = serde_json::from_value(fixture["neutral_inputs"].clone()).unwrap();
     assert_eq!(inputs.len(), 193);
-    for (variant, bank) in [(Variant::A, "A"), (Variant::B, "B")] {
+    for variant in Variant::all() {
         let entry = Entry::new(variant).unwrap();
         let expected: Vec<DVec3> =
-            serde_json::from_value(fixture["outputs"][bank]["neutral_codes"].clone()).unwrap();
+            serde_json::from_value(fixture["outputs"][variant.id()]["neutral_codes"].clone())
+                .unwrap();
         assert_eq!(inputs.len(), expected.len());
         for (&input, expected) in inputs.iter().zip(expected) {
             assert!(
@@ -117,32 +118,28 @@ fn neutral_readout_matches_independently_sampled_bank_controls() {
 }
 
 #[test]
-fn fixed_basis_keeps_the_separately_calibrated_neutral_readout() {
-    for variant in [Variant::A, Variant::B] {
+fn positive_readout_keeps_black_and_grey_fixed_across_different_straight_line_slopes() {
+    for variant in Variant::all() {
+        let readout = Readout::get(variant).unwrap();
+        let definition = Definition::get().unwrap();
         let entry = Entry::new(variant).unwrap();
-        let c = entry.definition;
-        for step in -64..=64 {
-            let x = 0.18 * 2_f64.powf(f64::from(step) / 8.);
-            let raw = entry.readout.grey_codes
-                + c.codes_per_log
-                    * entry.readout.gains
-                    * *c.neutral_rows.get(variant)
-                    * (characteristic::reference().coordinate(x) - entry.grey_coordinate);
-            let expected = raw.map(|q| {
-                if q < 0. {
-                    0.
-                } else if q > 1015. {
-                    1023. - 64. / (q - 1007.)
-                } else {
-                    q
-                }
-            });
-            assert!(
-                (entry.coordinates(DVec3::splat(x)).unwrap() - expected)
-                    .abs()
-                    .max_element()
-                    < 1e-12
-            );
-        }
+        let black = *definition.native_black_codes.get(variant);
+        assert_eq!(entry.coordinates(DVec3::ZERO).unwrap(), black);
+        assert_eq!(entry.coordinates(-DVec3::ONE).unwrap(), black);
+        let grey = entry.coordinates(DVec3::splat(readout.scene_grey)).unwrap();
+        assert!((grey - readout.grey_codes).abs().max_element() < 1e-12);
+
+        // A stop well above the knee and below native code compression.
+        let at = |x| entry.coordinates(DVec3::splat(x)).unwrap();
+        let expected = std::f64::consts::LN_2
+            * definition.codes_per_log
+            * readout.gains
+            * *definition.neutral_rows.get(variant);
+        assert!(
+            ((at(4.) - at(2.)) / expected - DVec3::ONE)
+                .abs()
+                .max_element()
+                < 1e-4
+        );
     }
 }

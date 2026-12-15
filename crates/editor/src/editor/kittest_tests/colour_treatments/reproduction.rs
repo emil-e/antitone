@@ -59,7 +59,7 @@ fn rapid_process_and_parameter_edits_refine_the_pending_selection() {
         click_component(&mut h, "Process", "Colour print");
         click_component(&mut h, "Simulated negative", "Kodak Portra 400");
         click_component(&mut h, "Process", "Frontier");
-        click_component(&mut h, "Variant", "B");
+        click_component(&mut h, "Variant", "Soft");
         h.read(|editor| {
             assert!(editor.document.reproduction.pending.is_some());
             assert!(editor.document.project.rendering.reproduction.is_none());
@@ -72,7 +72,7 @@ fn rapid_process_and_parameter_edits_refine_the_pending_selection() {
                 Some(
                     frontier::Selection {
                         negative: Negative::from_id("kodak_portra_400"),
-                        variant: frontier::Variant::B,
+                        variant: frontier::Variant::Soft,
                     }
                     .into()
                 )
@@ -95,7 +95,7 @@ fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_me
         };
         let frontier = frontier::Selection {
             negative: Some(stock),
-            variant: frontier::Variant::A,
+            variant: frontier::Variant::Standard,
         };
         for (record, field, replacement, destination, switched, repaired) in [
             (
@@ -115,7 +115,7 @@ fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_me
                     variant: "retired_variant".into(),
                 },
                 "Variant",
-                "A",
+                "Standard",
                 "Colour print",
                 print.into(),
                 frontier.into(),

@@ -1,7 +1,6 @@
 //! Offline authoring from caller-supplied original parameter files; never used by rendering.
 mod curve;
 mod native;
-mod toe;
 
 use antitone_ocio_reference::{CpuRenderer, ocio_version, reference_parameters};
 use curve::Curve;
@@ -58,7 +57,7 @@ pub fn generate(
         [475.5513132216693, 488.6933467623055, 485.5754511774941],
     ];
     let mut responses = Vec::new();
-    for (index, name) in ["density-a.f32.z", "density-b.f32.z"]
+    for (index, name) in ["density-standard.f32.z", "density-soft.f32.z"]
         .into_iter()
         .enumerate()
     {
@@ -97,23 +96,16 @@ pub fn generate(
         let carrier = inverse.apply_unbounded(&linear)?;
         let dense: Vec<_> = carrier.iter().map(|v| v.as_dvec3()).collect();
         let smooth = gaussian(dense, GRID);
-        let nodes: Vec<_> = (0..OUTPUT_GRID.pow(3))
-            .map(|i| {
-                let r = 2 * (i % OUTPUT_GRID);
-                let g = 2 * ((i / OUTPUT_GRID) % OUTPUT_GRID);
-                let b = 2 * (i / OUTPUT_GRID / OUTPUT_GRID);
-                smooth[r + GRID * (g + GRID * b)]
-                    .to_array()
-                    .map(|v| v as f32)
-            })
-            .collect();
-        let nodes = if index == 0 {
-            toe::bake(&nodes, OUTPUT_GRID)
-        } else {
-            nodes
-        };
+        let nodes = (0..OUTPUT_GRID.pow(3)).map(|i| {
+            let r = 2 * (i % OUTPUT_GRID);
+            let g = 2 * ((i / OUTPUT_GRID) % OUTPUT_GRID);
+            let b = 2 * (i / OUTPUT_GRID / OUTPUT_GRID);
+            smooth[r + GRID * (g + GRID * b)]
+                .to_array()
+                .map(|v| v as f32)
+        });
         let mut bytes = Vec::with_capacity(OUTPUT_GRID.pow(3) * 12);
-        for channel in nodes.into_iter().flatten() {
+        for channel in nodes.flatten() {
             require(channel.is_finite(), "invalid AP1 density response")?;
             bytes.extend_from_slice(&channel.to_le_bytes());
         }
@@ -147,7 +139,6 @@ pub fn generate(
             "boundary": "odd reflection at lower code boundaries; constant upper extension",
             "final_grid": OUTPUT_GRID,
             "space": "Gaussian AP1 response volume in code coordinates",
-            "A_toe": "bounded near-neutral shadow-code reallocation after downsampling",
         },
         "shaper_anchors_GRB": anchors,
         "reference": {

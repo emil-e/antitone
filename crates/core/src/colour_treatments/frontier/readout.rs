@@ -10,16 +10,14 @@ pub(super) const DEFINITION: &[u8] = include_bytes!("../../../../../assets/front
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Banks<T> {
-    #[serde(rename = "A")]
-    a: T,
-    #[serde(rename = "B")]
-    b: T,
+    standard: T,
+    soft: T,
 }
 impl<T> Banks<T> {
     pub(super) fn get(&self, variant: Variant) -> &T {
         match variant {
-            Variant::A => &self.a,
-            Variant::B => &self.b,
+            Variant::Standard => &self.standard,
+            Variant::Soft => &self.soft,
         }
     }
 }
@@ -65,8 +63,8 @@ impl Readout {
                     })
                 };
                 Ok(Banks {
-                    a: bank(Variant::A)?,
-                    b: bank(Variant::B)?,
+                    standard: bank(Variant::Standard)?,
+                    soft: bank(Variant::Soft)?,
                 })
             })
             .as_ref()

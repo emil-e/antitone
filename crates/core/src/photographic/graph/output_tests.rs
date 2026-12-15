@@ -55,8 +55,8 @@ fn frontier_baked_luts_compose_both_targets() {
         None,
         crate::colour_treatments::spektrafilm::Negative::from_id("kodak_portra_400"),
     ] {
-        for (variant, bank) in [(Variant::A, "A"), (Variant::B, "B")] {
-            let name = format!("{}/{bank}", negative.map_or("none", |s| s.id()));
+        for variant in Variant::all() {
+            let name = format!("{}/{}", negative.map_or("none", |s| s.id()), variant.id());
             let asset = Arc::new(
                 Selection { negative, variant }
                     .prepare(&std::sync::atomic::AtomicBool::new(false))
