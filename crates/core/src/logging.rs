@@ -52,10 +52,16 @@ fn level_from_env() -> Result<LevelFilter, log::ParseLevelError> {
 }
 
 fn enabled(level: LevelFilter, metadata: &Metadata<'_>) -> bool {
-    let level = if metadata.target() == "antitone" || metadata.target().starts_with("antitone::") {
-        level
-    } else {
-        level.min(LevelFilter::Warn)
+    let target_root = metadata.target().split("::").next().unwrap_or_default();
+    let level = match target_root {
+        "antitone"
+        | "antitone_dng_sdk"
+        | "antitone_editor"
+        | "antitone_evaluation"
+        | "antitone_gpu"
+        | "antitone_native_logging"
+        | "antitone_raw" => level,
+        _ => level.min(LevelFilter::Warn),
     };
 
     metadata.level() <= level

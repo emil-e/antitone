@@ -85,9 +85,21 @@ fn app_filter_is_distinct_from_dependency_filter_and_flush_is_a_barrier() {
     );
     event(
         &session.logger,
+        log::Level::Debug,
+        "antitone_raw::raw::demosaic",
+        "raw_debug",
+    );
+    event(
+        &session.logger,
+        log::Level::Debug,
+        "antitone_editor::editor::source",
+        "editor_debug",
+    );
+    event(
+        &session.logger,
         log::Level::Trace,
-        "antitone::source",
-        "app_trace",
+        "antitone_raw::raw",
+        "raw_trace",
     );
     event(
         &session.logger,
@@ -104,7 +116,7 @@ fn app_filter_is_distinct_from_dependency_filter_and_flush_is_a_barrier() {
     event(
         &session.logger,
         log::Level::Debug,
-        "antitone_extra",
+        "antitone_raw_extra::decoder",
         "not_app",
     );
     session.logger.flush();
@@ -113,7 +125,15 @@ fn app_filter_is_distinct_from_dependency_filter_and_flush_is_a_barrier() {
         .into_iter()
         .map(|row| row["event"].clone())
         .collect();
-    assert_eq!(names, vec![json!("app_debug"), json!("dependency_warn")]);
+    assert_eq!(
+        names,
+        vec![
+            json!("app_debug"),
+            json!("raw_debug"),
+            json!("editor_debug"),
+            json!("dependency_warn"),
+        ]
+    );
 }
 
 #[test]
