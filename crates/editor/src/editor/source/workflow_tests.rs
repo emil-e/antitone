@@ -634,7 +634,7 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
             (
                 e.visit_lifetime(),
                 e.document.visit.current_source.unwrap(),
-                e.document.visit.source.input.clone(),
+                e.document.visit.source.demand.clone().unwrap(),
             )
         });
         app.enter(|e, cx| {
@@ -667,15 +667,7 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
         app.read(|e| {
             assert!(e.document.visit.source.pending());
             assert!(e.document.visit.canvas.ready.is_none());
-            assert!(
-                e.document
-                    .visit
-                    .source
-                    .input
-                    .as_ref()
-                    .zip(key.as_ref())
-                    .is_some_and(|(current, captured)| current.same_request(captured))
-            );
+            assert_eq!(e.document.visit.source.demand.as_ref(), Some(&key));
             assert!(view.upgrade().is_some());
             assert_eq!(e.document.visit.current_source, Some(selected));
             assert_eq!(

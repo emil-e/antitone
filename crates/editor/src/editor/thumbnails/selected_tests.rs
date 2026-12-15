@@ -499,10 +499,10 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                 assert!(editor.document.visit.source.pending());
 
                 assert_eq!(editor.document.visit.current_source, Some(id));
-                let requested = editor.document.visit.source.input.as_ref().unwrap();
+                let requested = editor.document.visit.source.requested_file().unwrap();
                 assert_eq!(requested.path(), changed);
                 assert!(
-                    requested.record().is_err(),
+                    editor.document.source_input(id).unwrap().record().is_err(),
                     "the mismatched seed is not a resolved development"
                 );
             });

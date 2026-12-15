@@ -109,6 +109,7 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
     let mut editor = editor_with_source_provider();
     editor.document.install(Document::open(&before).unwrap());
     editor.document.visit.current_source = Some(old);
+    crate::editor::source::testing::capture_selected_demand(&mut editor);
     let saved = directory.path().join("sorted.antitone");
     crate::application::test_support::with_application(editor, |app| {
         let visit = app.enter(|e, cx| {
@@ -153,9 +154,15 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
             assert_eq!(e.export_ids(Scope::All), [old, missing, new, undated]);
             assert_eq!(e.history_label(Direction::Undo), None);
             assert!(!e.document.dirty());
+            assert!(visit.upgrade().is_some());
+            assert!(!e.document.visit.source.pending());
         });
         app.enter(|e, cx| e.restore_history(Direction::Redo, cx));
-        app.read(|e| assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]));
+        app.read(|e| {
+            assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]);
+            assert!(visit.upgrade().is_some());
+            assert!(!e.document.visit.source.pending());
+        });
     });
 
     for path in [&paths[0], &paths[2], &paths[3]] {
@@ -313,6 +320,7 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
         panic!("four photos")
     };
     editor.document.visit.current_source = Some(a);
+    crate::editor::source::testing::capture_selected_demand(&mut editor);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.sort_photos(Sort::NameAscending, cx);
@@ -356,6 +364,8 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
             );
             assert_eq!(editor.document.visit.current_source, Some(a));
             assert_eq!(editor.export_ids(Scope::Selected), [d, a]);
+            assert!(visit.upgrade().is_some());
+            assert!(!editor.document.visit.source.pending());
 
             editor.restore_history(Direction::Redo, cx);
             assert_eq!(

@@ -44,6 +44,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     };
     let id = editor.document.register_resolved(record.clone()).unwrap();
     editor.document.visit.current_source = Some(id);
+    crate::editor::source::testing::capture_selected_demand(&mut editor);
     let display = crate::editor::display::DisplayFixture::for_device(&device);
     let pixels = Arc::new(
         crate::scan::CameraPixels::from_cached(
