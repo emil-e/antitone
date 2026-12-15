@@ -8,12 +8,14 @@ pub(super) const SITES: usize = 32;
 pub(super) const PATCHES: usize = SITES / 2;
 const GREY: usize = 512;
 const MIN_CONE: f64 = 1e-10;
+const MIN_SPREAD_PATCHES: usize = 32;
 
 pub(super) struct Photo {
     pub(super) pixels: Vec<f32>,
     pub(super) grid: Vec<f32>,
     pub(super) mask: Vec<f32>,
     pub(super) measured: Vec<Option<DVec2>>,
+    pub(super) chroma_spread: Option<f64>,
 }
 
 impl Photo {
@@ -88,11 +90,18 @@ impl Photo {
             return None;
         }
         let centre = centre / f64::from(count);
-        let measured = sums
+        let measured: Vec<_> = sums
             .into_iter()
             .zip(counts)
             .map(|(z, n)| (n > 0).then(|| z / f64::from(n)))
             .collect();
+        // A tiny picture can repeat source sites in the voting grid; they are not
+        // independent evidence of low chroma variation.
+        let chroma_spread = if w >= SITES && h >= SITES {
+            chroma_spread(&measured)
+        } else {
+            None
+        };
 
         let mut light = Vec::with_capacity(w * h);
         let mut levels = Vec::new();
@@ -125,8 +134,26 @@ impl Photo {
             grid,
             mask,
             measured,
+            chroma_spread,
         })
     }
+}
+
+fn chroma_spread(patches: &[Option<DVec2>]) -> Option<f64> {
+    let (sum, count) = patches
+        .iter()
+        .flatten()
+        .fold((DVec2::ZERO, 0), |(sum, n), &chroma| (sum + chroma, n + 1));
+    if count < MIN_SPREAD_PATCHES {
+        return None;
+    }
+    let mean = sum / count as f64;
+    let squared_deviations: f64 = patches
+        .iter()
+        .flatten()
+        .map(|chroma| (*chroma - mean).length_squared())
+        .sum();
+    Some((squared_deviations / count as f64).sqrt())
 }
 
 fn encoder_pixels(

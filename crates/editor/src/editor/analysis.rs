@@ -7,7 +7,7 @@ use futures_channel::oneshot;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::roll_analysis;
+use crate::roll_analysis::{self, gpu::fit::BalanceSource};
 
 #[cfg(all(test, target_os = "macos"))]
 mod diagnostics;
@@ -40,7 +40,7 @@ mod workflow_tests;
 pub(super) struct Outcome {
     pub(super) grade: Grade,
     pub(super) frames: usize,
-    wb_rejections: Vec<(SourceId, String)>,
+    balance_source: BalanceSource,
 }
 
 impl Outcome {
@@ -50,7 +50,7 @@ impl Outcome {
         cancelled: impl Fn() -> bool,
     ) -> Result<Option<Self>, Error> {
         verify(request)?;
-        let Some(proposal) = estimate.estimate_baseline(cancelled)? else {
+        let Some((proposal, balance_source)) = estimate.estimate_baseline(cancelled)? else {
             return Ok(None);
         };
         let frames = proposal.frames.len();
@@ -58,7 +58,7 @@ impl Outcome {
         Ok(Some(Self {
             grade,
             frames,
-            wb_rejections: estimate.wb_rejections.clone(),
+            balance_source,
         }))
     }
 }
@@ -225,15 +225,20 @@ impl Editor {
                     "Analyzed {} frames. Adjust normally; re-pick Dmin if needed.",
                     outcome.frames
                 );
-                let votes = outcome.frames - outcome.wb_rejections.len();
-                if votes == 0 {
-                    self.status
-                        .push_str(" Used statistical white balance; no photo votes.");
-                } else if votes != outcome.frames {
-                    self.status.push_str(&format!(
-                        " Shared WB used {votes}/{} photo votes.",
-                        outcome.frames
-                    ));
+                match outcome.balance_source {
+                    BalanceSource::LowChromaSpread => self.status.push_str(
+                        " Used statistical white balance; little measured colour variation.",
+                    ),
+                    BalanceSource::NoPhotoVotes => self
+                        .status
+                        .push_str(" Used statistical white balance; no photo votes."),
+                    BalanceSource::PhotoVotes(votes) if votes != outcome.frames => {
+                        self.status.push_str(&format!(
+                            " Shared WB used {votes}/{} photo votes.",
+                            outcome.frames
+                        ));
+                    }
+                    BalanceSource::PhotoVotes(_) => {}
                 }
             }
             Ok(None) => self.status = "Analysis cancelled".into(),

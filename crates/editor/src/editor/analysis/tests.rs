@@ -276,7 +276,7 @@ pub(super) fn outcome(document: &Document) -> Outcome {
             layers,
         },
         frames: project.sources.len(),
-        wb_rejections: Vec::new(),
+        balance_source: BalanceSource::PhotoVotes(project.sources.len()),
     }
 }
 
@@ -290,10 +290,7 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     let request = capture_request(&editor);
     let mut result = outcome(&request.document);
     let rejected = request.document.project.sources[1].id;
-    result.wb_rejections.push((
-        rejected,
-        "WB correction is outside the control range".into(),
-    ));
+    result.balance_source = BalanceSource::PhotoVotes(1);
     let expected = result.project(&request.document.project);
     editor.accept_analysis(
         &request,

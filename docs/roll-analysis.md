@@ -52,7 +52,9 @@ If needed, Analyze raises all three Dmin channels by the same small factor so th
 
 With effective Dmin and fitted gamma balance, the photographic evaluator applies the selected gamma and response to the corrected 384 grid, producing working AP1 before Film WB, EV and creative stages. The fixed capture pose uses the scan transform and captured photo orientation, not a crop or any accepted Photo turns. Analysis uses the supported picture window to prepare a luminance-normalized, chroma-centred RGB image for the 336-pixel DINOv2 input.
 
-The WB head predicts patch chroma in the aligned 24-by-24 token grid. Each photo supplies one vote: the mean difference between predicted and observed patch chroma. The coordinate-wise roll median sets Film WB, within its control range. With no usable model votes, Analyze tries the original-site statistical balance; it leaves the grade unchanged if neither estimate is available.
+The WB head predicts patch chroma from the aligned photo tokens. Each photo supplies one vote: the mean difference between predicted and observed patch chroma. The coordinate-wise roll median normally sets Film WB, within its control range.
+
+Analyze uses the original-site statistical balance when there are no usable votes or every photo has enough measured patches with very low chroma spread. Spread is measured around each photo’s mean log-cone chroma, excluding uniform casts. Statistical WB can neutralize a cast or deliberate uniform toning; it does not convert the output to monochrome. If the statistical balance is needed but unavailable, the grade stays unchanged.
 
 The same encoder pass supplies quarter-turn suggestions for [Auto Orient roll](editor.md#auto-orient-roll-applies-photo-turns-directly). Auto Orient uses automatic picture windows and the installed Film inversion, whether set manually or by Analyze. It doesn’t require clear rebate or refit calibration. Analyze fits its own inversion and reuses photo predictions when the picture evidence and inversion match. Auto-crop uses regions only. Find dust uses the same embedded DINOv2 backbone with separate input preparation and outputs.
 
