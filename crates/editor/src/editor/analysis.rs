@@ -1,26 +1,27 @@
 use super::source_sampling::Sampler;
 use super::*;
+use crate::source::SourceProvider;
 use crate::{background, cancellation::Cancellation, scan_regions::Areas, viewport::CanvasLayout};
-use crate::{semantic_wb::SemanticWb, source::SourceProvider};
 use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
 use futures_channel::oneshot;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::roll_analysis::{self, AnalysisSamples, FrameSamples, MAX_SAMPLES_PER_FRAME};
+use crate::roll_analysis;
 
 #[cfg(all(test, target_os = "macos"))]
 mod diagnostics;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone)]
-pub(super) struct Request {
-    pub document: Document,
-    pub areas: Approved,
-}
-
-pub(super) mod fit;
+#[cfg(test)]
+use super::roll_fit::review_windows;
+pub(super) use super::roll_fit::{self as fit, Approved, Request, verify};
+#[cfg(test)]
+pub(super) use super::roll_fit::{ReviewedPhoto, rect};
+use super::roll_fit::{assemble_review, verify_areas};
+#[cfg(test)]
+use crate::roll_analysis::gpu::fit::{picture_sample_floor, sampling_inset};
 
 #[cfg(test)]
 mod acknowledgement_tests;
@@ -36,88 +37,45 @@ pub(super) mod preparation_tests;
 pub(super) mod testing;
 #[cfg(test)]
 mod workflow_tests;
-// Resolve the 0.5% picture tail with more than a singleton rank.
-const MIN_PICTURE_SAMPLES: usize = 512;
-const MIN_BALANCE_SAMPLES: usize = 256;
-
-fn require_statistics(frames: &[roll_analysis::FrameStatistics]) -> Result<(), Error> {
-    if frames.iter().map(|f| f.balance_samples).sum::<usize>() < MIN_BALANCE_SAMPLES {
-        return Err(Error::UnusableSample(
-            "too few usable roll picture samples for white balance",
-        ));
-    }
-    require_exposure(frames)
-}
-
-fn require_exposure(frames: &[roll_analysis::FrameStatistics]) -> Result<(), Error> {
-    if frames.iter().map(|f| f.exposure_samples).sum::<usize>() < MIN_PICTURE_SAMPLES {
-        return Err(Error::UnusableSample(
-            "too few positive roll picture samples for exposure",
-        ));
-    }
-    Ok(())
-}
-
-// Choose the largest set that can resolve the dense tail at equal per-photo weight. A small
-// window may contribute alongside peers, but cannot collapse the roll's tail budget.
-fn picture_sample_floor(counts: impl IntoIterator<Item = usize>) -> Result<usize, Error> {
-    let mut counts: Vec<_> = counts.into_iter().filter(|&n| n > 0).collect();
-    counts.sort_unstable_by(|a, b| b.cmp(a));
-    counts
-        .into_iter()
-        .enumerate()
-        .rfind(|&(i, count)| count >= MIN_PICTURE_SAMPLES.div_ceil(i + 1))
-        .map(|(_, count)| count)
-        .ok_or(Error::UnusableSample(
-            "too few eligible roll picture samples for the dense tail",
-        ))
-}
-
-struct FrameMeasurements {
-    camera_to_ap1: glam::DMat3,
-    rebate: AnalysisSamples,
-    picture: AnalysisSamples,
-}
-
 pub(super) struct Outcome {
-    grade: Grade,
-    frames: usize,
+    pub(super) grade: Grade,
+    pub(super) frames: usize,
     wb_rejections: Vec<(SourceId, String)>,
+}
+
+impl Outcome {
+    pub(super) fn from_estimate(
+        request: &Request,
+        estimate: &fit::Estimate,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Option<Self>, Error> {
+        verify(request)?;
+        let Some(proposal) = estimate.estimate_baseline(cancelled)? else {
+            return Ok(None);
+        };
+        let frames = proposal.frames.len();
+        let grade = Grade::from_proposal(&request.document, proposal)?;
+        Ok(Some(Self {
+            grade,
+            frames,
+            wb_rejections: estimate.wb_rejections.clone(),
+        }))
+    }
 }
 
 #[cfg(test)]
 impl Outcome {
-    fn project(&self, before: &crate::project::Project) -> crate::project::Project {
+    pub(super) fn project(&self, before: &crate::project::Project) -> crate::project::Project {
         let mut project = before.clone();
         self.grade.apply(&mut project).unwrap();
         project
     }
 }
 
-pub(super) fn rect([x, y, width, height]: [u32; 4]) -> Rect {
-    Rect {
-        x,
-        y,
-        width,
-        height,
-    }
-}
-
-// Source-scaled statistical inset, rounded inward to whole source pixels. This is
-// sampling policy, not a displacement or an uncertainty claim about physical edges.
-pub(super) fn sampling_inset(active: Rect) -> f64 {
-    (2. * (f64::from(active.width) / 768.).max(f64::from(active.height) / 512.)).ceil()
-}
-
-#[cfg(test)]
-fn array(r: Rect) -> [u32; 4] {
-    [r.x, r.y, r.width, r.height]
-}
-
-struct Grade {
-    calibration: crate::processing::Calibration,
+pub(super) struct Grade {
+    pub(super) calibration: crate::processing::Calibration,
     gamma_balance: crate::color::Balance,
-    roll_wb: crate::color::Balance,
+    baseline: crate::processing::FilmBaseline,
     layers: Vec<(SourceId, crate::project::AdjustmentLayers)>,
 }
 
@@ -151,7 +109,7 @@ impl Grade {
         Ok(Self {
             calibration: proposal.negative.calibration,
             gamma_balance: proposal.negative.gamma_balance,
-            roll_wb: proposal.baseline.wb,
+            baseline: proposal.baseline,
             layers,
         })
     }
@@ -181,11 +139,7 @@ impl Grade {
             .ok_or(Error::InvalidParameter(
                 "roll analysis requires a film input",
             ))?;
-        // Classifier metering is provisional; accepted exposure starts at zero.
-        *baseline = crate::processing::FilmBaseline {
-            wb: self.roll_wb,
-            exposure: 0.,
-        };
+        *baseline = self.baseline;
         for (id, layers) in &self.layers {
             project.source_mut(*id)?.adjustment_layers = Some(layers.clone());
         }
@@ -194,7 +148,7 @@ impl Grade {
 }
 
 #[cfg(test)]
-fn proposed_document(
+pub(super) fn proposed_document(
     document: &Document,
     proposal: roll_analysis::Proposal,
 ) -> Result<Document, Error> {
@@ -271,10 +225,13 @@ impl Editor {
                     "Analyzed {} frames. Adjust normally; re-pick Dmin if needed.",
                     outcome.frames
                 );
-                if !outcome.wb_rejections.is_empty() {
+                let votes = outcome.frames - outcome.wb_rejections.len();
+                if votes == 0 {
+                    self.status
+                        .push_str(" Used statistical white balance; no photo votes.");
+                } else if votes != outcome.frames {
                     self.status.push_str(&format!(
-                        " Shared WB used {}/{} frames.",
-                        outcome.frames - outcome.wb_rejections.len(),
+                        " Shared WB used {votes}/{} photo votes.",
                         outcome.frames
                     ));
                 }
@@ -520,24 +477,6 @@ impl Editor {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
-pub(super) struct ReviewedPhoto {
-    pub source: SourceId,
-    pub areas: Areas,
-    pub file: crate::source::FileKey,
-}
-
-#[derive(Clone)]
-pub(super) struct Approved {
-    pub entries: Vec<ReviewedPhoto>,
-}
-
-impl Approved {
-    fn entry(&self, id: SourceId) -> Option<&ReviewedPhoto> {
-        self.entries.iter().find(|entry| entry.source == id)
-    }
-}
-
 pub(super) struct Review {
     pub approved: Approved,
 }
@@ -555,39 +494,6 @@ fn review_label(canvas: egui::Rect, q: [egui::Pos2; 4]) -> egui::Rect {
         ),
     );
     egui::Rect::from_min_size(p, egui::vec2(50., 14.))
-}
-
-fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
-    if approved.entries.len() != document.project.sources.len() {
-        return Err(Error::UnusableSample("incomplete analysis-area review"));
-    }
-    for id in document.project.source_ids() {
-        let row = approved
-            .entry(id)
-            .ok_or(Error::UnusableSample("missing photo in analysis review"))?;
-        let path = document.source_path(id)?;
-        if document.file_key(&path) != row.file {
-            return Err(Error::UnusableSample(
-                "source changed since analysis-area review",
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn verify(request: &analysis::Request) -> Result<(), Error> {
-    verify_areas(&request.document, &request.areas)
-}
-
-fn verify_areas(document: &Document, approved: &Approved) -> Result<(), Error> {
-    if !document.spatial_metadata.groups.is_empty()
-        && document.ready_spatial_metadata() != *document.spatial_metadata
-    {
-        return Err(Error::UnusableSample(
-            "supporting spatial inputs changed since analysis preparation",
-        ));
-    }
-    verify_file(document, approved)
 }
 
 impl Editor {
@@ -764,66 +670,6 @@ impl AnalyzeTool {
     }
 }
 
-fn review_windows(
-    document: &Document,
-    regions: &crate::spatial_metadata::SourceRegions,
-) -> Result<Areas, Error> {
-    let project = &document.project;
-    let active = regions.input.development.layout.active_area.into();
-    let mut areas = regions.sampling_areas();
-    if areas.opening.is_none()
-        && let Some(field) = project.input.flat_field()
-    {
-        areas.opening = Some(
-            Coverage::rectangle(analysis::rect(field.map.area()))
-                .corners()
-                .map(|p| p.0),
-        );
-    }
-    if let Ok(picture) = regions.picture_sampling(analysis::sampling_inset(active)) {
-        areas.picture = Some(picture);
-        areas.picture_geometry = None;
-        areas.picture_constraints.clear();
-        areas.picture_observed = [false; 4];
-        areas.picture_weak = [false; 4];
-    }
-    areas.validate(active)?;
-    Ok(areas)
-}
-
-fn assemble_review(
-    document: &Document,
-    cancelled: impl Fn() -> bool,
-    mut progress: impl FnMut(usize, usize),
-) -> Result<Option<Approved>, Error> {
-    if cancelled() {
-        return Ok(None);
-    }
-    let ids = document.project.source_ids();
-    let metadata = &document.spatial_metadata;
-    let total = ids.len();
-    let mut entries = Vec::with_capacity(total);
-    for (index, source) in ids.enumerate() {
-        progress(index, total);
-        if cancelled() {
-            return Ok(None);
-        }
-        let regions = metadata
-            .groups
-            .iter()
-            .flat_map(|group| &group.sources)
-            .find(|row| row.input.source == source)
-            .ok_or(Error::UnusableSample("shared area detection is not ready"))?;
-        entries.push(ReviewedPhoto {
-            source,
-            areas: review_windows(document, regions)?,
-            file: document.file_key(&document.source_path(source)?),
-        });
-    }
-    progress(total, total);
-    Ok((!cancelled()).then_some(Approved { entries }))
-}
-
 async fn prepare_review(
     document: Document,
     cancelled: Cancellation,
@@ -877,7 +723,7 @@ impl Drop for Operation {
 
 struct FitInput {
     activity: Activity,
-    semantic_wb: SemanticWb,
+    photo_analysis: super::photo_analysis::Access,
     correction: super::correction::Resources,
     sources: Option<Arc<dyn SourceProvider>>,
     sampling_inputs: Sampler,
@@ -947,7 +793,7 @@ async fn fit_and_accept(
 ) {
     let FitInput {
         activity,
-        semantic_wb,
+        photo_analysis,
         correction,
         sources,
         sampling_inputs,
@@ -963,18 +809,14 @@ async fn fit_and_accept(
             return work(request.clone(), cancelled.clone()).await;
         }
         let sources = sources.ok_or("Source provider unavailable")?;
-        let (evaluation, queue, display) = cx
+        let (evaluation, queue) = cx
             .read(|editor| {
-                editor.source_services.as_ref().map(|source| {
-                    (
-                        source.evaluation.clone(),
-                        source.queue.clone(),
-                        source.display.clone(),
-                    )
-                })
+                editor
+                    .source_services
+                    .as_ref()
+                    .map(|source| (source.evaluation.clone(), source.queue.clone()))
             })
             .ok_or("GPU resources unavailable")?;
-        let captured = request.clone();
         let resources = fit::Resources {
             correction,
             #[cfg(test)]
@@ -983,35 +825,27 @@ async fn fit_and_accept(
             sampling_inputs,
             initialization,
         };
-        let gpu = background::compute(&cancelled, move || {
-            let targets = display.targets()?;
-            Ok((
+        let Some(estimate) = photo_analysis
+            .estimate(
+                request.clone(),
                 evaluation,
                 queue,
-                targets.get(crate::rendering::OutputTarget::Srgb).clone(),
-            ))
+                resources,
+                &cancelled,
+                Some(produced),
+            )
+            .await?
+        else {
+            return Ok(None);
+        };
+        let stop = cancelled.clone();
+        let worker_request = request.clone();
+        background::compute(&cancelled, move || {
+            Outcome::from_estimate(&worker_request, &estimate, || stop.is_cancelled())
         })
         .await
-        .map_err(|error| error.to_string())?;
-        let Some((evaluation, queue, classifier_drt)) = gpu else {
-            return Ok(None);
-        };
-        let state = fit::Fit::acquire(evaluation, queue, captured, resources, &cancelled)
-            .await
-            .map_err(|error| error.to_string())?;
-        let Some(state) = state else {
-            return Ok(None);
-        };
-        state
-            .run(
-                classifier_drt,
-                semantic_wb,
-                cancelled.clone(),
-                move |done, total| produced.progress(done, total),
-            )
-            .await
-            .map_err(|error| error.to_string())
-            .map(|outcome| outcome.map(Box::new))
+        .map_err(|error| error.to_string())
+        .map(|result| result.flatten().map(Box::new))
     }
     .await;
     drop(activity);
@@ -1139,7 +973,7 @@ impl AnalyzeTool {
         editor.status = "Analyzing roll…".into();
         FitInput {
             activity,
-            semantic_wb: editor.semantic_wb,
+            photo_analysis: editor.document.photo_analysis.access(),
             correction: editor.correction(),
             sources: editor.source_provider(),
             sampling_inputs: editor.document.sampling_inputs.access(),

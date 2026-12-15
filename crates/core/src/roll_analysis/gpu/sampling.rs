@@ -2,25 +2,16 @@
 use super::*;
 use crate::{
     photographic::camera::ProcessingSource, photographic::stages::flat_field::GpuFlatField,
-    roll_analysis::AnalysisSamples, scan::AnalysisInput,
+    scan::AnalysisInput,
 };
 
 #[cfg(test)]
 use crate::scan::DevelopedSource;
 
 #[cfg(test)]
-mod spatial;
-#[cfg(test)]
 mod tests;
 
 const BUDGET: evaluation::Tiling = evaluation::Tiling { tile: [1, 8192] };
-
-pub struct PreviewSamples {
-    pub size: [usize; 2],
-    pub lo: [u32; 2],
-    pub hi: [u32; 2],
-    pub camera: Vec<DVec3>,
-}
 
 pub struct CameraSampler<'a> {
     input: Arc<AnalysisInput>,
@@ -123,7 +114,7 @@ impl<'a> CameraSampler<'a> {
         budget: usize,
         inside: impl FnMut(crate::geometry::SourceRegion) -> bool,
         mut cancelled: impl FnMut() -> bool,
-    ) -> Result<Option<AnalysisSamples>, Error> {
+    ) -> Result<Option<Vec<DVec3>>, Error> {
         if budget > crate::roll_analysis::MAX_SAMPLES_PER_FRAME {
             return Err(Error::InvalidParameter("invalid camera sampling request"));
         }
@@ -132,39 +123,26 @@ impl<'a> CameraSampler<'a> {
             return Ok(None);
         };
         if selected.is_empty() {
-            return Ok(Some(AnalysisSamples::default()));
+            return Ok(Some(Vec::new()));
         }
-        let positions = selected
-            .iter()
-            .map(|&i| self.input.position(i))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(self
-            .read_centres(selected, &mut cancelled)?
-            .map(|pixels| AnalysisSamples {
-                attempted: pixels.len(),
-                pixels,
-                positions,
-            }))
+        self.read_centres(selected, &mut cancelled)
     }
 
-    pub fn preview_centres(
+    /// Interpret every site of the direct photo raster, preserving source row order.
+    pub fn photo_positive(
         &self,
-        area: crate::geometry::SourceRegion,
+        negative: NegativeInput,
+        camera_to_ap1: glam::DMat3,
         cancelled: &mut impl FnMut() -> bool,
-    ) -> Result<Option<PreviewSamples>, Error> {
-        let view = self.input.window(area, 384)?;
-        let size = view.size();
-        let lo = self.input.position(view.index(0))?;
-        let hi = self.input.position(view.index(size[0] * size[1] - 1))?;
-        let indices = (0..size[0] * size[1]).map(|i| view.index(i)).collect();
-        Ok(self
-            .read_centres(indices, cancelled)?
-            .map(|camera| PreviewSamples {
-                size,
-                lo,
-                hi,
-                camera,
-            }))
+    ) -> Result<Option<Vec<DVec3>>, Error> {
+        if cancelled() {
+            return Ok(None);
+        }
+        let [width, height] = self.input.size().map(|n| n as usize);
+        let camera = self.gathered((0..width * height).collect())?;
+        let positive =
+            crate::photographic::graph::camera_response::positive(camera, negative, camera_to_ap1)?;
+        self.read_rgb(positive, cancelled)
     }
 
     fn read_centres(
@@ -172,13 +150,23 @@ impl<'a> CameraSampler<'a> {
         indices: Vec<usize>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Option<Vec<DVec3>>, Error> {
-        let count = indices.len();
         let image = self.gathered(indices)?;
+        self.read_rgb(image, cancelled)
+    }
+
+    fn read_rgb(
+        &self,
+        image: evaluation::Value,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<Option<Vec<DVec3>>, Error> {
+        let domain = image.domain();
+        let bounds = domain.finite()?;
+        let count = bounds.height as usize;
         let request = self.context.request(
-            image.clone(),
+            image,
             evaluation::Region {
-                bounds: image.domain().finite()?,
-                grid: image.domain().grid,
+                bounds,
+                grid: domain.grid,
             },
             BUDGET,
         )?;
@@ -210,7 +198,7 @@ impl<'a> CameraSampler<'a> {
                         f64::from(pixel[1]),
                         f64::from(pixel[2]),
                     );
-                    if !rgb.is_finite() {
+                    if !rgb.is_finite() || pixel[3] < 0. {
                         return Err(Error::NumericalOverflow.into());
                     }
                     output.push(rgb);

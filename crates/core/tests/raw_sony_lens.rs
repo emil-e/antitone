@@ -369,11 +369,6 @@ fn original_pixel_reads_keep_continuous_developed_values() {
             expected
         );
     }
-    let samples =
-        antitone::roll_analysis::scalar::samples(&scan, None, scan.area(), 16, |_| true, || false)
-            .unwrap()
-            .unwrap();
-    assert!(!samples.pixels.is_empty());
 }
 
 #[test]
@@ -399,23 +394,6 @@ fn resampled_measurements_accept_finite_developed_samples_from_clipped_sensor_si
     assert!(scan.pixel(10, 20).unwrap().max_element() < 1.);
     let measured = antitone::sampling::camera::reference(&scan, None, point).unwrap();
     assert_eq!(measured, scan.pixel(10, 20).unwrap());
-    let samples = antitone::roll_analysis::scalar::samples(
-        &scan,
-        None,
-        antitone::raw::Rect {
-            x: 6,
-            y: 16,
-            width: 8,
-            height: 8,
-        },
-        1,
-        |_| true,
-        || false,
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(samples.attempted, 1);
-    assert_eq!(samples.pixels, vec![measured]);
 }
 
 #[cfg(feature = "project")]

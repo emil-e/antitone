@@ -1,18 +1,21 @@
 //! Compose the local inference consumers around one lazily initialized device.
 
-use crate::semantic_wb::SemanticWb;
+use antitone::photo_inference::Predictor;
+use antitone_dinov2::Encoder;
 use antitone_dust_detection::search::FindDust;
 use burn::tensor::{Device, wgpu::WgpuBackend};
 use std::sync::LazyLock;
 
 static DEVICE: LazyLock<Device> = LazyLock::new(init_device);
+static ENCODER: Encoder = Encoder::new(&DEVICE);
+static PHOTO: Predictor = Predictor::new(&ENCODER);
 
 pub(crate) fn find_dust() -> FindDust {
-    FindDust::new(&DEVICE)
+    FindDust::new(&ENCODER)
 }
 
-pub(crate) fn semantic_wb() -> SemanticWb {
-    SemanticWb::new(&DEVICE)
+pub(crate) fn photo_predictor() -> &'static Predictor {
+    &PHOTO
 }
 
 fn init_device() -> Device {

@@ -113,7 +113,7 @@ fn response_batches_keep_sample_order_signed_hdr_values_and_reuse_parameterized_
 
 #[test]
 fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
-    use crate::roll_analysis::{FrameSamples, estimate, estimate_with_model};
+    use crate::roll_analysis::estimate_anchors;
     let (device, queue, _renderer) = crate::photographic::test_support::render_context();
     let context = evaluation::Context::new(&device, evaluation::CachePolicy::default());
     let matrix = DMat3::from_diagonal(DVec3::new(1.3, 0.8, 1.1));
@@ -123,7 +123,6 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
         assert!(base.max_element() > crate::source::MAX_SOURCE_GAIN);
         assert!((base * 0.5).max_element() <= crate::source::MAX_SOURCE_GAIN);
 
-        let film = vec![base.as_vec3().as_dvec3(); 256];
         let pictures: Vec<Vec<_>> = [(301, 0.05, 0.8), (401, 0.07, 0.7)]
             .into_iter()
             .map(|(count, low, high)| {
@@ -146,7 +145,6 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
             .enumerate()
             .map(|(index, picture)| FrameSamples {
                 camera_to_ap1: matrices[index],
-                film: &film,
                 picture,
             })
             .collect();
@@ -159,32 +157,25 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
                 tint: -0.2,
             },
         };
-        let reference = estimate(&frames, current, || false).unwrap().unwrap();
+        let fitted = estimate_anchors(&frames, current.into(), base, &mut || false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(fitted.calibration.dmin, base);
         let mut model = ResponseModel::new(&context, &queue);
-        let actual = estimate_with_model(&frames, current, &mut model, &mut || false)
+        let mut actual = model
+            .prepare_baseline(&frames, fitted, None, &mut || false)
             .unwrap()
-            .unwrap()
-            .proposal;
-        assert_eq!(actual.negative.calibration, reference.negative.calibration);
-        assert_eq!(actual.frames, reference.frames);
-        let actual_balance = actual.negative.gamma_balance;
-        let reference_balance = reference.negative.gamma_balance;
-
+            .unwrap();
         assert!(
-            reference_balance.warmth.abs() + reference_balance.tint.abs() > 0.01,
-            "the population must require a nonidentity curve fit"
+            model
+                .meter_baseline(&mut actual, &frames, &mut || false)
+                .unwrap()
         );
-        assert!(
-            (actual_balance.warmth - reference_balance.warmth).abs() < 2e-4,
-            "{actual_balance:?} != {reference_balance:?}"
-        );
-        assert!(
-            (actual_balance.tint - reference_balance.tint).abs() < 2e-4,
-            "{actual_balance:?} != {reference_balance:?}"
-        );
-        assert!((actual.baseline.exposure - reference.baseline.exposure).abs() < 2e-4);
-        assert!((actual.baseline.wb.warmth - reference.baseline.wb.warmth).abs() < 2e-4);
-        assert!((actual.baseline.wb.tint - reference.baseline.wb.tint).abs() < 2e-4);
+        for (frame, picture) in actual.frames.iter().zip(&pictures) {
+            assert_eq!(frame.balance_samples, picture.len());
+            assert_eq!(frame.exposure_samples, picture.len());
+        }
+        let reference = Inversion::new(fitted).unwrap();
 
         let mut frame_medians = Vec::new();
         for (picture, matrix) in pictures.iter().zip(matrices) {
@@ -192,22 +183,19 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
                 * crate::color::wb_matrix(actual.baseline.wb).unwrap()
                 * matrix)
                 .row(1);
-            let mut values = Vec::new();
-            assert!(
-                model
-                    .read(
-                        actual.negative,
-                        picture,
-                        &mut || false,
-                        &mut |_, positive| {
-                            let y = luminance.dot(positive);
-                            assert!(y > 0., "all fixture samples must be exposure-eligible");
-                            values.push(y);
-                            Ok(())
-                        },
-                    )
-                    .unwrap()
-            );
+            let mut values: Vec<_> = picture
+                .iter()
+                .map(|&camera| {
+                    let positive = reference.apply(camera).unwrap().rgb;
+                    assert!(
+                        positive.min_element() > 0.,
+                        "fixture samples must be exposure-eligible"
+                    );
+                    let y = luminance.dot(positive);
+                    assert!(y > 0.);
+                    y
+                })
+                .collect();
             assert_eq!(values.len(), picture.len());
             assert_eq!(
                 values.len() % 2,
@@ -219,7 +207,7 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
         }
         // Two differently sized frames have equal influence on the linear roll key.
         let key = (frame_medians[0] + frame_medians[1]) * 0.5;
-        assert!((key * actual.baseline.exposure.exp2() - 0.18).abs() < 1e-8);
+        assert!((key * actual.baseline.exposure.exp2() - 0.18).abs() < 2e-5);
         assert_eq!(
             actual.photos,
             vec![crate::adjustment_layers::AdjustmentLayerSettings::default(); frames.len()]

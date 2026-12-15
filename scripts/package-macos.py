@@ -194,9 +194,7 @@ def write_notices(resources):
     copy_rawspeed_notices(notices)
     copy_dht_notices(notices)
     copy_notice(openmp_prefix() / "share/licenses/LLVM-OpenMP.txt", notices / "OpenMP")
-    copy_notice("assets/models/DINOv2-LICENSE", notices / "DINOv2")
-    for name in ("README.md", "KERAS-MODEL-CARD.md", "MIT.txt"):
-        copy_notice(f"assets/analysis/{name}", notices / "SegFormer")
+    copy_notice("crates/dinov2/DINOv2-LICENSE", notices / "DINOv2")
 
     write_rust_notices(notices, "aarch64-apple-darwin")
 
@@ -243,7 +241,7 @@ def verify_bundle(bundle, version):
             raise RuntimeError(f"Unexpected packaged executable response: {result.stdout!r}")
         if str(runtime) not in result.stderr:
             raise RuntimeError("Loader did not report the bundled OpenMP runtime")
-        for flag in ["--check-semantic-wb-runtime", "--check-dust-runtime"]:
+        for flag in ["--check-photo-analysis-runtime", "--check-dust-runtime"]:
             try:
                 prediction = run(
                     binary,

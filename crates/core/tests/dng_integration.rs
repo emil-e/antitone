@@ -227,19 +227,13 @@ fn uniform_source(code: u16) -> fixture_path::FixturePath {
 }
 
 #[test]
-fn developed_white_remains_usable_for_reference_analysis_and_flat_field_estimation() {
+fn developed_white_remains_usable_for_reference_and_flat_field_estimation() {
     let file = uniform_source(4160);
     let scan = DevelopedSource::open(file.path(), None).unwrap();
     assert_eq!(
         antitone::sampling::camera::reference(&scan, None, scan.area()).unwrap(),
         DVec3::ONE
     );
-    let samples =
-        antitone::roll_analysis::scalar::samples(&scan, None, scan.area(), 1, |_| true, || false)
-            .unwrap()
-            .unwrap();
-    assert_eq!(samples.attempted, 1);
-    assert_eq!(samples.pixels, vec![DVec3::ONE]);
 
     // A constant reference has no spatial illumination variation, even at sensor white.
     let field = antitone::flat_field::reference::estimate(&scan, scan.area()).unwrap();
@@ -266,12 +260,12 @@ fn zero_signal_is_sampled_but_cannot_define_a_reference_or_flat_field() {
         antitone::sampling::camera::reference(&scan, None, scan.area()),
         Err(antitone::Error::UnusableSample(_))
     ));
-    let samples =
-        antitone::roll_analysis::scalar::samples(&scan, None, scan.area(), 1, |_| true, || false)
-            .unwrap()
-            .unwrap();
-    assert_eq!(samples.attempted, 1);
-    assert_eq!(samples.pixels, vec![DVec3::ZERO]);
+    let area = scan.area();
+    assert_eq!(
+        scan.pixel(area.x + area.width / 2, area.y + area.height / 2)
+            .unwrap(),
+        DVec3::ZERO
+    );
     assert!(matches!(
         antitone::flat_field::reference::estimate(&scan, scan.area()),
         Err(antitone::Error::UnusableSample(_))

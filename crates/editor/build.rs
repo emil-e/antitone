@@ -1,15 +1,10 @@
 use std::path::PathBuf;
 
-#[path = "../../native/build_support/inference_models.rs"]
-mod inference_models;
-
 #[cfg(windows)]
 #[path = "../../native/build_support/openmp_runtime.rs"]
 mod openmp_runtime;
 
 fn main() {
-    inference_models::embed_from("analysis/");
-
     // Core provides the pinned path; Cargo does not propagate executable link args.
     let runtime = PathBuf::from(
         std::env::var_os("DEP_ANTITONE_CORE_OPENMP_RUNTIME")

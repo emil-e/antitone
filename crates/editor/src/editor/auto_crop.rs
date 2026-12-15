@@ -28,12 +28,7 @@ fn review_inputs(editor: &Editor) -> Inputs<'_> {
                 area: ready.area,
             }),
     });
-    Inputs::new(
-        &scope.state,
-        selected,
-        scope.spatial.ready(),
-        &scope.initialization,
-    )
+    Inputs::new(scope, selected)
 }
 
 pub(super) fn review_available(editor: &Editor) -> bool {
@@ -123,9 +118,7 @@ impl AutoCropTool {
 impl tool::Tool for AutoCropTool {
     fn composition(&self, normal: Composition) -> Composition {
         if self.review.borrow().is_some() {
-            normal
-                .cropped(Crop::from_region(normal.area()))
-                .expect("source framing is valid")
+            normal.uncropped()
         } else {
             normal
         }
@@ -138,13 +131,14 @@ impl tool::Tool for AutoCropTool {
             .map_or((None, false), |draft| {
                 let inputs = review_inputs(editor);
                 let blocked = editor.interaction_blocked();
-                let warning = draft.warning(&inputs).map(str::to_owned).or_else(|| {
+                let valid = draft.preview_valid(&inputs);
+                let warning = draft.warning(valid).map(str::to_owned).or_else(|| {
                     inputs
                         .selected
                         .as_ref()
                         .and_then(|photo| draft.problem(&inputs, photo.id, !blocked))
                 });
-                (warning, !blocked && draft.valid(&inputs))
+                (warning, !blocked && valid)
             });
         tool::Presentation {
             identity: ui::ToolIdentity {
@@ -176,28 +170,35 @@ impl tool::Tool for AutoCropTool {
         if let Some(draft) = self.review.borrow().as_ref() {
             let inputs = review_inputs(editor);
             let project = &inputs.document.project;
-            if draft.belongs_to(&inputs) {
-                for entry in &draft.entries {
-                    if entry.current(&inputs)
-                        && let Ok(source) = project.source(entry.source)
-                    {
-                        let Ok(composition) = editor
-                            .source_composition(source, entry.development.layout.active_area.into())
-                            .and_then(|composition| composition.cropped(entry.crop()))
-                        else {
-                            continue;
-                        };
-                        preview
-                            .images
-                            .compositions
-                            .push((entry.source, composition));
-                    }
+            let current = draft.preview_current(&inputs);
+            let check_loaded = !editor.interaction_blocked();
+            for entry in &draft.entries {
+                let warning = if current {
+                    entry.preview_problem(&inputs, check_loaded)
+                } else {
+                    Some("Crop proposals are out of date")
+                };
+                if let Some(warning) = warning {
+                    preview.warnings.push((entry.source, warning.into()));
+                } else if let Ok(source) = project.source(entry.source)
+                    && let Ok(composition) = editor
+                        .source_composition(source, entry.development.layout.active_area.into())
+                        .and_then(|composition| composition.cropped(entry.crop()))
+                {
+                    preview
+                        .images
+                        .compositions
+                        .push((entry.source, composition));
                 }
             }
-            let check_loaded = !editor.interaction_blocked();
-            for id in project.source_ids() {
-                if let Some(problem) = draft.problem(&inputs, id, check_loaded) {
-                    preview.warnings.push((id, problem));
+            for (id, reason) in &draft.problems {
+                if !preview.warnings.iter().any(|(source, _)| source == id) {
+                    let warning = if current {
+                        reason.as_str()
+                    } else {
+                        "Crop proposals are out of date"
+                    };
+                    preview.warnings.push((*id, warning.into()));
                 }
             }
         }
@@ -207,6 +208,8 @@ impl tool::Tool for AutoCropTool {
     fn drawer(&mut self, ui: &mut egui::Ui, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
         if let Some(draft) = self.review.borrow_mut().as_mut() {
             draft.controls(ui, editor);
+        } else {
+            ui.label("Preparing proposals…");
         }
     }
 
@@ -218,8 +221,8 @@ impl tool::Tool for AutoCropTool {
     ) -> Option<CanvasLayout> {
         viewer.show(self, editor, cx, |tool, surface, editor, cx| {
             let mut canvas = surface.selected()?;
-            let reviewing = tool.review.borrow().is_some();
             let composition = tool.composition(canvas.composition);
+            let reviewing = tool.review.borrow().is_some();
             let rect = canvas.response.rect;
             let ppp = canvas.ui.ctx().pixels_per_point();
             let relayout =
@@ -294,7 +297,7 @@ impl tool::Tool for AutoCropTool {
                 }
             }
             tool::Action::Dismiss => {
-                editor.status = "Auto-crop cancelled; previous crops unchanged".into();
+                editor.status = "Auto-crop cancelled; photo geometry unchanged".into();
                 editor.end_tool();
             }
             _ => {}
@@ -310,10 +313,10 @@ fn apply_review(editor: &mut Editor, draft: &Draft) -> Result<(), Rejection> {
 }
 
 impl Draft {
-    fn warning(&self, inputs: &Inputs<'_>) -> Option<&'static str> {
+    fn warning(&self, valid: bool) -> Option<&'static str> {
         if self.entries.is_empty() {
             Some("No crops found. Try cropping these photos by hand.")
-        } else if !self.valid(inputs) {
+        } else if !valid {
             Some("These crops are out of date. Cancel and run Auto-crop again.")
         } else {
             None
@@ -332,7 +335,8 @@ impl Draft {
         );
         let mut show = self.show_outline;
         let mut margin = editor.auto_crop_margin;
-        let editable = !editor.interaction_blocked() && self.valid(&review_inputs(editor));
+        let inputs = review_inputs(editor);
+        let editable = !editor.interaction_blocked() && self.preview_valid(&inputs);
         ui.add(egui::Label::new(&scope).truncate());
         if !self.entries.is_empty() {
             ui.add_enabled_ui(editable, |ui| {
@@ -438,17 +442,18 @@ pub(super) fn start_review(
         return;
     };
     let mut tool = AutoCropTool::new(None);
-    let state = std::rc::Rc::downgrade(&tool.review);
+    let state = Rc::downgrade(&tool.review);
     let Some(task) = cx.spawn(move |cx| async move {
-        if regions.await.is_none() {
-            cx.update(Editor::end_tool);
-            return;
-        }
+        let regions_ready = regions.await.is_some();
         cx.update(|editor| {
             let Some(state) = state.upgrade() else { return };
-            match capture_review(editor, photos, scope) {
-                Some(review) => *state.borrow_mut() = Some(review),
-                None => editor.end_tool(),
+            let draft = regions_ready
+                .then(|| capture_review(editor, photos, scope))
+                .flatten();
+            if let Some(draft) = draft {
+                *state.borrow_mut() = Some(draft);
+            } else {
+                editor.end_tool();
             }
         });
     }) else {
@@ -506,10 +511,10 @@ impl Draft {
     }
 
     fn outline(&self, inputs: &Inputs<'_>, layout: CanvasLayout) -> Option<[egui::Pos2; 4]> {
-        if !self.belongs_to(inputs) {
+        if !self.preview_current(inputs) {
             return None;
         }
-        self.margin_entry(inputs)?.outline(layout)
+        self.selected_entry(inputs)?.outline(layout)
     }
 
     fn margin_interaction(
@@ -525,12 +530,12 @@ impl Draft {
             || !self.artwork_visible(ui)
             || editor.interaction_blocked()
             || ui.input(|input| input.key_down(egui::Key::Space))
-            || !self.valid(&inputs)
+            || !self.preview_valid(&inputs)
         {
             editor.document.visit.auto_crop_view.drag = None;
             return (false, None);
         }
-        let Some(entry) = self.margin_entry(&inputs) else {
+        let Some(entry) = self.selected_entry(&inputs) else {
             editor.document.visit.auto_crop_view.drag = None;
             return (false, None);
         };

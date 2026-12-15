@@ -146,7 +146,7 @@ pub(in crate::editor) fn reviewed(
     Request { document, areas }
 }
 
-pub(super) fn authored_areas(
+pub(in crate::editor) fn authored_areas(
     document: &Document,
     mut areas: impl FnMut(SourceId) -> Areas,
 ) -> Approved {

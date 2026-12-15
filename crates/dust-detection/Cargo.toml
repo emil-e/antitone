@@ -7,11 +7,12 @@ publish = false
 license = "MIT"
 
 [features]
-search = ["dep:antitone", "dep:burn", "dep:burn-store", "dep:burn-onnx", "dep:sha2"]
+search = ["dep:antitone", "dep:antitone-dinov2", "dep:burn", "dep:burn-store", "dep:burn-onnx", "dep:sha2"]
 measure = ["dep:antitone", "antitone/dng-sdk", "antitone/gpu", "antitone/project"]
 
 [dependencies]
 antitone = { path = "../core", default-features = false, features = ["raw"], optional = true }
+antitone-dinov2 = { path = "../dinov2", optional = true }
 burn = { workspace = true, features = ["std", "flex"], optional = true }
 burn-store = { workspace = true, optional = true }
 rayon = "=1.12.0"

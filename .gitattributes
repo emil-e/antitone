@@ -2,9 +2,13 @@
 /crates/raw/native/libraw/*.patch text eol=lf whitespace=-blank-at-eol
 
 # Preserve the exact bytes of inference graphs and their export sources.
-/assets/models/*.pt binary
-/assets/models/*.onnx binary
-/assets/models/DINOv2-LICENSE text eol=lf
+/crates/dinov2/model/*.onnx binary
+/crates/dinov2/model/*.f32 binary
+/crates/dinov2/DINOv2-LICENSE text eol=lf
+/crates/dust-detection/model/*.onnx binary
+/crates/dust-detection/model/export/*.pt binary
+/crates/core/model/photo/*.onnx binary
+/crates/core/model/photo/*.f64 binary
 
 # Shader sources are compiled text and are compared as text in tests; keep one checkout form.
 *.wgsl text eol=lf

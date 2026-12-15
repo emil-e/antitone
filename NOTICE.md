@@ -15,8 +15,7 @@ Antitone's original code is licensed under the MIT license; see `LICENSE`. You m
 - pugixml 1.15: MIT, copyright Arseny Kapoulkine; the original license accompanies packages.
 - LLVM OpenMP 22.1.8: the original LLVM OpenMP license accompanies the bundled runtime.
 - Burn and CubeCL: production Rust license files and declarations are included in the dependency inventory.
-- DINOv2: Find dust includes Meta’s pretrained ViT-S/14 backbone. Its Apache 2.0 license accompanies the embedded Burn model under `Licenses/DINOv2/`.
-- SegFormer-B0 ADE20K: conversion of the pinned KerasHub preset. The published weights notice and model provenance are in `assets/analysis/`.
+- DINOv2: Find dust, Analyze and photo orientation share Meta’s pretrained ViT-S/14 backbone. Its [Apache 2.0 license](crates/dinov2/DINOv2-LICENSE) accompanies the embedded Burn model under `Licenses/DINOv2/`.
 - IBM Plex fonts: SIL Open Font License 1.1, retained in `assets/fonts/OFL.txt`.
 - OpenColorIO-derived rendering algorithms: retained notice in `assets/ocio/LICENSE-OpenColorIO.txt`. The production executable does not dynamically link the OCIO reference library.
 - spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm, revision `3bb2c2d2801ff68b92019cf1dbcbb133d60832bc`: native algorithm ports are GPLv3; evaluated upstream colour-profile/LUT derivatives are CC BY-SA 4.0. Retained licenses, attribution and modifications are in `assets/spektrafilm/`. The top-level MIT license does not relicense these components.

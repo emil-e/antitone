@@ -229,9 +229,7 @@ impl Editor {
                     .all(|source| previous.get(&source.id) == Some(&source))
             };
 
-        self.document
-            .sampling_inputs
-            .retain(&self.document.state, &self.document.initialization);
+        self.document.retain_source_evidence();
         let selected = photo
             .filter(|id| project.contains_source(*id))
             .or(self

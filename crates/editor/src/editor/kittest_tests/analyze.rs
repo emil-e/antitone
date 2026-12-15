@@ -256,7 +256,7 @@ fn exercise_analyze(
             .input
             .film_baseline_mut()
             .unwrap()
-            .exposure = 0.75;
+            .exposure = -0.75;
         let crate::processing::InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
             ..
@@ -404,7 +404,12 @@ fn exercise_analyze(
             before.source_ids().collect::<Vec<_>>()
         );
         assert!(editor.document.analysis_review().is_none());
-        assert_eq!(after.input.film_baseline().exposure, 0.);
+        let ev = after.input.film_baseline().exposure;
+        // Both authored rolls meter below middle grey before the shared exposure adjustment.
+        assert!(
+            ev > 0. && ev < crate::processing::MAX_EXPOSURE,
+            "expected a positive, unclamped Film exposure; got {ev} EV"
+        );
         assert_eq!(after.input.gamma(), before.input.gamma());
         assert_eq!(
             Editor::response_of(&after.input),

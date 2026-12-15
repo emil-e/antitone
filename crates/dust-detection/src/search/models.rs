@@ -1,13 +1,10 @@
-use crate::strand::{BATCH, CONTEXT_SIDE, LOCAL_FEATURES, LOCAL_SIDE, Predictor};
+use crate::strand::{BATCH, LOCAL_FEATURES, LOCAL_SIDE, Predictor};
+use antitone_dinov2::Encoder;
 use burn::tensor::{Device, Tensor, TensorData};
 
 #[allow(dead_code, unused_variables, clippy::all)]
 mod local {
     include!(concat!(env!("OUT_DIR"), "/inference/local.rs"));
-}
-#[allow(dead_code, clippy::all)]
-mod dino {
-    include!(concat!(env!("OUT_DIR"), "/inference/dino.rs"));
 }
 #[allow(dead_code, clippy::all)]
 mod verify {
@@ -17,16 +14,17 @@ mod verify {
 pub(super) struct Models {
     device: Device,
     local: local::Model,
-    dino: dino::Model,
+    encoder: &'static Encoder,
     verifier: verify::Model,
 }
 
 impl Models {
-    pub(super) fn load(device: &Device) -> Self {
+    pub(super) fn load(encoder: &'static Encoder) -> Self {
+        let device = encoder.device();
         Self {
             device: device.clone(),
             local: local::Model::from_embedded(device),
-            dino: dino::Model::from_embedded(device),
+            encoder,
             verifier: verify::Model::from_embedded(device),
         }
     }
@@ -49,8 +47,7 @@ impl Predictor for Models {
     }
 
     fn embed(&self, views: Vec<f32>) -> Result<Self::Embedding, String> {
-        let patches = self.input(views, [BATCH, 3, CONTEXT_SIDE, CONTEXT_SIDE]);
-        Ok(self.dino.forward(patches))
+        Ok(self.encoder.dust(views, BATCH))
     }
 
     fn verify(

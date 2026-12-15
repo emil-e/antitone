@@ -354,13 +354,6 @@ fn authored_measurements_accept_sensor_white_but_reject_unusable_black_without_m
         let measured = antitone::sampling::camera::reference(&scan, None, inner);
         if code == 4095 {
             assert!((measured.unwrap() - DVec3::ONE).abs().max_element() <= 2. / 65535.);
-            let samples =
-                antitone::roll_analysis::scalar::samples(&scan, None, inner, 1, |_| true, || false)
-                    .unwrap()
-                    .unwrap();
-            assert_eq!(samples.attempted, 1);
-            assert_eq!(samples.pixels.len(), 1);
-            assert!((samples.pixels[0] - DVec3::ONE).abs().max_element() <= 2. / 65535.);
         } else {
             assert!(matches!(measured, Err(antitone::Error::UnusableSample(_))));
         }

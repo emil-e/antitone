@@ -79,7 +79,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
                 cx,
             )
         });
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.update(|editor| {
             assert!(editor.auto_crop_valid(), "{}", editor.status);
             assert!(
@@ -181,7 +181,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
                 cx,
             )
         });
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         let accepted = app.update(|editor| {
             assert!(editor.auto_crop_valid());
             editor.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
@@ -211,7 +211,6 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
         .document
         .roll_selection
         .reconcile(&editor.document.state.project, Some(first));
-    let admission = crate::background::testing::pause();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
@@ -224,17 +223,15 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
                     .collect(),
                 "Entry selection",
                 cx,
-            )
-        });
-        app.update(|editor| {
+            );
+            assert!(editor.document.auto_crop.active() && !editor.document.auto_crop.reviewing());
             editor.document.roll_selection = Default::default();
             editor
                 .document
                 .roll_selection
                 .reconcile(&editor.document.state.project, Some(second));
         });
-        drop(admission);
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.update(|editor| {
             assert!(editor.auto_crop_preview(first).is_some());
             assert!(editor.auto_crop_preview(second).is_none());
@@ -284,7 +281,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
                 cx,
             )
         });
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.update(|editor| {
             assert!(editor.auto_crop_valid(), "{}", editor.status);
             let crop = editor.auto_crop_preview(first).unwrap().unwrap();

@@ -8,6 +8,9 @@ use std::{
     sync::Arc,
 };
 
+#[cfg(feature = "photo-inference")]
+pub mod film_photo;
+pub mod fit;
 mod sampling;
 pub use sampling::CameraSampler;
 
@@ -27,28 +30,23 @@ impl<'a> ResponseModel<'a> {
         }
     }
 
-    /// Form a zero-exposure proposal and a separate EV for the classifier preview.
-    pub fn grade_anchors(
+    pub fn prepare_baseline(
         &mut self,
         frames: &[FrameSamples<'_>],
         negative: NegativeInput,
+        wb: Option<crate::color::Balance>,
         cancelled: &mut impl FnMut() -> bool,
-    ) -> Result<Option<(Proposal, f64)>, Error> {
-        super::grade_anchors(frames, negative, self, cancelled)
+    ) -> Result<Option<Proposal>, Error> {
+        super::anchor_spans::prepare_baseline(frames, negative, wb, self, cancelled)
     }
 
-    pub fn semantic_refit(
+    pub fn meter_baseline(
         &mut self,
         proposal: &mut Proposal,
         frames: &[FrameSamples<'_>],
         cancelled: &mut impl FnMut() -> bool,
-        classify: impl FnMut(
-            usize,
-            &[usize],
-            &mut dyn FnMut() -> bool,
-        ) -> Result<Option<Vec<bool>>, Error>,
     ) -> Result<bool, Error> {
-        super::semantic_refit(proposal, frames, self, cancelled, classify)
+        super::anchor_spans::meter_baseline(proposal, frames, self, cancelled)
     }
 }
 

@@ -70,17 +70,6 @@ ANTITONE_SAMPLES=/absolute/samples cargo test --locked --offline --release \
 
 The named files and opening bounds apply to this scan set, not to holder detection in general.
 
-A unity-WB project can compare the current Negative analysis against the former first-scan as-shot basis on one complete read-only roll:
-
-```sh
-ANTITONE_UNITY_WB_PROJECT=/absolute/roll.antitone ANTITONE_UNITY_WB_AREAS=/absolute/areas.json \
-  cargo test --locked --offline --release \
-  -p antitone-editor --test unity_wb_roll_compare \
-  -- --ignored --nocapture
-```
-
-The areas file is a JSON object mapping source IDs to [sampling areas](../crates/core/src/scan_regions.rs). The comparison redevelops the roll in both bases, and checks that the analyzed frame means and chroma remain within diagnostic general-look bounds. Equal eligible sample populations are required; differing populations make the comparison inconclusive rather than evidence about WB.
-
 ### Retained area evidence and complete native review
 
 The retained-evidence comparison pins native line extraction, the frozen **local** rectangle baseline and canonical original-centre membership — the current shared-holder provider intentionally differs from that local baseline:
@@ -167,7 +156,7 @@ cargo test --locked --offline --release -p antitone-editor --lib diagnose_sample
   .cache/roll-check/FRESH_OUTPUT/roll-name/*.tif
 ```
 
-This runs the offscreen Analyze review and fit after import and optional correction. Without an override, the first displayed photo’s reviewed window bounds the preview statistics. [Implementation](../crates/editor/src/editor/analysis/diagnostics.rs) owns report fields.
+This runs the offscreen Analyze review and fit after import and optional correction. Without an override, the first displayed photo’s reviewed window bounds the preview statistics. These measurements describe the diagnostic preview grid, not the samples admitted by Analyze. [Implementation](../crates/editor/src/editor/analysis/diagnostics.rs) owns report fields.
 
 ## Responsive image scopes
 

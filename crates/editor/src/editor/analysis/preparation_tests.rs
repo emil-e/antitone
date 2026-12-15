@@ -137,7 +137,7 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
             &document,
             id,
             &initialization,
-            loader.provider().as_ref(),
+            loader.provider(),
             &Cancellation::default(),
         ))
         .unwrap()

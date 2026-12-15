@@ -1,5 +1,33 @@
 use super::*;
-use std::path::Path;
+use burn::tensor::Device;
+use std::{path::Path, sync::LazyLock};
+
+static DEVICE: LazyLock<Device> = LazyLock::new(Device::flex);
+static ENCODER: Encoder = Encoder::new(&DEVICE);
+
+#[test]
+fn shared_encoder_preserves_stock_two_view_verifier_margins() {
+    let models = models::Models::load(&ENCODER);
+    let view = |j: usize| {
+        let count = 3 * CONTEXT_SIDE * CONTEXT_SIDE;
+        let mut batch = vec![0.; BATCH * count];
+        for (i, sample) in batch[..2 * count].iter_mut().enumerate() {
+            let code = (i * (17 + 3 * j) + i / (11 + 2 * j) * 23) % 601;
+            *sample = (code as f32 - 300.) / 128.;
+        }
+        models.embed(batch).unwrap()
+    };
+    let local = (0..2 * LOCAL_FEATURES)
+        .map(|i| ((i % 41) as f32 - 20.) / 32.)
+        .collect();
+    let margins = models.verify(local, view(0), view(1), 2).unwrap();
+
+    // Stock fixed-batch Dust encoder and verifier in ONNX Runtime. Distinct views and
+    // samples exercise token selection, batch layout and both verifier inputs.
+    for (actual, expected) in margins.into_iter().zip([-5.155628, -4.888201]) {
+        assert!((actual - expected).abs() < 0.001, "{actual} vs {expected}");
+    }
+}
 
 #[test]
 fn calibrated_spots_are_ordered_before_strands_and_weaker_spots() {
@@ -136,9 +164,8 @@ fn combined_groups_cover_spot_only_locations_across_sensitivity() {
         Some(antitone::crop::Crop::from_region(frame.into())),
     )
     .unwrap();
-    static DEVICE: LazyLock<Device> = LazyLock::new(Device::flex);
     let spots = spots_in_source(&source, composition).unwrap();
-    let combined = FindDust::new(&DEVICE)
+    let combined = FindDust::new(&ENCODER)
         .find(&source, composition, &[], || false)
         .unwrap();
     assert!(spots.iter().any(|p| p.score < CALIBRATED_SCORE));

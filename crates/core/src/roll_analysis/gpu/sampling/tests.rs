@@ -80,9 +80,9 @@ fn cached_camera_sampling_preserves_original_correction_coordinates_and_omits_re
         .unwrap()
         .unwrap();
     let expected_points = positions(a, area, a.x + 20, 16);
-    assert_eq!(actual.pixels.len(), expected_points.len());
+    assert_eq!(actual.len(), expected_points.len());
     let mut coordinate_control: f64 = 0.;
-    for (actual, [x, y]) in actual.pixels.iter().zip(expected_points) {
+    for (actual, [x, y]) in actual.iter().zip(expected_points) {
         let expected =
             crate::flat_field::sample_camera_light(&scan, scan_field.as_deref(), [x, y]).unwrap();
         assert!((*actual - expected).abs().max_element() < 2e-6 * expected.abs().max_element());
@@ -108,6 +108,68 @@ fn cached_camera_sampling_preserves_original_correction_coordinates_and_omits_re
 }
 
 #[test]
+fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
+    let (_device, queue, renderer) = crate::photographic::test_support::render_context();
+    let path = std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/raw/roll-0.dng"
+    ));
+    let developed = DevelopedSource::open(path, None).unwrap();
+    let (statistical, photo) = AnalysisInput::capture_with_photo_grid(&developed, || false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(photo.size().into_iter().max(), Some(384));
+    assert_ne!(photo.size(), statistical.size());
+    let field = variable_field(developed.area());
+    let matrix = developed.camera_to_ap1();
+    let negative = NegativeInput {
+        gamma: 0.84,
+        gamma_balance: crate::color::Balance {
+            warmth: 0.12,
+            tint: -0.07,
+        },
+        response: crate::processing::Response {
+            toe: 1.8,
+            shoulder: 0.009,
+        },
+        ..crate::processing::Calibration {
+            dmin: DVec3::new(0.82, 0.86, 0.85),
+        }
+        .into()
+    };
+    let reference = crate::adjustment_layers::AdjustmentLayerPipeline::new(
+        negative,
+        Default::default(),
+        crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
+        matrix,
+    )
+    .unwrap();
+    let sampler = CameraSampler::retained(
+        renderer.evaluation(),
+        &queue,
+        photo.clone(),
+        Some(field.clone()),
+    )
+    .unwrap();
+    let actual = sampler
+        .photo_positive(negative, matrix, &mut || false)
+        .unwrap()
+        .unwrap();
+    let [width, height] = photo.size();
+    assert_eq!(actual.len(), (width * height) as usize);
+    for (i, &pixel) in actual.iter().enumerate().step_by(131) {
+        let point = photo.position(i).unwrap();
+        let camera =
+            crate::flat_field::sample_camera_light(&developed, Some(&field), point).unwrap();
+        let expected = reference.apply(camera, point).unwrap().rgb;
+        assert!(
+            (pixel - expected).abs().max_element() < 4e-5 * expected.abs().max_element().max(1.),
+            "site {point:?}: {pixel:?} != {expected:?}"
+        );
+    }
+}
+
+#[test]
 fn roll_sampling_rejects_an_oversized_request_even_if_no_sites_would_pass() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
@@ -126,7 +188,7 @@ fn roll_sampling_rejects_an_oversized_request_even_if_no_sites_would_pass() {
         .sample(area, limit, |_| false, || false)
         .unwrap()
         .unwrap();
-    assert_eq!(empty.attempted, 0);
+    assert!(empty.is_empty());
     assert!(matches!(
         sampler.sample(area, limit + 1, |_| false, || false),
         Err(Error::InvalidParameter(_))
@@ -210,9 +272,8 @@ fn flat_corrected_camera_samples_are_kept_even_with_very_low_signal() {
         .collect();
     assert!(expected.iter().any(|p| p.min_element() < 1. / 65535.));
     assert!(expected.iter().any(|p| p.min_element() > 1. / 65535.));
-    assert_eq!(actual.positions, points);
-    assert_eq!(actual.pixels.len(), expected.len());
-    for (actual, expected) in actual.pixels.iter().zip(expected) {
+    assert_eq!(actual.len(), expected.len());
+    for (actual, expected) in actual.iter().zip(expected) {
         assert!((*actual - expected).abs().max_element() < 2e-6 * expected.abs().max_element());
     }
 }
@@ -252,8 +313,8 @@ fn one_cached_payload_supports_changed_regions_and_correction_without_original_p
                         .unwrap()
                     })
                     .collect();
-                assert_eq!(actual.pixels.len(), expected.len());
-                for (actual, expected) in actual.pixels.iter().zip(expected) {
+                assert_eq!(actual.len(), expected.len());
+                for (actual, expected) in actual.iter().zip(expected) {
                     assert!(
                         (*actual - expected).abs().max_element()
                             < 2e-6 * expected.abs().max_element()
@@ -281,5 +342,5 @@ fn native_white_remains_usable_evidence() {
         .sample(scan.area(), 1, |_| true, || false)
         .unwrap()
         .unwrap();
-    assert_eq!(actual.pixels, vec![DVec3::ONE]);
+    assert_eq!(actual, vec![DVec3::ONE]);
 }

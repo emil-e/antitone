@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/core",
+    "crates/dinov2",
     "crates/dng-sdk",
     "crates/dust-detection",
     "crates/editor",

@@ -2,7 +2,7 @@ use super::{margin::expected_crop, *};
 
 pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
     wait_for(h, |e| {
-        if e.document.spatial_preparing.is_some() {
+        if e.document.spatial_preparing.is_some() || !e.document.auto_crop.reviewing() {
             return false;
         }
         assert!(e.auto_crop_context());
@@ -283,6 +283,125 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             h.read(|editor| assert_eq!(editor.document.state.project, expected));
         });
     }
+}
+
+#[test]
+fn repainting_an_open_crop_review_does_not_revalidate_the_whole_roll() {
+    setup(|mut h, _| {
+        stage(&mut h, "Conversion");
+        click_action(&mut h, "Auto-crop roll");
+        wait_context(&mut h);
+        let validations = |editor: &Editor| {
+            editor
+                .document
+                .auto_crop
+                .snapshot()
+                .unwrap()
+                .validation_count()
+        };
+        for browse in [false, true] {
+            if browse {
+                h.enter(|editor, cx| editor.select_roll_photo(1, egui::Modifiers::NONE, cx));
+                wait_context(&mut h);
+            }
+            let ready = h.read(validations);
+            assert!(ready > 0);
+            for _ in 0..4 {
+                h.ctx.request_repaint();
+                h.step();
+                h.read(|editor| {
+                    assert!(editor.document.auto_crop.reviewing());
+                    assert_eq!(
+                        validations(editor),
+                        ready,
+                        "passive paints should not rematch the roll"
+                    );
+                });
+            }
+        }
+    });
+}
+
+#[test]
+fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
+    setup(|mut h, _| {
+        use egui::accesskit::Role;
+        let orient = "Auto Orient roll";
+        let crop = "Auto-crop roll";
+
+        h.update(|editor| {
+            editor.set_dmin(None);
+            editor.document.source = true;
+        });
+        stage(&mut h, "Conversion");
+        scroll_to_control(&mut h, Role::Button, crop);
+        h.read(|editor| assert!(editor.calibration().is_none()));
+        assert!(
+            h.get_by_role_and_label(Role::Button, orient)
+                .accesskit_node()
+                .is_disabled()
+        );
+        assert!(
+            !h.get_by_role_and_label(Role::Button, crop)
+                .accesskit_node()
+                .is_disabled()
+        );
+
+        picking::open(&mut h, PickerCase::Dmin);
+        // Stay inside the authored film-base swatch, away from its ramps.
+        draw_region(&mut h, [24, 24, 16, 16].into());
+        click_action(&mut h, "Apply");
+        wait_interaction(&mut h);
+        h.read(|editor| {
+            assert!(editor.calibration().is_some());
+            assert!(editor.document.analysis_operation().is_none());
+        });
+        scroll_to_control(&mut h, Role::Button, orient);
+
+        let (before, shown, expected_composition, expected) = h.update(|editor| {
+            let shown = editor.document.visit.current_source.unwrap();
+            let mut proposed = editor.photo_orientation();
+            proposed.turn_clockwise();
+            editor
+                .program_photo_turns()
+                .send(Ok([(shown, proposed)].into()))
+                .unwrap();
+            let before = editor.document.project.clone();
+            let area = editor.active_canvas().ready.as_ref().unwrap().area;
+            let composition =
+                Composition::new(area, before.input.scan_orientation(), proposed).unwrap();
+            assert_ne!(editor.normal_canvas_composition(area).unwrap(), composition);
+            let mut expected = before.clone();
+            expected.source_mut(shown).unwrap().orientation = Some(proposed);
+            (before, shown, composition, expected)
+        });
+        click_action(&mut h, orient);
+        wait_for(&mut h, |editor| {
+            editor.document.auto_orient.is_none()
+                && !editor.document.visit.working_view.updating
+                && editor
+                    .canvas_frame
+                    .displayed
+                    .as_ref()
+                    .is_some_and(|painted| {
+                        painted.view().frame().composition == expected_composition
+                    })
+        });
+        h.read(|editor| {
+            assert_eq!(editor.document.project, expected);
+            assert_eq!(editor.document.visit.current_source, Some(shown));
+            assert!(!editor.tool_interacting());
+            assert_eq!(
+                editor.history_label(crate::editor::history::Direction::Undo),
+                Some("Auto Orient")
+            );
+        });
+        if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
+            save_capture(&h.render().unwrap(), "auto-orient-scan-geometry");
+        }
+        h.enter(|editor, cx| editor.restore_history(crate::editor::history::Direction::Undo, cx));
+        h.read(|editor| assert_eq!(editor.document.project, before));
+    });
 }
 
 #[test]

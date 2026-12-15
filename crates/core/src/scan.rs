@@ -10,8 +10,6 @@ type Result<T> = std::result::Result<T, Error>;
 mod analysis;
 #[cfg(feature = "project")]
 pub use analysis::AnalysisInput;
-#[cfg(all(feature = "project", test))]
-pub use analysis::AnalysisWindow;
 mod image_source;
 pub use image_source::{ImageIdentity, ImageSource};
 

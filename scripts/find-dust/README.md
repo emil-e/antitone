@@ -64,4 +64,10 @@ More labels or finer spatial features did not automatically improve the ranking.
 - **Replay before changing anything.** Match the baseline's initialization, sampling, synthetic backgrounds, partial masks, stopping rule and calibration. Compare a data-only change first; test architecture on identical data. Synthetic before/after pairs can isolate a response to an insertion but cannot demonstrate recognition of natural marks.
 - **Evaluate the actual review.** Freeze the model and cutoff, then search complete photos with the spot path unchanged. Review registered native detail and context, unaided before reveal, with complete primary lists before comparison-only targets. Report distinct M/L/? and ungraded features, repeats, empty and worst lists, and concentration by photo and roll. Compare both at calibrated cutoffs and at equal *pooled* review workload; the latter is diagnostic, not a per-photo quota. Separate nomination misses, classifier rejections, grouping errors and incomplete heals.
 
-The [ONNX manifest](../../assets/models/inference.sha256) pins the Burn build inputs. Regenerate the strand graphs in a separate directory with [export-onnx.py](export-onnx.py) using PyTorch 2.15.0, ONNX 1.23.2 and onnxsim 0.8.1. The exporter uses the frozen TorchScript graphs in `assets/models/`; it does not use training data. Compare gate/admission decisions and full ordered review lists before replacing the graphs.
+The [Dust manifest](../../crates/dust-detection/model/inference.sha256) pins the local CNN and verifier graphs. To regenerate them from the [frozen TorchScript graphs](../../crates/dust-detection/model/export/), run the [Dust exporter](../../crates/dust-detection/scripts/export-onnx.py) with PyTorch 2.15.0, ONNX 1.23.2 and onnxsim 0.8.1:
+
+```sh
+python crates/dust-detection/scripts/export-onnx.py .cache/dust-onnx
+```
+
+Compare gate/admission decisions and full ordered review lists before replacing a graph and updating its hash. The shared encoder has a separate [provenance record](../../crates/dinov2/model/PROVENANCE.md).

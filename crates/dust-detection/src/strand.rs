@@ -6,6 +6,9 @@ mod pixels;
 
 pub const BATCH: usize = 24;
 pub const LOCAL_SIDE: usize = 96;
+#[cfg(feature = "search")]
+pub use antitone_dinov2::DUST_SIDE as CONTEXT_SIDE;
+#[cfg(not(feature = "search"))]
 pub const CONTEXT_SIDE: usize = 210;
 pub const LOCAL_FEATURES: usize = 154;
 
@@ -96,7 +99,7 @@ pub fn scores(
                 }
             }
 
-            // The exported transformer's positional prefix has a fixed batch dimension.
+            // Use the verifier's fixed batch size for both views.
             images.resize(samples, 0.);
             predictor.embed(images)
         };

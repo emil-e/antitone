@@ -4,10 +4,15 @@ use crate::{
     Error, background,
     cancellation::Cancellation,
     development_metadata,
+    geometry::Orientation,
     photo_acquisition::Initialization,
     project::SourceId,
     scan::{AnalysisInput, DevelopedSource},
     source::{FileKey, Priority, SourceKey, SourceProvider},
+};
+use futures_util::{
+    FutureExt,
+    future::{BoxFuture, Shared, WeakShared},
 };
 use std::{
     collections::HashMap,
@@ -18,6 +23,9 @@ use std::{
 pub(super) struct SourceSamples {
     pub key: SourceKey,
     pub grid: Arc<AnalysisInput>,
+    pub photo_grid: Arc<AnalysisInput>,
+    /// Capture pose, independent of the current crop or edited orientation.
+    pub capture_orientation: Option<Orientation>,
 }
 
 struct Slot {
@@ -36,9 +44,56 @@ impl Slot {
     }
 }
 
-type Slots = Mutex<HashMap<SourceId, Slot>>;
+type LoadSamples = BoxFuture<'static, Result<Option<SourceSamples>, Error>>;
 
-pub(super) struct SamplingInputs(Arc<Slots>);
+#[derive(Default)]
+struct State {
+    slots: HashMap<SourceId, Slot>,
+    // Only waiters own live work. Dropping the last one retires its provider demand.
+    pending: Vec<(SourceKey, WeakShared<LoadSamples>)>,
+}
+
+enum Sampling {
+    Ready(SourceSamples),
+    Pending(Shared<LoadSamples>),
+}
+
+impl State {
+    fn get(&self, id: SourceId, key: &SourceKey) -> Option<&SourceSamples> {
+        self.slots
+            .get(&id)?
+            .samples
+            .as_ref()
+            .filter(|samples| samples.key == *key)
+    }
+
+    fn request(
+        &mut self,
+        id: SourceId,
+        key: &SourceKey,
+        provider: Arc<dyn SourceProvider>,
+    ) -> Sampling {
+        if let Some(samples) = self.get(id, key) {
+            return Sampling::Ready(samples.clone());
+        }
+        self.pending
+            .retain(|(_, flight)| flight.upgrade().is_some());
+        if let Some(flight) = self
+            .pending
+            .iter()
+            .find(|(known, _)| known == key)
+            .and_then(|(_, flight)| flight.upgrade())
+        {
+            return Sampling::Pending(flight);
+        }
+        let flight = load_samples(key.clone(), provider).boxed().shared();
+        self.pending
+            .push((key.clone(), flight.downgrade().expect("new sample capture")));
+        Sampling::Pending(flight)
+    }
+}
+
+pub(super) struct SamplingInputs(Arc<Mutex<State>>);
 
 impl SamplingInputs {
     pub fn for_document(document: &Document, initialization: &Initialization) -> Self {
@@ -70,42 +125,53 @@ impl SamplingInputs {
             })
             .collect();
 
-        let mut slots = self.0.lock().unwrap();
+        let mut state = self.0.lock().unwrap();
         for (id, slot) in &mut live {
-            let previous = slots
+            let previous = state
+                .slots
                 .get_mut(id)
                 .and_then(|previous| previous.samples.take());
             slot.samples = previous.filter(|samples| slot.accepts(&samples.key));
         }
-        *slots = live;
+        state.slots = live;
     }
 
     #[cfg(test)]
     pub fn get(&self, id: SourceId, key: &SourceKey) -> Option<Arc<AnalysisInput>> {
-        self.access().get(id, key)
+        Some(self.0.lock().unwrap().get(id, key)?.grid.clone())
     }
 
     #[cfg(test)]
     pub fn insert(&self, id: SourceId, key: SourceKey, grid: Arc<AnalysisInput>) {
-        self.access().record(id, SourceSamples { key, grid });
+        self.access().record(
+            id,
+            SourceSamples {
+                key,
+                photo_grid: grid.clone(),
+                grid,
+                capture_orientation: None,
+            },
+        );
     }
 
     #[cfg(test)]
     pub fn evict_all(&self) {
-        for slot in self.0.lock().unwrap().values_mut() {
+        for slot in self.0.lock().unwrap().slots.values_mut() {
             slot.samples = None;
         }
     }
 
     #[cfg(test)]
     pub fn retained_bytes(&self) -> u64 {
-        let slots = self.0.lock().unwrap();
+        let state = self.0.lock().unwrap();
         let mut seen = std::collections::HashSet::new();
-        slots
+        state
+            .slots
             .values()
             .filter_map(|slot| slot.samples.as_ref())
-            .filter(|samples| seen.insert(Arc::as_ptr(&samples.grid)))
-            .map(|samples| samples.grid.retained_bytes())
+            .flat_map(|samples| [&samples.grid, &samples.photo_grid])
+            .filter(|grid| seen.insert(Arc::as_ptr(grid)))
+            .map(|grid| grid.retained_bytes())
             .sum()
     }
 }
@@ -114,7 +180,7 @@ impl SamplingInputs {
 #[derive(Clone)]
 #[cfg_attr(test, derive(Default))]
 pub(super) struct Sampler {
-    retained: Weak<Slots>,
+    retained: Weak<Mutex<State>>,
 }
 
 impl Sampler {
@@ -123,7 +189,7 @@ impl Sampler {
         document: &Document,
         id: SourceId,
         initialization: &Initialization,
-        provider: &dyn SourceProvider,
+        provider: Arc<dyn SourceProvider>,
         cancelled: &Cancellation,
     ) -> Result<Option<SourceSamples>, Error> {
         if cancelled.is_cancelled() {
@@ -136,7 +202,7 @@ impl Sampler {
                 Ok(None)
             },
             async {
-                development_metadata::resolve_development(provider, &capture)
+                development_metadata::resolve_development(provider.as_ref(), &capture)
                     .await
                     .map(Some)
             },
@@ -146,68 +212,48 @@ impl Sampler {
             return Ok(None);
         };
         let key = SourceKey::from_file(file, development);
-        if let Some(grid) = self.get(id, &key) {
-            if grid.area() != key.development().layout.active_area.into() {
-                return Err(Error::InvalidParameter(
-                    "captured sample grid differs from source",
-                ));
+        let request = match self.retained.upgrade() {
+            Some(retained) => retained.lock().unwrap().request(id, &key, provider),
+            None => Sampling::Pending(load_samples(key.clone(), provider).boxed().shared()),
+        };
+        match request {
+            Sampling::Ready(samples) => {
+                if samples.grid.area() != key.development().layout.active_area.into() {
+                    return Err(Error::InvalidParameter(
+                        "captured sample grid differs from source",
+                    ));
+                }
+                Ok((!cancelled.is_cancelled()).then_some(SourceSamples { key, ..samples }))
             }
-            return Ok((!cancelled.is_cancelled()).then_some(SourceSamples { key, grid }));
+            Sampling::Pending(flight) => {
+                // Keep the flight joinable until the first live waiter publishes its grids.
+                let samples = futures_lite::future::or(
+                    async {
+                        cancelled.wait().await;
+                        Ok(None)
+                    },
+                    flight.clone(),
+                )
+                .await?;
+                Ok(samples
+                    .filter(|_| !cancelled.is_cancelled())
+                    .map(|samples| self.record(id, SourceSamples { key, ..samples })))
+            }
         }
-
-        let native = futures_lite::future::or(
-            async {
-                cancelled.wait().await;
-                Ok(None)
-            },
-            async {
-                provider
-                    .load_source(key.clone(), Priority::Foreground)
-                    .await
-                    .map(Some)
-            },
-        )
-        .await?;
-        let Some(native) = native else {
-            return Ok(None);
-        };
-        if !key.matches(&native) {
-            return Err(Error::Project(
-                "sample source differs from requested development".into(),
-            ));
-        }
-        let Some(grid) = capture_grid(
-            native,
-            cancelled,
-            #[cfg(test)]
-            || {},
-        )
-        .await?
-        else {
-            return Ok(None);
-        };
-        Ok((!cancelled.is_cancelled()).then(|| self.record(id, SourceSamples { key, grid })))
-    }
-
-    fn get(&self, id: SourceId, key: &SourceKey) -> Option<Arc<AnalysisInput>> {
-        let retained = self.retained.upgrade()?;
-        let slots = retained.lock().unwrap();
-        let samples = slots
-            .get(&id)?
-            .samples
-            .as_ref()
-            .filter(|samples| samples.key == *key)?;
-        Some(samples.grid.clone())
     }
 
     fn record(&self, id: SourceId, samples: SourceSamples) -> SourceSamples {
         let Some(retained) = self.retained.upgrade() else {
             return samples;
         };
-        let mut slots = retained.lock().unwrap();
+        let mut state = retained.lock().unwrap();
         // The current slot admits compatible results across unrelated edits, but
         // a result for a removed or changed source can only go to its caller.
-        let Some(slot) = slots.get_mut(&id).filter(|slot| slot.accepts(&samples.key)) else {
+        let Some(slot) = state
+            .slots
+            .get_mut(&id)
+            .filter(|slot| slot.accepts(&samples.key))
+        else {
             return samples;
         };
         if let Some(existing) = slot
@@ -217,7 +263,7 @@ impl Sampler {
         {
             return SourceSamples {
                 key: samples.key,
-                grid: existing.grid.clone(),
+                ..existing.clone()
             };
         }
         slot.samples = Some(samples.clone());
@@ -225,19 +271,49 @@ impl Sampler {
     }
 }
 
-async fn capture_grid(
-    native: Arc<DevelopedSource>,
-    cancelled: &Cancellation,
-    #[cfg(test)] entering: impl FnOnce() + Send + 'static,
-) -> Result<Option<Arc<AnalysisInput>>, Error> {
-    let stop = cancelled.clone();
-    let grid = background::compute(cancelled, move || {
+async fn load_samples(
+    key: SourceKey,
+    provider: Arc<dyn SourceProvider>,
+) -> Result<Option<SourceSamples>, Error> {
+    let native = provider
+        .load_source(key.clone(), Priority::Foreground)
+        .await?;
+    if !key.matches(&native) {
+        return Err(Error::Project(
+            "sample source differs from requested development".into(),
+        ));
+    }
+    capture_grids(
+        key,
+        native,
         #[cfg(test)]
-        entering();
-        AnalysisInput::capture(&native, || stop.is_cancelled())
+        |_| {},
+    )
+    .await
+}
+
+async fn capture_grids(
+    key: SourceKey,
+    native: Arc<DevelopedSource>,
+    #[cfg(test)] entering: impl FnOnce(&Cancellation) + Send + 'static,
+) -> Result<Option<SourceSamples>, Error> {
+    background::run(move |stop| {
+        #[cfg(test)]
+        entering(&stop);
+        let Some((grid, photo_grid)) =
+            AnalysisInput::capture_with_photo_grid(&native, || stop.is_cancelled())?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(SourceSamples {
+            key,
+            grid,
+            photo_grid,
+            capture_orientation: crate::raw::photo_orientation(&native.metadata()).ok(),
+        }))
     })
-    .await?;
-    Ok(grid.flatten().map(Arc::new))
+    .await
+    .map_err(|_| Error::UnusableSample("background calculation panicked"))?
 }
 
 #[cfg(test)]

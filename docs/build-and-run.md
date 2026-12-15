@@ -35,7 +35,9 @@ The editor presents through Vulkan, so the display driver must provide it; the b
 
 ## Build and run
 
-Run native setup once from the repository root: `./scripts/setup-native.sh` on macOS or `powershell -ExecutionPolicy Bypass -File scripts/setup-windows.ps1` on Windows. macOS setup also installs OpenColorIO for opt-in reference checks. Analyze and Find dust use Burn. Cargo checks the [frozen model graphs](../assets/models/inference.sha256), generates Rust models and embeds their weights. No model download, Python inference runtime or training data is needed.
+Run native setup once from the repository root: `./scripts/setup-native.sh` on macOS or `powershell -ExecutionPolicy Bypass -File scripts/setup-windows.ps1` on Windows. macOS setup also installs OpenColorIO for opt-in reference checks.
+
+Each model owner verifies its own embedded inputs: the [DINOv2 encoder and position tables](../crates/dinov2/model/PROVENANCE.md), [Dust heads](../crates/dust-detection/model/PROVENANCE.md) and [photo heads](../crates/core/model/photo/PROVENANCE.md). Cargo generates Rust models from the ONNX graphs and embeds their weights. No model download, Python inference runtime or training data is needed.
 
 Burn uses Metal on macOS and Vulkan on Windows, with its Flex CPU backend if inference-device initialization fails. Set `ANTITONE_INFERENCE_CPU=1` before launch to run inference on CPU explicitly; the editor's renderer still needs a GPU.
 
@@ -60,7 +62,7 @@ cargo build --locked --release --package antitone-editor --bin antitone
 cargo run --locked --release --package antitone-editor --bin antitone -- /path/to/photo.ARW
 ```
 
-The root `Cargo.toml` defines the workspace. Its default member is [`antitone`](../crates/core/Cargo.toml), so plain `cargo build --locked` builds the lightweight numerical core. The shipping executable belongs to [`antitone-editor`](../crates/editor/Cargo.toml), which depends on the core library for RAW acquisition, rendering and export.
+The root `Cargo.toml` defines the workspace. Its default member is [`antitone`](../crates/core/Cargo.toml), so plain `cargo build --locked` builds the lightweight numerical core without Burn. The shipping executable belongs to [`antitone-editor`](../crates/editor/Cargo.toml), which enables core features for RAW acquisition, rendering, export and photo inference.
 
 For an existing compatible native build or a separate worktree, see [reusing native builds](native-development.md#reusing-native-builds).
 

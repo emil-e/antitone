@@ -90,10 +90,12 @@ use selected_preview::{SelectionPaint, SelectionTiming};
 mod scopes;
 use scopes::Scopes;
 mod analysis;
+mod photo_analysis;
+mod roll_fit;
 
 #[doc(hidden)]
-pub fn check_semantic_wb_runtime() -> Result<(), crate::Error> {
-    crate::inference::semantic_wb().check_runtime()
+pub fn check_photo_analysis_runtime() -> Result<(), crate::Error> {
+    crate::inference::photo_predictor().check_runtime()
 }
 
 pub fn inference_device() -> String {
@@ -114,6 +116,7 @@ use correction::Correction;
 #[cfg(test)]
 use flat::FlatEdit;
 mod auto_crop;
+mod auto_orient;
 #[cfg(test)]
 mod cache_preferences_tests;
 mod canvas;
@@ -290,7 +293,6 @@ pub struct Editor {
     source_services: Option<source::Services>,
     gpu: Option<GpuHandles>,
     dust_search: antitone_dust_detection::search::FindDust,
-    semantic_wb: crate::semantic_wb::SemanticWb,
 }
 
 impl Editor {
@@ -416,7 +418,6 @@ impl Editor {
             source_services: None,
             gpu: None,
             dust_search: crate::inference::find_dust(),
-            semantic_wb: crate::inference::semantic_wb(),
             scopes: Scopes::default(),
             fullscreen: None,
             canvas_frame: Default::default(),

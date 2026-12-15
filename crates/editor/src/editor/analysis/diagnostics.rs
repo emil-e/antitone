@@ -2,6 +2,10 @@
 //! Takes an explicit case manifest and fresh output directory; writes JSON and 384px sRGB TIFF previews.
 //! Asserts transaction invariants, not successful analysis of every case or photographic quality.
 use super::*;
+
+fn array(r: Rect) -> [u32; 4] {
+    [r.x, r.y, r.width, r.height]
+}
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -64,6 +68,7 @@ fn render_roll(
         let grid = crate::geometry::SourceRaster::new(source.area(), [w, h])?;
         let mut working = Vec::with_capacity((w * h) as usize);
         let mut luminances = Vec::new();
+        let mut camera_picture = Vec::new();
         for y in 0..h {
             for x in 0..w {
                 let point @ [sx, sy] = grid.source_pixel([x, y])?;
@@ -74,6 +79,7 @@ fn render_roll(
                     && sy >= picture.y
                     && sy < picture.y + picture.height
                 {
+                    camera_picture.push(camera);
                     luminances.push(crate::color::AP1_TO_XYZ.row(1).dot(rgb));
                 }
                 working.push(rgb);
@@ -86,30 +92,23 @@ fn render_roll(
             .ok_or("missing source filename")?
             .to_string_lossy();
         write_preview(&output.join(format!("{name}.tif")), [w, h], &encoded)?;
-        let eligibility = roll_analysis::scalar::samples(
-            source,
-            correction,
-            picture,
-            MAX_SAMPLES_PER_FRAME,
-            |_| true,
-            || false,
-        )?
-        .ok_or("uncancellable sampling cancelled")?;
         luminances.sort_unstable_by(f64::total_cmp);
-        let lower_tail: [f64; 3] = std::array::from_fn(|channel| {
-            let mut values: Vec<_> = eligibility.pixels.iter().map(|p| p[channel]).collect();
-            values.sort_unstable_by(f64::total_cmp);
-            let at = (values.len() - 1) as f64 * 0.005;
-            let fraction = at.fract();
-            values[at.floor() as usize] * (1. - fraction) + values[at.ceil() as usize] * fraction
+        let lower_tail: Option<[f64; 3]> = (!camera_picture.is_empty()).then(|| {
+            std::array::from_fn(|channel| {
+                let mut values: Vec<_> = camera_picture.iter().map(|p| p[channel]).collect();
+                values.sort_unstable_by(f64::total_cmp);
+                let at = (values.len() - 1) as f64 * 0.005;
+                let fraction = at.fract();
+                values[at.floor() as usize] * (1. - fraction)
+                    + values[at.ceil() as usize] * fraction
+            })
         });
         frames.push(json!({
             "file": path.file_name().unwrap().to_string_lossy(),
             "local_support": crate::flat_field::reference::suggest_region(source)?.map(array),
-            "picture_attempted": eligibility.attempted,
-            "picture_accepted": eligibility.pixels.len(),
+            "preview_picture_samples": camera_picture.len(),
             "preview_picture_ap1_luminance_median": luminances.get(luminances.len()/2),
-            "picture_channel_lower_half_percent": lower_tail,
+            "preview_picture_channel_lower_half_percent": lower_tail,
             "preview_negative_fraction": working.iter().filter(|p| p.min_element()<0.).count() as f64/working.len() as f64,
             "preview_hdr_fraction": working.iter().filter(|p| p.max_element()>1.).count() as f64/working.len() as f64,
         }));

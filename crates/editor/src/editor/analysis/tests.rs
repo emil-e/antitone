@@ -266,9 +266,12 @@ pub(super) fn outcome(document: &Document) -> Outcome {
                 warmth: 0.1,
                 tint: -0.05,
             },
-            roll_wb: Balance {
-                warmth: -0.2,
-                tint: 0.1,
+            baseline: crate::processing::FilmBaseline {
+                wb: Balance {
+                    warmth: -0.2,
+                    tint: 0.1,
+                },
+                exposure: 0.6,
             },
             layers,
         },
@@ -329,10 +332,7 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
         let request = app.read(capture_request);
         let fitted = outcome(&request.document);
         let before_fit = request.document.project.input.film_baseline();
-        let fitted_roll = crate::processing::FilmBaseline {
-            wb: fitted.grade.roll_wb,
-            exposure: 0.,
-        };
+        let fitted_roll = fitted.grade.baseline;
         assert_ne!(before_fit, fitted_roll);
         let (record, lut) = app.update(|e| install(e, paper_b, 0.7));
         app.enter(|e, cx| e.accept_analysis(&request, Ok(Some(Box::new(fitted))), false, cx));
@@ -423,7 +423,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     );
     assert!(!editor.interaction_blocked() && !editor.analysis_fitting());
     assert_eq!(editor.dmin().unwrap(), DVec3::new(0.8, 0.4, 0.2));
-    assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
+    assert_eq!(editor.document.project.input.film_baseline().exposure, 0.6);
     assert_eq!(editor.gamma(), before.input.gamma());
     assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
     assert_eq!(
@@ -726,18 +726,11 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
 }
 
 #[test]
-fn dense_tail_budget_is_pooled_at_equal_photo_weight() {
-    assert_eq!(picture_sample_floor([0, 400, 256, 1]).unwrap(), 256);
-    assert_eq!(picture_sample_floor([1024, 100, 0]).unwrap(), 1024);
-    assert!(picture_sample_floor([0, 250, 250]).is_err());
-}
-
-#[test]
 fn sparse_eligibility_is_rejected_before_any_grade_installation() {
     let mut editor = state();
     let before = editor.document.state.project.clone();
     let request = capture_request(&editor);
-    let error = require_statistics(&[]).unwrap_err();
+    let error = picture_sample_floor([0, 100]).unwrap_err();
     editor.accept_analysis(
         &request,
         Err(error.to_string()),
@@ -745,41 +738,6 @@ fn sparse_eligibility_is_rejected_before_any_grade_installation() {
         &crate::application::UiContext::render_only(),
     );
     assert_eq!(editor.document.state.project, before);
-    let enough = roll_analysis::FrameStatistics {
-        film_samples: 0,
-        picture_samples: 512,
-        balance_eligible: 256,
-        balance_samples: 256,
-        exposure_samples: 512,
-        grayness: None,
-    };
-    assert!(
-        require_statistics(&[roll_analysis::FrameStatistics {
-            balance_samples: 1,
-            ..enough.clone()
-        }])
-        .is_err()
-    );
-    assert!(
-        require_statistics(&[roll_analysis::FrameStatistics {
-            exposure_samples: 1,
-            ..enough.clone()
-        }])
-        .is_err()
-    );
-    let partial = roll_analysis::FrameStatistics {
-        balance_samples: 128,
-        exposure_samples: 256,
-        ..enough
-    };
-    let neither = roll_analysis::FrameStatistics {
-        picture_samples: 0,
-        balance_eligible: 0,
-        balance_samples: 0,
-        exposure_samples: 0,
-        ..partial.clone()
-    };
-    assert!(require_statistics(&[partial.clone(), neither, partial]).is_ok());
 }
 
 #[test]
@@ -873,7 +831,6 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             after.adjustment_layers = prior.adjustment_layers.clone();
             assert_eq!(&after, prior);
         }
-        assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
         let (request, resources, reviewed_bounds) = probe.unwrap();
         let gpu = editor.gpu.as_ref().unwrap();
         let captured = fit::Fit::acquire(

@@ -301,7 +301,6 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
             let services = e.source_services.as_ref().unwrap();
             let evaluation = services.evaluation.clone();
             let queue = services.queue.clone();
-            let display = services.display.clone();
             let resources = super::fit::Resources {
                 correction: e.correction(),
                 hold_correction: None,
@@ -311,24 +310,25 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
             };
             e.document.analysis_fit_work = Some(Box::new(move |request, cancelled| {
                 Box::pin(async move {
-                    let targets = display.targets().map_err(|error| error.to_string())?;
-                    let target = targets.get(crate::rendering::OutputTarget::Srgb).clone();
-                    let fit =
-                        super::fit::Fit::acquire(evaluation, queue, request, resources, &cancelled)
-                            .await
-                            .map_err(|error| error.to_string())?
-                            .expect("cached fit can acquire after the loader closes");
-                    let outcome = fit
-                        .run(
-                            target,
-                            crate::inference::semantic_wb(),
-                            cancelled,
-                            |_, _| {},
-                        )
+                    let fit = super::fit::Fit::acquire(
+                        evaluation,
+                        queue,
+                        request.clone(),
+                        resources,
+                        &cancelled,
+                    )
+                    .await
+                    .map_err(|error| error.to_string())?
+                    .expect("cached fit can acquire after the loader closes");
+                    let estimate = fit
+                        .run_with_cache(Default::default(), cancelled, |_, _| {})
                         .await
                         .map_err(|error| error.to_string())?
-                        .map(Box::new)
                         .expect("fit completed from cached inputs");
+                    let outcome = Outcome::from_estimate(&request, &estimate, || false)
+                        .map_err(|error| error.to_string())?
+                        .map(Box::new)
+                        .expect("fit produced a grade");
                     background::run(move |_| {
                         entered.send(()).unwrap();
                         resume.recv_timeout(LIMIT).unwrap();

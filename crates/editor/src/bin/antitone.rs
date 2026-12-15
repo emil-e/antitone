@@ -25,8 +25,8 @@ struct Arguments {
     lightroom_protocol_version: bool,
 
     #[arg(long, hide = true, conflicts_with_all = ["file", "lightroom", "lightroom_protocol_version"])]
-    check_semantic_wb_runtime: bool,
-    #[arg(long,hide=true,conflicts_with_all=["file","lightroom","lightroom_protocol_version","check_semantic_wb_runtime"])]
+    check_photo_analysis_runtime: bool,
+    #[arg(long, hide = true, conflicts_with_all = ["file", "lightroom", "lightroom_protocol_version", "check_photo_analysis_runtime"])]
     check_dust_runtime: bool,
 }
 
@@ -39,8 +39,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", antitone_editor::editor::inference_device());
         return Ok(());
     }
-    if arguments.check_semantic_wb_runtime {
-        antitone_editor::editor::check_semantic_wb_runtime()?;
+    if arguments.check_photo_analysis_runtime {
+        antitone_editor::editor::check_photo_analysis_runtime()?;
         println!("{}", antitone_editor::editor::inference_device());
         return Ok(());
     }
