@@ -4,9 +4,6 @@ use super::{
 };
 use egui::{Context, Id, Ui};
 
-// Preserve the single-line status strip's viewer geometry while activity changes.
-pub const ACTIVITY_BAR_HEIGHT: f32 = 23.;
-
 /// Progress describes a supplied phase, not an estimate of the whole operation.
 #[derive(Clone, Copy)]
 pub enum Progress<'a> {

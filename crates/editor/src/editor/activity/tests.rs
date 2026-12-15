@@ -156,7 +156,7 @@ fn analysis_cancellation_is_reachable_from_every_stage_and_stays_pending_until_a
                 progress.progress(1, 2);
                 let view = editor.activities.view().unwrap();
                 assert_eq!(view.title, "Cancelling analysis…");
-                assert!(view.cancel.is_none() && view.measured.is_none());
+                assert!(view.cancel_label().is_none() && view.measured.is_none());
                 app_frame(editor, &context, key(egui::Key::Escape));
                 assert!(editor.analysis_fitting());
                 reply

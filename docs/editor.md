@@ -119,7 +119,8 @@ Working feedback answers two questions: **what is happening, and what can I stil
 | Selected RAW preparation, including the first photo after Open | Nonblocking progressive display; cached previews remain usable while precise inputs prepare |
 | Reference preparation, picker measurement | A delayed working modal; quick measurements complete without showing a dialog |
 | Shared region preparation and running Analyze | A delayed working modal with counted or indeterminate progress and Cancel |
-| Thumbnails, camera previews, scopes | Existing in-place image/card/scope feedback |
+| Auto Orient, capture-time sort, look preparation | Non-modal footer activity; browsing and editing remain available |
+| Thumbnails, camera previews, scopes | In-place image/card/scope feedback |
 
 New installs an empty document without resource preparation. Input-stage acceptance is synchronous after any confirmation. History restores accepted choices immediately; source and correction consumers prepare asynchronously afterward, with failures local to those consumers. Selected-photo preparation remains nonblocking. Opening accepts [project metadata](projects.md#prepare-before-replacing) before loading photos; correction-resource failures appear in the [flat-field section](flat-field.md#save-the-accepted-result). Live scoped edits and reserved workspace input disable Save/Export; blocked requests are not replayed. Modal input reservations leave image requests, evaluation and presentation running. Save's document-owned write retains its input restriction without retiring photo work. Its caller awaits the write's result separately for Save/Discard/Cancel continuation. [Projects](projects.md#prepare-before-replacing) owns persistence validation and publication. Shared region preparation owns its feedback independently of the tools awaiting its result.
 
@@ -127,7 +128,7 @@ New installs an empty document without resource preparation. Input-stage accepta
 
 [Workspace input](../crates/editor/src/editor/workspace_input.rs) observes scoped reservations held by modal activities, queued dialogs, Export forms, application panels and guarded file continuations. Each owner reserves input immediately and releases only its own reservation on destruction, independently of feedback delay. Workspace commands consult this shared authority rather than enumerating modal features. A modal's own controls route separately; input reservation neither grants edit authority nor prevents captured resource work from completing.
 
-Escape invokes the active modal activity’s Cancel action, even before progress appears. Work without a Cancel action continues. Cancellation signals the workflow’s token; cancelling feedback replaces counts and the button until acknowledgement. [Working presentation](../crates/editor/src/editor/ui/progress.rs) renders modal or local feedback. Modal activities take precedence over local feedback; within either class the newest live activity is shown.
+Escape invokes the active modal activity’s Cancel action, even before progress appears. [Modal progress](../crates/editor/src/editor/ui/progress.rs) replaces counts and the Cancel button with cancelling text until acknowledgement. The [workspace footer](../crates/editor/src/editor/ui/footer.rs) keeps ordinary status or a preview failure on the left and non-modal activity on the right. The spinner and optional count fit a fixed-height row; text truncates before the Cancel × loses its space. During cancellation, the spinner and cancelling text stay visible and × stays in place, disabled, until the owner acknowledges. Modal activities take precedence over footer activity; within either class the newest live activity is shown.
 
 ## Export photographs
 

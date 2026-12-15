@@ -146,7 +146,7 @@ fn cancel_wakes_the_workflow_and_keeps_feedback_until_acknowledgement() {
         activity.status("Late worker status");
         let view = activities.view().unwrap();
         assert_eq!(view.title, "Stopping");
-        assert!(view.cancel.is_none() && view.measured.is_none());
+        assert!(view.cancel_label().is_none() && view.measured.is_none());
         assert!(activities.input.is_blocked());
         drop(activity);
         assert!(!activities.input.is_blocked());

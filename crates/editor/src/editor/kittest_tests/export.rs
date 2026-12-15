@@ -326,7 +326,7 @@ fn selected_exr_export_can_be_cancelled_and_retried_without_exporting_unselected
                     .is_cancelled()
             );
             assert!(
-                editor.activities.view().unwrap().cancel.is_none(),
+                editor.activities.view().unwrap().cancel_label().is_none(),
                 "cancellation stays pending until service acknowledgement"
             );
         });

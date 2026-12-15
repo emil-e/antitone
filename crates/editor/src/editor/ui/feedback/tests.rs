@@ -203,7 +203,7 @@ fn compact_failure_is_passive_bounded_and_preserves_other_controls() {
             .build_ui_state(
                 |ui, clicks: &mut usize| {
                     egui::Panel::bottom("status")
-                        .exact_size(crate::editor::ui::ACTIVITY_BAR_HEIGHT)
+                        .exact_size(crate::editor::ui::FOOTER_HEIGHT)
                         .show(ui, |ui| {
                             ContextualStatus::new(StatusLevel::Error, reason).compact(ui);
                         });
@@ -219,7 +219,7 @@ fn compact_failure_is_passive_bounded_and_preserves_other_controls() {
         assert!(harness.query_by_label("Details").is_none());
         let response = harness.get_by_label(reason).rect();
         assert!(response.left() >= 0. && response.right() <= width);
-        assert!(response.height() <= crate::editor::ui::ACTIVITY_BAR_HEIGHT);
+        assert!(response.height() <= crate::editor::ui::FOOTER_HEIGHT);
         assert!(response.top() > harness.get_by_label("Other action").rect().bottom());
         harness.get_by_label("Other action").click();
         harness.run();

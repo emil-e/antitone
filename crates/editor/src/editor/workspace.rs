@@ -170,11 +170,12 @@ impl Editor {
     }
 
     fn workspace_status(&self, ui: &mut egui::Ui) {
-        egui::Panel::bottom("status")
-            .exact_size(ui::ACTIVITY_BAR_HEIGHT)
-            .show(ui, |ui| {
-                if let Some(view) = self.activities.view() {
-                    view.compact(ui);
+        let view = self.activities.view();
+        let footer = ui::status_footer(
+            ui,
+            |ui| {
+                if let Some(modal) = view.as_ref().filter(|view| view.modal) {
+                    ui.add(egui::Label::new(&modal.title).truncate());
                 } else if let Some(hint) = self.scan_drop_hint(ui.ctx()) {
                     ui.add(egui::Label::new(hint).truncate());
                 } else if let Some((status, error)) = self.preview_failure_status() {
@@ -183,7 +184,14 @@ impl Editor {
                     ui.add(egui::Label::new(&self.status).truncate())
                         .on_hover_text(&self.status);
                 }
-            });
+            },
+            view.as_ref().and_then(|view| view.footer_activity()),
+        );
+        if footer.inner
+            && let Some(view) = view
+        {
+            view.request_cancel();
+        }
     }
 
     fn show_document_overlays(

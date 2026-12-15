@@ -309,7 +309,11 @@ fn replacing_installed_dmin_rejects_pending_photo_turns() {
 
     with_application(editor, |app| {
         let reply = start(app);
-        app.run_until(LIMIT, |editor| editor.status == "Orienting roll…");
+        app.run_until(LIMIT, |editor| {
+            editor
+                .activities
+                .any(|activity| activity.cancel_label() == Some("Cancel Auto Orient"))
+        });
         let changed = app.update(|editor| {
             crate::editor::calibration::set_dmin(editor, new_dmin).unwrap();
             assert_eq!(editor.calibration().unwrap().dmin, new_dmin);
