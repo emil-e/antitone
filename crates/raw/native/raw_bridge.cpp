@@ -365,13 +365,15 @@ void metadata(LibRaw &raw, AntitoneRawMetadata &out) {
 }
 }
 
-extern "C" uint64_t antitone_raw_retained_bytes(void *handle) {
-#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
+extern "C" uint64_t antitone_raw_freeze(void *handle) {
     auto &raw = *static_cast<LibRaw *>(handle);
+    // Frozen pixels no longer need input. Keeping the stream would lock the file on Windows.
+    raw.recycle_datastream();
+#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
     const auto &d = raw.imgdata;
     const auto &internal = *raw.get_internal_data_pointer();
     // Match the explicit allocations released by pinned LibRaw::recycle, plus the owner.
-    // SDK-private pools, datastream/stdlib storage and allocator-held VM are not measured.
+    // SDK-private pools, stdlib storage and allocator-held VM are not measured.
     std::array<const void *, 11 + LIBRAW_AFDATA_MAXCOUNT> blocks = {
         handle,
         d.image,

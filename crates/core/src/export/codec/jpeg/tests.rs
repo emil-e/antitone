@@ -96,14 +96,14 @@ fn later_band_failure_preserves_typed_error_and_existing_file() {
             visits += 1;
             if y != 0 {
                 // The first band's compressed bytes must already have reached the temp file.
-                let temp_bytes = std::fs::read_dir(directory.path())
+                let temporary = std::fs::read_dir(directory.path())
                     .unwrap()
-                    .map(|entry| entry.unwrap())
-                    .find(|entry| entry.path() != path)
-                    .unwrap()
-                    .metadata()
-                    .unwrap()
-                    .len();
+                    .map(|entry| entry.unwrap().path())
+                    .find(|entry| *entry != path)
+                    .unwrap();
+                // Windows directory entries can lag writes to an open file.
+                let file = std::fs::File::open(temporary).unwrap();
+                let temp_bytes = file.metadata().unwrap().len();
                 assert!(temp_bytes > 8192);
                 return Err(Error::Cancelled);
             }

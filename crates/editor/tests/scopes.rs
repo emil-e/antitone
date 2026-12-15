@@ -39,10 +39,7 @@ fn full_frame(size: [u32; 2]) -> FrameRaster {
 }
 
 async fn device() -> (wgpu::Device, antitone::gpu::submission::Queue) {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::METAL,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
+    let instance = antitone::gpu::instance();
     let adapter = instance.request_adapter(&Default::default()).await.unwrap();
     antitone::gpu::submission::request_device(&adapter, &Default::default())
         .await

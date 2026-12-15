@@ -68,6 +68,9 @@ fn codes(point: [u32; 2]) -> [u16; 4] {
         1 => [65535, 0, 65535, 42],
         2 => [65535; 4],
         3 => [12452, 9175, 7864, 65535],
+        // Dense green stays below base in every channel and drives blue negative
+        // through the camera matrix, independently of above-base clipping.
+        4 => [8000, 256, 5000, 123],
         _ => [
             point[0].wrapping_mul(1871) as u16,
             point[1].wrapping_mul(7919) as u16,
@@ -237,7 +240,7 @@ fn assert_reference(
         let inverted = global.apply(scan).unwrap();
         let expected = local_reference(inverted.rgb, snapshot.layers(), point);
         assert_eq!(actual[i][3], 0.);
-        signed |= inverted.rgb.min_element() < 0.;
+        signed |= inverted.rgb.min_element() < 0. || expected.min_element() < 0.;
         hdr |= inverted.rgb.max_element() > 1.;
         // Signed matrix products can cancel in one channel; this checks the model at the RGB scale.
         let allowed = 2e-5 + 2e-4 * expected.abs().max_element();

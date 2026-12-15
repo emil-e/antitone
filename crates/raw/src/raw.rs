@@ -409,7 +409,7 @@ unsafe extern "C" {
         error: *mut c_char,
         size: usize,
     ) -> c_int;
-    fn antitone_raw_retained_bytes(handle: *mut c_void) -> u64;
+    fn antitone_raw_freeze(handle: *mut c_void) -> u64;
     fn antitone_raw_free_image(handle: *mut c_void);
     fn antitone_raw_close(handle: *mut c_void);
 }
@@ -876,8 +876,8 @@ impl RawFile {
                 "camera development dimensions disagree with metadata".into(),
             ));
         }
-        // Unique ownership still holds here; snapshot before immutable publication.
-        let bytes = unsafe { antitone_raw_retained_bytes(raw.handle.as_ptr()) };
+        // The last mutable operation releases the input without invalidating camera pixels.
+        let bytes = unsafe { antitone_raw_freeze(raw.handle.as_ptr()) };
         let extra = (raw
             .corrected
             .as_ref()

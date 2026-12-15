@@ -68,8 +68,8 @@ int antitone_raw_develop(void *handle, const double *wb, int output_color, int t
 int antitone_raw_develop_with_demosaic(void *handle, const double *wb, int output_color,
                                        int threads, const AntitoneRawDemosaicer *demosaicer,
                                        AntitoneRawView *view, char *error, size_t error_size);
-// Snapshot explicit owner/buffer allocations before freeze; zero means unavailable.
-uint64_t antitone_raw_retained_bytes(void *handle);
+// Close the input stream and return retained allocation bytes; zero means unavailable.
+uint64_t antitone_raw_freeze(void *handle);
 // Release LibRaw's developed RGB after materializing corrected camera RGB.
 void antitone_raw_free_image(void *handle);
 void antitone_raw_close(void *handle);

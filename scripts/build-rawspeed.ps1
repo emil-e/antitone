@@ -36,4 +36,6 @@ $configure = @(
     "-DOpenMP_CXX_INCLUDE_DIR=`"$openmp/include`""
 ) -join ' '
 $test = "`"$build/adapter_tests.exe`" `"$root/tests/fixtures/raw/patches.dng`""
-Invoke-NativeWindowsCommand $tools "set `"PATH=$openmp/bin;%PATH%`" && $configure && `"$($tools.CMake)`" --build `"$build`" --parallel 4 && `"$($tools.CMake)`" --install `"$build`" && $test"
+# RawSpeed configures pugixml in a separate CMake process without CMAKE_MAKE_PROGRAM.
+$ninjaBin = Split-Path -Parent $tools.Ninja
+Invoke-NativeWindowsCommand $tools "set `"PATH=$openmp/bin;$ninjaBin;%PATH%`" && $configure && `"$($tools.CMake)`" --build `"$build`" --parallel 4 && `"$($tools.CMake)`" --install `"$build`" && $test"

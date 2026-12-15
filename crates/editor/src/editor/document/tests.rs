@@ -108,17 +108,15 @@ fn uncalibrated_adjustment_stacks_are_durable_and_malformed_coverage_cannot_repl
         .adjustment_layers
         .as_mut()
         .unwrap();
-    layers
-        .edit(layers.records()[0].id, |layer| {
-            layer.mask = AdjustmentLayerCoverage::Linear {
-                start: SourcePoint([0., 0.]),
-                end: SourcePoint([0., 0.]),
-            }
-        })
-        .unwrap();
-    let draft = document.project.clone();
-    assert!(document.save(&path, Save::Replace).is_err());
-    assert_eq!(document.project, draft);
+    let edit = layers.edit(layers.records()[0].id, |layer| {
+        layer.mask = AdjustmentLayerCoverage::Linear {
+            start: SourcePoint([0., 0.]),
+            end: SourcePoint([0., 0.]),
+        };
+    });
+    assert!(edit.is_err());
+    assert_eq!(document.project, before);
+    document.save(&path, Save::Replace).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     assert_eq!(Project::load(&path).unwrap(), before);
 }
