@@ -463,7 +463,8 @@ fn running_cancel_waits_for_acknowledgement_and_preserves_the_destination() {
             let operation = editor.document.export.operation.as_ref().unwrap();
             assert!(operation.cancelled.is_cancelled());
             assert!(
-                editor.interaction_blocked() && editor.activities.view().unwrap().cancel.is_none()
+                editor.interaction_blocked()
+                    && editor.activities.view().unwrap().cancel_label().is_none()
             );
             assert_eq!(editor.document.state.project, accepted);
         });

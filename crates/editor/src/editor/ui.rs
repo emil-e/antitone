@@ -18,6 +18,11 @@ pub(super) use dialogs::{DecisionDialog, Dialog, DialogAction, DialogChoice, Dia
 mod feedback;
 pub(super) use feedback::{ContextualStatus, FeedbackDialog, Severity, StatusLevel, status_icon};
 
+mod footer;
+#[cfg(test)]
+pub(super) use footer::FOOTER_HEIGHT;
+pub(super) use footer::{ActivityCancel, FooterActivity, status_footer};
+
 pub(super) mod icons;
 pub(super) use icons::Icon;
 
@@ -43,7 +48,7 @@ mod popovers;
 pub(super) use popovers::{command_menu, control_popover};
 
 mod progress;
-pub(super) use progress::{ACTIVITY_BAR_HEIGHT, Progress, ProgressContent, spinner};
+pub(super) use progress::{Progress, ProgressContent, spinner};
 
 mod segments;
 pub(super) use segments::{SegmentLayout, Segments};

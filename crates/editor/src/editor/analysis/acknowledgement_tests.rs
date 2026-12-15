@@ -103,7 +103,7 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
         app.read(|editor| {
             assert!(editor.analysis_fitting());
             assert!(editor.interaction_blocked() && !editor.document_command_available());
-            assert!(editor.activities.view().unwrap().cancel.is_none());
+            assert!(editor.activities.view().unwrap().cancel_label().is_none());
         });
         assert!(!continued.get());
         assert!(matches!(returns.try_recv(), Err(mpsc::TryRecvError::Empty)));
@@ -133,13 +133,13 @@ fn user_cancel_waits_for_running_cpu_acknowledgement_in_preparation_and_fitting(
             start_cpu(app, fitting, entered, resume, returned, continued.clone());
             app.pump();
             starts.recv_timeout(LIMIT).unwrap();
-            app.read(|e| assert!(e.activities.view().unwrap().cancel.is_some()));
+            app.read(|e| assert!(e.activities.view().unwrap().cancel_label().is_some()));
             app.update(Editor::cancel_analysis);
             app.pump();
             app.read(|e| {
                 assert!(e.interaction_blocked() && !e.document_command_available());
                 let activity = e.activities.view().unwrap();
-                assert!(activity.cancel.is_none() && activity.measured.is_none());
+                assert!(activity.cancel_label().is_none() && activity.measured.is_none());
                 assert!(e.analysis_preparing() || e.analysis_fitting());
             });
             assert!(!continued.get());

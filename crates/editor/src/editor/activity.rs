@@ -1,5 +1,5 @@
 use super::{
-    ui::{Progress, ProgressContent},
+    ui::{ActivityCancel, FooterActivity, Progress, ProgressContent},
     workspace_input::{WorkspaceBlock, WorkspaceInput},
 };
 use crate::cancellation::Cancellation;
@@ -233,7 +233,7 @@ impl Activities {
         if escape_available
             && context
                 .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-            && view.cancel.is_some()
+            && view.cancel_label().is_some()
         {
             view.request_cancel();
         }
@@ -345,11 +345,10 @@ impl Reporter {
             } else {
                 display.measured.clone()
             },
-            cancel: entry
-                .cancel
-                .as_ref()
-                .filter(|_| !cancelling)
-                .map(|cancel| cancel.label),
+            cancel: entry.cancel.as_ref().map(|cancel| ActivityCancel {
+                name: cancel.label,
+                enabled: !cancelling,
+            }),
             modal: entry.modal,
             elapsed: entry.elapsed(),
             reporter: self.clone(),
@@ -369,7 +368,7 @@ impl Reporter {
 pub(super) struct View {
     pub title: String,
     pub measured: Option<(f32, String)>,
-    pub cancel: Option<&'static str>,
+    cancel: Option<ActivityCancel<'static>>,
     pub modal: bool,
     elapsed: Duration,
     reporter: Reporter,
@@ -386,12 +385,26 @@ impl View {
                     label,
                 },
             ),
-            cancel: self.cancel,
+            cancel: self.cancel_label(),
         }
     }
 
     pub fn request_cancel(&self) {
         self.reporter.request_cancel();
+    }
+
+    pub fn cancel_label(&self) -> Option<&'static str> {
+        self.cancel
+            .filter(|cancel| cancel.enabled)
+            .map(|cancel| cancel.name)
+    }
+
+    pub fn footer_activity(&self) -> Option<FooterActivity<'_>> {
+        (!self.modal).then(|| FooterActivity {
+            title: &self.title,
+            progress: self.presentation().progress,
+            cancel: self.cancel,
+        })
     }
 
     pub fn compact(&self, ui: &mut egui::Ui) {

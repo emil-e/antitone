@@ -62,7 +62,6 @@ impl Editor {
                         ),
                     );
                     let work = editor.prepare_photo_turns(stop.clone(), Some(activity.reporter()));
-                    editor.status = "Orienting roll…".into();
                     Some((activity, work))
                 })
                 .flatten();

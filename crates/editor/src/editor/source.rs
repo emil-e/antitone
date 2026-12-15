@@ -424,7 +424,13 @@ impl Editor {
         self.document.visit.canvas.ready = None;
         self.document.visit.canvas.selection_timing =
             Some(Arc::new(SelectionTiming::new(Some(selected), started)));
-        self.status = "Developing full-resolution RAW…".into();
+        self.status = self
+            .document
+            .project
+            .source(selected)
+            .ok()
+            .and_then(|source| source.path.file_name())
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
 
         self.start_source_acquisition(selected, cx);
 

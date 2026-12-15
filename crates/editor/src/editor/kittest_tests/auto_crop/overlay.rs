@@ -358,14 +358,11 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
         });
         scroll_to_control(&mut h, Role::Button, orient);
 
-        let (before, shown, expected_composition, expected) = h.update(|editor| {
+        let (before, shown, proposed, expected_composition, expected, reply) = h.update(|editor| {
             let shown = editor.document.visit.current_source.unwrap();
             let mut proposed = editor.photo_orientation();
             proposed.turn_clockwise();
-            editor
-                .program_photo_turns()
-                .send(Ok([(shown, proposed)].into()))
-                .unwrap();
+            let reply = editor.program_photo_turns();
             let before = editor.document.project.clone();
             let area = editor.active_canvas().ready.as_ref().unwrap().area;
             let composition =
@@ -373,9 +370,23 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
             assert_ne!(editor.normal_canvas_composition(area).unwrap(), composition);
             let mut expected = before.clone();
             expected.source_mut(shown).unwrap().orientation = Some(proposed);
-            (before, shown, composition, expected)
+            (before, shown, proposed, composition, expected, reply)
         });
         click_action(&mut h, orient);
+        wait_for(&mut h, |editor| {
+            editor
+                .activities
+                .any(|view| view.cancel_label() == Some("Cancel Auto Orient"))
+        });
+        h.step();
+        h.get_by_role_and_label(Role::ProgressIndicator, "Orienting roll…");
+        let cancel = h.get_by_role_and_label(Role::Button, "Cancel Auto Orient");
+        assert!(!cancel.accesskit_node().is_disabled());
+        h.read(|editor| {
+            assert_eq!(editor.document.project, before);
+            assert!(!editor.interaction_blocked());
+        });
+        reply.send(Ok([(shown, proposed)].into())).unwrap();
         wait_for(&mut h, |editor| {
             editor.document.auto_orient.is_none()
                 && !editor.document.visit.working_view.updating

@@ -259,6 +259,17 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     assert_passive_status(&h, STALE);
     snapshot(&mut h, &format!("preview-status-{name}"));
 
+    let activity = h.update(|editor| {
+        editor
+            .activities
+            .start(ActivityOptions::new("Reading capture times…"))
+    });
+    activity.progress(1, 4);
+    h.step();
+    assert_passive_status(&h, STALE);
+    h.get_by_role_and_label(Role::ProgressIndicator, "Reading capture times…");
+    drop(activity);
+
     // Tabs and repaints leave the calculation unchanged and must not cause retries.
     stage(&mut h, "Conversion");
     stage(&mut h, "Photo");

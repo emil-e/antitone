@@ -1,6 +1,128 @@
 use super::*;
 
 #[test]
+fn activity_footer_preserves_geometry_and_keeps_cancel_in_place_until_acknowledged() {
+    use egui::accesskit::Role;
+
+    tools::calibrated_harness(|mut h| {
+        let geometry = |h: &Harness<'_, Editor>| {
+            let footer = egui::containers::panel::PanelState::load(&h.ctx, egui::Id::new("status"))
+                .unwrap()
+                .outer_rect;
+            let filmstrip = egui::containers::panel::PanelState::load(
+                &h.ctx,
+                egui::Id::new(crate::editor::filmstrip::PANEL_ID),
+            )
+            .unwrap()
+            .outer_rect;
+            let canvas = h.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
+            (footer, filmstrip, canvas)
+        };
+        for (size, width, density) in [
+            (egui::vec2(1100., 800.), 315., 1.),
+            (egui::vec2(680., 600.), 270., 2.),
+        ] {
+            h.input_mut()
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(density);
+            set_layout(&mut h, size, width);
+            workflow::wait_settled(&mut h);
+            h.update(|editor| editor.status = "DSC04293.ARW · 8640 × 5760".into());
+            h.step();
+            let idle = geometry(&h);
+            assert_eq!(idle.0.height(), ui::FOOTER_HEIGHT);
+            let name = "Orienting roll…";
+            let cancel = "Cancel Auto Orient";
+            let cancelling = "Cancelling Auto Orient…";
+            let signal = crate::cancellation::Cancellation::default();
+            let activity = h.update(|editor| {
+                editor
+                    .activities
+                    .start(ActivityOptions::new(name).cancellable(
+                        cancel,
+                        cancelling,
+                        signal.clone(),
+                    ))
+            });
+            h.step();
+            let button = h.get_by_role_and_label(Role::Button, cancel).rect();
+            let spinner = h
+                .get_by_role_and_label(Role::ProgressIndicator, name)
+                .rect();
+            let status = h.get_by_label("DSC04293.ARW · 8640 × 5760").rect();
+            assert!(
+                idle.0.contains_rect(button) && idle.0.contains_rect(spinner),
+                "footer: {:?}, button: {button:?}, spinner: {spinner:?}",
+                idle.0
+            );
+            assert!(status.right() < spinner.left() && spinner.right() < button.left());
+            assert!(button.right() > idle.0.right() - 12.);
+            assert_eq!(geometry(&h), idle);
+            assert!(!h.get_by_label(cancel).accesskit_node().is_disabled());
+
+            activity.progress(8, 24);
+            h.step();
+            assert_eq!(
+                h.get_by_role_and_label(Role::ProgressIndicator, name)
+                    .accesskit_node()
+                    .value(),
+                Some("8 of 24".into())
+            );
+            assert_eq!(h.get_by_label(cancel).rect(), button);
+            assert_eq!(geometry(&h), idle);
+            h.input_mut().hovered_files.push(egui::HoveredFile {
+                path: Some(fixture("patches.dng")),
+                ..Default::default()
+            });
+            h.step();
+            h.get_by_label("Drop to add scans");
+            assert_eq!(h.get_by_label(cancel).rect(), button);
+            assert_eq!(geometry(&h), idle);
+            h.input_mut().hovered_files.clear();
+            h.step();
+            h.get_by_label("DSC04293.ARW · 8640 × 5760");
+            if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
+                save_capture(&h.render().unwrap(), &format!("activity-footer-{density}x"));
+            }
+
+            h.update(|editor| editor.status = "A long status message ".repeat(20));
+            activity.status("Very long background operation ".repeat(20));
+            activity.progress(999_999, 1_000_000);
+            h.step();
+            assert_eq!(h.get_by_label(cancel).rect(), button);
+            assert_eq!(geometry(&h), idle);
+            h.key_press(egui::Key::Escape);
+            h.step();
+            assert!(!signal.is_cancelled() && !h.read(Editor::interaction_blocked));
+
+            h.get_by_role_and_label(Role::Button, cancel).click();
+            h.run_steps(2);
+            assert!(signal.is_cancelled());
+            let disabled = h.get_by_role_and_label(Role::Button, cancel);
+            assert_eq!(disabled.rect(), button);
+            assert!(disabled.accesskit_node().is_disabled());
+            let spinner = h.get_by_role_and_label(Role::ProgressIndicator, cancelling);
+            assert_eq!(spinner.accesskit_node().value(), None);
+            assert_eq!(geometry(&h), idle);
+            if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
+                save_capture(
+                    &h.render().unwrap(),
+                    &format!("activity-footer-cancelling-{density}x"),
+                );
+            }
+
+            drop(activity);
+            h.step();
+            assert!(h.query_by_label(cancel).is_none());
+            assert!(h.query_by_label(cancelling).is_none());
+            assert_eq!(geometry(&h), idle);
+        }
+    });
+}
+
+#[test]
 fn region_preparation_blocks_stage_navigation_until_cancelled() {
     editor_harness(|mut harness, _| {
         harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));

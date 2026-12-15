@@ -279,7 +279,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
             let progress = editor.activities.view().unwrap();
             assert_eq!(progress.title, "Detecting film and picture regions…");
             assert!(progress.measured.is_none());
-            assert!(progress.cancel.is_some());
+            assert!(progress.cancel_label().is_some());
         });
         drop(detection);
         app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
