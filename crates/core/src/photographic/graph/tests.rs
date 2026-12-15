@@ -408,7 +408,7 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
         .collect();
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            [area.x, area.y, area.width, area.height],
+            [14, 19, 6, 4],
             [2, 2],
             vec![
                 DVec3::new(1.2, 0.9, 1.1),

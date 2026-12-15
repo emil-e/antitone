@@ -32,6 +32,9 @@ pub mod reference;
 const MAXIMUM: usize = 256;
 const SIGMA: f64 = 6.;
 
+// Limit the reach of each edge slope to 1/16 of the measured span on that axis.
+pub(crate) const FALLOFF_DIVISOR: u32 = 16;
+
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize))]
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
@@ -58,7 +61,6 @@ impl<'de> serde::Deserialize<'de> for FlatField {
 
 impl FlatField {
     /// Nodes include the rectangle edges; evaluation uses source pixel-centre coordinates.
-    /// Outside this support the field is deliberately identity, not an extrapolated estimate.
     pub fn from_nodes(area: [u32; 4], size: [usize; 2], gains: Vec<DVec3>) -> Result<Self, Error> {
         let field = Self { area, size, gains };
         field.validate()?;
@@ -162,32 +164,72 @@ impl FlatField {
         &self.gains
     }
 
+    // One virtual ring holds the limiting gains at infinite distance. This keeps
+    // evaluation bilinear and gives CPU sampling and GPU range checks the same bounds.
+    fn padded_node(&self, x: usize, y: usize) -> DVec3 {
+        let [w, h] = self.size;
+        let i = (y.clamp(1, h) - 1) * w + x.clamp(1, w) - 1;
+        let edge = self.gains[i];
+        if x > 0 && x <= w && y > 0 && y <= h {
+            return edge;
+        }
+
+        let mut limit = edge;
+        if x == 0 || x > w {
+            let inward = self.gains[if x == 0 { i + 1 } else { i - 1 }];
+            limit += (edge - inward) * ((w - 1) as f64 / f64::from(FALLOFF_DIVISOR));
+        }
+        if y == 0 || y > h {
+            let inward = self.gains[if y == 0 { i + w } else { i - w }];
+            limit += (edge - inward) * ((h - 1) as f64 / f64::from(FALLOFF_DIVISOR));
+        }
+
+        // A steep or contaminated edge is poor evidence for an extreme correction.
+        // Bound the combined corner change to one stop and keep nodes GPU-representable.
+        limit.clamp(
+            (edge * 0.5).max(DVec3::splat(f32::MIN_POSITIVE as f64)),
+            (edge * 2.).min(DVec3::splat(f32::MAX as f64)),
+        )
+    }
+
+    pub(crate) fn padded_nodes(&self) -> impl Iterator<Item = DVec3> + '_ {
+        let [w, h] = self.size;
+        (0..h + 2).flat_map(move |y| (0..w + 2).map(move |x| self.padded_node(x, y)))
+    }
+
     pub fn bounds(&self) -> (DVec3, DVec3) {
-        self.gains
-            .iter()
+        self.padded_nodes()
             .fold((DVec3::ONE, DVec3::ONE), |(min, max), g| {
-                (min.min(*g), max.max(*g))
+                (min.min(g), max.max(g))
             })
     }
 
+    /// Interpolate measured gains and extend their edge slopes with diminishing influence.
     pub fn gain(&self, point: [f64; 2]) -> Result<DVec3, Error> {
         if point.iter().any(|v| !v.is_finite()) {
             return Err(Error::InvalidParameter("nonfinite flat-field coordinate"));
         }
-        if !contains(self.area, point) {
-            return Ok(DVec3::ONE);
-        }
-        let x = (point[0] - self.area[0] as f64) / self.area[2] as f64 * (self.size[0] - 1) as f64;
-        let y = (point[1] - self.area[1] as f64) / self.area[3] as f64 * (self.size[1] - 1) as f64;
-        let x0 = (x.floor() as usize).min(self.size[0] - 2);
-        let y0 = (y.floor() as usize).min(self.size[1] - 2);
-        let dx = x - x0 as f64;
-        let dy = y - y0 as f64;
-        let a = self.gains[y0 * self.size[0] + x0] * (1. - dx)
-            + self.gains[y0 * self.size[0] + x0 + 1] * dx;
-        let b = self.gains[(y0 + 1) * self.size[0] + x0] * (1. - dx)
-            + self.gains[(y0 + 1) * self.size[0] + x0 + 1] * dx;
-        Ok(a * (1. - dy) + b * dy)
+
+        let axis = |k: usize| {
+            let u = (point[k] - f64::from(self.area[k])) / f64::from(self.area[k + 2]);
+            let n = self.size[k];
+            // At distance d beyond the edge, approach the ring by d/(d + reach).
+            // Its derivative at zero cancels the reach used in padded_node.
+            if u < 0. {
+                (0, 1. / (1. - u * f64::from(FALLOFF_DIVISOR)))
+            } else if u > 1. {
+                (n, 1. - 1. / (1. + (u - 1.) * f64::from(FALLOFF_DIVISOR)))
+            } else {
+                let position = u * (n - 1) as f64;
+                let cell = (position as usize).min(n - 2);
+                (cell + 1, position - cell as f64)
+            }
+        };
+
+        let (x, dx) = axis(0);
+        let (y, dy) = axis(1);
+        let row = |j| self.padded_node(x, j) * (1. - dx) + self.padded_node(x + 1, j) * dx;
+        Ok(row(y) * (1. - dy) + row(y + 1) * dy)
     }
 }
 
