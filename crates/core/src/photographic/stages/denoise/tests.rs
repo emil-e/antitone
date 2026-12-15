@@ -1,5 +1,6 @@
 use super::*;
 use crate::evaluation::{self, Grid, Region, Source};
+use crate::photographic::test_inputs::noise;
 use glam::Vec3;
 use std::f32::consts::TAU;
 
@@ -89,13 +90,13 @@ fn read(
 }
 
 #[test]
-fn denoise_estimates_are_independent_and_amounts_blend_in_linear_light() {
+fn denoise_amounts_are_independent_and_blend_in_linear_light() {
     let (device, queue) = crate::gpu::test_device();
     let context = evaluation::Context::new(&device, Default::default());
     let bounds = CellRegion::new([7, 5], [96, 72]);
     let input = fixture(bounds, 1., |x, y| {
-        let light = 0.18 + 0.002 * alternating(x + y);
-        let tint = 0.003 * alternating(x) + if x >= 70 { 0.15 } else { 0. };
+        let light = 0.18 + 0.002 * noise(x, y);
+        let tint = 0.003 * noise(y, x) + if x >= 70 { 0.15 } else { 0. };
         (Vec3::splat(light) + HUE * tint).extend(0.62).to_array()
     });
     assert!(input.same_definition(&apply(input.clone(), Default::default()).unwrap()));
@@ -110,12 +111,12 @@ fn denoise_estimates_are_independent_and_amounts_blend_in_linear_light() {
     let a = with(1., 0.);
     let b = with(0., 1.);
     let both = with(0.35, 0.65);
-    assert_eq!(a.inputs().len(), 2);
-    assert_eq!(b.inputs().len(), 2);
-    assert_eq!(both.inputs().len(), 3);
-    for (single, common) in [(&a, &both.inputs()[1]), (&b, &both.inputs()[2])] {
-        assert!(single.inputs()[1].same_definition(common));
-        assert!(common.inputs()[0].same_definition(&input));
+    let estimate = |value: &Value| value.inputs()[1].clone();
+    assert!(estimate(&a).same_definition(&estimate(&with(0.5, 0.))));
+    assert!(estimate(&b).same_definition(&estimate(&both)));
+    assert!(!estimate(&a).same_definition(&estimate(&both)));
+    for single in [&a, &b] {
+        assert!(estimate(single).inputs()[0].same_definition(&input));
     }
     let render = |v| read(&context, &queue, v, [41, 31], bounds);
     let original = render(input.clone());
@@ -142,7 +143,15 @@ fn denoise_estimates_are_independent_and_amounts_blend_in_linear_light() {
         )
         .abs()
     };
-    assert!(contrast(&luma, [32, 24], [1, 0], Y) < 0.4 * contrast(&original, [32, 24], [1, 0], Y));
+    let rms = |pixels: &[[f32; 4]]| {
+        (pixels
+            .iter()
+            .map(|p| (Y.dot(rgb(*p)) - 0.18).powi(2))
+            .sum::<f32>()
+            / pixels.len() as f32)
+            .sqrt()
+    };
+    assert!(rms(&luma) < 0.4 * rms(&original));
     assert!(
         chroma
             .iter()
@@ -153,6 +162,130 @@ fn denoise_estimates_are_independent_and_amounts_blend_in_linear_light() {
         contrast(&chroma, [65, 24], [10, 0], HUE)
             > 0.90 * contrast(&original, [65, 24], [10, 0], HUE)
     );
+}
+
+#[test]
+fn half_strength_fades_the_same_clumps_but_preserves_faint_periodic_detail() {
+    fn grain(x: i32, y: i32) -> Vec3 {
+        let clump = noise(x, y) + 0.5 * (noise(x + 1, y) + noise(x, y + 1));
+        let tint = 0.004 * clump + 0.003 * noise(y, x);
+        let blue = Vec3::new(0., -Y.z, Y.y);
+        Vec3::splat(0.003 * clump) + HUE * tint + blue * (0.002 * clump + 0.003 * noise(x, -y))
+    }
+    fn detail(x: i32, y: i32) -> f32 {
+        0.0007 * (TAU * (x + 2 * y) as f32 / 16.).cos()
+    }
+    let (device, queue) = crate::gpu::test_device();
+    let context = evaluation::Context::new(&device, Default::default());
+    let bounds = CellRegion::new([0; 2], [256; 2]);
+    let flat = fixture(bounds, 1., |x, y| {
+        (Vec3::splat(0.2) + grain(x, y)).extend(1.).to_array()
+    });
+    let textured = fixture(bounds, 1., |x, y| {
+        (Vec3::splat(0.2 + detail(x, y)) + grain(x, y))
+            .extend(1.)
+            .to_array()
+    });
+
+    // Reconstruct the same grain and detail onto the packed grid and reduced
+    // grids with odd FFT factors of three, five and seven.
+    for n in [128, 96, 80, 56] {
+        let pitch = 128. / f64::from(n);
+        let grid = Grid::axis_aligned([0.; 2], [pitch; 2]);
+        let domain = Domain {
+            bounds: Some(CellRegion::new([0; 2], [2 * n; 2])),
+            grid,
+        };
+        let region = CellRegion::new([(n / 2) as i32; 2], [n; 2]);
+        let render = |source: &Value| {
+            let input = crate::reconstruction::reconstruct(source.clone(), domain).unwrap();
+            let half = apply(input.clone(), settings(2., 0.5, 0.5)).unwrap();
+            [input, half].map(|v| read(&context, &queue, v, [128; 2], region))
+        };
+        let [before, faded] = render(&flat);
+        let [with_detail, filtered] = render(&textured);
+        // Compare each pixel with the same grain at half amplitude. Equal RMS
+        // alone would accept a different texture or a changed colour relationship.
+        let mut error = Vec3::ZERO;
+        let mut energy = Vec3::ZERO;
+        let mut recovered = 0.;
+        let mut injected = 0.;
+        for i in 0..before.len() {
+            let base = Vec3::splat(0.2);
+            let original = rgb(before[i]) - base;
+            let residual = rgb(faded[i]) - base - 0.5 * original;
+            error += residual * residual;
+            energy += original * original;
+            let signal = Y.dot(rgb(with_detail[i]) - rgb(before[i]));
+            recovered += signal * Y.dot(rgb(filtered[i]) - rgb(faded[i]));
+            injected += signal * signal;
+        }
+        let relative_mse = error / energy;
+        assert!(
+            relative_mse.max_element() < 0.08_f32.powi(2),
+            "pitch {pitch}: {relative_mse:?}"
+        );
+        let gain = recovered / injected;
+        assert!(
+            (0.9..=1.05).contains(&gain),
+            "pitch {pitch}: detail gain {gain}"
+        );
+    }
+}
+
+#[test]
+fn coarse_grain_fades_without_leaving_a_pattern_at_intermediate_frequencies() {
+    // Smooth grain clumps over finer independent scanner noise. The two
+    // scales leave a shoulder in the spectrum, not a periodic signal.
+    fn texture(x: i32, y: i32) -> f32 {
+        const WEIGHTS: [f32; 6] = [1., 5., 10., 10., 5., 1.];
+        let mut clumps = 0.;
+        for (i, u) in WEIGHTS.iter().enumerate() {
+            for (j, v) in WEIGHTS.iter().enumerate() {
+                clumps += u * v * noise(x + i as i32, y + j as i32);
+            }
+        }
+        0.01 * (clumps / 1024. + 0.14 * noise(x + 1000, y))
+    }
+
+    // A weak repeat with a six-pixel period occupies the same band as the grain.
+    fn detail(x: i32, y: i32) -> f32 {
+        0.001 * (TAU * (x + 2 * y) as f32 / 14.).sin()
+    }
+    let (device, queue) = crate::gpu::test_device();
+    let context = evaluation::Context::new(&device, Default::default());
+    let bounds = CellRegion::new([0; 2], [256; 2]);
+    let region = CellRegion::new([64; 2], [128; 2]);
+    let render = |pixel| {
+        let input = fixture(bounds, 1., pixel);
+        let full = apply(input, settings(2.85, 1., 0.)).unwrap();
+        read(&context, &queue, full, [128; 2], region)
+    };
+    let flat = render(|x, y| Vec3::splat(0.18 + texture(x, y)).extend(1.).to_array());
+    let pattern = render(|x, y| {
+        Vec3::splat(0.18 + texture(x, y) + detail(x, y))
+            .extend(1.)
+            .to_array()
+    });
+
+    let mut energy = 0.;
+    let mut residual = 0.;
+    let mut injected = 0.;
+    let mut recovered = 0.;
+    for y in region.y..region.bottom() {
+        for x in region.x..region.right() {
+            let i = region.index([x, y]);
+            energy += texture(x, y).powi(2);
+            residual += (flat[i][0] - 0.18).powi(2);
+            injected += detail(x, y).powi(2);
+            recovered += (pattern[i][0] - flat[i][0]) * detail(x, y);
+        }
+    }
+
+    let remaining = (residual / energy).sqrt();
+    let gain = recovered / injected;
+    assert!(remaining < 0.10, "remaining grain fraction {remaining}");
+    assert!(gain > 0.80, "detail gain {gain}");
 }
 
 #[test]
@@ -187,27 +320,26 @@ fn large_requests_use_aligned_corrections_with_bounded_aperture_support() {
     let operation = combined.operation_as::<Finish>().unwrap();
     let tiling = Tiling { tile: [4096; 2] };
     let units = operation.work_units(view, tiling).unwrap();
-    let endpoints = [&combined.inputs()[1], &combined.inputs()[2]]
-        .map(|one| one.operation_as::<directional::Endpoint>().unwrap());
+    let endpoint = combined.inputs()[1]
+        .operation_as::<spectral::Endpoint>()
+        .unwrap();
     let mut covered = 0;
     for unit in units {
         assert!(bounds.contains_region(unit));
         assert_eq!((unit.x - bounds.x) % 256, 0);
         assert_eq!((unit.y - bounds.y) % 256, 0);
         assert_eq!([unit.width, unit.height], [256; 2]);
-        for endpoint in endpoints {
-            assert_eq!(
-                endpoint
-                    .work_units(unit, tiling)
-                    .unwrap()
-                    .collect::<Vec<_>>(),
-                [unit]
-            );
-            assert_eq!(
-                endpoint.reads(unit).unwrap(),
-                [Read::new(0, unit.expanded([127; 2], Some(bounds)).unwrap())]
-            );
-        }
+        assert_eq!(
+            endpoint
+                .work_units(unit, tiling)
+                .unwrap()
+                .collect::<Vec<_>>(),
+            [unit]
+        );
+        assert_eq!(
+            endpoint.reads(unit).unwrap(),
+            [Read::new(0, unit.expanded([127; 2], Some(bounds)).unwrap())]
+        );
         let width = unit.right().min(view.right()) - unit.x.max(view.x);
         let height = unit.bottom().min(view.bottom()) - unit.y.max(view.y);
         assert!(width > 0 && height > 0);
@@ -254,13 +386,6 @@ fn size_reaches_broader_chroma_without_bringing_back_fine_colour_noise() {
     // removing an unrelated, coherent tone at Nyquist.
     fn broad(x: i32, _: i32) -> f32 {
         (TAU * x as f32 / 48.).cos()
-    }
-    fn noise(x: i32, y: i32) -> f32 {
-        let mut hash = (x as u32).wrapping_add((y as u32).wrapping_mul(0x9e37_79b9));
-        hash = (hash ^ (hash >> 16)).wrapping_mul(0x7feb_352d);
-        hash = (hash ^ (hash >> 15)).wrapping_mul(0x846c_a68b);
-        hash ^= hash >> 16;
-        (hash >> 8) as f32 / 8_388_608. - 1.
     }
     let source = fixture(bounds, 1., |x, y| {
         let tint = 0.006 * broad(x, y) + 0.008 * noise(x, y);

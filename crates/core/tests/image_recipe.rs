@@ -51,7 +51,21 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
     assert_eq!(saved_input["kind"], "film");
     assert_eq!(saved_input["interpretation"]["kind"], "negative");
     assert!(saved_input.get("noise_reduction").is_none());
+    // An omitted block is still off. An explicit size, including the former
+    // default, is an authored setting even with both amounts at zero.
+    let mut explicit = off.clone();
+    explicit["input"]["noise_reduction"] = serde_json::json!({
+        "grain_size": 1., "luminance": 0., "chroma": 0.
+    });
+    let restored: Project = serde_json::from_value(explicit).unwrap();
+    assert_eq!(
+        serde_json::to_value(restored).unwrap()["input"]["noise_reduction"]["grain_size"],
+        1.
+    );
     let reopened_off: Project = serde_json::from_value(off).unwrap();
+    let inactive = reopened_off.input.noise_reduction().unwrap();
+    assert_eq!(inactive.grain_size, 2.);
+    assert!(!inactive.enabled());
     assert_eq!(
         reopened_off
             .fixture_recipe(first, [12, 12, 864, 576].into())

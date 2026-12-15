@@ -346,8 +346,15 @@ fn physical_view(
         (quality, recipe.noise_reduction())
         && settings.enabled()
     {
-        let reconstructed = reconstruct_for_denoise(repaired, frame)?;
-        denoise::apply(reconstructed, settings)?
+        let [x, y] = frame.cell_pitch();
+        if x * y < 1. {
+            // Enlarging first turns grain into correlated blocks and changes
+            // the spectrum used to estimate noise. Use the export lattice.
+            reconstruct_neutral(denoise::apply(repaired, settings)?, frame)?
+        } else {
+            let reconstructed = reconstruct_for_denoise(repaired, frame)?;
+            denoise::apply(reconstructed, settings)?
+        }
     } else {
         reconstruct_neutral(repaired, frame)?
     };
