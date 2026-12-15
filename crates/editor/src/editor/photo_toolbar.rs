@@ -103,16 +103,12 @@ impl Editor {
                     )
                     .enabled(commands_enabled)
                     .show(ui);
-                    egui::Popup::from_toggle_button_response(&orientation).show(|ui| {
-                        for (candidate, _, name, _) in ORIENTATION_COMMANDS {
-                            if ui
-                                .add_enabled(commands_enabled, egui::Button::new(name))
-                                .clicked()
-                            {
-                                action = Some(candidate);
-                                ui.close();
-                            }
-                        }
+                    action = ui::command_menu(&orientation, egui::RectAlign::BOTTOM_START, |ui| {
+                        ORIENTATION_COMMANDS
+                            .into_iter()
+                            .find_map(|(candidate, _, name, _)| {
+                                ui.button(name).clicked().then_some(candidate)
+                            })
                     });
                 }
             }

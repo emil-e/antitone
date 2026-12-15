@@ -37,19 +37,12 @@ impl Card<'_> {
         }
         card.caption(ui, name);
         let mut status = if let Some(error) = &error {
-            Some(ContextualStatus::new(
-                StatusLevel::Error,
-                format!("Thumbnail unavailable: {error}"),
+            Some(ContextualStatus::preview_unavailable(
+                "Thumbnail unavailable",
+                error,
             ))
         } else if self.image.updating {
-            Some(ContextualStatus::new(
-                StatusLevel::Activity,
-                if has_thumbnail {
-                    "Updating preview; showing the previous image."
-                } else {
-                    "Preparing preview."
-                },
-            ))
+            Some(ContextualStatus::preview_pending(has_thumbnail))
         } else {
             None
         };

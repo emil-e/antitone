@@ -123,19 +123,16 @@ impl Scopes {
                     "Choose RGB or luma.",
                     row_height,
                 );
-                egui::Popup::from_toggle_button_response(&button)
-                    .layout(egui::Layout::top_down(egui::Align::Min))
-                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                    .show(|ui| {
-                        for (mode, label) in [(Waveform::Rgb, "RGB"), (Waveform::Luma, "Luma")] {
-                            if ui
-                                .selectable_value(&mut self.waveform, mode, label)
-                                .clicked()
-                            {
-                                ui.close();
-                            }
+                ui::control_popover(&button, |ui| {
+                    for (mode, label) in [(Waveform::Rgb, "RGB"), (Waveform::Luma, "Luma")] {
+                        if ui
+                            .selectable_value(&mut self.waveform, mode, label)
+                            .clicked()
+                        {
+                            ui.close();
                         }
-                    });
+                    }
+                });
             } else {
                 // The selector stays put when the waveform-only action appears.
                 ui.allocate_space(egui::Vec2::splat(row_height));

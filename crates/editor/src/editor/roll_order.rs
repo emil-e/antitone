@@ -52,34 +52,29 @@ pub(super) fn sort_control(ui: &mut egui::Ui, enabled: bool, size: f32) -> Optio
         "Sort photos",
         size,
     );
-    egui::Popup::menu(&button)
-        .align(egui::RectAlign::TOP_START)
-        .show(|ui| {
-            ui.label("File name");
-            for (sort, label) in [
-                (Sort::NameAscending, "A to Z"),
-                (Sort::NameDescending, "Z to A"),
-            ] {
-                if ui.button(label).clicked() {
-                    ui.close();
-                    return Some(sort);
-                }
+    ui::command_menu(&button, egui::RectAlign::TOP_START, |ui| {
+        ui.label("File name");
+        for (sort, label) in [
+            (Sort::NameAscending, "A to Z"),
+            (Sort::NameDescending, "Z to A"),
+        ] {
+            if ui.button(label).clicked() {
+                return Some(sort);
             }
+        }
 
-            ui.separator();
-            ui.label("Capture time");
-            for (sort, label) in [
-                (Sort::CaptureOldest, "Oldest first"),
-                (Sort::CaptureNewest, "Newest first"),
-            ] {
-                if ui.button(label).clicked() {
-                    ui.close();
-                    return Some(sort);
-                }
+        ui.separator();
+        ui.label("Capture time");
+        for (sort, label) in [
+            (Sort::CaptureOldest, "Oldest first"),
+            (Sort::CaptureNewest, "Newest first"),
+        ] {
+            if ui.button(label).clicked() {
+                return Some(sort);
             }
-            None
-        })
-        .and_then(|response| response.inner)
+        }
+        None
+    })
 }
 
 fn natural_cmp(mut left: &[u8], mut right: &[u8]) -> Ordering {

@@ -8,6 +8,58 @@ mod patches;
 mod tests;
 mod tool_ui;
 
+fn candidate_preview(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    side: f32,
+    rank: usize,
+    thumbnail: Option<&Result<egui::TextureHandle, String>>,
+) -> egui::Response {
+    const UNAVAILABLE: &str = "Preview unavailable";
+    let (_, rect) = ui.allocate_space(egui::Vec2::splat(side));
+    let response = ui.interact(rect, id, egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Button,
+            response.enabled(),
+            format!("Inspect candidate {rank}"),
+        )
+    });
+
+    match thumbnail {
+        Some(Ok(texture)) => {
+            if ui.is_rect_visible(rect) {
+                let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.));
+                ui.painter()
+                    .image(texture.id(), rect, uv, egui::Color32::WHITE);
+            }
+        }
+        Some(Err(detail)) => {
+            if ui.is_rect_visible(rect) {
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    UNAVAILABLE,
+                    egui::FontId::default(),
+                    ui.visuals().weak_text_color(),
+                );
+            }
+            ui::ContextualStatus::preview_unavailable(UNAVAILABLE, detail)
+                .describe(&response, None);
+            return response.on_hover_text(detail);
+        }
+        None => {
+            let diameter = ui.spacing().interact_size.y.min(side);
+            egui::Spinner::new().paint_at(
+                ui,
+                egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(diameter)),
+            );
+            ui::ContextualStatus::preview_pending(false).describe(&response, None);
+        }
+    }
+    response
+}
+
 fn visible_indices(candidates: &[Candidate], sensitivity: f64) -> impl Iterator<Item = usize> + '_ {
     candidates
         .iter()
@@ -270,6 +322,7 @@ impl Review {
                 let side = ((width - ui.spacing().item_spacing.x * (cols - 1) as f32)
                     / cols as f32)
                     .floor();
+                let previews = ui.id().with("dust-previews");
                 for (row, group) in indices.chunks(cols).enumerate() {
                     ui.horizontal_top(|ui| {
                         for (col, &i) in group.iter().enumerate() {
@@ -289,36 +342,19 @@ impl Review {
                                             candidate.suggestion.members.len()
                                         ));
                                     }
-                                    let Some(Ok(texture)) = &candidate.thumbnail else {
-                                        let (rect, response) = ui.allocate_exact_size(
-                                            egui::Vec2::splat(side),
-                                            egui::Sense::click(),
-                                        );
-                                        if ui.is_rect_visible(rect) {
-                                            if let Some(Err(message)) = &candidate.thumbnail {
-                                                ui.painter().text(
-                                                    rect.center(),
-                                                    egui::Align2::CENTER_CENTER,
-                                                    "Preview unavailable",
-                                                    egui::FontId::default(),
-                                                    ui.visuals().weak_text_color(),
-                                                );
-                                                response.clone().on_hover_text(message);
-                                            } else {
-                                                needed.push((i, point));
-                                                ui.put(rect, egui::Spinner::new());
-                                            }
-                                        }
-                                        if response.clicked() {
-                                            self.inspect = Some(point);
-                                            self.selected = Some(point);
-                                        }
-                                        return;
-                                    };
-                                    let image =
-                                        egui::Image::new((texture.id(), egui::Vec2::splat(side)))
-                                            .alt_text(format!("Inspect candidate {rank}"));
-                                    if ui.add(image.sense(egui::Sense::click())).clicked() {
+                                    let preview = candidate_preview(
+                                        ui,
+                                        previews.with(point),
+                                        side,
+                                        rank,
+                                        candidate.thumbnail.as_ref(),
+                                    );
+                                    if candidate.thumbnail.is_none()
+                                        && ui.is_rect_visible(preview.rect)
+                                    {
+                                        needed.push((i, point));
+                                    }
+                                    if preview.clicked() {
                                         self.inspect = Some(point);
                                         self.selected = Some(point);
                                     }
