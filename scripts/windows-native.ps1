@@ -76,7 +76,8 @@ function Get-PinnedNativeSource {
         $temporary = "$Destination.tmp"
         if (Test-Path $temporary) { Remove-Item $temporary -Recurse -Force }
         New-Item -ItemType Directory -Force $temporary | Out-Null
-        & tar.exe -xf $Archive -C $temporary --strip-components=1 @Members
+        # Git Bash's GNU tar interprets drive-qualified paths as remote archives.
+        & "$env:SystemRoot\System32\tar.exe" -xf $Archive -C $temporary --strip-components=1 @Members
         if ($LASTEXITCODE -ne 0) { throw "Could not extract $Archive" }
         if (-not (Test-Path (Join-Path $temporary $Marker))) { throw "Missing $Marker in $Archive" }
         if (Test-Path $Destination) { Remove-Item $Destination -Recurse -Force }

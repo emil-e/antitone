@@ -429,7 +429,11 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
                             ) / 65535.;
                             let positive = if input.is_negative() {
                                 let divisor = (10_f64.powf(0.15) - 1.) * 6.942004590872447 / 0.18;
-                                camera.map(|v| (0.8 / v - 1.) / divisor)
+                                if camera.max_element() > 0.8 {
+                                    DVec3::ZERO
+                                } else {
+                                    camera.map(|v| (0.8 / v - 1.) / divisor)
+                                }
                             } else {
                                 camera
                             };

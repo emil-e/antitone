@@ -150,7 +150,9 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
         for matrix in matrices {
             for case in 0..120 {
                 let calibration = Calibration {
-                    dmin: DVec3::new(0.21, 0.15, 0.13),
+                    // Exact binary fractions keep the zero-positive sample at the anchor
+                    // through f32 sensor-code transport, even for steep toes.
+                    dmin: DVec3::new(0.25, 0.1875, 0.125),
                 };
                 let interpretation = negative(
                     calibration,
@@ -252,10 +254,7 @@ fn iso_speed_point_has_fixed_working_light_and_zero_light_stays_finite_on_gpu() 
     ProcessingParameters::positive(interpretation, FilmBaseline::default(), DMat3::IDENTITY)
         .unwrap();
     pollster::block_on(async {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::METAL,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
+        let instance = antitone::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
             .await

@@ -123,7 +123,7 @@ fn field(area: SourceRegion) -> Arc<crate::flat_field::FlatField> {
 }
 
 #[test]
-fn physical_view_original_footprints_match_scalar_correction_and_signed_hdr() {
+fn physical_view_original_footprints_match_scalar_correction_base_clipping_and_hdr() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
         let scan = scan();
@@ -192,7 +192,10 @@ fn physical_view_original_footprints_match_scalar_correction_and_signed_hdr() {
             close(expected / footprint.area(), *result);
             assert_eq!(result[3] as u32, flags);
         }
-        assert!(actual.iter().any(|p| p[..3].iter().any(|v| *v < 0.)));
+        // This DNG's linear-sRGB to AP1 matrix has nonnegative coefficients.
+        // Above-base patches must reach black, not produce signed camera light.
+        assert!(actual.iter().all(|p| p[..3].iter().all(|v| *v >= 0.)));
+        assert!(actual.iter().any(|p| p[..3] == [0.; 3]));
         assert!(actual.iter().any(|p| p[..3].iter().any(|v| *v > 1.)));
     });
 }

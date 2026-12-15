@@ -320,7 +320,6 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             .unwrap();
             let original = read(&device, &queue, source.pixels());
             assert!(original.iter().all(|p| (p[3] as u32 & 8) != 0));
-            // Pick an exposure away from waveform bins' f32 transfer boundaries.
             let photo = GradeSettings {
                 exposure: 0.75,
                 wb: Balance {
@@ -418,7 +417,18 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             assert_eq!(mapping.y_axis, [0., 0.5]);
             // A target raster's coverage is independent of other metadata. In particular, scopes
             // must neither count an unsupported pixel nor compose the already-rotated raster again.
+            // Asymmetric colour bands expose a second rotation without putting arbitrary
+            // DNG samples on opposite sides of a bin boundary in f32 and f64.
             let mut partial = original.clone();
+            let width = frame.output[0] as usize;
+            for (i, sample) in partial.iter_mut().enumerate() {
+                let rgb = if i % width < width / 3 {
+                    [0.18, 0.06, 0.03]
+                } else {
+                    [0.04, 0.12, 0.25]
+                };
+                sample[..3].copy_from_slice(&rgb);
+            }
             partial.last_mut().unwrap()[3] = 0.;
             let partial = Arc::new(PreparedRaster::from_neutral_samples(
                 source.spec.clone(),
