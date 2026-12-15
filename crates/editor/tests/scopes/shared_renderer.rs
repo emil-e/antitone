@@ -1,5 +1,5 @@
 use super::*;
-use antitone::adjustment_layers::AdjustmentLayerSettings;
+use antitone::grade::GradeSettings;
 use antitone::photographic::parameters::ProcessingParameters;
 use antitone::{
     color::Balance,
@@ -38,7 +38,7 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                     &device.limits(),
                     calibration,
                     FilmBaseline::default(),
-                    antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                    antitone::grade::GradingSnapshot::new(vec![]).unwrap(),
                     DMat3::IDENTITY,
                     [12, 7, 8, 4].into(),
                     Some(Arc::new(GpuFlatField::new(&device, field.clone()).unwrap())),
@@ -138,30 +138,27 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                 )
                 .await
                 .unwrap();
-                let tile_parameters =
-                    antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
-                        antitone::adjustment_layers::AdjustmentLayer::global(
-                            AdjustmentLayerSettings {
-                                wb: Balance {
-                                    warmth: 0.2,
-                                    tint: -0.1,
-                                },
-                                exposure: -1.,
-                                ..AdjustmentLayerSettings::default()
-                            },
-                        ),
-                    ])
-                    .and_then(|snapshot| {
-                        calculation::photograph(
-                            &device.limits(),
-                            calibration,
-                            FilmBaseline::default(),
-                            snapshot,
-                            DMat3::from_diagonal(DVec3::new(1.2, 0.7, 1.1)),
-                            [0, 0, 32, 1].into(),
-                        )
-                    })
-                    .unwrap();
+                let tile_parameters = antitone::grade::GradingSnapshot::new(vec![
+                    antitone::adjustment_layers::AdjustmentLayer::global(GradeSettings {
+                        wb: Balance {
+                            warmth: 0.2,
+                            tint: -0.1,
+                        },
+                        exposure: -1.,
+                        ..GradeSettings::default()
+                    }),
+                ])
+                .and_then(|snapshot| {
+                    calculation::photograph(
+                        &device.limits(),
+                        calibration,
+                        FilmBaseline::default(),
+                        snapshot,
+                        DMat3::from_diagonal(DVec3::new(1.2, 0.7, 1.1)),
+                        [0, 0, 32, 1].into(),
+                    )
+                })
+                .unwrap();
                 let mut encoder = device.create_command_encoder(&Default::default());
                 assert!(
                     thumbnail

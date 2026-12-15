@@ -1,7 +1,7 @@
 //! Stage factoring and asymmetric source coverage on production working views.
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::evaluation as e;
+use crate::grade::GradeSettings;
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::camera::SourceGeometry;
 
@@ -167,24 +167,29 @@ fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() 
                             Balance::default()
                         },
                     };
-                    let photo = AdjustmentLayerSettings {
+                    let photo = GradeSettings {
                         exposure: photo_ev,
                         ..if colour {
-                            AdjustmentLayerSettings {
+                            GradeSettings {
                                 wb: Balance {
                                     warmth: -0.12,
                                     tint: 0.06,
                                 },
-                                contrast: 1.1,
-                                saturation: 0.8,
-                                vibrance: 0.4,
+                                tone: crate::grade::ToneSettings {
+                                    contrast: 1.1,
+                                    ..Default::default()
+                                },
+                                saturation: crate::grade::SaturationSettings {
+                                    amount: 0.8,
+                                    vibrance: 0.4,
+                                },
                                 ..Default::default()
                             }
                         } else {
-                            AdjustmentLayerSettings::default()
+                            GradeSettings::default()
                         }
                     };
-                    let snapshot = AdjustmentLayerSnapshot::new(
+                    let snapshot = GradingSnapshot::new(
                         std::iter::once(crate::adjustment_layers::AdjustmentLayer::global(photo))
                             .chain(Vec::new())
                             .collect(),
@@ -200,7 +205,7 @@ fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() 
                         roll,
                     );
                     let actual = read(&device, &queue, rendered.product.as_ref().unwrap().pixels());
-                    let cpu = crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+                    let cpu = crate::grade::GradingSnapshot::new(vec![
                         crate::adjustment_layers::AdjustmentLayer::global(photo),
                     ])
                     .and_then(|layers| {
@@ -392,7 +397,7 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
                     exposure: 1.,
                     ..Default::default()
                 },
-                crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
+                crate::grade::GradingSnapshot::new(Vec::new()).unwrap(),
                 InputSettings::Digital {}
                     .positive_matrix(
                         scan.camera_to_ap1(),

@@ -1,9 +1,10 @@
 use super::{Grade, TONAL_WIDTH, encoded_grey};
 use crate::{
     Error,
-    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSnapshot},
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     color::{AP1_TO_XYZ, Balance, ap1_to_cones, oklab},
     geometry::SourceRegion,
+    grade::GradingSnapshot,
     processing::FilmBaseline,
 };
 use crate::{
@@ -59,7 +60,7 @@ pub(crate) struct AdjustmentLayerContext {
 pub struct Grading {
     pub(super) parameters: ProcessingParameters,
     pub(super) baseline: FilmBaseline,
-    pub(super) snapshot: AdjustmentLayerSnapshot,
+    pub(super) snapshot: GradingSnapshot,
     pub(super) layers: std::sync::Arc<[u8]>,
     pub(super) context: AdjustmentLayerContext,
     pub(super) area: SourceRegion,
@@ -73,7 +74,7 @@ impl Grading {
     pub fn new(
         limits: &wgpu::Limits,
         baseline: FilmBaseline,
-        snapshot: AdjustmentLayerSnapshot,
+        snapshot: GradingSnapshot,
         area: SourceRegion,
     ) -> Result<Self, Error> {
         let parameters = ProcessingParameters::photographic(baseline)?;
@@ -83,12 +84,7 @@ impl Grading {
             .min(limits.max_storage_buffer_binding_size);
         let capacity = available / std::mem::size_of::<AdjustmentLayerParameters>() as u64;
         let mut packed = Vec::new();
-        for layer in snapshot
-            .layers()
-            .iter()
-            .copied()
-            .filter(|layer| layer.is_active())
-        {
+        for layer in snapshot.active_adjustments() {
             if let Some(parameters) = AdjustmentLayerParameters::new(layer, area)? {
                 if packed.len() as u64 >= capacity {
                     return Err(Error::Gpu(
@@ -162,18 +158,13 @@ impl Grading {
         bytemuck::bytes_of(&self.context)
     }
 
-    pub fn snapshot(&self) -> &AdjustmentLayerSnapshot {
+    pub fn snapshot(&self) -> &GradingSnapshot {
         &self.snapshot
     }
 
     #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-    pub fn byte_len_for(layers: &AdjustmentLayerSnapshot) -> u64 {
-        let active = layers
-            .layers()
-            .iter()
-            .filter(|layer| layer.is_active())
-            .count()
-            .max(1);
+    pub fn byte_len_for(snapshot: &GradingSnapshot) -> u64 {
+        let active = snapshot.active_adjustments().count().max(1);
         (active * std::mem::size_of::<AdjustmentLayerParameters>()
             + std::mem::size_of::<AdjustmentLayerContext>()) as u64
     }
@@ -277,27 +268,27 @@ impl AdjustmentLayerParameters {
             return Ok(None);
         }
 
-        let photo = adjustment.photo;
-        let grade = Grade::new(photo)?;
+        let settings = adjustment.grade;
+        let grade = Grade::new(settings)?;
         Ok(Some(Self {
             mask_origin: origin.as_vec2(),
             mask_x_axis: x_axis.as_vec2(),
             mask_y_axis: y_axis.as_vec2(),
             mask_radii,
-            wb_log_cone_offsets: photo.wb.offsets()?.as_vec3(),
-            log_exposure_gain: (photo.exposure * std::f64::consts::LN_2) as f32,
+            wb_log_cone_offsets: settings.wb.offsets()?.as_vec3(),
+            log_exposure_gain: (settings.exposure * std::f64::consts::LN_2) as f32,
             mask_feather: feather as f32,
             strength: adjustment.strength as f32,
-            contrast: photo.contrast as f32,
+            contrast: settings.tone.contrast as f32,
             encoded_pivot: grade.qp as f32,
-            preserve: photo.tone_colour_preservation as f32,
-            saturation: photo.saturation as f32,
-            vibrance: photo.vibrance as f32,
-            shadows_ev: photo.shadows as f32,
-            highlights_ev: photo.highlights as f32,
+            preserve: settings.tone.preserve_colour as f32,
+            saturation: settings.saturation.amount as f32,
+            vibrance: settings.saturation.vibrance as f32,
+            shadows_ev: settings.tone.shadows as f32,
+            highlights_ev: settings.tone.highlights as f32,
             mask_kind: kind,
             invert_mask: u32::from(adjustment.invert),
-            has_wb: u32::from(photo.wb != Balance::default()),
+            has_wb: u32::from(settings.wb != Balance::default()),
         }))
     }
 }
@@ -335,7 +326,7 @@ mod layout_tests {
             ..Default::default()
         };
         let area = [0, 0, 8, 8].into();
-        let global = AdjustmentLayer::global(crate::adjustment_layers::AdjustmentLayerSettings {
+        let global = AdjustmentLayer::global(crate::grade::GradeSettings {
             exposure: 1.,
             ..Default::default()
         });
@@ -353,10 +344,22 @@ mod layout_tests {
             Grading::new(
                 &limits,
                 FilmBaseline::default(),
-                AdjustmentLayerSnapshot::new(layers).unwrap(),
+                GradingSnapshot::new(layers).unwrap(),
                 area,
             )
         };
+        let both = GradingSnapshot::new(vec![global])
+            .unwrap()
+            .with_project_grade(global.grade)
+            .unwrap();
+        assert_eq!(
+            Grading::byte_len_for(&both),
+            size_of::<AdjustmentLayerContext>() as u64 + 2 * limits.max_storage_buffer_binding_size
+        );
+        assert!(
+            matches!(Grading::new(&limits, FilmBaseline::default(), both, area), Err(Error::Gpu(message)) if message.contains("GPU buffer limits"))
+        );
+
         let grading = pack(vec![global, tiny, tiny]).unwrap();
         assert_eq!(grading.context.layer_count, 1);
         assert!(!grading.spatial);
@@ -371,7 +374,7 @@ mod layout_tests {
     #[test]
     fn global_grade_does_not_need_shader_coordinates() {
         let area = SourceRegion::from([1 << 24, 0, 8, 8]);
-        let global = AdjustmentLayer::global(crate::adjustment_layers::AdjustmentLayerSettings {
+        let global = AdjustmentLayer::global(crate::grade::GradeSettings {
             exposure: 1.,
             ..Default::default()
         });
@@ -386,7 +389,7 @@ mod layout_tests {
             Grading::new(
                 &wgpu::Limits::default(),
                 FilmBaseline::default(),
-                AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
+                GradingSnapshot::new(vec![layer]).unwrap(),
                 area,
             )
         };

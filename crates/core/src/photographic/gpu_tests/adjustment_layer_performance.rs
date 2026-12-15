@@ -5,11 +5,11 @@ use crate::photographic::graph::test_support::CameraFixture;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use antitone::adjustment_layers::AdjustmentLayer;
 use antitone::adjustment_layers::AdjustmentLayerCoverage;
-use antitone::adjustment_layers::AdjustmentLayerSettings;
-use antitone::adjustment_layers::AdjustmentLayerSnapshot;
 use antitone::color::Balance;
 use antitone::geometry::SourcePoint;
 use antitone::geometry::SourceRegion;
+use antitone::grade::GradeSettings;
+use antitone::grade::GradingSnapshot;
 use antitone::processing::Calibration;
 use antitone::processing::FilmBaseline;
 use antitone::rendering::OutputTarget;
@@ -40,21 +40,25 @@ fn layers(count: usize, photographic: bool) -> Vec<AdjustmentLayer> {
                     feather: 0.8,
                 }
             },
-            photo: if photographic {
-                AdjustmentLayerSettings {
+            grade: if photographic {
+                GradeSettings {
                     exposure: 0.25,
                     wb: Balance {
                         warmth: 0.005,
                         tint: -0.003,
                     },
-                    contrast: 1.01,
-                    tone_colour_preservation: 0.25,
-                    saturation: 1.02,
-                    vibrance: 0.4,
-                    ..Default::default()
+                    tone: antitone::grade::ToneSettings {
+                        contrast: 1.01,
+                        preserve_colour: 0.25,
+                        ..Default::default()
+                    },
+                    saturation: antitone::grade::SaturationSettings {
+                        amount: 1.02,
+                        vibrance: 0.4,
+                    },
                 }
             } else {
-                AdjustmentLayerSettings {
+                GradeSettings {
                     exposure: if i % 2 == 0 { 0.25 } else { -0.125 },
                     ..Default::default()
                 }
@@ -123,7 +127,7 @@ fn local_stage_cost_at_live_preview_and_refinement_tile_sizes() {
             dmin: DVec3::new(0.19, 0.14, 0.12),
         };
         let roll = FilmBaseline::default();
-        let global = AdjustmentLayerSettings::default();
+        let global = GradeSettings::default();
         for &size in sizes {
             let n = size[0] * size[1];
             let pixels: Vec<_> = (0..n)
@@ -189,7 +193,7 @@ fn local_stage_cost_at_live_preview_and_refinement_tile_sizes() {
                             &device.limits(),
                             calibration,
                             roll,
-                            AdjustmentLayerSnapshot::new(
+                            GradingSnapshot::new(
                                 std::iter::once(
                                     antitone::adjustment_layers::AdjustmentLayer::global(global),
                                 )

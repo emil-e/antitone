@@ -2,12 +2,10 @@
 
 use super::{OutputBlock, SampleEncoding, TILE, execute, test_support::OriginalControls};
 use crate::{
-    adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline, AdjustmentLayerSettings,
-        AdjustmentLayerSnapshot,
-    },
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline},
     frame_raster::FrameRaster,
     geometry::{Composition, Orientation, QuarterTurns, SourcePoint},
+    grade::{GradeSettings, GradingSnapshot},
     photographic::stages::flat_field::GpuFlatField,
     processing::{Calibration, FilmBaseline},
     render_fixture::RenderFixture,
@@ -18,7 +16,7 @@ use crate::{
 use glam::DVec3;
 use std::sync::Arc;
 
-fn source() -> (Arc<DevelopedSource>, Calibration, AdjustmentLayerSnapshot) {
+fn source() -> (Arc<DevelopedSource>, Calibration, GradingSnapshot) {
     let scan = DevelopedSource::open(
         &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
@@ -32,25 +30,30 @@ fn source() -> (Arc<DevelopedSource>, Calibration, AdjustmentLayerSnapshot) {
         dmin: scan.pixel(24, 24).unwrap(),
     };
     calibration.validate().unwrap();
-    let grade =
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+    let grade = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+        tone: crate::grade::ToneSettings {
             contrast: 0.8,
-            saturation: 1.3,
             ..Default::default()
-        })])
-        .unwrap();
+        },
+        saturation: crate::grade::SaturationSettings {
+            amount: 1.3,
+            ..Default::default()
+        },
+        ..Default::default()
+    })])
+    .unwrap();
     (scan, calibration, grade)
 }
 
-fn local_grade(base: &AdjustmentLayerSnapshot) -> AdjustmentLayerSnapshot {
-    AdjustmentLayerSnapshot::new(vec![
-        AdjustmentLayer::global(base.layers()[0].photo),
+fn local_grade(base: &GradingSnapshot) -> GradingSnapshot {
+    GradingSnapshot::new(vec![
+        AdjustmentLayer::global(base.layers()[0].grade),
         AdjustmentLayer {
             mask: AdjustmentLayerCoverage::Linear {
                 start: SourcePoint([32., 24.]),
                 end: SourcePoint([224., 168.]),
             },
-            photo: AdjustmentLayerSettings {
+            grade: GradeSettings {
                 exposure: 0.5,
                 ..Default::default()
             },
@@ -65,9 +68,15 @@ fn local_grade(base: &AdjustmentLayerSnapshot) -> AdjustmentLayerSnapshot {
                 angle: 0.3,
                 feather: 0.65,
             },
-            photo: AdjustmentLayerSettings {
-                contrast: 1.02,
-                saturation: 1.1,
+            grade: GradeSettings {
+                tone: crate::grade::ToneSettings {
+                    contrast: 1.02,
+                    ..Default::default()
+                },
+                saturation: crate::grade::SaturationSettings {
+                    amount: 1.1,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             enabled: true,
@@ -163,7 +172,7 @@ fn capture(
 fn controls(
     scan: &Arc<DevelopedSource>,
     calibration: Calibration,
-    grade: AdjustmentLayerSnapshot,
+    grade: GradingSnapshot,
     field: Option<Arc<GpuFlatField>>,
     composition: Composition,
     output: OutputReference,
@@ -188,7 +197,7 @@ fn compare_scene(
     scan: &Arc<DevelopedSource>,
     correction: Option<&crate::flat_field::FlatField>,
     calibration: Calibration,
-    grade: AdjustmentLayerSnapshot,
+    grade: GradingSnapshot,
     composition: Composition,
     pixels: &[[f32; 4]],
 ) {
@@ -326,7 +335,7 @@ fn compare_display(
     scan: &Arc<DevelopedSource>,
     correction: Option<&crate::flat_field::FlatField>,
     calibration: Calibration,
-    grade: AdjustmentLayerSnapshot,
+    grade: GradingSnapshot,
     composition: Composition,
     target: crate::rendering::OutputTarget,
     (pixels, allowed_codes): (&[[f32; 4]], u16),

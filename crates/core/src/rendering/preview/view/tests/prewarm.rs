@@ -40,7 +40,7 @@ fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire()
                 &device.limits(),
                 InputSettings::Digital {},
                 Default::default(),
-                AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                GradingSnapshot::new(vec![]).unwrap(),
                 DMat3::IDENTITY,
                 [0, 0, 4, 2].into(),
             )
@@ -131,8 +131,8 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
             DisplayFrame::from_image(&device, image, capture, target).unwrap()
         };
         for photo in [
-            AdjustmentLayerSettings::default(),
-            AdjustmentLayerSettings {
+            GradeSettings::default(),
+            GradeSettings {
                 exposure: 0.75,
                 ..Default::default()
             },

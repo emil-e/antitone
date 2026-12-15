@@ -909,6 +909,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
                 "Add global",
                 "Scan geometry",
             ),
+            (ui::InspectorTab::Project, "Project", "Tone", "Add global"),
             (
                 ui::InspectorTab::Rendering,
                 "Rendering",
@@ -1388,7 +1389,7 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     assert_eq!(
         (
             input.recipe.baseline,
-            input.recipe.grade.layers()[input.index].photo
+            input.recipe.grade.layers()[input.index].grade
         ),
         (
             editor.document.project.input.film_baseline(),
@@ -1499,7 +1500,7 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
     assert_eq!(composition.size(), [79, 127]);
     assert_eq!(composition.source_pixel([0, 0]).unwrap(), [326, 218]);
     assert_eq!(
-        (roll, photo.layers()[0].photo),
+        (roll, photo.layers()[0].grade),
         (
             editor.document.project.input.film_baseline(),
             editor.photo_settings()
@@ -1604,13 +1605,13 @@ fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
         .unwrap();
     let grade = recipe.grade;
     editor.set_test_photo_settings(|photo| photo.exposure = 7.);
-    assert_eq!(grade.layers()[0].photo.exposure, 1.25);
+    assert_eq!(grade.layers()[0].grade.exposure, 1.25);
     assert_eq!(
         grade.layers(),
         &[crate::adjustment_layers::AdjustmentLayer::global(
-            AdjustmentLayerSettings {
+            GradeSettings {
                 exposure: 1.25,
-                ..AdjustmentLayerSettings::default()
+                ..GradeSettings::default()
             }
         )]
     );
@@ -1627,7 +1628,7 @@ fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
                     angle: 0.,
                     feather: 0.5,
                 },
-                photo: AdjustmentLayerSettings {
+                grade: GradeSettings {
                     exposure: 1.,
                     ..Default::default()
                 },
@@ -1686,7 +1687,7 @@ fn export_holds_the_accepted_orientation_snapshot() {
     assert_eq!(composition.size(), [576, 864]);
     assert_eq!(composition.source_pixel([0, 0]).unwrap(), [875, 582]);
     assert_eq!(
-        (roll, photo.layers()[0].photo),
+        (roll, photo.layers()[0].grade),
         (
             editor.document.project.input.film_baseline(),
             editor.photo_settings()
@@ -2602,13 +2603,13 @@ fn section_and_color_resets_preserve_other_edit_scopes() {
         .unwrap()
         .exposure = 2.;
     editor.set_test_photo_settings(|photo| {
-        *photo = AdjustmentLayerSettings {
+        *photo = GradeSettings {
             exposure: -1.,
             wb: Balance {
                 warmth: -0.2,
                 tint: 0.1,
             },
-            ..AdjustmentLayerSettings::default()
+            ..GradeSettings::default()
         }
     });
     let photo = editor.photo_settings();
@@ -2659,19 +2660,23 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
         editor.preferences.sections.insert(section.into(), false);
     }
     editor.set_test_photo_settings(|photo| {
-        *photo = AdjustmentLayerSettings {
+        *photo = GradeSettings {
             exposure: 1.25,
             wb: Balance {
                 warmth: 0.2,
                 tint: -0.1,
             },
-            contrast: 1.2,
-            pivot: 0.25,
-            tone_colour_preservation: 1.,
-            shadows: 1.,
-            highlights: -0.5,
-            saturation: 1.3,
-            vibrance: 1.,
+            tone: crate::grade::ToneSettings {
+                contrast: 1.2,
+                pivot: 0.25,
+                preserve_colour: 1.,
+                shadows: 1.,
+                highlights: -0.5,
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 1.3,
+                vibrance: 1.,
+            },
         }
     });
     let photo = editor.photo_settings();
@@ -2682,22 +2687,18 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
     assert_eq!(editor.photo_settings(), photo);
     editor.set_test_busy(false);
     click_section_reset(&mut editor, &context, "Tone");
-    let defaults = AdjustmentLayerSettings::default();
+    let defaults = GradeSettings::default();
     assert_eq!(
         editor.photo_settings(),
-        AdjustmentLayerSettings {
-            contrast: defaults.contrast,
-            pivot: defaults.pivot,
-            tone_colour_preservation: defaults.tone_colour_preservation,
-            shadows: defaults.shadows,
-            highlights: defaults.highlights,
+        GradeSettings {
+            tone: defaults.tone,
             ..photo
         }
     );
     click_section_reset(&mut editor, &context, "Saturation");
     assert_eq!(
         editor.photo_settings(),
-        AdjustmentLayerSettings {
+        GradeSettings {
             exposure: photo.exposure,
             wb: photo.wb,
             ..defaults

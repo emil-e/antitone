@@ -7,7 +7,9 @@ mod application;
 pub(super) use application::{app_header, embedded_texture};
 
 mod balance;
-pub(super) use balance::{BalanceControl, ColorControl, balance_pick_tool, white_balance_section};
+pub(super) use balance::{
+    BalanceControl, ColorControl, balance_pick_tool, white_balance_picker, white_balance_section,
+};
 
 mod cards;
 pub(super) use cards::{ContactSheetCard, ContactSheetLayout, Reveal};
@@ -25,6 +27,9 @@ pub(super) use footer::{ActivityCancel, FooterActivity, status_footer};
 
 pub(super) mod icons;
 pub(super) use icons::Icon;
+
+mod grade;
+pub(super) use grade::GradeControls;
 
 mod inspector;
 pub(super) use inspector::{

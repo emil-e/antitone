@@ -16,7 +16,7 @@ fn input(device: &wgpu::Device, frame: FrameRaster, pipeline: Assembly) -> Autho
         &device.limits(),
         InputSettings::Digital {},
         FilmBaseline::default(),
-        AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+        GradingSnapshot::new(vec![]).unwrap(),
         DMat3::IDENTITY,
         frame.composition.area(),
     )
@@ -376,7 +376,7 @@ fn display_grid_filtering_agrees_across_viewport_seams() {
                 &device.limits(),
                 InputSettings::Digital {},
                 Default::default(),
-                AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                GradingSnapshot::new(vec![]).unwrap(),
                 matrix,
                 scan.area(),
             )

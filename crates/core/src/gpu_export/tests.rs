@@ -93,9 +93,9 @@ fn renderer_exports_exact_rotated_tiff_and_both_exr_precisions_and_stops_safely(
         }
         .into(),
         baseline: FilmBaseline::default(),
-        grade: AdjustmentLayerSnapshot::new(vec![
-            crate::adjustment_layers::AdjustmentLayer::global(Default::default()),
-        ])
+        grade: GradingSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
+            Default::default(),
+        )])
         .unwrap(),
         repairs: &[],
         composition,

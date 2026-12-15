@@ -34,7 +34,7 @@ fn viewport_and_accepted_crop_edges_do_not_become_filter_boundaries() {
             [96, 64],
         )
         .unwrap();
-        let snapshot = AdjustmentLayerSnapshot::new(vec![]).unwrap();
+        let snapshot = GradingSnapshot::new(vec![]).unwrap();
         let grade = Arc::new(
             AuthoredPhotograph::new(
                 &device.limits(),
@@ -187,7 +187,7 @@ fn rotated_unit_pitch_gaussian_obeys_declared_radius_at_the_acquisition_boundary
                 &device.limits(),
                 InputSettings::Digital {},
                 Default::default(),
-                AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                GradingSnapshot::new(vec![]).unwrap(),
                 DMat3::IDENTITY,
                 frame.composition.area(),
             )
@@ -275,7 +275,7 @@ fn independent_halation_acquires_real_neighbours_beyond_a_rotated_physical_view(
         &device.limits(),
         InputSettings::Digital {},
         Default::default(),
-        AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+        GradingSnapshot::new(vec![]).unwrap(),
         glam::DMat3::IDENTITY,
         area,
     )

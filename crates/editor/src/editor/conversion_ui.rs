@@ -51,7 +51,7 @@ impl Editor {
             &mut wb,
             ui::ColorControl::FilmWb,
             !self.interaction_blocked(),
-            self.photo_pick_available(),
+            Some(ui::white_balance_picker(self.photo_pick_available())),
         );
         for response in responses {
             self.film_baseline_control(response, |baseline| baseline.wb = wb);

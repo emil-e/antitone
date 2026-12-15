@@ -1,12 +1,12 @@
 use super::{GrainPreset, GrainSettings};
 use crate::{
-    adjustment_layers::AdjustmentLayerSnapshot,
     export::{ExrPrecision, Overwrite},
     geometry::Composition,
     gpu_export::{
         authored::{Format, Request, write},
         tests::{context, exr_pixels, tiff_pixels},
     },
+    grade::GradingSnapshot,
     processing::InputSettings,
     rendering::OutputTarget,
     scan::DevelopedSource,
@@ -51,7 +51,7 @@ fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene
                 field: None,
                 input: InputSettings::Digital {},
                 baseline: Default::default(),
-                grade: AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                grade: GradingSnapshot::new(vec![]).unwrap(),
                 repairs: &[],
                 composition,
                 format,
@@ -178,7 +178,7 @@ fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
     .unwrap();
     let film = GrainPreset::ThirtyFiveMm.settings();
     let seed = (1 << 60) + 17;
-    let stack = AdjustmentLayerSnapshot::new(vec![
+    let stack = GradingSnapshot::new(vec![
         crate::adjustment_layers::AdjustmentLayer {
             mask: crate::adjustment_layers::AdjustmentLayerCoverage::Linear {
                 start: crate::geometry::SourcePoint([scan.area().x as f64, scan.area().y as f64]),
@@ -187,22 +187,29 @@ fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
                     (scan.area().y + scan.area().height) as f64,
                 ]),
             },
-            photo: crate::adjustment_layers::AdjustmentLayerSettings {
+            grade: crate::grade::GradeSettings {
                 exposure: 0.7,
-                contrast: 0.85,
+                tone: crate::grade::ToneSettings {
+                    contrast: 0.85,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             enabled: true,
             invert: false,
             strength: 0.8,
         },
-        crate::adjustment_layers::AdjustmentLayer::global(
-            crate::adjustment_layers::AdjustmentLayerSettings {
+        crate::adjustment_layers::AdjustmentLayer::global(crate::grade::GradeSettings {
+            tone: crate::grade::ToneSettings {
                 contrast: 1.15,
-                saturation: 0.9,
                 ..Default::default()
             },
-        ),
+            saturation: crate::grade::SaturationSettings {
+                amount: 0.9,
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
     ])
     .unwrap();
     let grade = Arc::new(

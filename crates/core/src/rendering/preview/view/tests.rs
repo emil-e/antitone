@@ -1,6 +1,6 @@
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::gpu_scopes::{GpuScopes, ScopeRequest};
+use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
@@ -116,14 +116,14 @@ fn processing_input(
     device: &wgpu::Device,
     input: impl Into<crate::processing::InputInterpretation>,
     roll: FilmBaseline,
-    photo: AdjustmentLayerSettings,
+    photo: GradeSettings,
     scan: &DevelopedSource,
 ) -> AuthoredPhotograph {
     crate::photographic::test_inputs::AuthoredPhotograph::new(
         &device.limits(),
         input,
         roll,
-        AdjustmentLayerSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
+        GradingSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
             photo,
         )])
         .unwrap(),
@@ -196,7 +196,7 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
                 &device.limits(),
                 settings,
                 FilmBaseline::default(),
-                AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
+                GradingSnapshot::new(Vec::new()).unwrap(),
                 scan.camera_to_ap1(),
                 scan.area(),
             )
@@ -321,15 +321,20 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             let original = read(&device, &queue, source.pixels());
             assert!(original.iter().all(|p| (p[3] as u32 & 8) != 0));
             // Pick an exposure away from waveform bins' f32 transfer boundaries.
-            let photo = AdjustmentLayerSettings {
+            let photo = GradeSettings {
                 exposure: 0.75,
                 wb: Balance {
                     warmth: 0.2,
                     tint: -0.1,
                 },
-                contrast: 1.2,
-                saturation: 1.3,
-                ..Default::default()
+                tone: crate::grade::ToneSettings {
+                    contrast: 1.2,
+                    ..Default::default()
+                },
+                saturation: crate::grade::SaturationSettings {
+                    amount: 1.3,
+                    ..Default::default()
+                },
             };
             let input = processing_input(&device, cal, roll, photo, &scan);
             let view = DisplayFrame::new(&device, source.clone(), &input, OutputTarget::Srgb, None)

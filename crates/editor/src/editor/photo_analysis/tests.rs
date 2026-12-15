@@ -187,7 +187,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
         assert!(grade.sources.iter().all(|source| {
             source.adjustment_layers.as_ref().unwrap().records()[0]
                 .adjustment
-                .photo
+                .grade
                 .exposure
                 == 0.
         }));

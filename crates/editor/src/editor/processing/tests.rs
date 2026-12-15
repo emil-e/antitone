@@ -80,9 +80,15 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
                     angle: 0.4,
                     feather: 0.65,
                 },
-                photo: AdjustmentLayerSettings {
-                    contrast: 1.2,
-                    saturation: 1.3,
+                grade: GradeSettings {
+                    tone: crate::grade::ToneSettings {
+                        contrast: 1.2,
+                        ..Default::default()
+                    },
+                    saturation: crate::grade::SaturationSettings {
+                        amount: 1.3,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
                 ..local(0.)
@@ -119,7 +125,7 @@ fn local(exposure: f64) -> AdjustmentLayer {
             start: SourcePoint([121., 74.]),
             end: SourcePoint([142., 91.]),
         },
-        photo: AdjustmentLayerSettings {
+        grade: GradeSettings {
             exposure,
             ..Default::default()
         },
@@ -215,8 +221,8 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
         {
             let actual = graded.grade.layers()[index];
             if record.id == selected {
-                assert_eq!(actual.photo, editor.photo_settings());
-                assert_eq!(actual.photo.exposure, 1.);
+                assert_eq!(actual.grade, editor.photo_settings());
+                assert_eq!(actual.grade.exposure, 1.);
             } else {
                 assert_eq!(actual, reordered.grade.layers()[index]);
             }
@@ -284,7 +290,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
             .unwrap();
         let source = editor.document.project.source(second).unwrap();
         let actual = editor
-            .positive_recipe_for_source(editor.input(), source, AdjustmentLayerSettings::default())
+            .positive_recipe_for_source(editor.input(), source, GradeSettings::default())
             .unwrap();
         let document_recipe = editor.document.capture().image_recipe(second).unwrap();
         assert_eq!(actual.neutral, document_recipe.neutral);
@@ -447,7 +453,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
         .source_mut(id)
         .unwrap()
         .adjustment_layers = Some(
-        AdjustmentLayers::with_global(AdjustmentLayerSettings {
+        AdjustmentLayers::with_global(GradeSettings {
             exposure: 0.6,
             ..Default::default()
         })

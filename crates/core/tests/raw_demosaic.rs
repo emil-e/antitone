@@ -297,7 +297,7 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
             field: None,
             input,
             baseline: Default::default(),
-            grade: antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            grade: antitone::grade::GradingSnapshot::new(vec![]).unwrap(),
             repairs: &[],
             composition,
             format: Format::Exr(ExrPrecision::Full),

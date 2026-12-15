@@ -2,10 +2,11 @@ use super::*;
 
 #[test]
 fn normalized_ap1_precedes_repairs_and_is_not_normalized_again_by_grading() {
-    use crate::adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerPipeline, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
-    };
     use crate::processing::{FilmBaseline, InputPipeline, InputSettings, InvertedPixel};
+    use crate::{
+        adjustment_layers::{AdjustmentLayer, AdjustmentLayerPipeline},
+        grade::{GradeSettings, GradingSnapshot},
+    };
     use glam::{DMat3, DVec3};
     let input = InputSettings::Digital {};
     let physical = DMat3::from_diagonal(DVec3::new(0.8, 1.2, 0.7));
@@ -19,9 +20,12 @@ fn normalized_ap1_precedes_repairs_and_is_not_normalized_again_by_grading() {
     let pipeline = AdjustmentLayerPipeline::new(
         &input,
         FilmBaseline::default(),
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
-            contrast: 1.5,
-            pivot: 0.18,
+        GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+            tone: crate::grade::ToneSettings {
+                contrast: 1.5,
+                pivot: 0.18,
+                ..Default::default()
+            },
             ..Default::default()
         })])
         .unwrap(),
@@ -51,7 +55,7 @@ fn normalized_ap1_precedes_repairs_and_is_not_normalized_again_by_grading() {
             exposure: 1.,
             ..Default::default()
         },
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+        GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
             exposure: -0.5,
             ..Default::default()
         })])

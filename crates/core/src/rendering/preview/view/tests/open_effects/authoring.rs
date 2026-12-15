@@ -36,7 +36,7 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
         crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap();
     let scalar = crate::adjustment_layers::GradingPipeline::new(
         Default::default(),
-        AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+        GradingSnapshot::new(vec![]).unwrap(),
     )
     .unwrap();
     let curved = (area.y..area.y + area.height)

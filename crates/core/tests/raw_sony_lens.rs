@@ -7,7 +7,7 @@ mod ocio;
 #[path = "../../../tests/support/reference_export.rs"]
 mod reference_export;
 #[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]
-use antitone::adjustment_layers::AdjustmentLayerSettings;
+use antitone::grade::GradeSettings;
 
 use std::fs;
 
@@ -497,10 +497,11 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
 #[test]
 fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_flat_field() {
     use antitone::{
-        adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
+        adjustment_layers::AdjustmentLayerPipeline,
         export::{ExrPrecision, Overwrite},
         flat_field::FlatField,
         geometry::{Composition, Orientation},
+        grade::GradingSnapshot,
         photographic::stages::flat_field::GpuFlatField,
         processing::{Calibration, FilmBaseline, InputSettings},
         rendering::OutputTarget,
@@ -553,10 +554,13 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
             dmin: DVec3::splat(0.7),
         };
         let roll = FilmBaseline::default();
-        let grade = AdjustmentLayerSnapshot::new(
+        let grade = GradingSnapshot::new(
             std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(
-                AdjustmentLayerSettings {
-                    contrast: 1.1,
+                GradeSettings {
+                    tone: antitone::grade::ToneSettings {
+                        contrast: 1.1,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
             ))

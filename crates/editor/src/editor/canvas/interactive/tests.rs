@@ -27,7 +27,7 @@ pub(super) fn recipe(
         },
         denoise: input.noise_reduction(),
         baseline: roll,
-        grade: crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
+        grade: crate::grade::GradingSnapshot::new(Vec::new()).unwrap(),
         composition,
         grain: Default::default(),
         grain_seed: 0,

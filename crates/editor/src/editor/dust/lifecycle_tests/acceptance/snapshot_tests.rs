@@ -252,7 +252,7 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                         .as_mut()
                         .unwrap();
                     layers
-                        .edit(layers.records()[0].id, |layer| layer.photo.exposure += 1.)
+                        .edit(layers.records()[0].id, |layer| layer.grade.exposure += 1.)
                         .unwrap();
                 });
                 editor.commit_project(edit).unwrap();

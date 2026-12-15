@@ -1,12 +1,14 @@
-use antitone::{adjustment_layers::AdjustmentLayerSettings, photographic::Grade};
+use antitone::{grade::GradeSettings, photographic::Grade};
 use glam::DVec3;
 #[path = "../../../tests/support/photographic_reference/oklab.rs"]
 mod reference;
 
 fn apply(rgb: DVec3, saturation: f64, vibrance: f64) -> DVec3 {
-    Grade::new(AdjustmentLayerSettings {
-        saturation,
-        vibrance,
+    Grade::new(GradeSettings {
+        saturation: antitone::grade::SaturationSettings {
+            amount: saturation,
+            vibrance,
+        },
         ..Default::default()
     })
     .unwrap()
@@ -99,8 +101,11 @@ fn smooth_rgb_gradients_have_matching_slopes_across_neutral_and_channel_ties() {
 fn vibrance_domain_includes_both_directions_and_rejects_nonfinite_values() {
     for vibrance in [-1., 0., 1.] {
         assert!(
-            AdjustmentLayerSettings {
-                vibrance,
+            GradeSettings {
+                saturation: antitone::grade::SaturationSettings {
+                    vibrance,
+                    ..Default::default()
+                },
                 ..Default::default()
             }
             .validate()
@@ -109,8 +114,11 @@ fn vibrance_domain_includes_both_directions_and_rejects_nonfinite_values() {
     }
     for vibrance in [-1.000001, 1.000001, f64::NAN, f64::INFINITY] {
         assert!(
-            AdjustmentLayerSettings {
-                vibrance,
+            GradeSettings {
+                saturation: antitone::grade::SaturationSettings {
+                    vibrance,
+                    ..Default::default()
+                },
                 ..Default::default()
             }
             .validate()

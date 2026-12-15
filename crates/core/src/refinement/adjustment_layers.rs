@@ -1,5 +1,5 @@
 use crate as api;
-use crate::adjustment_layers::AdjustmentLayerSettings;
+use crate::grade::GradeSettings;
 use crate::ocio::CpuRenderer;
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::camera::SourceGeometry;
@@ -8,7 +8,6 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 use api::adjustment_layers::AdjustmentLayer;
 use api::adjustment_layers::AdjustmentLayerCoverage;
 use api::adjustment_layers::AdjustmentLayerPipeline;
-use api::adjustment_layers::AdjustmentLayerSnapshot;
 use api::color::Balance;
 use api::crop::Crop;
 use api::frame_raster::FrameRaster;
@@ -17,6 +16,7 @@ use api::geometry::FramePoint;
 use api::geometry::SourcePoint;
 use api::geometry::SourceRaster;
 use api::geometry::SourceRegion;
+use api::grade::GradingSnapshot;
 use api::processing::FilmBaseline;
 use api::refinement::ViewRequest;
 use api::refinement::refine;
@@ -50,21 +50,25 @@ fn layers(area: SourceRegion, count: usize, photographic: bool) -> Vec<Adjustmen
                     feather: 0.8,
                 }
             },
-            photo: if photographic {
-                AdjustmentLayerSettings {
+            grade: if photographic {
+                GradeSettings {
                     exposure: 0.25,
                     wb: Balance {
                         warmth: 0.005,
                         tint: -0.003,
                     },
-                    contrast: 1.01,
-                    tone_colour_preservation: 0.25,
-                    saturation: 1.02,
-                    vibrance: 0.4,
-                    ..Default::default()
+                    tone: crate::grade::ToneSettings {
+                        contrast: 1.01,
+                        preserve_colour: 0.25,
+                        ..Default::default()
+                    },
+                    saturation: crate::grade::SaturationSettings {
+                        amount: 1.02,
+                        vibrance: 0.4,
+                    },
                 }
             } else {
-                AdjustmentLayerSettings {
+                GradeSettings {
                     exposure: if i % 2 == 0 { 0.25 } else { -0.125 },
                     ..Default::default()
                 }
@@ -177,10 +181,16 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
     let (scan, calibration) = crate::raw_test_support::train_raw::load();
     let area = scan.area();
     let roll = FilmBaseline::default();
-    let graded_global = AdjustmentLayerSettings {
+    let graded_global = GradeSettings {
         exposure: -2.,
-        contrast: 1.05,
-        saturation: 1.2,
+        tone: crate::grade::ToneSettings {
+            contrast: 1.05,
+            ..Default::default()
+        },
+        saturation: crate::grade::SaturationSettings {
+            amount: 1.2,
+            ..Default::default()
+        },
         ..Default::default()
     };
     pollster::block_on(async {
@@ -270,14 +280,14 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
             });
             let mut global_output = Vec::new();
             for (global, count, photographic) in [
-                (AdjustmentLayerSettings::default(), 0, false),
-                (AdjustmentLayerSettings::default(), 2, false),
-                (AdjustmentLayerSettings::default(), 2, true),
-                (AdjustmentLayerSettings::default(), 3, true),
+                (GradeSettings::default(), 0, false),
+                (GradeSettings::default(), 2, false),
+                (GradeSettings::default(), 2, true),
+                (GradeSettings::default(), 3, true),
                 (graded_global, 0, false),
                 (graded_global, 4, true),
             ] {
-                let snapshot = AdjustmentLayerSnapshot::new(
+                let snapshot = GradingSnapshot::new(
                     std::iter::once(crate::adjustment_layers::AdjustmentLayer::global(global))
                         .chain(layers(area, count, photographic))
                         .collect(),
@@ -416,7 +426,7 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
                         "local_raw path={label} count={count} photographic={photographic} target={target:?} processing_aces_median_ms={rendered_ms:.3} worst_render_absolute_error={worst:.9e}"
                     );
                 }
-                if global == AdjustmentLayerSettings::default() && count == 2 && photographic {
+                if global == GradeSettings::default() && count == 2 && photographic {
                     refinement_grade = Some(grade);
                 }
             }

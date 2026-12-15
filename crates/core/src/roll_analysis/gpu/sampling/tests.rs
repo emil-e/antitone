@@ -140,7 +140,7 @@ fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
     let reference = crate::adjustment_layers::AdjustmentLayerPipeline::new(
         negative,
         Default::default(),
-        crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
+        crate::grade::GradingSnapshot::new(Vec::new()).unwrap(),
         matrix,
     )
     .unwrap();

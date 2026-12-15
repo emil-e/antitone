@@ -6,8 +6,8 @@ use crate::photographic::stages::grading::Grading;
 use crate::photographic::stages::interpretation::InputTransform;
 use crate::{
     Error,
-    adjustment_layers::AdjustmentLayerSnapshot,
     geometry::SourceRegion,
+    grade::GradingSnapshot,
     processing::{FilmBaseline, InputInterpretation},
 };
 use glam::{DMat3, DVec3};
@@ -90,7 +90,7 @@ impl AuthoredPhotograph {
         limits: &wgpu::Limits,
         input: impl Into<InputInterpretation>,
         roll: FilmBaseline,
-        layers: AdjustmentLayerSnapshot,
+        layers: GradingSnapshot,
         matrix: DMat3,
         area: SourceRegion,
     ) -> Result<Self, Error> {
@@ -121,7 +121,7 @@ impl AuthoredPhotograph {
         }
     }
 
-    pub fn snapshot(&self) -> &AdjustmentLayerSnapshot {
+    pub fn snapshot(&self) -> &GradingSnapshot {
         self.grade()
             .expect("source inspection has no grade")
             .snapshot()
@@ -400,13 +400,14 @@ mod tests {
                 }),
                 repairs: Default::default(),
                 adjustment_layers: Some(
-                    crate::project::AdjustmentLayers::with_global(
-                        crate::adjustment_layers::AdjustmentLayerSettings {
-                            exposure: 0.2,
-                            saturation: 0.8,
+                    crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
+                        exposure: 0.2,
+                        saturation: crate::grade::SaturationSettings {
+                            amount: 0.8,
                             ..Default::default()
                         },
-                    )
+                        ..Default::default()
+                    })
                     .unwrap(),
                 ),
             })

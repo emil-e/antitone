@@ -5,15 +5,11 @@ use super::{
     picking::{self, Display},
 };
 use crate::{
-    Error, adjustment_layers::AdjustmentLayerSnapshot, coverage::Coverage,
-    exposure_reference::ReferenceExposure, photographic::stages::flat_field::GpuFlatField,
-    scan::DevelopedSource,
+    Error, coverage::Coverage, exposure_reference::ReferenceExposure, grade::GradingSnapshot,
+    photographic::stages::flat_field::GpuFlatField, scan::DevelopedSource,
 };
 #[cfg(test)]
-use crate::{
-    adjustment_layers::{AdjustmentLayer, AdjustmentLayerSettings},
-    processing::InputSettings,
-};
+use crate::{adjustment_layers::AdjustmentLayer, grade::GradeSettings, processing::InputSettings};
 use std::sync::Arc;
 
 mod query;
@@ -216,7 +212,7 @@ pub(super) fn set_layer(
     };
     editor
         .edit_adjustment_layers_named("Calibration pick", |layers| {
-            layers.edit(id, |layer| layer.photo.wb = value)
+            layers.edit(id, |layer| layer.grade.wb = value)
         })
         .map_err(|error| format!("Pick rejected: {error}"))?;
     editor.status = "Wb neutral correction applied".into();

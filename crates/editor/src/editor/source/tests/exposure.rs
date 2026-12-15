@@ -60,12 +60,10 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         .source_mut(first_id)
         .unwrap()
         .adjustment_layers = Some(
-        crate::project::AdjustmentLayers::with_global(
-            crate::adjustment_layers::AdjustmentLayerSettings {
-                exposure: -0.3,
-                ..Default::default()
-            },
-        )
+        crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
+            exposure: -0.3,
+            ..Default::default()
+        })
         .unwrap(),
     );
     let edited = request(&document).load(&scheduler, &|| false).unwrap();
@@ -77,7 +75,7 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
             .unwrap()
             .grade_snapshot()
             .layers()[0]
-            .photo
+            .grade
             .exposure,
         -0.3
     );
@@ -162,12 +160,10 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
             .unwrap()
     });
     editor.initialize_viewer(&device, &queue);
-    let mut locals = crate::project::AdjustmentLayers::with_global(
-        crate::adjustment_layers::AdjustmentLayerSettings {
-            exposure: 16.,
-            ..Default::default()
-        },
-    )
+    let mut locals = crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
+        exposure: 16.,
+        ..Default::default()
+    })
     .unwrap();
     for exposure in [16., 16., 16., 16., 16., 4.] {
         locals
@@ -178,7 +174,7 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
                         start: crate::geometry::SourcePoint([0., 0.]),
                         end: crate::geometry::SourcePoint([64., 64.]),
                     },
-                    photo: crate::adjustment_layers::AdjustmentLayerSettings {
+                    grade: crate::grade::GradeSettings {
                         exposure,
                         ..Default::default()
                     },
@@ -204,12 +200,10 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         .unwrap()
         .add(
             "Range candidate".into(),
-            crate::adjustment_layers::AdjustmentLayer::global(
-                crate::adjustment_layers::AdjustmentLayerSettings {
-                    exposure: 16.,
-                    ..Default::default()
-                },
-            ),
+            crate::adjustment_layers::AdjustmentLayer::global(crate::grade::GradeSettings {
+                exposure: 16.,
+                ..Default::default()
+            }),
         )
         .unwrap();
     crate::editor::processing::source_stages(
@@ -243,8 +237,9 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
 #[test]
 fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
     use crate::{
-        adjustment_layers::{AdjustmentLayer, AdjustmentLayerSettings},
+        adjustment_layers::AdjustmentLayer,
         exposure_reference::StartingExposure,
+        grade::GradeSettings,
         project::{AdjustmentLayers, Project, Save},
     };
     let raw = preview_fixture::neutral_dng(1.3);
@@ -269,7 +264,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
             layers
                 .add(
                     "Range control".into(),
-                    AdjustmentLayer::global(AdjustmentLayerSettings {
+                    AdjustmentLayer::global(GradeSettings {
                         exposure,
                         ..Default::default()
                     }),

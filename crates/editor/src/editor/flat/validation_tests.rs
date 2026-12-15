@@ -56,7 +56,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
         layers
             .add(
                 "Accepted exposure".into(),
-                crate::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings {
+                crate::adjustment_layers::AdjustmentLayer::global(GradeSettings {
                     exposure: 16.,
                     ..Default::default()
                 }),

@@ -117,7 +117,7 @@ fn radial_release_accepts_defaults_and_hard_edges_while_escape_discards_tiny_ges
             assert_eq!(radii[0], radii[1]);
             assert_eq!(feather, 0.8);
             assert_eq!(record.adjustment.strength, 1.);
-            assert_eq!(record.adjustment.photo, AdjustmentLayerSettings::default());
+            assert_eq!(record.adjustment.grade, GradeSettings::default());
             open_mask_controls(&mut harness);
             workflow::enter_numeric(&mut harness, "Feather", "0");
             let AdjustmentLayerCoverage::Radial { feather, .. } = harness.read(|editor| {

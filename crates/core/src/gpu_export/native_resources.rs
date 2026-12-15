@@ -43,14 +43,15 @@ fn native_output_resources() {
         }
         _ => panic!("unsupported ANTITONE_NATIVE_FORMAT; use tiff, half or full"),
     };
-    let grade = crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
-        crate::adjustment_layers::AdjustmentLayer::global(
-            crate::adjustment_layers::AdjustmentLayerSettings {
-                exposure: -0.7,
+    let grade = crate::grade::GradingSnapshot::new(vec![
+        crate::adjustment_layers::AdjustmentLayer::global(crate::grade::GradeSettings {
+            exposure: -0.7,
+            tone: crate::grade::ToneSettings {
                 contrast: 1.1,
                 ..Default::default()
             },
-        ),
+            ..Default::default()
+        }),
     ])
     .unwrap();
     let film = crate::photographic::stages::grain::GrainSettings {

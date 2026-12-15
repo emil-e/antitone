@@ -79,7 +79,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
                 assert_eq!(
                     prior.adjustment_layers.as_ref().unwrap().records()[0]
                         .adjustment
-                        .photo
+                        .grade
                         .exposure,
                     0.75
                 );
@@ -87,8 +87,8 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             assert_eq!(
                 source.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
-                    .photo,
-                AdjustmentLayerSettings::default()
+                    .grade,
+                GradeSettings::default()
             );
         }
         let expected = 3000. / 4031.;
@@ -203,11 +203,11 @@ fn state() -> Editor {
             tint: -0.2,
         }
     });
-    editor.set_test_photo_settings(|photo| photo.contrast = 0.8);
-    editor.set_test_photo_settings(|photo| photo.pivot = 0.3);
-    editor.set_test_photo_settings(|photo| photo.tone_colour_preservation = 0.4);
-    editor.set_test_photo_settings(|photo| photo.saturation = 1.2);
-    editor.set_test_photo_settings(|photo| photo.vibrance = 0.6);
+    editor.set_test_photo_settings(|photo| photo.tone.contrast = 0.8);
+    editor.set_test_photo_settings(|photo| photo.tone.pivot = 0.3);
+    editor.set_test_photo_settings(|photo| photo.tone.preserve_colour = 0.4);
+    editor.set_test_photo_settings(|photo| photo.saturation.amount = 1.2);
+    editor.set_test_photo_settings(|photo| photo.saturation.vibrance = 0.6);
     editor
         .document
         .project
@@ -248,7 +248,7 @@ pub(super) fn outcome(document: &Document) -> Outcome {
             let mut layers = source.adjustment_layers.clone().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| {
-                    layer.photo = AdjustmentLayerSettings {
+                    layer.grade = GradeSettings {
                         exposure: if index == 0 { 0.4 } else { -0.4 },
                         ..Default::default()
                     }
@@ -362,7 +362,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     second.path = "second.ARW".into();
     let layers = second.adjustment_layers.as_mut().unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.)
         .unwrap();
     editor.document.state.project.add_source(second).unwrap();
     let before = editor.document.state.project.clone();
@@ -435,7 +435,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
             .unwrap()
             .records()[0]
             .adjustment
-            .photo
+            .grade
     );
     assert_ne!(
         editor.photo_settings(),
@@ -445,7 +445,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
             .unwrap()
             .records()[0]
             .adjustment
-            .photo
+            .grade
     );
     assert_eq!(
         editor.document.state.project.sources[1]
@@ -454,7 +454,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
             .unwrap()
             .records()[0]
             .adjustment
-            .photo
+            .grade
             .exposure,
         -0.4
     );
@@ -469,21 +469,21 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         assert_eq!(
             after.adjustment_layers.as_ref().unwrap().records()[0]
                 .adjustment
-                .photo,
-            AdjustmentLayerSettings {
+                .grade,
+            GradeSettings {
                 exposure: after.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
-                    .photo
+                    .grade
                     .exposure,
-                ..AdjustmentLayerSettings::default()
+                ..GradeSettings::default()
             }
         );
         let layers = after.adjustment_layers.as_mut().unwrap();
         layers
             .edit(layers.records()[0].id, |layer| {
-                layer.photo = prior.adjustment_layers.as_ref().unwrap().records()[0]
+                layer.grade = prior.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
-                    .photo
+                    .grade
             })
             .unwrap();
         assert_eq!(&after, prior);
@@ -561,7 +561,7 @@ fn failure_and_cancel_preserve_all_processing_state() {
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo
+                .grade
         );
         assert!(!editor.interaction_blocked());
     }
@@ -821,9 +821,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             );
             assert_eq!(
                 layers[0].adjustment,
-                crate::adjustment_layers::AdjustmentLayer::global(
-                    AdjustmentLayerSettings::default()
-                )
+                crate::adjustment_layers::AdjustmentLayer::global(GradeSettings::default())
             );
             after.adjustment_layers = prior.adjustment_layers.clone();
             assert_eq!(&after, prior);
@@ -1014,7 +1012,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
                     .unwrap()
                     .records()[0]
                     .adjustment
-                    .photo
+                    .grade
                     .exposure,
                 0.7654321
             );
@@ -1032,7 +1030,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
 #[test]
 fn escape_cancels_preparation_without_changing_grade_or_requesting_original_work() {
     let mut editor = ready_state();
-    editor.set_test_photo_settings(|photo| photo.contrast = 1.2);
+    editor.set_test_photo_settings(|photo| photo.tone.contrast = 1.2);
     editor.document.source = false;
     editor.activities.freeze_time();
     let (reply, receive) = futures_channel::oneshot::channel();

@@ -508,7 +508,7 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
             let repairs = e.dust_repairs(source).unwrap().clone();
             e.edit_adjustment_layers(|layers| {
                 layers
-                    .edit(layers.records()[0].id, |layer| layer.photo.exposure = 16.)
+                    .edit(layers.records()[0].id, |layer| layer.grade.exposure = 16.)
                     .unwrap();
                 Ok(())
             })
@@ -523,7 +523,7 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
                     .unwrap()
                     .records()[0]
                     .adjustment
-                    .photo
+                    .grade
                     .exposure,
                 16.
             );
@@ -676,15 +676,20 @@ fn repair_identity_excludes_roll_photo_grades_but_tracks_negative_interpretation
         tint: -0.1,
     };
     e.set_test_photo_settings(|photo| {
-        *photo = AdjustmentLayerSettings {
+        *photo = GradeSettings {
             exposure: 0.5,
-            contrast: 1.2,
-            saturation: 0.7,
             wb: Balance {
                 warmth: -0.1,
                 tint: 0.1,
             },
-            ..Default::default()
+            tone: crate::grade::ToneSettings {
+                contrast: 1.2,
+                ..Default::default()
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 0.7,
+                ..Default::default()
+            },
         }
     });
     e.document.set_target(OutputTarget::Srgb);

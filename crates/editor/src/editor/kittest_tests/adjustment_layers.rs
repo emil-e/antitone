@@ -54,7 +54,7 @@ pub(super) fn install_layers(editor: &mut Editor) -> [AdjustmentLayerId; 2] {
             start: SourcePoint([area.x as f64, area.y as f64]),
             end: SourcePoint([(area.x + area.width) as f64, (area.y + area.height) as f64]),
         },
-        photo: AdjustmentLayerSettings::default(),
+        grade: GradeSettings::default(),
         enabled: true,
         invert: false,
         strength: 1.,
@@ -150,17 +150,15 @@ fn delete_selected(harness: &mut Harness<'_, Editor>) {
 
 #[test]
 fn photographic_rows_keep_their_ranges_and_reset_only_the_edited_value() {
-    type SetValue = fn(&mut AdjustmentLayerSettings, f64);
+    type SetValue = fn(&mut GradeSettings, f64);
     let cases: [(&str, [f64; 2], f64, SetValue); 7] = [
-        ("Contrast", [0.4, 2.], 1., |p, v| p.contrast = v),
-        ("Pivot", [0.01, 1.], 0.18, |p, v| p.pivot = v),
-        ("Shadows", [-3., 3.], 0., |p, v| p.shadows = v),
-        ("Highlights", [-3., 3.], 0., |p, v| p.highlights = v),
-        ("Preserve", [0., 1.], 0., |p, v| {
-            p.tone_colour_preservation = v
-        }),
-        ("Saturation", [0., 2.], 1., |p, v| p.saturation = v),
-        ("Vibrance", [-1., 1.], 0., |p, v| p.vibrance = v),
+        ("Contrast", [0.4, 2.], 1., |p, v| p.tone.contrast = v),
+        ("Pivot", [0.01, 1.], 0.18, |p, v| p.tone.pivot = v),
+        ("Shadows", [-3., 3.], 0., |p, v| p.tone.shadows = v),
+        ("Highlights", [-3., 3.], 0., |p, v| p.tone.highlights = v),
+        ("Preserve", [0., 1.], 0., |p, v| p.tone.preserve_colour = v),
+        ("Saturation", [0., 2.], 1., |p, v| p.saturation.amount = v),
+        ("Vibrance", [-1., 1.], 0., |p, v| p.saturation.vibrance = v),
     ];
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         show_layers(&mut harness);
@@ -215,8 +213,8 @@ fn default_global_is_an_ordinary_layer_and_new_layers_target_the_shared_controls
         harness.read(|editor| {
             assert_eq!(editor.photo_settings().exposure, 0.5);
             let layers = layers(editor);
-            assert_eq!(layers.records()[0].adjustment.photo.exposure, 0.5);
-            assert_eq!(layers.records()[1].adjustment.photo.exposure, -0.25);
+            assert_eq!(layers.records()[0].adjustment.grade.exposure, 0.5);
+            assert_eq!(layers.records()[1].adjustment.grade.exposure, -0.25);
         });
         click(&mut harness, "Enable Global");
         harness.read(|editor| assert!(!layers(editor).records()[0].adjustment.enabled));
@@ -262,7 +260,7 @@ fn selected_layer_controls_and_resets_preserve_other_layers() {
             workflow::enter_numeric(&mut harness, "Exposure", "1.125");
             click(&mut harness, "Foreground");
             harness.read(|editor| {
-                assert_eq!(layers(editor).records()[0].adjustment.photo.exposure, 1.125)
+                assert_eq!(layers(editor).records()[0].adjustment.grade.exposure, 1.125)
             });
             let title = harness.get_by_label("Layers: Foreground").rect();
             let row = harness.get_by_label("Foreground").rect();
@@ -289,8 +287,8 @@ fn selected_layer_controls_and_resets_preserve_other_layers() {
             click(&mut harness, "Reset Exposure");
             harness.read(|editor| {
                 let layers = layers(editor);
-                assert_eq!(layers.records()[1].adjustment.photo.exposure, 0.);
-                assert_eq!(layers.records()[0].adjustment.photo.exposure, 1.125);
+                assert_eq!(layers.records()[1].adjustment.grade.exposure, 0.);
+                assert_eq!(layers.records()[0].adjustment.grade.exposure, 1.125);
             });
             workflow::enter_numeric(&mut harness, "Exposure", "0.25");
             click(&mut harness, "Enable Foreground");
@@ -317,8 +315,8 @@ fn selected_layer_controls_and_resets_preserve_other_layers() {
             harness.read(|editor| {
                 let layer = layers(editor).records()[1].adjustment;
                 assert!(!layer.enabled);
-                assert_eq!(layer.photo.exposure, 0.25);
-                assert_eq!(layers(editor).records()[0].adjustment.photo.exposure, 1.125);
+                assert_eq!(layer.grade.exposure, 0.25);
+                assert_eq!(layers(editor).records()[0].adjustment.grade.exposure, 1.125);
             });
             click(&mut harness, "Enable Foreground");
             assert!(
@@ -372,8 +370,8 @@ fn adding_a_layer_with_a_focused_number_does_not_transfer_the_old_value() {
             let created = &layers.records()[sky_index + 1];
             assert_ne!(new, sky);
             assert_eq!(created.id, new);
-            assert_eq!(created.adjustment.photo.exposure, 0.);
-            let exposure = outgoing.adjustment.photo.exposure;
+            assert_eq!(created.adjustment.grade.exposure, 0.);
+            let exposure = outgoing.adjustment.grade.exposure;
             assert!(exposure == 0.375 || exposure == 0.625);
             exposure
         });
@@ -389,7 +387,7 @@ fn adding_a_layer_with_a_focused_number_does_not_transfer_the_old_value() {
                 "undo removes the added layer first"
             );
             assert_eq!(layers.records()[0].id, sky);
-            assert_eq!(layers.records()[0].adjustment.photo.exposure, sky_exposure);
+            assert_eq!(layers.records()[0].adjustment.grade.exposure, sky_exposure);
         });
         harness.key_press_modifiers(
             egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
@@ -502,7 +500,7 @@ fn zero_strength_greys_out_ineffective_controls_but_can_be_restored() {
             let layer = layers(editor).records()[1].adjustment;
             assert!(layer.enabled);
             assert_eq!(layer.strength, 0.);
-            assert_eq!(layer.photo, settings);
+            assert_eq!(layer.grade, settings);
         });
         workflow::enter_numeric(&mut harness, "Strength", "0.5");
         harness.try_run_realtime().unwrap();
@@ -515,7 +513,7 @@ fn zero_strength_greys_out_ineffective_controls_but_can_be_restored() {
         harness.read(|editor| {
             let layer = layers(editor).records()[1].adjustment;
             assert_eq!(layer.strength, 0.5);
-            assert_eq!(layer.photo, settings);
+            assert_eq!(layer.grade, settings);
         });
     });
 }
@@ -575,8 +573,8 @@ fn collapsing_layers_does_not_retarget_controls_or_hide_the_target_indicator() {
                 editor.adjustment_layer_target(),
                 super::super::adjustment_layers::Target::Layer(ids[0])
             );
-            assert_eq!(layers(editor).records()[0].adjustment.photo.exposure, 0.75);
-            assert_eq!(layers(editor).records()[1].adjustment.photo.exposure, 0.);
+            assert_eq!(layers(editor).records()[0].adjustment.grade.exposure, 0.75);
+            assert_eq!(layers(editor).records()[1].adjustment.grade.exposure, 0.);
         });
 
         click(&mut harness, "Add global");
@@ -995,8 +993,8 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
                 index
             });
             let mut expected = outgoing_grade.layers().to_vec();
-            expected[layer].photo.exposure = 0.875;
-            let expected = AdjustmentLayerSnapshot::new(expected).unwrap();
+            expected[layer].grade.exposure = 0.875;
+            let expected = GradingSnapshot::new(expected).unwrap();
             let old_undo =
                 harness.read(|editor| editor.history_label(super::super::history::Direction::Undo));
             pending_exposure(&mut harness, "0.875");
@@ -1192,8 +1190,8 @@ fn collapsed_layers_keep_the_edited_mask_visible_through_grading_and_refinement(
             super::masks::pointer(&mut harness, end, false);
             let graded = harness.read(layers);
             assert_ne!(
-                graded.records()[index].adjustment.photo.exposure,
-                before.records()[index].adjustment.photo.exposure
+                graded.records()[index].adjustment.grade.exposure,
+                before.records()[index].adjustment.grade.exposure
             );
             assert_eq!(graded.records()[1 - index], before.records()[1 - index]);
             assert_eq!(
@@ -1212,8 +1210,8 @@ fn collapsed_layers_keep_the_edited_mask_visible_through_grading_and_refinement(
                     graded.records()[index].adjustment.mask
                 );
                 assert_eq!(
-                    refined.records()[index].adjustment.photo,
-                    graded.records()[index].adjustment.photo
+                    refined.records()[index].adjustment.grade,
+                    graded.records()[index].adjustment.grade
                 );
                 assert_eq!(refined.records()[1 - index], graded.records()[1 - index]);
             });

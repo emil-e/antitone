@@ -135,7 +135,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                     .grade_snapshot()
                     .layers()
                     .iter()
-                    .all(|layer| layer.photo.exposure == 0.)
+                    .all(|layer| layer.grade.exposure == 0.)
             );
         });
     });

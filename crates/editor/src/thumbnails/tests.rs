@@ -109,12 +109,10 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     let mut grade = |exposure| {
         let mut source = source.clone();
         source.adjustment_layers = Some(
-            crate::project::AdjustmentLayers::with_global(
-                crate::adjustment_layers::AdjustmentLayerSettings {
-                    exposure,
-                    ..Default::default()
-                },
-            )
+            crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
+                exposure,
+                ..Default::default()
+            })
             .unwrap(),
         );
         let recipe = Arc::new(

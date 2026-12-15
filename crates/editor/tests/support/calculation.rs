@@ -4,11 +4,11 @@
 use antitone::photographic::stages::{grading::Grading, interpretation::InputTransform};
 use antitone::{
     Error,
-    adjustment_layers::AdjustmentLayerSnapshot,
     evaluation::Value,
     frame_raster::FrameRaster,
     geometry::{SourceRegion, TextureMapping},
     gpu_scopes::GpuScopes,
+    grade::GradingSnapshot,
     photographic::parameters::ProcessingParameters,
     processing::{FilmBaseline, InputInterpretation},
     rendering::preview::{CameraCalculation, Presentation},
@@ -24,7 +24,7 @@ pub fn photograph(
     limits: &wgpu::Limits,
     input: impl Into<InputInterpretation>,
     roll: FilmBaseline,
-    layers: AdjustmentLayerSnapshot,
+    layers: GradingSnapshot,
     matrix: DMat3,
     area: SourceRegion,
 ) -> Result<Calculation, Error> {
@@ -35,7 +35,7 @@ pub fn photograph_with_field(
     limits: &wgpu::Limits,
     input: impl Into<InputInterpretation>,
     roll: FilmBaseline,
-    layers: AdjustmentLayerSnapshot,
+    layers: GradingSnapshot,
     matrix: DMat3,
     area: SourceRegion,
     field: Option<Arc<antitone::photographic::stages::flat_field::GpuFlatField>>,

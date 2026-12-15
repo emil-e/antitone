@@ -7,14 +7,14 @@ mod ocio;
 mod render_fixture;
 use antitone::adjustment_layers::AdjustmentLayer;
 use antitone::adjustment_layers::AdjustmentLayerCoverage;
-use antitone::adjustment_layers::AdjustmentLayerSettings;
-use antitone::adjustment_layers::AdjustmentLayerSnapshot;
 use antitone::color::Balance;
 use antitone::flat_field::FlatField;
 use antitone::frame_raster::FrameRaster;
 use antitone::geometry::Composition;
 use antitone::geometry::SourcePoint;
 use antitone::geometry::SourceRegion;
+use antitone::grade::GradeSettings;
+use antitone::grade::GradingSnapshot;
 use antitone::photographic::stages::flat_field::GpuFlatField;
 #[path = "support/calculation.rs"]
 mod calculation;
@@ -57,10 +57,13 @@ fn layers() -> Vec<AdjustmentLayer> {
                 start: SourcePoint([122., 74.]),
                 end: SourcePoint([138., 89.]),
             },
-            photo: AdjustmentLayerSettings {
+            grade: GradeSettings {
                 exposure: 0.7,
-                contrast: 1.2,
-                tone_colour_preservation: 0.3,
+                tone: antitone::grade::ToneSettings {
+                    contrast: 1.2,
+                    preserve_colour: 0.3,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             enabled: true,
@@ -74,14 +77,16 @@ fn layers() -> Vec<AdjustmentLayer> {
                 angle: 0.4,
                 feather: 0.65,
             },
-            photo: AdjustmentLayerSettings {
+            grade: GradeSettings {
                 exposure: -0.3,
                 wb: Balance {
                     warmth: 0.13,
                     tint: -0.07,
                 },
-                saturation: 1.4,
-                vibrance: 0.6,
+                saturation: antitone::grade::SaturationSettings {
+                    amount: 1.4,
+                    vibrance: 0.6,
+                },
                 ..Default::default()
             },
             enabled: true,
@@ -101,9 +106,9 @@ fn input(
         &device.limits(),
         cal,
         FilmBaseline::default(),
-        AdjustmentLayerSnapshot::new(
+        GradingSnapshot::new(
             std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(
-                AdjustmentLayerSettings::default(),
+                GradeSettings::default(),
             ))
             .chain(layers)
             .collect(),
@@ -331,12 +336,12 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
                     exposure: 0.5,
                     ..FilmBaseline::default()
                 },
-                AdjustmentLayerSettings::default(),
+                GradeSettings::default(),
                 AREA,
             ),
             (
                 FilmBaseline::default(),
-                AdjustmentLayerSettings {
+                GradeSettings {
                     exposure: 0.5,
                     ..Default::default()
                 },
@@ -344,7 +349,7 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
             ),
             (
                 FilmBaseline::default(),
-                AdjustmentLayerSettings::default(),
+                GradeSettings::default(),
                 SourceRegion {
                     x: AREA.x - 1,
                     width: AREA.width + 1,
@@ -356,7 +361,7 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
                 &device.limits(),
                 calibration(),
                 roll,
-                AdjustmentLayerSnapshot::new(
+                GradingSnapshot::new(
                     std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(photo))
                         .chain(layers())
                         .collect(),
@@ -406,7 +411,7 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
             &device.limits(),
             antitone::processing::InputSettings::Digital {},
             FilmBaseline::default(),
-            AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            GradingSnapshot::new(vec![]).unwrap(),
             DMat3::from_diagonal(DVec3::splat(2.)),
             AREA,
         )
@@ -614,10 +619,10 @@ fn scopes_share_local_preparation_and_do_not_label_held_bins_as_the_new_grade() 
             SourceGeometry::new([AREA.x, AREA.y, AREA.width, AREA.height], [7, 5]).unwrap();
         let image = Arc::new(image(&renderer, geometry, [7, 5], OutputTarget::Srgb).await);
         let mut layers = layers();
-        layers[0].photo.contrast = 1.6;
-        layers[0].photo.exposure = 2.;
-        layers[1].photo.exposure = -2.;
-        layers[1].photo.wb.warmth = 0.5;
+        layers[0].grade.tone.contrast = 1.6;
+        layers[0].grade.exposure = 2.;
+        layers[1].grade.exposure = -2.;
+        layers[1].grade.wb.warmth = 0.5;
         let first = input(&device, calibration(), layers.clone(), None);
         let mut reversed = layers.clone();
         reversed.reverse();

@@ -72,12 +72,10 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
             .source_mut(*id)
             .unwrap()
             .adjustment_layers = Some(
-            crate::project::AdjustmentLayers::with_global(
-                crate::adjustment_layers::AdjustmentLayerSettings {
-                    exposure: 3.,
-                    ..Default::default()
-                },
-            )
+            crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
+                exposure: 3.,
+                ..Default::default()
+            })
             .unwrap(),
         );
     }
@@ -155,7 +153,7 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
         .as_mut()
         .unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = -2.)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = -2.)
         .unwrap();
     let services = editor.output_services.take().unwrap();
     drop(editor);

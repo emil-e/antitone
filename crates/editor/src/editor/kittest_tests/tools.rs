@@ -406,7 +406,7 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                             .unwrap();
                         layers
                             .edit(layers.records()[0].id, |layer| {
-                                layer.photo.wb = editor.photo_settings().wb
+                                layer.grade.wb = editor.photo_settings().wb
                             })
                             .unwrap()
                     });

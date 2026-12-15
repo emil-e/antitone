@@ -107,15 +107,13 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
     let mut expected = project();
     expected.input.film_baseline_mut().unwrap().wb.tint = -0.5;
     expected.sources[0].adjustment_layers = Some(
-        antitone::project::AdjustmentLayers::with_global(
-            antitone::adjustment_layers::AdjustmentLayerSettings {
-                wb: antitone::color::Balance {
-                    warmth: 0.25,
-                    tint: 0.,
-                },
-                ..Default::default()
+        antitone::project::AdjustmentLayers::with_global(antitone::grade::GradeSettings {
+            wb: antitone::color::Balance {
+                warmth: 0.25,
+                tint: 0.,
             },
-        )
+            ..Default::default()
+        })
         .unwrap(),
     );
     let InputSettings::Film {
@@ -139,7 +137,7 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
         "/input/baseline/exposure",
         "/input/baseline/wb/warmth",
         "/input/interpretation/gamma_balance/warmth",
-        "/sources/0/adjustment_layers/0/adjustment/photo/wb/tint",
+        "/sources/0/adjustment_layers/0/adjustment/grade/wb/tint",
         "/input/noise_reduction/luminance",
         "/rendering/halation/strength",
         "/rendering/grain/amount",

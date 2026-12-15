@@ -1,10 +1,9 @@
 use crate::evaluation::*;
 use crate::photographic::reference::oklab;
 use crate::{
-    adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
-    },
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     geometry::{SourcePoint, SourceRegion},
+    grade::{GradeSettings, GradingSnapshot},
     photographic::stages::grading::Grading,
     processing::FilmBaseline,
 };
@@ -28,7 +27,7 @@ fn retained_grading_arguments_follow_branches_and_count_each_shared_definition_o
                 exposure: 0.5,
                 ..Default::default()
             },
-            AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+            GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
                 exposure: 0.75,
                 ..Default::default()
             })])
@@ -156,14 +155,17 @@ fn vibrance_changes_muted_colours_more_without_rotating_hue_or_reordering_chroma
     let input = buffer(&device, &pixels);
     let lab = |p: &[f32; 4]| oklab::to_oklab(DVec3::new(p[0].into(), p[1].into(), p[2].into()));
     for vibrance in [-1., 0., 1.] {
-        let layer = AdjustmentLayer::global(AdjustmentLayerSettings {
-            vibrance,
+        let layer = AdjustmentLayer::global(GradeSettings {
+            saturation: crate::grade::SaturationSettings {
+                vibrance,
+                ..Default::default()
+            },
             ..Default::default()
         });
         let grade = Grading::new(
             &device.limits(),
             FilmBaseline::default(),
-            AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
+            GradingSnapshot::new(vec![layer]).unwrap(),
             crate::geometry::source_region(region).unwrap(),
         )
         .unwrap();
@@ -243,8 +245,11 @@ fn standalone_vibrance_precedes_film_paper_and_both_display_targets() {
         let grading = Grading::new(
             &device.limits(),
             FilmBaseline::default(),
-            AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
-                vibrance,
+            GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+                saturation: crate::grade::SaturationSettings {
+                    vibrance,
+                    ..Default::default()
+                },
                 ..Default::default()
             })])
             .unwrap(),
@@ -320,16 +325,19 @@ fn tonal_ranges_grade_before_display_and_respect_feathered_exposure() {
             start: SourcePoint([0.5, 0.5]),
             end: SourcePoint([2.5, 0.5]),
         },
-        ..AdjustmentLayer::global(AdjustmentLayerSettings {
-            shadows: 3.,
-            highlights: -3.,
+        ..AdjustmentLayer::global(GradeSettings {
+            tone: crate::grade::ToneSettings {
+                shadows: 3.,
+                highlights: -3.,
+                ..Default::default()
+            },
             ..Default::default()
         })
     };
     let graded = Grading::new(
         &device.limits(),
         FilmBaseline::default(),
-        AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
+        GradingSnapshot::new(vec![layer]).unwrap(),
         [0, 0, region.width, 1].into(),
     )
     .unwrap()
@@ -409,9 +417,12 @@ fn preserve_operates_on_gpu_tone_even_with_neutral_contrast() {
         let graded = Grading::new(
             &device.limits(),
             FilmBaseline::default(),
-            AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
-                highlights: -1.5,
-                tone_colour_preservation: preserve,
+            GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+                tone: crate::grade::ToneSettings {
+                    highlights: -1.5,
+                    preserve_colour: preserve,
+                    ..Default::default()
+                },
                 ..Default::default()
             })])
             .unwrap(),
@@ -460,11 +471,17 @@ fn photographic_grading_keeps_signed_hdr_and_saturates_only_extreme_arithmetic()
     let input = buffer(&device, &pixels);
     for contrast in [0.4, 1., 2.] {
         for colour in [0., 0.5, 1.] {
-            let layer = AdjustmentLayer::global(AdjustmentLayerSettings {
+            let layer = AdjustmentLayer::global(GradeSettings {
                 exposure: 16.,
-                contrast,
-                tone_colour_preservation: colour,
-                saturation: 2.,
+                tone: crate::grade::ToneSettings {
+                    contrast,
+                    preserve_colour: colour,
+                    ..Default::default()
+                },
+                saturation: crate::grade::SaturationSettings {
+                    amount: 2.,
+                    ..Default::default()
+                },
                 ..Default::default()
             });
             let grading = Grading::new(
@@ -473,7 +490,7 @@ fn photographic_grading_keeps_signed_hdr_and_saturates_only_extreme_arithmetic()
                     exposure: 16.,
                     ..Default::default()
                 },
-                AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
+                GradingSnapshot::new(vec![layer]).unwrap(),
                 area,
             )
             .unwrap();
@@ -523,7 +540,7 @@ fn photographic_grading_keeps_signed_hdr_and_saturates_only_extreme_arithmetic()
             exposure: 1.,
             ..Default::default()
         },
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+        GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
             exposure: 1.,
             ..Default::default()
         })])
@@ -566,7 +583,7 @@ fn extreme_grading_stays_finite_through_actual_grain_generation_and_application(
             exposure: 16.,
             ..Default::default()
         },
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+        GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
             exposure: 16.,
             ..Default::default()
         })])
@@ -666,7 +683,7 @@ fn matrix_retry_probe(pixel: vec4f, position: vec2f) -> vec4f {
 #[test]
 fn photographic_constants_and_layer_queries_can_be_captured_without_a_device() {
     let area = SourceRegion::from([11, 17, 8, 6]);
-    let layer = AdjustmentLayer::global(AdjustmentLayerSettings {
+    let layer = AdjustmentLayer::global(GradeSettings {
         exposure: 0.5,
         ..Default::default()
     });
@@ -674,7 +691,7 @@ fn photographic_constants_and_layer_queries_can_be_captured_without_a_device() {
         &wgpu::Limits::default(),
         crate::processing::InputSettings::Digital {},
         FilmBaseline::default(),
-        AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
+        GradingSnapshot::new(vec![layer]).unwrap(),
         glam::DMat3::IDENTITY,
         area,
     )
@@ -819,7 +836,7 @@ fn a_region_can_stop_after_roll_or_include_layers_without_mutating_its_neutral_s
         exposure: 1.,
         ..Default::default()
     };
-    let global = AdjustmentLayer::global(AdjustmentLayerSettings {
+    let global = AdjustmentLayer::global(GradeSettings {
         exposure: -2.,
         ..Default::default()
     });
@@ -829,12 +846,12 @@ fn a_region_can_stop_after_roll_or_include_layers_without_mutating_its_neutral_s
             end: SourcePoint([93., 118.]),
         },
         strength: 0.5,
-        ..AdjustmentLayer::global(AdjustmentLayerSettings {
+        ..AdjustmentLayer::global(GradeSettings {
             exposure: 2.,
             ..Default::default()
         })
     };
-    let snapshot = AdjustmentLayerSnapshot::new(vec![global, local]).unwrap();
+    let snapshot = GradingSnapshot::new(vec![global, local]).unwrap();
     let gpu_grade = Grading::new(&device.limits(), roll, snapshot, area).unwrap();
     let grading = gpu_grade.for_grid(domain.grid.coverage);
     let pixels: Vec<_> = (0..63)
@@ -1029,7 +1046,7 @@ fn produced_photographic_values_can_supply_their_captured_group_and_resolve_stag
                 exposure,
                 ..Default::default()
             },
-            AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            GradingSnapshot::new(vec![]).unwrap(),
             crate::geometry::source_region(data.domain().finite().unwrap()).unwrap(),
         )
         .unwrap();

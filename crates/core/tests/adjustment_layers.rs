@@ -1,9 +1,7 @@
-use antitone::adjustment_layers::AdjustmentLayerSettings;
+use antitone::grade::{GradeSettings, GradingSnapshot};
 use antitone::{
     Error,
-    adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerStack, weighted_settings,
-    },
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, weighted_settings},
     color::{AP1_TO_XYZ, BRADFORD, Balance, wb_matrix},
     crop::Crop,
     geometry::{Composition, Orientation, QuarterTurns, SourcePoint, SourceRaster, SourceRegion},
@@ -35,10 +33,10 @@ fn linear() -> AdjustmentLayerCoverage {
     }
 }
 
-fn adjustment(photo: AdjustmentLayerSettings) -> AdjustmentLayer {
+fn adjustment(photo: GradeSettings) -> AdjustmentLayer {
     AdjustmentLayer {
         mask: linear(),
-        photo,
+        grade: photo,
         enabled: true,
         invert: false,
         strength: 1.,
@@ -177,19 +175,23 @@ fn radial_rotation_retains_native_axis_lengths() {
 
 #[test]
 fn weighted_controls_retain_auxiliary_values_and_exact_endpoints() {
-    let photo = AdjustmentLayerSettings {
+    let photo = GradeSettings {
         exposure: 2.,
         wb: Balance {
             warmth: 0.8,
             tint: -0.4,
         },
-        contrast: 1.6,
-        pivot: 0.11,
-        tone_colour_preservation: 0.7,
-        shadows: 1.5,
-        highlights: -1.,
-        saturation: 0.,
-        vibrance: 0.3,
+        tone: antitone::grade::ToneSettings {
+            contrast: 1.6,
+            pivot: 0.11,
+            preserve_colour: 0.7,
+            shadows: 1.5,
+            highlights: -1.,
+        },
+        saturation: antitone::grade::SaturationSettings {
+            amount: 0.,
+            vibrance: 0.3,
+        },
     };
     assert_eq!(weighted_settings(photo, 1.).unwrap(), photo);
     let half = weighted_settings(photo, 0.5).unwrap();
@@ -201,26 +203,32 @@ fn weighted_controls_retain_auxiliary_values_and_exact_endpoints() {
             tint: -0.2
         }
     );
-    assert_eq!(half.contrast, 1.3);
-    assert_eq!(half.shadows, 0.75);
-    assert_eq!(half.highlights, -0.5);
-    assert_eq!(half.saturation, 0.5);
-    assert_eq!(half.pivot, photo.pivot);
-    assert_eq!(
-        half.tone_colour_preservation,
-        photo.tone_colour_preservation
-    );
-    assert_eq!(half.vibrance, 0.5 * photo.vibrance);
+    assert_eq!(half.tone.contrast, 1.3);
+    assert_eq!(half.tone.shadows, 0.75);
+    assert_eq!(half.tone.highlights, -0.5);
+    assert_eq!(half.saturation.amount, 0.5);
+    assert_eq!(half.tone.pivot, photo.tone.pivot);
+    assert_eq!(half.tone.preserve_colour, photo.tone.preserve_colour);
+    assert_eq!(half.saturation.vibrance, 0.5 * photo.saturation.vibrance);
     assert_eq!(
         weighted_settings(photo, 0.).unwrap(),
-        AdjustmentLayerSettings {
-            pivot: photo.pivot,
-            tone_colour_preservation: photo.tone_colour_preservation,
-            ..AdjustmentLayerSettings::default()
+        GradeSettings {
+            tone: antitone::grade::ToneSettings {
+                pivot: photo.tone.pivot,
+                preserve_colour: photo.tone.preserve_colour,
+                ..Default::default()
+            },
+            ..GradeSettings::default()
         }
     );
     for contrast in [0.4, 2.] {
-        let photo = AdjustmentLayerSettings { contrast, ..photo };
+        let photo = GradeSettings {
+            tone: antitone::grade::ToneSettings {
+                contrast,
+                ..photo.tone
+            },
+            ..photo
+        };
         assert_eq!(weighted_settings(photo, 1.).unwrap(), photo);
         for w in [0., 1e-12, 0.25, 0.5, 0.75, 1. - f64::EPSILON, 1.] {
             weighted_settings(photo, w).unwrap().validate().unwrap();
@@ -230,9 +238,9 @@ fn weighted_controls_retain_auxiliary_values_and_exact_endpoints() {
 
 #[test]
 fn exposure_feather_scales_ev_not_pixel_output() {
-    let grade = AdjustmentLayerStack::new(vec![adjustment(AdjustmentLayerSettings {
+    let grade = GradingSnapshot::new(vec![adjustment(GradeSettings {
         exposure: 1.,
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     })])
     .unwrap();
     let input = pixel(DVec3::new(4., -0.5, 0.));
@@ -253,13 +261,13 @@ fn invert_precedes_strength_for_linear_and_radial_masks() {
         },
     ] {
         for invert in [false, true] {
-            let grade = AdjustmentLayerStack::new(vec![AdjustmentLayer {
+            let grade = GradingSnapshot::new(vec![AdjustmentLayer {
                 mask,
                 invert,
                 strength: 0.25,
-                ..adjustment(AdjustmentLayerSettings {
+                ..adjustment(GradeSettings {
                     exposure: 2.,
-                    ..AdjustmentLayerSettings::default()
+                    ..GradeSettings::default()
                 })
             }])
             .unwrap();
@@ -282,14 +290,17 @@ fn invert_precedes_strength_for_linear_and_radial_masks() {
 
 #[test]
 fn empty_disabled_zero_strength_zero_coverage_and_identity_stages_bypass_exactly() {
-    let active = adjustment(AdjustmentLayerSettings {
+    let active = adjustment(GradeSettings {
         exposure: 2.,
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     });
-    let identity = adjustment(AdjustmentLayerSettings {
-        pivot: 1.,
-        tone_colour_preservation: 1.,
-        ..AdjustmentLayerSettings::default()
+    let identity = adjustment(GradeSettings {
+        tone: antitone::grade::ToneSettings {
+            pivot: 1.,
+            preserve_colour: 1.,
+            ..Default::default()
+        },
+        ..GradeSettings::default()
     });
     let point = SourcePoint([14., 20.]);
     for records in [
@@ -304,7 +315,7 @@ fn empty_disabled_zero_strength_zero_coverage_and_identity_stages_bypass_exactly
             ..active
         }],
     ] {
-        let grade = AdjustmentLayerStack::new(records).unwrap();
+        let grade = GradingSnapshot::new(records).unwrap();
         for rgb in inputs().into_iter().chain([DVec3::new(-0., 0., -0.)]) {
             let input = pixel(rgb);
             let out = grade.apply(input, point).unwrap();
@@ -315,7 +326,7 @@ fn empty_disabled_zero_strength_zero_coverage_and_identity_stages_bypass_exactly
             );
         }
     }
-    let grade = AdjustmentLayerStack::new(vec![active]).unwrap();
+    let grade = GradingSnapshot::new(vec![active]).unwrap();
     let input = pixel(DVec3::new(-0., 0., -0.));
     let out = grade.apply(input, SourcePoint([0., 20.])).unwrap();
     assert_eq!(
@@ -326,20 +337,24 @@ fn empty_disabled_zero_strength_zero_coverage_and_identity_stages_bypass_exactly
 
 #[test]
 fn full_weight_matches_existing_photographic_operators() {
-    let photo = AdjustmentLayerSettings {
+    let photo = GradeSettings {
         exposure: 1.25,
         wb: Balance {
             warmth: 0.2,
             tint: -0.1,
         },
-        contrast: 0.4,
-        pivot: 0.11,
-        tone_colour_preservation: 0.7,
-        saturation: 1.3,
-        vibrance: 0.6,
-        ..Default::default()
+        tone: antitone::grade::ToneSettings {
+            contrast: 0.4,
+            pivot: 0.11,
+            preserve_colour: 0.7,
+            ..Default::default()
+        },
+        saturation: antitone::grade::SaturationSettings {
+            amount: 1.3,
+            vibrance: 0.6,
+        },
     };
-    let grade = AdjustmentLayerStack::new(vec![adjustment(photo)]).unwrap();
+    let grade = GradingSnapshot::new(vec![adjustment(photo)]).unwrap();
     let matrix = wb_matrix(photo.wb).unwrap() * photo.exposure.exp2();
     for rgb in inputs() {
         let output = grade.apply(pixel(rgb), SourcePoint([18., 20.])).unwrap();
@@ -356,20 +371,24 @@ fn fractional_signed_hdr_stages_match_independent_control_space_reference() {
     for contrast in [0.4, 1., 1.6] {
         for saturation in [0., 1., 2.] {
             for blend in [0., 0.5, 1.] {
-                let photo = AdjustmentLayerSettings {
+                let photo = GradeSettings {
                     exposure: -1.5,
                     wb: Balance {
                         warmth: 0.6,
                         tint: -0.2,
                     },
-                    contrast,
-                    pivot: 0.11,
-                    tone_colour_preservation: blend,
-                    saturation,
-                    vibrance: blend,
-                    ..Default::default()
+                    tone: antitone::grade::ToneSettings {
+                        contrast,
+                        pivot: 0.11,
+                        preserve_colour: blend,
+                        ..Default::default()
+                    },
+                    saturation: antitone::grade::SaturationSettings {
+                        amount: saturation,
+                        vibrance: blend,
+                    },
                 };
-                let grade = AdjustmentLayerStack::new(vec![adjustment(photo)]).unwrap();
+                let grade = GradingSnapshot::new(vec![adjustment(photo)]).unwrap();
                 for (x, w) in [
                     (10., 0.),
                     (12., 0.15625),
@@ -387,7 +406,8 @@ fn fractional_signed_hdr_stages_match_independent_control_space_reference() {
                         let contrasted = reference::contrast_mix(balanced, a, 0.11, blend).unwrap();
                         let s = 1. + w * (saturation - 1.);
                         let expected =
-                            reference::saturation(contrasted, s, w * photo.vibrance).unwrap();
+                            reference::saturation(contrasted, s, w * photo.saturation.vibrance)
+                                .unwrap();
                         let output = grade.apply(pixel(rgb), SourcePoint([x, 20.])).unwrap();
                         near_rgb(output.rgb, expected);
                     }
@@ -399,19 +419,19 @@ fn fractional_signed_hdr_stages_match_independent_control_space_reference() {
 
 #[test]
 fn consecutive_local_exposures_add_weighted_ev() {
-    let first = adjustment(AdjustmentLayerSettings {
+    let first = adjustment(GradeSettings {
         exposure: 2.,
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     });
     let second = AdjustmentLayer {
         invert: true,
         strength: 0.5,
-        ..adjustment(AdjustmentLayerSettings {
+        ..adjustment(GradeSettings {
             exposure: -1.,
-            ..AdjustmentLayerSettings::default()
+            ..GradeSettings::default()
         })
     };
-    let grade = AdjustmentLayerStack::new(vec![first, second]).unwrap();
+    let grade = GradingSnapshot::new(vec![first, second]).unwrap();
     for (x, coverage) in [
         (10., 0.),
         (12., 0.15625),
@@ -430,16 +450,19 @@ fn consecutive_local_exposures_add_weighted_ev() {
 
 #[test]
 fn exposure_and_contrast_stages_obey_list_order() {
-    let exposure = adjustment(AdjustmentLayerSettings {
+    let exposure = adjustment(GradeSettings {
         exposure: 1.,
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     });
-    let contrast = adjustment(AdjustmentLayerSettings {
-        contrast: 1.4,
-        ..AdjustmentLayerSettings::default()
+    let contrast = adjustment(GradeSettings {
+        tone: antitone::grade::ToneSettings {
+            contrast: 1.4,
+            ..Default::default()
+        },
+        ..GradeSettings::default()
     });
-    let before = AdjustmentLayerStack::new(vec![exposure, contrast]).unwrap();
-    let after = AdjustmentLayerStack::new(vec![contrast, exposure]).unwrap();
+    let before = GradingSnapshot::new(vec![exposure, contrast]).unwrap();
+    let after = GradingSnapshot::new(vec![contrast, exposure]).unwrap();
     let rgb = DVec3::new(0.02, 0.1, 0.4);
     let point = SourcePoint([18., 20.]);
     let a = before.apply(pixel(rgb), point).unwrap().rgb;
@@ -454,12 +477,15 @@ fn locals_follow_unchanged_global_pipeline_and_preserve_floor_flags() {
     let calibration = Calibration {
         dmin: DVec3::splat(0.2),
     };
-    let photo = AdjustmentLayerSettings {
+    let photo = GradeSettings {
         exposure: 1.,
-        contrast: 1.3,
-        ..AdjustmentLayerSettings::default()
+        tone: antitone::grade::ToneSettings {
+            contrast: 1.3,
+            ..Default::default()
+        },
+        ..GradeSettings::default()
     };
-    let pipeline = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+    let pipeline = antitone::grade::GradingSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(photo),
     ])
     .and_then(|layers| {
@@ -471,10 +497,10 @@ fn locals_follow_unchanged_global_pipeline_and_preserve_floor_flags() {
         )
     })
     .unwrap();
-    let empty = AdjustmentLayerStack::new(vec![]).unwrap();
-    let exposure = AdjustmentLayerStack::new(vec![adjustment(AdjustmentLayerSettings {
+    let empty = GradingSnapshot::new(vec![]).unwrap();
+    let exposure = GradingSnapshot::new(vec![adjustment(GradeSettings {
         exposure: 1.,
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     })])
     .unwrap();
     let point = SourcePoint([18., 20.]);
@@ -643,32 +669,35 @@ fn invalid_geometry_settings_and_strength_are_rejected_even_when_disabled() {
     ] {
         assert!(mask.validate().is_err());
         assert!(
-            AdjustmentLayerStack::new(vec![AdjustmentLayer {
+            GradingSnapshot::new(vec![AdjustmentLayer {
                 mask,
                 enabled: false,
-                ..adjustment(AdjustmentLayerSettings::default())
+                ..adjustment(GradeSettings::default())
             }])
             .is_err()
         );
     }
     for value in [f64::NAN, f64::INFINITY, -0.1, 1.1] {
-        assert!(weighted_settings(AdjustmentLayerSettings::default(), value).is_err());
+        assert!(weighted_settings(GradeSettings::default(), value).is_err());
         assert!(
-            AdjustmentLayerStack::new(vec![AdjustmentLayer {
+            GradingSnapshot::new(vec![AdjustmentLayer {
                 strength: value,
                 enabled: false,
-                ..adjustment(AdjustmentLayerSettings::default())
+                ..adjustment(GradeSettings::default())
             }])
             .is_err()
         );
     }
-    let invalid = AdjustmentLayerSettings {
-        contrast: 2_f64.next_up(),
-        ..AdjustmentLayerSettings::default()
+    let invalid = GradeSettings {
+        tone: antitone::grade::ToneSettings {
+            contrast: 2_f64.next_up(),
+            ..Default::default()
+        },
+        ..GradeSettings::default()
     };
     assert!(weighted_settings(invalid, 0.).is_err());
     assert!(
-        AdjustmentLayerStack::new(vec![AdjustmentLayer {
+        GradingSnapshot::new(vec![AdjustmentLayer {
             enabled: false,
             ..adjustment(invalid)
         }])
@@ -678,7 +707,7 @@ fn invalid_geometry_settings_and_strength_are_rejected_even_when_disabled() {
 
 #[test]
 fn nonfinite_pixels_coordinates_and_arithmetic_overflow_reject_without_repair() {
-    let empty = AdjustmentLayerStack::new(vec![]).unwrap();
+    let empty = GradingSnapshot::new(vec![]).unwrap();
     for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(
             empty
@@ -692,9 +721,9 @@ fn nonfinite_pixels_coordinates_and_arithmetic_overflow_reject_without_repair() 
         );
         assert!(linear().coverage(SourcePoint([10., value])).is_err());
     }
-    let grade = AdjustmentLayerStack::new(vec![adjustment(AdjustmentLayerSettings {
+    let grade = GradingSnapshot::new(vec![adjustment(GradeSettings {
         exposure: 1.,
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     })])
     .unwrap();
     assert_eq!(
@@ -730,16 +759,19 @@ fn input_for(cal: antitone::processing::Calibration) -> antitone::processing::In
 
 #[test]
 fn whole_image_contrast_can_finish_a_gradient_or_precede_it_without_a_special_base_stage() {
-    let exposure = adjustment(AdjustmentLayerSettings {
+    let exposure = adjustment(GradeSettings {
         exposure: -2.,
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     });
-    let finish = AdjustmentLayer::global(AdjustmentLayerSettings {
-        contrast: 0.7,
-        ..AdjustmentLayerSettings::default()
+    let finish = AdjustmentLayer::global(GradeSettings {
+        tone: antitone::grade::ToneSettings {
+            contrast: 0.7,
+            ..Default::default()
+        },
+        ..GradeSettings::default()
     });
-    let local_then_global = AdjustmentLayerStack::new(vec![exposure, finish]).unwrap();
-    let global_then_local = AdjustmentLayerStack::new(vec![finish, exposure]).unwrap();
+    let local_then_global = GradingSnapshot::new(vec![exposure, finish]).unwrap();
+    let global_then_local = GradingSnapshot::new(vec![finish, exposure]).unwrap();
     let point = SourcePoint([14., 23.]); // Half coverage means -1 EV.
     let input = pixel(DVec3::splat(0.6));
     let after = local_then_global.apply(input, point).unwrap();
@@ -761,14 +793,14 @@ fn whole_image_coverage_has_no_geometry_and_uses_the_same_strength_and_enabled_s
             AdjustmentLayerCoverage::Global {}.coverage(point).unwrap(),
             1.,
         );
-        let mut layer = AdjustmentLayer::global(AdjustmentLayerSettings {
+        let mut layer = AdjustmentLayer::global(GradeSettings {
             exposure: 2.,
-            ..AdjustmentLayerSettings::default()
+            ..GradeSettings::default()
         });
         layer.strength = 0.5;
         let input = pixel(DVec3::new(0.1, 0.2, 0.3));
         near_rgb(
-            AdjustmentLayerStack::new(vec![layer])
+            GradingSnapshot::new(vec![layer])
                 .unwrap()
                 .apply(input, point)
                 .unwrap()
@@ -777,7 +809,7 @@ fn whole_image_coverage_has_no_geometry_and_uses_the_same_strength_and_enabled_s
         );
         layer.enabled = false;
         assert_eq!(
-            AdjustmentLayerStack::new(vec![layer])
+            GradingSnapshot::new(vec![layer])
                 .unwrap()
                 .apply(input, point)
                 .unwrap(),

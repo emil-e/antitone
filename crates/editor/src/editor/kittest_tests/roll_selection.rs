@@ -65,7 +65,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 .unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| {
-                    layer.photo.exposure = 0.123456789012345
+                    layer.grade.exposure = 0.123456789012345
                 })
                 .unwrap();
             e.set_test_photo_settings(|photo| photo.exposure = 0.123456789012345);
@@ -275,7 +275,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             assert_eq!(
                 source.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
-                    .photo
+                    .grade
                     .exposure,
                 0.
             );

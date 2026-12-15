@@ -75,7 +75,7 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
             assert_eq!(
                 source.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
-                    .photo
+                    .grade
                     .exposure,
                 0.75
             );

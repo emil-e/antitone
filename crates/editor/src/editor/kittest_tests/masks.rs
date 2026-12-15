@@ -112,8 +112,8 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
 
         assert_eq!(layers.records().len(), 2);
         assert_eq!(
-            layers.records()[1].adjustment.photo,
-            AdjustmentLayerSettings::default()
+            layers.records()[1].adjustment.grade,
+            GradeSettings::default()
         );
         harness.read(|editor| {
             assert_eq!(
@@ -132,7 +132,7 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
             assert_eq!(
                 adjustment_layers::layers(editor).records()[1]
                     .adjustment
-                    .photo
+                    .grade
                     .exposure,
                 0.25
             )
@@ -238,7 +238,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
                 assert_eq!(
                     adjustment_layers::layers(editor).records()[1]
                         .adjustment
-                        .photo
+                        .grade
                         .exposure,
                     0.25
                 )

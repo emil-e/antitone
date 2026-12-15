@@ -1,5 +1,5 @@
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerSettings;
+use crate::grade::GradeSettings;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::processing::{NegativeInput, Response};
 
@@ -229,15 +229,20 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
         let mut previous_base = None;
         let mut worst = 0f64;
         for epoch in 0..3 {
-            let photo = AdjustmentLayerSettings {
+            let photo = GradeSettings {
                 exposure: f64::from(epoch) * 0.5 - 0.5,
-                contrast: 1.1,
-                saturation: 1.2,
                 wb: Balance {
                     warmth: 0.1,
                     tint: -0.05,
                 },
-                ..Default::default()
+                tone: crate::grade::ToneSettings {
+                    contrast: 1.1,
+                    ..Default::default()
+                },
+                saturation: crate::grade::SaturationSettings {
+                    amount: 1.2,
+                    ..Default::default()
+                },
             };
             let processing = processing_input(&device, input, roll, photo, &scan);
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
@@ -473,15 +478,20 @@ fn physical_view_underlay_constant_signed_hdr_charts_have_no_tone_or_colour_seam
             ..base_spec.frame()
         };
         base_spec = base_spec.with_frame(resized_frame).unwrap();
-        let photo = AdjustmentLayerSettings {
+        let photo = GradeSettings {
             exposure: 2.,
-            contrast: 0.7,
-            saturation: 1.4,
             wb: Balance {
                 warmth: -0.1,
                 tint: 0.1,
             },
-            ..Default::default()
+            tone: crate::grade::ToneSettings {
+                contrast: 0.7,
+                ..Default::default()
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 1.4,
+                ..Default::default()
+            },
         };
         let processing = processing_input(&device, input, roll, photo, &scan);
         let mut worst = 0f32;
@@ -557,7 +567,7 @@ fn physical_view_underlay_in_flight_callbacks_do_not_retain_support_or_renderer_
         );
         let owners = [Arc::downgrade(&detail_source), Arc::downgrade(&base_source)];
         let renderer_owner = Arc::downgrade(&renderer);
-        let photo = AdjustmentLayerSettings::default();
+        let photo = GradeSettings::default();
         let input = processing_input(&device, cal, roll, photo, &scan);
         let make = |s| DisplayFrame::new(&device, s, &input, OutputTarget::Srgb, None).unwrap();
         let detail = make(detail_source.clone());
@@ -646,7 +656,7 @@ fn physical_view_underlay_texture_composition_does_not_inherit_storage_buffer_si
             base_spec,
             &[[0.18, 0.18, 0.18, 8.]; 64],
         );
-        let photo = AdjustmentLayerSettings::default();
+        let photo = GradeSettings::default();
         let input = processing_input(&device, cal, roll, photo, &scan);
         let make = |s| DisplayFrame::new(&device, s, &input, OutputTarget::Srgb, None).unwrap();
         let detail = make(detail_source);

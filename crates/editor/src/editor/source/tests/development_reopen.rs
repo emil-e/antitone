@@ -79,7 +79,7 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
         .unwrap();
     layers
         .edit(layers.records()[0].id, |layer| {
-            layer.photo.wb.warmth = 0.125
+            layer.grade.wb.warmth = 0.125
         })
         .unwrap();
     let project_path = directory.path().join("accepted.antitone");
@@ -106,7 +106,7 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
     assert!(!opened.dirty());
     assert_eq!(
         opened.project.source(id).unwrap().grade_snapshot().layers()[0]
-            .photo
+            .grade
             .wb
             .warmth,
         0.125
@@ -323,7 +323,7 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             let record = document.project.source_mut(id).unwrap();
             let layers = record.adjustment_layers.as_mut().unwrap();
             layers
-                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.375)
+                .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.375)
                 .unwrap();
             if !digital {
                 document.project.input.film_baseline_mut().unwrap().exposure = 0.25;

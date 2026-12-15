@@ -1,6 +1,6 @@
 //! Production working-view model, mapped masks and encoded-resource lifetime checks.
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerSettings;
+use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 mod model;
@@ -39,7 +39,7 @@ fn render(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
     source: Arc<PreparedRaster>,
-    snapshot: AdjustmentLayerSnapshot,
+    snapshot: GradingSnapshot,
     target: OutputTarget,
 ) -> Arc<DisplayFrame> {
     render_with_basis(
@@ -57,7 +57,7 @@ fn render_with_basis(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
     source: Arc<PreparedRaster>,
-    snapshot: AdjustmentLayerSnapshot,
+    snapshot: GradingSnapshot,
     target: OutputTarget,
     input: impl Into<InputSettings>,
     roll: FilmBaseline,
@@ -77,18 +77,22 @@ fn render_with_basis(
     view
 }
 
-fn photo() -> AdjustmentLayerSettings {
-    AdjustmentLayerSettings {
+fn photo() -> GradeSettings {
+    GradeSettings {
         exposure: 0.25,
         wb: Balance {
             warmth: 0.005,
             tint: -0.003,
         },
-        contrast: 1.01,
-        tone_colour_preservation: 0.25,
-        saturation: 1.02,
-        vibrance: 0.4,
-        ..Default::default()
+        tone: crate::grade::ToneSettings {
+            contrast: 1.01,
+            preserve_colour: 0.25,
+            ..Default::default()
+        },
+        saturation: crate::grade::SaturationSettings {
+            amount: 1.02,
+            vibrance: 0.4,
+        },
     }
 }
 
@@ -103,7 +107,7 @@ fn local_pair(area: SourceRegion) -> Vec<AdjustmentLayer> {
                 start: SourcePoint([x + w * 0.15, y + h * 0.2]),
                 end: SourcePoint([x + w * 0.85, y + h * 0.8]),
             },
-            photo: photo(),
+            grade: photo(),
             enabled: true,
             invert: true,
             strength: 0.6,
@@ -115,7 +119,7 @@ fn local_pair(area: SourceRegion) -> Vec<AdjustmentLayer> {
                 angle: 0.3,
                 feather: 0.8,
             },
-            photo: AdjustmentLayerSettings {
+            grade: GradeSettings {
                 exposure: 0.3125,
                 ..photo()
             },

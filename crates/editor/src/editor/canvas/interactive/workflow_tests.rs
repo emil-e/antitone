@@ -819,7 +819,7 @@ fn positive_view_requests_and_presents_rendering_while_save_is_pending() {
             assert!(!requested.capture.is_inspection());
             assert_eq!(
                 requested.capture.recipe().unwrap().grade.layers()[0]
-                    .photo
+                    .grade
                     .exposure,
                 0.75
             );

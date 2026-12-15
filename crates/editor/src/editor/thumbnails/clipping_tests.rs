@@ -206,12 +206,17 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                             let layers = source.adjustment_layers.as_mut().unwrap();
                             layers
                                 .edit(layers.records()[0].id, |layer| {
-                                    layer.photo = AdjustmentLayerSettings {
-                                        contrast,
-                                        saturation: 1.3,
-                                        tone_colour_preservation: 0.5,
-                                        vibrance: 0.5,
-                                        ..AdjustmentLayerSettings::default()
+                                    layer.grade = GradeSettings {
+                                        tone: crate::grade::ToneSettings {
+                                            contrast,
+                                            preserve_colour: 0.5,
+                                            ..Default::default()
+                                        },
+                                        saturation: crate::grade::SaturationSettings {
+                                            amount: 1.3,
+                                            vibrance: 0.5,
+                                        },
+                                        ..GradeSettings::default()
                                     }
                                 })
                                 .unwrap();

@@ -168,7 +168,7 @@ impl MaskEdit {
                     name: format!("{kind} {}", id.0),
                     adjustment: AdjustmentLayer {
                         mask,
-                        photo: AdjustmentLayerSettings::default(),
+                        grade: GradeSettings::default(),
                         enabled: true,
                         invert: false,
                         strength: 1.,
@@ -467,7 +467,7 @@ impl Editor {
     pub(super) fn view_recipe(
         &self,
         input: impl Into<InputSettings>,
-        photo: AdjustmentLayerSettings,
+        photo: GradeSettings,
     ) -> Result<crate::image_recipe::ImageRecipe, Error> {
         let input = input.into();
         if let Some(source) = self.mask_preview_source() {

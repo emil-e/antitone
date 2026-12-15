@@ -22,9 +22,9 @@ fn max_error(expected: &[DVec3], actual: &[[f32; 4]]) -> f64 {
         .fold(0., f64::max)
 }
 
-use crate::adjustment_layers::AdjustmentLayerSnapshot;
 use crate::geometry::Composition;
 use crate::geometry::FramePoint;
+use crate::grade::GradingSnapshot;
 #[cfg(feature = "ocio-reference")]
 use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::authoring::Assembly;
@@ -62,7 +62,7 @@ fn input(
             &device.limits(),
             InputSettings::Digital {},
             Default::default(),
-            AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            GradingSnapshot::new(vec![]).unwrap(),
             matrix,
             area,
         )
@@ -95,7 +95,7 @@ fn native(
             field: None,
             input: InputSettings::Digital {},
             baseline: Default::default(),
-            grade: AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            grade: GradingSnapshot::new(vec![]).unwrap(),
             repairs: &[],
             composition: Composition::new(area, Default::default(), Default::default()).unwrap(),
             stages,
@@ -149,7 +149,7 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
         crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap();
     let scalar = crate::adjustment_layers::GradingPipeline::new(
         Default::default(),
-        AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+        GradingSnapshot::new(vec![]).unwrap(),
     )
     .unwrap();
     let sample = |p| scalar.apply(source.sample(p).unwrap(), p).unwrap();

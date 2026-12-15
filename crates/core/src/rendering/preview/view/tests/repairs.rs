@@ -1,11 +1,11 @@
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerSettings;
+use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::{
-    adjustment_layers::AdjustmentLayerSnapshot,
     color::{Balance, wb_matrix},
     dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
+    grade::GradingSnapshot,
     photographic::stages::healing::fixtures::{self, Replacement},
     processing::{NegativeInput, Response},
 };
@@ -187,7 +187,7 @@ fn render_repaired(
     renderer: &Arc<crate::render_fixture::RenderFixture>,
     base: Arc<PreparedRaster>,
     replacements: &[Replacement],
-    (roll, photo): (FilmBaseline, AdjustmentLayerSettings),
+    (roll, photo): (FilmBaseline, GradeSettings),
     target: OutputTarget,
     previous: Option<&Arc<DisplayFrame>>,
 ) -> Arc<DisplayFrame> {
@@ -389,9 +389,9 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
                 &device.limits(),
                 negative,
                 roll,
-                AdjustmentLayerSnapshot::new(vec![
-                    crate::adjustment_layers::AdjustmentLayer::global(Default::default()),
-                ])
+                GradingSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
+                    Default::default(),
+                )])
                 .unwrap(),
                 source.spec.matrix(),
                 area,
@@ -477,7 +477,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                 &renderer,
                 source.clone(),
                 &patches,
-                (FilmBaseline::default(), AdjustmentLayerSettings::default()),
+                (FilmBaseline::default(), GradeSettings::default()),
                 OutputTarget::Srgb,
                 None,
             );
@@ -537,11 +537,17 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                     tint: -0.03,
                 },
             };
-            let photo = AdjustmentLayerSettings {
+            let photo = GradeSettings {
                 exposure: 0.4,
-                contrast: 1.1,
-                saturation: 0.8,
-                ..AdjustmentLayerSettings::default()
+                tone: crate::grade::ToneSettings {
+                    contrast: 1.1,
+                    ..Default::default()
+                },
+                saturation: crate::grade::SaturationSettings {
+                    amount: 0.8,
+                    ..Default::default()
+                },
+                ..GradeSettings::default()
             };
             let graded = render_repaired(
                 &device,
@@ -808,11 +814,17 @@ fn original_reference_repairs_are_pre_grade_and_leave_other_rendered_pixels_bit_
                 tint: -0.04,
             },
         };
-        let photo = AdjustmentLayerSettings {
+        let photo = GradeSettings {
             exposure: 0.3,
-            contrast: 1.15,
-            saturation: 0.8,
-            ..AdjustmentLayerSettings::default()
+            tone: crate::grade::ToneSettings {
+                contrast: 1.15,
+                ..Default::default()
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 0.8,
+                ..Default::default()
+            },
+            ..GradeSettings::default()
         };
         let mut input = processing_input(&device, calibration(), roll, photo, &scan);
         let frame = frame(&scan);

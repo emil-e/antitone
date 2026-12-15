@@ -1,5 +1,5 @@
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerSettings;
+use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::stages::flat_field::GpuFlatField;
@@ -262,7 +262,7 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
                         &device,
                         calibration(),
                         FilmBaseline::default(),
-                        AdjustmentLayerSettings::default(),
+                        GradeSettings::default(),
                         &scan,
                     );
                     assert!(

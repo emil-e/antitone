@@ -577,7 +577,7 @@ fn composed_gamma_roll_and_photo_wheels_keep_precision_gestures_scoped() {
                                 value,
                                 ColorControl::FilmWb,
                                 true,
-                                false,
+                                Some(white_balance_picker(false)),
                             );
                         }
                         _ => {

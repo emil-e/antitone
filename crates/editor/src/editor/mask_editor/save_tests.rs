@@ -158,7 +158,7 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                             .unwrap();
                         let id = layers.records()[0].id;
                         layers
-                            .edit(id, |layer| layer.photo.exposure = 0.75)
+                            .edit(id, |layer| layer.grade.exposure = 0.75)
                             .unwrap();
                         layers.rename(id, "Later name".into()).unwrap();
                     });
@@ -182,7 +182,7 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                     let current = editor.document.project.source(source).unwrap();
                     assert_eq!(current.path, saved.source(source).unwrap().path);
                     let layers = current.adjustment_layers.as_ref().unwrap();
-                    assert_eq!(layers.records()[0].adjustment.photo.exposure, 0.75);
+                    assert_eq!(layers.records()[0].adjustment.grade.exposure, 0.75);
                     assert_eq!(layers.records()[0].name, "Later name");
                     assert_eq!(layers.records().last().unwrap().adjustment.mask, mask);
                     assert_eq!(layers.records().len(), if creating { 2 } else { 1 });
@@ -209,7 +209,7 @@ fn creation_allocates_against_current_layers_after_history_without_reinstalling_
                     crate::project::AdjustmentLayerRecord {
                         id,
                         name: "Restored layer".into(),
-                        adjustment: AdjustmentLayer::global(AdjustmentLayerSettings::default()),
+                        adjustment: AdjustmentLayer::global(GradeSettings::default()),
                     },
                 )
             })

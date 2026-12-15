@@ -2,10 +2,9 @@ use super::*;
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::{
-    adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
-    },
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     geometry::SourcePoint,
+    grade::{GradeSettings, GradingSnapshot},
     processing::FilmBaseline,
 };
 use glam::{DMat3, DVec3};
@@ -18,25 +17,37 @@ pub fn matrix() -> DMat3 {
     )
 }
 
-pub fn settings(area: CellRegion) -> (FilmBaseline, AdjustmentLayerSnapshot) {
+pub fn settings(area: CellRegion) -> (FilmBaseline, GradingSnapshot) {
     let roll = FilmBaseline {
         exposure: 0.15,
         ..Default::default()
     };
-    let mut local = AdjustmentLayer::global(AdjustmentLayerSettings {
+    let mut local = AdjustmentLayer::global(GradeSettings {
         exposure: -0.2,
-        contrast: 1.3,
-        saturation: 0.85,
+        tone: crate::grade::ToneSettings {
+            contrast: 1.3,
+            ..Default::default()
+        },
+        saturation: crate::grade::SaturationSettings {
+            amount: 0.85,
+            ..Default::default()
+        },
         ..Default::default()
     });
     local.mask = AdjustmentLayerCoverage::Linear {
         start: SourcePoint([f64::from(area.x), f64::from(area.y)]),
         end: SourcePoint([f64::from(area.right()), f64::from(area.bottom())]),
     };
-    let snapshot = AdjustmentLayerSnapshot::new(vec![
-        AdjustmentLayer::global(AdjustmentLayerSettings {
-            contrast: 1.15,
-            saturation: 1.1,
+    let snapshot = GradingSnapshot::new(vec![
+        AdjustmentLayer::global(GradeSettings {
+            tone: crate::grade::ToneSettings {
+                contrast: 1.15,
+                ..Default::default()
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 1.1,
+                ..Default::default()
+            },
             ..Default::default()
         }),
         local,

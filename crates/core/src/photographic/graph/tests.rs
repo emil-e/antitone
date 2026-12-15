@@ -1,5 +1,5 @@
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerStack;
+
 use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
 use crate::geometry::SourcePoint;
 use crate::geometry::SourceRegion;
@@ -102,7 +102,7 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
         &device.limits(),
         InputSettings::Digital {},
         Default::default(),
-        crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
+        crate::grade::GradingSnapshot::new(Vec::new()).unwrap(),
         glam::DMat3::IDENTITY,
         area,
     )
@@ -203,10 +203,11 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
 
 #[test]
 fn photographic_identities_follow_captured_operations_not_physical_fusion() {
-    use crate::adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
-    };
     use crate::processing::FilmBaseline;
+    use crate::{
+        adjustment_layers::AdjustmentLayer,
+        grade::{GradeSettings, GradingSnapshot},
+    };
     let (device, _queue, _) = crate::photographic::test_support::render_context();
     let area = SourceRegion::from([0, 0, 2, 2]);
     let codes = Arc::new(Codes {
@@ -216,11 +217,11 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
     let settings = InputSettings::negative(Calibration {
         dmin: DVec3::splat(0.7),
     });
-    let layer = AdjustmentLayer::global(AdjustmentLayerSettings {
+    let layer = AdjustmentLayer::global(GradeSettings {
         exposure: 0.25,
         ..Default::default()
     });
-    let layers = AdjustmentLayerSnapshot::new(vec![layer]).unwrap();
+    let layers = GradingSnapshot::new(vec![layer]).unwrap();
     let make = |settings: &InputSettings, roll, layers| {
         let input = AuthoredPhotograph::new(
             &device.limits(),
@@ -258,11 +259,11 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
     assert_eq!(original.neutral.identity(), exposed.neutral.identity());
     assert_ne!(original.baseline.identity(), exposed.baseline.identity());
     let mut changed_layer = layer;
-    changed_layer.photo.exposure = -0.5;
+    changed_layer.grade.exposure = -0.5;
     let changed = make(
         &settings,
         FilmBaseline::default(),
-        AdjustmentLayerSnapshot::new(vec![changed_layer]).unwrap(),
+        GradingSnapshot::new(vec![changed_layer]).unwrap(),
     );
     assert_eq!(original.baseline.identity(), changed.baseline.identity());
     assert_ne!(original.graded.identity(), changed.graded.identity());
@@ -532,7 +533,7 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
     let matrix = super::test_support::matrix();
     let (roll, stack) = super::test_support::settings(crate::geometry::cell_region(area).unwrap());
     let scalar_roll = BaselineTransform::new(roll);
-    let scalar_stack = AdjustmentLayerStack::new(stack.layers().to_vec()).unwrap();
+    let scalar_stack = stack.clone();
     for settings in [
         InputSettings::Digital {},
         InputSettings::negative(Calibration {
@@ -708,7 +709,7 @@ fn keeping_a_neutral_image_does_not_retain_its_downstream_grade() {
             &device.limits(),
             InputSettings::Digital {},
             Default::default(),
-            crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            crate::grade::GradingSnapshot::new(vec![]).unwrap(),
             glam::DMat3::IDENTITY,
             area,
         )
@@ -774,7 +775,7 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
         &device.limits(),
         crate::processing::InputSettings::Digital {},
         Default::default(),
-        crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
+        crate::grade::GradingSnapshot::new(Vec::new()).unwrap(),
         glam::DMat3::IDENTITY,
         area,
     )

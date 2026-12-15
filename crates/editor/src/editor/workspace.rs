@@ -282,10 +282,11 @@ impl Editor {
             }
 
             ui.push_id(self.inspector_tab, |ui| {
-                use ui::InspectorTab::{Conversion, Photo, Rendering};
+                use ui::InspectorTab::{Conversion, Photo, Project, Rendering};
                 match self.inspector_tab {
                     Conversion => self.conversion_controls(ui, cx),
                     Photo => self.adjustment_layer_controls(ui, cx),
+                    Project => self.project_grade_controls(ui),
                     Rendering => self.rendering_controls(ui, cx),
                 }
             });

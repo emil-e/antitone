@@ -49,7 +49,7 @@ fn fixture() -> Editor {
             let layers = source.adjustment_layers.as_mut().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| {
-                    layer.photo.exposure = index as f64 * 0.75
+                    layer.grade.exposure = index as f64 * 0.75
                 })
                 .unwrap();
             source.crop = Some(crate::crop::Crop {

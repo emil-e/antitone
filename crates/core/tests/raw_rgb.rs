@@ -188,7 +188,7 @@ fn prebalanced_camera_light_reaches_scene_linear_gpu_output() {
                 field: None,
                 input: InputSettings::Digital {},
                 baseline: Default::default(),
-                grade: antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                grade: antitone::grade::GradingSnapshot::new(vec![]).unwrap(),
                 repairs: &[],
                 composition,
                 format: Format::Exr(ExrPrecision::Full),

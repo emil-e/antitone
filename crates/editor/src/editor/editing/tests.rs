@@ -264,7 +264,7 @@ fn photo_project_draft_contains_layer_strength_and_grade_and_retires_with_the_vi
             .unwrap();
         layers
             .edit(layers.records()[0].id, |layer| {
-                layer.photo.exposure = 0.75;
+                layer.grade.exposure = 0.75;
                 layer.strength = 0.4;
             })
             .unwrap();
@@ -277,7 +277,7 @@ fn photo_project_draft_contains_layer_strength_and_grade_and_retires_with_the_vi
         .as_ref()
         .unwrap()
         .records()[0];
-    assert_eq!(record.adjustment.photo.exposure, 0.75);
+    assert_eq!(record.adjustment.grade.exposure, 0.75);
     assert_eq!(record.adjustment.strength, 0.4);
     assert_eq!(editor.photo_settings().exposure, 0.75);
     assert_eq!(editor.document.project, accepted);

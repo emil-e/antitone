@@ -30,12 +30,10 @@ fn gamma_calculation_preserves_independent_control_updates_with_a_tiny_mask() {
                             angle: 0.,
                             feather: 0.5,
                         },
-                        ..crate::adjustment_layers::AdjustmentLayer::global(
-                            AdjustmentLayerSettings {
-                                exposure: 1.,
-                                ..Default::default()
-                            },
-                        )
+                        ..crate::adjustment_layers::AdjustmentLayer::global(GradeSettings {
+                            exposure: 1.,
+                            ..Default::default()
+                        })
                     },
                 )
                 .unwrap();
@@ -472,7 +470,7 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
             let source = editor.document.project.source_mut(id).unwrap();
             let layers = source.adjustment_layers.as_mut().unwrap();
             layers
-                .edit(layers.records()[0].id, |layer| layer.photo.exposure = -1.75)
+                .edit(layers.records()[0].id, |layer| layer.grade.exposure = -1.75)
                 .unwrap();
         });
         let photos = h.read(|editor| editor.document.project.sources.clone());

@@ -282,7 +282,7 @@ fn compatibility_uses_source_locators_and_measurement_basis_not_grade_order_or_c
         .as_mut()
         .unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 1.)
         .unwrap();
     project.source_mut(inputs[0].source).unwrap().crop =
         Some(Crop::from_region([173, 269, 960, 1440].into()));

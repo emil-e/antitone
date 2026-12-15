@@ -206,7 +206,7 @@ fn diagnose_sample_rolls() {
                 {
                     let layers = after.adjustment_layers.as_ref().unwrap();
                     assert_eq!(layers.records().len(), 1);
-                    let photo = layers.records()[0].adjustment.photo;
+                    let photo = layers.records()[0].adjustment.grade;
                     assert_eq!(photo.wb, Balance::default());
                     assert_eq!(photo.exposure, 0.);
                     after.adjustment_layers = prior.adjustment_layers.clone();

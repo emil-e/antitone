@@ -4,6 +4,7 @@ use super::*;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::{
     editor::measurement::query::{FORWARD_RESIDUAL_FLOOR, Samples},
+    grade::GradeSettings,
     photographic::stages::grading::Grading,
 };
 use glam::DVec3;
@@ -67,18 +68,19 @@ pub(super) fn layer(
     let result = crate::sampling::fit_white_balance_model(
         |coordinates| {
             let mut selected = layer;
-            selected.photo.wb = Balance {
-                warmth: coordinates.x,
-                tint: coordinates.y,
+            selected.grade = GradeSettings {
+                exposure: layer.grade.exposure,
+                wb: Balance {
+                    warmth: coordinates.x,
+                    tint: coordinates.y,
+                },
+                ..Default::default()
             };
-            selected.photo.contrast = 1.;
-            selected.photo.saturation = 1.;
-            selected.photo.vibrance = 0.;
 
             let mut layers = recipe.grade.layers()[..input.index].to_vec();
             layers.push(selected);
             let mut candidate = recipe.clone();
-            candidate.grade = AdjustmentLayerSnapshot::new(layers)?;
+            candidate.grade = GradingSnapshot::new(layers)?;
             let graded = samples.graded(&gpu.evaluation.device().limits(), &candidate)?;
 
             let response = cones * samples.mean(graded, cancelled)?;

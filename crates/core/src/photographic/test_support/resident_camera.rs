@@ -1,11 +1,11 @@
 use super::block_readback;
 use crate::adjustment_layers::AdjustmentLayer;
 use crate::adjustment_layers::AdjustmentLayerCoverage;
-use crate::adjustment_layers::AdjustmentLayerSettings;
-use crate::adjustment_layers::AdjustmentLayerSnapshot;
-use crate::adjustment_layers::AdjustmentLayerStack;
+
 use crate::geometry::SourcePoint;
 use crate::geometry::SourceRegion;
+use crate::grade::GradeSettings;
+use crate::grade::GradingSnapshot;
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::authoring::PhotographTaps;
@@ -48,9 +48,12 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
             .unwrap(),
         );
         let gpu_field = Arc::new(GpuFlatField::new(&device, field.clone()).unwrap());
-        let mut local = AdjustmentLayer::global(AdjustmentLayerSettings {
+        let mut local = AdjustmentLayer::global(GradeSettings {
             exposure: 1.5,
-            contrast: 1.1,
+            tone: crate::grade::ToneSettings {
+                contrast: 1.1,
+                ..Default::default()
+            },
             ..Default::default()
         });
         local.mask = AdjustmentLayerCoverage::Radial {
@@ -62,15 +65,18 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
             angle: 0.37,
             feather: 0.4,
         };
-        let stack = AdjustmentLayerSnapshot::new(vec![
-            AdjustmentLayer::global(AdjustmentLayerSettings {
-                saturation: 0.8,
+        let stack = GradingSnapshot::new(vec![
+            AdjustmentLayer::global(GradeSettings {
+                saturation: crate::grade::SaturationSettings {
+                    amount: 0.8,
+                    ..Default::default()
+                },
                 ..Default::default()
             }),
             local,
         ])
         .unwrap();
-        let scalar_stack = AdjustmentLayerStack::new(stack.layers().to_vec()).unwrap();
+        let scalar_stack = stack.clone();
         let roll = FilmBaseline {
             exposure: 0.15,
             ..Default::default()
@@ -308,12 +314,8 @@ fn resident_camera_execution_resources() {
                     exposure: 0.3,
                     ..Default::default()
                 },
-                AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(
-                    AdjustmentLayerSettings {
-                        contrast: 1.1,
-                        saturation: 0.9,
-                        ..Default::default()
-                    },
+                GradingSnapshot::new(vec![AdjustmentLayer::global(
+                    GradeSettings { tone: crate::grade::ToneSettings { contrast: 1.1, ..Default::default() }, saturation: crate::grade::SaturationSettings { amount: 0.9, ..Default::default() }, ..Default::default() },
                 )])
                 .unwrap(),
                 matrix,
@@ -472,7 +474,7 @@ fn cropped_resident_codes_keep_full_stride_and_integer_nearest_centre_correction
             &device.limits(),
             InputSettings::Digital {},
             FilmBaseline::default(),
-            AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            GradingSnapshot::new(vec![]).unwrap(),
             glam::DMat3::IDENTITY,
             area,
         )

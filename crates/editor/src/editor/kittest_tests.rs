@@ -1383,6 +1383,7 @@ fn stage_actions_remain_reachable_in_the_normal_and_narrow_workspace() {
                 egui::Rect::from_min_max(egui::pos2(size.x - width, 0.), size.to_pos2());
             for (name, action) in [
                 ("Photo", "Add global"),
+                ("Project", "Tone"),
                 ("Rendering", "Target"),
                 ("Conversion", "Analyze roll…"),
             ] {

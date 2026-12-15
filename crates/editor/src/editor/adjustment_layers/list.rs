@@ -1,6 +1,7 @@
 use super::{Editor, Error, SourceId, Target, UiContext, controls::LayerControls, ui};
 use crate::{
-    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings},
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
+    grade::GradeSettings,
     project::{AdjustmentLayerId, AdjustmentLayerRecord},
 };
 
@@ -364,7 +365,7 @@ impl Editor {
             let record = AdjustmentLayerRecord {
                 id,
                 name: format!("Global {}", id.0),
-                adjustment: AdjustmentLayer::global(AdjustmentLayerSettings::default()),
+                adjustment: AdjustmentLayer::global(GradeSettings::default()),
             };
             self.edit_adjustment_layers(|layers| layers.insert_above(above, record))?;
             Ok::<_, Error>(id)

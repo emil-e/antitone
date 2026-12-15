@@ -62,8 +62,8 @@ pub(super) fn calibrated_workflow<R>(
                     .unwrap();
                 layers
                     .edit(layers.records()[0].id, |layer| {
-                        layer.photo.exposure = 0.5;
-                        layer.photo.wb = Balance {
+                        layer.grade.exposure = 0.5;
+                        layer.grade.wb = Balance {
                             warmth: 0.1,
                             tint: -0.05,
                         };
@@ -657,7 +657,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                                 f64::from(area.y + area.height),
                             ]),
                         },
-                        photo: AdjustmentLayerSettings {
+                        grade: GradeSettings {
                             exposure,
                             ..Default::default()
                         },
@@ -671,7 +671,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         for edit in 0..4 {
             match edit {
                 1 => layers
-                    .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                    .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
                     .unwrap(),
                 2 => layers
                     .move_relative(layers.records()[1].id, layers.records()[0].id, false)

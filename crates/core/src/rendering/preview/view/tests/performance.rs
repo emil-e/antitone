@@ -1,5 +1,5 @@
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerSettings;
+use crate::grade::GradeSettings;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use std::time::Instant;
 
@@ -126,9 +126,9 @@ fn cost_and_retirement(with_underlay: bool) {
                 let previous_underlay = accepted_underlay.take();
                 let previous_displayed = displayed.take();
                 let photo = if case == "target-only" || case == "navigation-only" {
-                    previous.as_ref().unwrap().processing().snapshot().layers()[0].photo
+                    previous.as_ref().unwrap().processing().snapshot().layers()[0].grade
                 } else {
-                    AdjustmentLayerSettings {
+                    GradeSettings {
                         exposure: 0.25 * f64::from(edit),
                         wb: if case == "wb" {
                             Balance {
@@ -138,9 +138,14 @@ fn cost_and_retirement(with_underlay: bool) {
                         } else {
                             Balance::default()
                         },
-                        contrast: if case == "nonlinear" { 1.2 } else { 1. },
-                        saturation: if case == "nonlinear" { 1.3 } else { 1. },
-                        ..Default::default()
+                        tone: crate::grade::ToneSettings {
+                            contrast: if case == "nonlinear" { 1.2 } else { 1. },
+                            ..Default::default()
+                        },
+                        saturation: crate::grade::SaturationSettings {
+                            amount: if case == "nonlinear" { 1.3 } else { 1. },
+                            ..Default::default()
+                        },
                     }
                 };
                 let input = processing_input(&device, cal, roll, photo, &scan);

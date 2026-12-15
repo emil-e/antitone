@@ -192,7 +192,7 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
         .as_mut()
         .unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 1.)
         .unwrap();
     project.input.film_baseline_mut().unwrap().exposure = 0.5;
     project
@@ -207,7 +207,7 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
     assert_eq!(repaired.neutral, graded.neutral);
     assert_eq!(repaired.repairs, graded.repairs);
     assert_eq!(
-        repaired.grade.layers()[0].photo.exposure,
+        repaired.grade.layers()[0].grade.exposure,
         0.,
         "captured recipe is immutable"
     );
@@ -260,7 +260,7 @@ fn recipe_capture_uses_the_requested_photo_and_deleted_photos_leave_only_correct
     second.path = "other.ARW".into();
     let layers = second.adjustment_layers.as_mut().unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 2.)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 2.)
         .unwrap();
     let second = project.add_source(second).unwrap();
     let map = Arc::new(
@@ -280,8 +280,8 @@ fn recipe_capture_uses_the_requested_photo_and_deleted_photos_leave_only_correct
         "supplied camera data does not depend on photo IDs"
     );
     assert_ne!(a.grain_seed, b.grain_seed);
-    assert_eq!(a.grade.layers()[0].photo.exposure, 0.);
-    assert_eq!(b.grade.layers()[0].photo.exposure, 2.);
+    assert_eq!(a.grade.layers()[0].grade.exposure, 0.);
+    assert_eq!(b.grade.layers()[0].grade.exposure, 2.);
     project.remove_from_filmstrip(second).unwrap();
     assert!(
         project

@@ -210,7 +210,7 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
         assert!((key * actual.baseline.exposure.exp2() - 0.18).abs() < 2e-5);
         assert_eq!(
             actual.photos,
-            vec![crate::adjustment_layers::AdjustmentLayerSettings::default(); frames.len()]
+            vec![crate::grade::GradeSettings::default(); frames.len()]
         );
     }
 }

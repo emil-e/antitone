@@ -350,7 +350,7 @@ fn numeric_save(route: SaveInput) {
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo
+                .grade
                 .exposure,
             0.
         );
@@ -423,7 +423,7 @@ fn numeric_save(route: SaveInput) {
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo
+                .grade
                 .exposure,
             7.123456789
         );
@@ -600,7 +600,7 @@ fn save_decision_queues_the_snapshot_with_its_original_continuation() {
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo
+                .grade
                 .exposure,
             1.25
         );
@@ -656,7 +656,7 @@ fn project_replace_decision_preserves_destination_snapshot_and_continuation() {
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo
+                .grade
                 .exposure,
             1.25
         );
@@ -725,7 +725,7 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
             editor.document.project.input.film_baseline()
         );
         assert_eq!(
-            expected.recipe.grade.layers()[0].photo,
+            expected.recipe.grade.layers()[0].grade,
             editor.photo_settings()
         );
         assert_eq!(
@@ -853,13 +853,18 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
         app.enter(|editor, cx| {
             let id = editor.document.visit.current_source.unwrap();
             editor.set_test_photo_settings(|photo| {
-                *photo = AdjustmentLayerSettings {
-                    contrast: 0.4,
-                    pivot: 0.25,
-                    tone_colour_preservation: 0.75,
-                    saturation: 1.3,
-                    vibrance: 0.25,
-                    ..AdjustmentLayerSettings::default()
+                *photo = GradeSettings {
+                    tone: crate::grade::ToneSettings {
+                        contrast: 0.4,
+                        pivot: 0.25,
+                        preserve_colour: 0.75,
+                        ..Default::default()
+                    },
+                    saturation: crate::grade::SaturationSettings {
+                        amount: 1.3,
+                        vibrance: 0.25,
+                    },
+                    ..GradeSettings::default()
                 }
             });
             editor
@@ -908,18 +913,23 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             let layers = other.adjustment_layers.as_mut().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| {
-                    layer.photo = AdjustmentLayerSettings {
-                        contrast: 1.6,
-                        saturation: 0.7,
-                        tone_colour_preservation: 0.25,
-                        vibrance: 0.75,
-                        ..AdjustmentLayerSettings::default()
+                    layer.grade = GradeSettings {
+                        tone: crate::grade::ToneSettings {
+                            contrast: 1.6,
+                            preserve_colour: 0.25,
+                            ..Default::default()
+                        },
+                        saturation: crate::grade::SaturationSettings {
+                            amount: 0.7,
+                            vibrance: 0.75,
+                        },
+                        ..GradeSettings::default()
                     }
                 })
                 .unwrap();
             let other_photo = other.adjustment_layers.as_ref().unwrap().records()[0]
                 .adjustment
-                .photo;
+                .grade;
             let other_id = editor.document.register(other).unwrap();
             editor.browse_photo(other_id, cx);
             assert_eq!(editor.document.visit.current_source, Some(other_id));
@@ -939,7 +949,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                 .register(Source::new("ungraded.ARW".into()))
                 .unwrap();
             editor.browse_photo(ungraded, cx);
-            assert_eq!(editor.photo_settings(), AdjustmentLayerSettings::default());
+            assert_eq!(editor.photo_settings(), GradeSettings::default());
             assert_eq!(editor.photo_orientation(), Orientation::default());
             assert!(editor.photo_crop().is_none());
             editor.browse_photo(id, cx);
@@ -1024,14 +1034,19 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
     other.path = "unvisited.ARW".into();
     let two = editor.document.state.project.add_source(other).unwrap();
     editor.set_test_photo_settings(|photo| {
-        *photo = AdjustmentLayerSettings {
+        *photo = GradeSettings {
             exposure: 7.123456789012345,
-            contrast: 1.6,
-            pivot: 0.25,
-            tone_colour_preservation: 0.75,
-            saturation: 1.3,
-            vibrance: 0.25,
-            ..AdjustmentLayerSettings::default()
+            tone: crate::grade::ToneSettings {
+                contrast: 1.6,
+                pivot: 0.25,
+                preserve_colour: 0.75,
+                ..Default::default()
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 1.3,
+                vibrance: 0.25,
+            },
+            ..GradeSettings::default()
         }
     });
     editor
@@ -1058,7 +1073,7 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo,
+                .grade,
             photo
         );
         assert_eq!(
@@ -1070,8 +1085,8 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo,
-            AdjustmentLayerSettings::default()
+                .grade,
+            GradeSettings::default()
         );
         assert_eq!(snapshot.input.film_baseline(), roll);
     });
@@ -1191,7 +1206,7 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
                 super::super::adjustment_layers::Target::Layer(record.id)
             );
             let mut adjustment = record.adjustment;
-            adjustment.photo.exposure = 7.123456789012345;
+            adjustment.grade.exposure = 7.123456789012345;
             e.photo_control(
                 ui::ControlResponse {
                     active: true,
@@ -1210,7 +1225,7 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
                     .unwrap()
                     .records()[0]
                     .adjustment
-                    .photo
+                    .grade
                     .exposure,
                 7.123456789012345
             );
@@ -1241,7 +1256,7 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo,
+                .grade,
             app.read(|e| e.photo_settings())
         );
     });

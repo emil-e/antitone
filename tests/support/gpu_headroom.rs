@@ -85,14 +85,14 @@ fn headroom_survives_gpu_inspection_inversion_and_residual_gains_without_lut_ind
                     scan_orientation: Default::default(),
                 };
                 let roll = FilmBaseline::default();
-                let photo = AdjustmentLayerSettings::default();
+                let photo = GradeSettings::default();
                 let parameters =
                     ProcessingParameters::interpret(&input, roll, DMat3::IDENTITY).unwrap();
                 let grade = antitone::photographic::test_inputs::AuthoredPhotograph::new(
                     &device.limits(),
                     &input,
                     roll,
-                    antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+                    antitone::grade::GradingSnapshot::new(vec![
                         antitone::adjustment_layers::AdjustmentLayer::global(photo),
                     ])
                     .unwrap(),
@@ -110,7 +110,7 @@ fn headroom_survives_gpu_inspection_inversion_and_residual_gains_without_lut_ind
                     parameters,
                     Some(&grade),
                 );
-                let scalar = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+                let scalar = antitone::grade::GradingSnapshot::new(vec![
                     antitone::adjustment_layers::AdjustmentLayer::global(photo),
                 ])
                 .and_then(|layers| {

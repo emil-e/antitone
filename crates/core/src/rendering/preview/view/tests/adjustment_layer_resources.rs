@@ -1,6 +1,6 @@
 //! Bounded local-stack ownership observation; not pressure or native-presentation acceptance.
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerSettings;
+use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
@@ -16,11 +16,7 @@ fn physical_view_adjustment_layer_resources() {
     observation::with_monitor(exercise).unwrap();
 }
 
-fn snapshot(
-    scan: &DevelopedSource,
-    local: bool,
-    edit: u32,
-) -> Result<AdjustmentLayerSnapshot, Error> {
+fn snapshot(scan: &DevelopedSource, local: bool, edit: u32) -> Result<GradingSnapshot, Error> {
     let area = scan.area();
     let (x, y, w, h) = (
         f64::from(area.x),
@@ -40,9 +36,9 @@ fn snapshot(
             feather: 0.8,
         },
     ];
-    AdjustmentLayerSnapshot::new(
+    GradingSnapshot::new(
         std::iter::once(crate::adjustment_layers::AdjustmentLayer::global(
-            AdjustmentLayerSettings::default(),
+            GradeSettings::default(),
         ))
         .chain(if local {
             masks
@@ -50,14 +46,20 @@ fn snapshot(
                 .enumerate()
                 .map(|(i, mask)| AdjustmentLayer {
                     mask,
-                    photo: AdjustmentLayerSettings {
+                    grade: GradeSettings {
                         exposure: if i == 0 {
                             0.25 + f64::from(edit.min(1)) * 0.025
                         } else {
                             -0.125
                         },
-                        contrast: if i == 0 { 1.01 } else { 1. },
-                        saturation: if i == 1 { 1.02 } else { 1. },
+                        tone: crate::grade::ToneSettings {
+                            contrast: if i == 0 { 1.01 } else { 1. },
+                            ..Default::default()
+                        },
+                        saturation: crate::grade::SaturationSettings {
+                            amount: if i == 1 { 1.02 } else { 1. },
+                            ..Default::default()
+                        },
                         ..Default::default()
                     },
                     enabled: true,
@@ -194,7 +196,7 @@ fn exercise(
                         device,
                         cal,
                         FilmBaseline::default(),
-                        crate::adjustment_layers::AdjustmentLayerSettings::default(),
+                        crate::grade::GradeSettings::default(),
                         &scan,
                     )
                 };

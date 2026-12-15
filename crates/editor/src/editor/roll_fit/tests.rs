@@ -1,5 +1,5 @@
 use super::*;
-use crate::{adjustment_layers::AdjustmentLayerSettings, project_fixtures::ProjectFixture};
+use crate::{grade::GradeSettings, project_fixtures::ProjectFixture};
 use std::path::PathBuf;
 
 fn array(r: Rect) -> [u32; 4] {
@@ -290,8 +290,8 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo,
-            AdjustmentLayerSettings::default()
+                .grade,
+            GradeSettings::default()
         );
     }
     assert_eq!(request.document.project, before);

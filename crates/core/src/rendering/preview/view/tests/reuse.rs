@@ -62,7 +62,7 @@ fn submitted_positive_is_reused_by_an_independent_handle_without_regrading_or_ch
                 &device.limits(),
                 InputSettings::Digital {},
                 Default::default(),
-                AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                GradingSnapshot::new(vec![]).unwrap(),
                 matrix,
                 scan.area(),
             )
@@ -171,7 +171,7 @@ fn anonymous_supplied_values_with_equal_view_descriptions_do_not_alias_previous_
                 exposure: 1.,
                 ..Default::default()
             },
-            AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
+            GradingSnapshot::new(Vec::new()).unwrap(),
             matrix,
             scan.area(),
         )

@@ -23,7 +23,7 @@ fn local_records() -> AdjustmentLayers {
                             start: SourcePoint([20., 20.]),
                             end: SourcePoint([500., 300.]),
                         },
-                        photo: AdjustmentLayerSettings {
+                        grade: GradeSettings {
                             exposure,
                             ..Default::default()
                         },
@@ -45,7 +45,7 @@ fn proposal(document: &Document) -> roll_analysis::Proposal {
         }),
         baseline: document.project.input.film_baseline(),
         photos: vec![
-            AdjustmentLayerSettings {
+            GradeSettings {
                 exposure: 0.4,
                 ..Default::default()
             };
@@ -111,8 +111,8 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
             assert_eq!(
                 source.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
-                    .photo,
-                AdjustmentLayerSettings {
+                    .grade,
+                GradeSettings {
                     exposure: 0.4,
                     ..Default::default()
                 }
@@ -128,9 +128,9 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
             let layers = source.adjustment_layers.as_mut().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| {
-                    layer.photo = prior.adjustment_layers.as_ref().unwrap().records()[0]
+                    layer.grade = prior.adjustment_layers.as_ref().unwrap().records()[0]
                         .adjustment
-                        .photo
+                        .grade
                 })
                 .unwrap();
             source.adjustment_layers = prior.adjustment_layers.clone();
@@ -163,7 +163,7 @@ fn history_updates_the_retained_reviews_photo_reset_consequence() {
                     .as_mut()
                     .unwrap();
                 layers
-                    .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                    .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
                     .unwrap();
             });
             editor.commit_project(edit).unwrap();

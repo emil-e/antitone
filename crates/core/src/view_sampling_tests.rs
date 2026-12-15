@@ -1,15 +1,13 @@
 //! CPU sampling oracles only: approximation errors are not GPU agreement tolerances.
-use crate::adjustment_layers::AdjustmentLayerSettings;
+use crate::grade::GradeSettings;
 use crate::{
-    adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline, AdjustmentLayerSnapshot,
-        AdjustmentLayerStack,
-    },
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline},
     color::Balance,
     crop::Crop,
     flat_field::FlatField,
     frame_raster::FrameRaster,
     geometry::{Composition, FramePoint, Orientation, QuarterTurns, SourcePoint, SourceRegion},
+    grade::GradingSnapshot,
     ocio::CpuRenderer,
     processing::{BaselineTransform, Calibration, FilmBaseline, InputPipeline, InvertedPixel},
     rendering::OutputTarget,
@@ -145,21 +143,25 @@ fn raster(area: SourceRegion, rotated: bool, output: [u32; 2]) -> FrameRaster {
     .unwrap()
 }
 
-fn snapshot(area: SourceRegion, case: &str, edit: usize) -> AdjustmentLayerSnapshot {
+fn snapshot(area: SourceRegion, case: &str, edit: usize) -> GradingSnapshot {
     let global = if case == "identity" {
-        AdjustmentLayerSettings::default()
+        GradeSettings::default()
     } else {
-        AdjustmentLayerSettings {
+        GradeSettings {
             exposure: 0.25 + edit as f64 * 0.125,
             wb: Balance {
                 warmth: 0.005 + edit as f64 * 0.001,
                 tint: -0.003,
             },
-            contrast: 1.01,
-            tone_colour_preservation: 0.25,
-            saturation: 1.02,
-            vibrance: 0.4,
-            ..Default::default()
+            tone: crate::grade::ToneSettings {
+                contrast: 1.01,
+                preserve_colour: 0.25,
+                ..Default::default()
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 1.02,
+                vibrance: 0.4,
+            },
         }
     };
     let x = f64::from(area.x) + f64::from(area.width) / 2.;
@@ -171,10 +173,16 @@ fn snapshot(area: SourceRegion, case: &str, edit: usize) -> AdjustmentLayerSnaps
                     start: SourcePoint([x - 2., y]),
                     end: SourcePoint([x + 2., y]),
                 },
-                photo: AdjustmentLayerSettings {
+                grade: GradeSettings {
                     exposure: 1.,
-                    contrast: 1.01,
-                    saturation: 1.02,
+                    tone: crate::grade::ToneSettings {
+                        contrast: 1.01,
+                        ..Default::default()
+                    },
+                    saturation: crate::grade::SaturationSettings {
+                        amount: 1.02,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
                 enabled: true,
@@ -188,7 +196,7 @@ fn snapshot(area: SourceRegion, case: &str, edit: usize) -> AdjustmentLayerSnaps
                     angle: 0.3,
                     feather: 0.5,
                 },
-                photo: AdjustmentLayerSettings {
+                grade: GradeSettings {
                     exposure: -0.5,
                     wb: Balance {
                         warmth: -0.005,
@@ -204,7 +212,7 @@ fn snapshot(area: SourceRegion, case: &str, edit: usize) -> AdjustmentLayerSnaps
     } else {
         vec![]
     };
-    AdjustmentLayerSnapshot::new(
+    GradingSnapshot::new(
         std::iter::once(crate::adjustment_layers::AdjustmentLayer::global(global))
             .chain(layers)
             .collect(),
@@ -215,12 +223,12 @@ fn snapshot(area: SourceRegion, case: &str, edit: usize) -> AdjustmentLayerSnaps
 struct Stages {
     input: InputPipeline,
     roll: BaselineTransform,
-    layers: AdjustmentLayerStack,
+    layers: GradingSnapshot,
     full: AdjustmentLayerPipeline,
 }
 
 impl Stages {
-    fn new(source: &Source, grade: AdjustmentLayerSnapshot) -> Self {
+    fn new(source: &Source, grade: GradingSnapshot) -> Self {
         let roll = FilmBaseline {
             exposure: -0.125,
             wb: Balance {
@@ -231,7 +239,7 @@ impl Stages {
         Self {
             input: InputPipeline::new(source.calibration, source.matrix).unwrap(),
             roll: BaselineTransform::new(roll),
-            layers: AdjustmentLayerStack::new(grade.layers().to_vec()).unwrap(),
+            layers: grade.clone(),
             full: AdjustmentLayerPipeline::new(source.calibration, roll, grade, source.matrix)
                 .unwrap(),
         }
@@ -286,7 +294,7 @@ struct Comparison {
 fn compare(
     source: &Source,
     frame: FrameRaster,
-    grade: AdjustmentLayerSnapshot,
+    grade: GradingSnapshot,
     target: OutputTarget,
 ) -> Comparison {
     let stages = Stages::new(source, grade);

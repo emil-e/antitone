@@ -13,7 +13,7 @@ use crate::{
 };
 #[cfg(test)]
 use crate::{
-    adjustment_layers::AdjustmentLayerSnapshot,
+    grade::GradingSnapshot,
     processing::{FilmBaseline, InputSettings},
     render_fixture::RenderFixture,
     scan::DevelopedSource,

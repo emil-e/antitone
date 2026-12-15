@@ -1,10 +1,11 @@
 #![cfg(all(feature = "gpu", target_os = "macos"))]
 use crate::photographic::graph::test_support::CameraFixture;
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use antitone::adjustment_layers::{
-    AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
-};
 use antitone::geometry::SourceRegion;
+use antitone::{
+    adjustment_layers::AdjustmentLayer,
+    grade::{GradeSettings, GradingSnapshot},
+};
 
 use crate::{
     photographic::camera::ProcessingSource, photographic::parameters::ProcessingParameters,
@@ -380,7 +381,7 @@ fn grade_test(@builtin(global_invocation_id) id: vec3u) {
         let grading = crate::photographic::stages::grading::Grading::new(
             &device.limits(),
             FilmBaseline::default(),
-            AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            GradingSnapshot::new(vec![]).unwrap(),
             SourceRegion {
                 x: 0,
                 y: 0,
@@ -411,23 +412,28 @@ fn grade_test(@builtin(global_invocation_id) id: vec3u) {
                     .chain(vibrance_probes)
                 {
                     for saturation in [0., 1., 2.] {
-                        let photo = AdjustmentLayerSettings {
-                            contrast,
-                            pivot,
-                            tone_colour_preservation: mix,
-                            saturation,
-                            vibrance,
-                            ..AdjustmentLayerSettings::default()
+                        let photo = GradeSettings {
+                            tone: crate::grade::ToneSettings {
+                                contrast,
+                                pivot,
+                                preserve_colour: mix,
+                                ..Default::default()
+                            },
+                            saturation: crate::grade::SaturationSettings {
+                                amount: saturation,
+                                vibrance,
+                            },
+                            ..GradeSettings::default()
                         };
                         let prepared = antitone::photographic::Grade::new(photo).unwrap();
                         let parameters = [
                             Vec4::new(
-                                (photo.contrast - 1.) as f32,
+                                (photo.tone.contrast - 1.) as f32,
                                 prepared.qp as f32,
-                                photo.tone_colour_preservation as f32,
-                                (photo.saturation - 1.) as f32,
+                                photo.tone.preserve_colour as f32,
+                                (photo.saturation.amount - 1.) as f32,
                             ),
-                            Vec4::new(photo.vibrance as f32, 0., 0., 0.),
+                            Vec4::new(photo.saturation.vibrance as f32, 0., 0., 0.),
                         ];
                         let uniform =
                             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -582,10 +588,8 @@ fn valid_creative_controls_do_not_require_a_conservative_range_proof() {
         width: 1,
         height: 1,
     };
-    let valid = AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(
-        AdjustmentLayerSettings::default(),
-    )])
-    .unwrap();
+    let valid =
+        GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings::default())]).unwrap();
     assert!(
         AuthoredPhotograph::new(
             &limits,
@@ -597,12 +601,14 @@ fn valid_creative_controls_do_not_require_a_conservative_range_proof() {
         )
         .is_ok()
     );
-    let extreme_grade =
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+    let extreme_grade = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+        tone: crate::grade::ToneSettings {
             contrast: 1.5,
             ..Default::default()
-        })])
-        .unwrap();
+        },
+        ..Default::default()
+    })])
+    .unwrap();
     assert!(
         AuthoredPhotograph::new(
             &limits,
@@ -632,7 +638,7 @@ fn extreme_finite_response_and_grade_controls_remain_packable_for_gpu_execution(
         ..FilmBaseline::default()
     };
     assert!(
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+        GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
             exposure: 16.0,
             ..Default::default()
         })])

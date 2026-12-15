@@ -109,7 +109,7 @@ fn numeric_text_is_private_and_tool_start_preserves_other_accepted_values() {
                     .unwrap();
                 layers
                     .edit(layers.records()[0].id, |layer| {
-                        layer.photo.exposure = exposure
+                        layer.grade.exposure = exposure
                     })
                     .unwrap();
                 assert_eq!(
@@ -414,12 +414,12 @@ fn numeric_focus_transfer_accepts_each_field_with_independent_undo_in_both_paint
                     .unwrap()
                     .records()[0]
                     .adjustment
-                    .photo;
+                    .grade;
                 if first == "Exposure" {
                     assert_eq!(values.exposure, 1.25);
-                    assert_eq!(values.contrast, 1.);
+                    assert_eq!(values.tone.contrast, 1.);
                 } else {
-                    assert_eq!(values.contrast, 1.4);
+                    assert_eq!(values.tone.contrast, 1.4);
                     assert_eq!(values.exposure, 0.);
                 }
                 editor.document.project.clone()
@@ -431,7 +431,7 @@ fn numeric_focus_transfer_accepts_each_field_with_independent_undo_in_both_paint
             h.step();
             h.read(|editor| {
                 assert_eq!(editor.photo_settings().exposure, 1.25);
-                assert_eq!(editor.photo_settings().contrast, 1.4);
+                assert_eq!(editor.photo_settings().tone.contrast, 1.4);
                 assert_ne!(editor.document.project, first_accepted);
             });
             shortcut(&mut h, false);
@@ -516,7 +516,7 @@ fn narrow_controls_keep_grouped_undo_without_reserving_workspace_commands() {
         let start = egui::pos2(track.left() + 0.6 * track.width(), track.center().y);
         drag(&mut h, start, start + egui::vec2(10., 0.));
         h.read(|editor| {
-            assert_ne!(editor.photo_settings().contrast, 1.);
+            assert_ne!(editor.photo_settings().tone.contrast, 1.);
             assert!(!editor.editing());
             assert!(editor.document_command_available());
         });
@@ -955,7 +955,7 @@ fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_i
             let source = editor.document.state.project.source_mut(id).unwrap();
             let layers = source.adjustment_layers.as_mut().unwrap();
             layers
-                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
                 .unwrap();
             source
                 .repairs

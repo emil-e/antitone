@@ -89,7 +89,7 @@ fn asymmetric_frame_reads_acquire_real_neighbours_and_preserve_output_addressing
         &device.limits(),
         InputSettings::Digital {},
         Default::default(),
-        AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+        GradingSnapshot::new(vec![]).unwrap(),
         DMat3::IDENTITY,
         area,
     )

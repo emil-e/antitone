@@ -527,7 +527,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                         .unwrap()
                         .records()[0]
                         .adjustment
-                        .photo
+                        .grade
                 )
             });
             harness.read(|editor| {

@@ -360,8 +360,8 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
         );
         assert_eq!(accepted.records()[0].id, id);
         assert_eq!(
-            accepted.records()[0].adjustment.photo,
-            records.records()[0].adjustment.photo
+            accepted.records()[0].adjustment.grade,
+            records.records()[0].adjustment.grade
         );
         assert_eq!(accepted.records()[0].adjustment.mask, mask);
         assert_eq!(

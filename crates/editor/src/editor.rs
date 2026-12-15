@@ -1,6 +1,4 @@
 use crate::Error;
-use crate::adjustment_layers::AdjustmentLayerSettings;
-use crate::adjustment_layers::AdjustmentLayerSnapshot;
 use crate::application::UiContext;
 use crate::color::Balance;
 use crate::coverage::Coverage;
@@ -11,6 +9,8 @@ use crate::export::ExrPrecision;
 use crate::export_fixture::Format as OutputFormat;
 use crate::geometry::Composition;
 use crate::geometry::Orientation;
+use crate::grade::GradeSettings;
+use crate::grade::GradingSnapshot;
 use crate::paint::ImagePaint;
 #[cfg(test)]
 use crate::photographic::stages::grain::{GrainPreset, GrainSettings};
@@ -136,6 +136,7 @@ mod output;
 mod photo_scope;
 mod photo_toolbar;
 mod picking;
+mod project_grade;
 mod rendering_ui;
 mod save;
 #[cfg(test)]

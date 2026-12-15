@@ -119,8 +119,7 @@ fn chain(
 fn grade_scalar(values: Vec<DVec3>, domain: Domain, source_area: Rect) -> Vec<DVec3> {
     let (roll, snapshot) = settings(source_area);
     let roll = BaselineTransform::new(roll);
-    let layers =
-        crate::adjustment_layers::AdjustmentLayerStack::new(snapshot.layers().to_vec()).unwrap();
+    let layers = snapshot.clone();
     values
         .into_iter()
         .enumerate()

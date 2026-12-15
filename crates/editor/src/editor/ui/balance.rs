@@ -86,13 +86,17 @@ pub(in crate::editor) fn balance_pick_tool(
     }
 }
 
+pub(in crate::editor) fn white_balance_picker(enabled: bool) -> SectionTool<'static> {
+    balance_pick_tool(enabled, "Pick neutral for white balance")
+}
+
 pub(in crate::editor) fn white_balance_section(
     ui: &mut Ui,
     id: &str,
     value: &mut Balance,
     kind: ColorControl,
     editable: bool,
-    can_pick: bool,
+    picker: Option<SectionTool<'_>>,
 ) -> ([ControlResponse; 4], bool) {
     let changed = *value != Balance::default();
     let (body, action) = super::section_parameters(
@@ -103,10 +107,7 @@ pub(in crate::editor) fn white_balance_section(
             summary: &format!("Warmth {:+.2} · Tint {:+.2}", value.warmth, value.tint),
             changed,
             reset: Some(changed && editable),
-            tool: Some(balance_pick_tool(
-                can_pick,
-                "Pick neutral for white balance",
-            )),
+            tool: picker,
             default_open: Some(true),
         },
         |ui| {

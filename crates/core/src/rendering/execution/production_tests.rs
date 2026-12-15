@@ -1,8 +1,8 @@
 use crate::adjustment_layers::AdjustmentLayer;
-use crate::adjustment_layers::AdjustmentLayerSettings;
-use crate::adjustment_layers::AdjustmentLayerSnapshot;
 use crate::geometry::Composition;
 use crate::geometry::FramePoint;
+use crate::grade::GradeSettings;
+use crate::grade::GradingSnapshot;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::photographic::test_support::pixel_comparison::max_error;
@@ -92,7 +92,7 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
         ..Default::default()
     };
     // A local grade edge keeps finite MTF filtering observable after reconstruction.
-    let mut local = AdjustmentLayer::global(AdjustmentLayerSettings {
+    let mut local = AdjustmentLayer::global(GradeSettings {
         exposure: -2.,
         ..Default::default()
     });
@@ -105,10 +105,16 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
         angle: 0.2,
         feather: 0.,
     };
-    let grade = AdjustmentLayerSnapshot::new(vec![
-        AdjustmentLayer::global(AdjustmentLayerSettings {
-            contrast: 1.15,
-            saturation: 0.9,
+    let grade = GradingSnapshot::new(vec![
+        AdjustmentLayer::global(GradeSettings {
+            tone: crate::grade::ToneSettings {
+                contrast: 1.15,
+                ..Default::default()
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 0.9,
+                ..Default::default()
+            },
             ..Default::default()
         }),
         local,

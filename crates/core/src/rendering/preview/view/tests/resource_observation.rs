@@ -82,8 +82,8 @@ fn acquisition_execution_resources() {
                     &device.limits(),
                     InputSettings::Digital {},
                     Default::default(),
-                    AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(
-                        AdjustmentLayerSettings {
+                    GradingSnapshot::new(vec![AdjustmentLayer::global(
+                        GradeSettings {
                             exposure: ev,
                             ..Default::default()
                         },

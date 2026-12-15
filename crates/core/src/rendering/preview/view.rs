@@ -8,7 +8,7 @@ use crate::Error;
     feature = "project",
     feature = "render"
 ))]
-use crate::adjustment_layers::AdjustmentLayerSnapshot;
+use crate::grade::GradingSnapshot;
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::graph::request::PhotographRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;

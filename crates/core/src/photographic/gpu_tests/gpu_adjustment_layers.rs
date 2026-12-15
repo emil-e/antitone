@@ -8,8 +8,6 @@ use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use antitone::adjustment_layers::AdjustmentLayer;
 use antitone::adjustment_layers::AdjustmentLayerCoverage;
-use antitone::adjustment_layers::AdjustmentLayerSettings;
-use antitone::adjustment_layers::AdjustmentLayerSnapshot;
 use antitone::color::AP1_TO_XYZ;
 use antitone::color::BRADFORD;
 use antitone::color::Balance;
@@ -17,6 +15,8 @@ use antitone::flat_field::FlatField;
 use antitone::geometry::SourcePoint;
 use antitone::geometry::SourceRaster;
 use antitone::geometry::SourceRegion;
+use antitone::grade::GradeSettings;
+use antitone::grade::GradingSnapshot;
 use antitone::processing::Calibration;
 use antitone::processing::DEFAULT_GAMMA;
 use antitone::processing::FilmBaseline;
@@ -52,10 +52,10 @@ fn matrix() -> DMat3 {
     )
 }
 
-fn adjustment(mask: AdjustmentLayerCoverage, photo: AdjustmentLayerSettings) -> AdjustmentLayer {
+fn adjustment(mask: AdjustmentLayerCoverage, photo: GradeSettings) -> AdjustmentLayer {
     AdjustmentLayer {
         mask,
-        photo,
+        grade: photo,
         enabled: true,
         invert: false,
         strength: 1.,
@@ -197,19 +197,19 @@ fn local_reference(mut rgb: DVec3, layers: &[AdjustmentLayer], point: [f64; 2]) 
         if w == 0. {
             continue;
         }
-        rgb *= (w * a.photo.exposure).exp2();
-        if a.photo.wb != Balance::default() {
-            let warmth = w * a.photo.wb.warmth / 2_f64.sqrt();
-            let tint = w * a.photo.wb.tint / 6_f64.sqrt();
+        rgb *= (w * a.grade.exposure).exp2();
+        if a.grade.wb != Balance::default() {
+            let warmth = w * a.grade.wb.warmth / 2_f64.sqrt();
+            let tint = w * a.grade.wb.tint / 6_f64.sqrt();
             let gains = DVec3::new(warmth + tint, -2. * tint, -warmth + tint).exp();
             let cones = BRADFORD * AP1_TO_XYZ;
             rgb = (cones.inverse() * DMat3::from_diagonal(gains) * cones) * rgb;
         }
-        let c = 1. + w * (a.photo.contrast - 1.);
-        rgb = reference::contrast_mix(rgb, c, a.photo.pivot, a.photo.tone_colour_preservation)
+        let c = 1. + w * (a.grade.tone.contrast - 1.);
+        rgb = reference::contrast_mix(rgb, c, a.grade.tone.pivot, a.grade.tone.preserve_colour)
             .unwrap();
-        let s = 1. + w * (a.photo.saturation - 1.);
-        rgb = reference::saturation(rgb, s, w * a.photo.vibrance).unwrap();
+        let s = 1. + w * (a.grade.saturation.amount - 1.);
+        rgb = reference::saturation(rgb, s, w * a.grade.saturation.vibrance).unwrap();
     }
     rgb
 }
@@ -218,7 +218,7 @@ fn assert_reference(
     actual: &[[f32; 4]],
     pixels: &[[u16; 4]],
     raster: SourceRaster,
-    snapshot: &AdjustmentLayerSnapshot,
+    snapshot: &GradingSnapshot,
     global: Pipeline,
     field: Option<&FlatField>,
 ) {
@@ -291,18 +291,22 @@ fn analytic_linear_radial_and_ordered_weighted_controls_match_independent_refere
                     feather: [0., 0.5, 1.][case / 6 % 3],
                 }
             };
-            let photo = AdjustmentLayerSettings {
+            let photo = GradeSettings {
                 exposure: [0.713456, -1.7, 2.31][case % 3],
                 wb: Balance {
                     warmth: [-1., 0., 1.][case / 3 % 3],
                     tint: [1., -0.123456789, -1.][case % 3],
                 },
-                contrast: [0.4, 0.71234567, 1.6][case / 2 % 3],
-                pivot: [0.01, 0.18, 1.][case / 6 % 3],
-                tone_colour_preservation: [0., 0.432156, 1.][case % 3],
-                saturation: [0., 0.71234567, 2.][case % 3],
-                vibrance: [-1., 0.21345678, 1.][case / 3 % 3],
-                ..Default::default()
+                tone: antitone::grade::ToneSettings {
+                    contrast: [0.4, 0.71234567, 1.6][case / 2 % 3],
+                    pivot: [0.01, 0.18, 1.][case / 6 % 3],
+                    preserve_colour: [0., 0.432156, 1.][case % 3],
+                    ..Default::default()
+                },
+                saturation: antitone::grade::SaturationSettings {
+                    amount: [0., 0.71234567, 2.][case % 3],
+                    vibrance: [-1., 0.21345678, 1.][case / 3 % 3],
+                },
             };
             let mut local = adjustment(mask, photo);
             local.invert = case % 4 == 0;
@@ -314,10 +318,16 @@ fn analytic_linear_radial_and_ordered_weighted_controls_match_independent_refere
                         start: SourcePoint([210.5, 84.5]),
                         end: SourcePoint([160.5, 150.5]),
                     },
-                    AdjustmentLayerSettings {
+                    GradeSettings {
                         exposure: -0.7,
-                        contrast: 1.6,
-                        saturation: 1.3,
+                        tone: antitone::grade::ToneSettings {
+                            contrast: 1.6,
+                            ..Default::default()
+                        },
+                        saturation: antitone::grade::SaturationSettings {
+                            amount: 1.3,
+                            ..Default::default()
+                        },
                         ..Default::default()
                     },
                 );
@@ -327,11 +337,17 @@ fn analytic_linear_radial_and_ordered_weighted_controls_match_independent_refere
                     layers.reverse();
                 }
             }
-            let snapshot = AdjustmentLayerSnapshot::new(
+            let snapshot = GradingSnapshot::new(
                 std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(
-                    AdjustmentLayerSettings {
-                        contrast: 1.21,
-                        saturation: 1.2,
+                    GradeSettings {
+                        tone: antitone::grade::ToneSettings {
+                            contrast: 1.21,
+                            ..Default::default()
+                        },
+                        saturation: antitone::grade::SaturationSettings {
+                            amount: 1.2,
+                            ..Default::default()
+                        },
                         ..Default::default()
                     },
                 ))
@@ -383,13 +399,16 @@ fn roll_and_photo_wb_precede_local_grading_at_the_current_default_gamma() {
         },
         ..FilmBaseline::default()
     };
-    let snapshot = AdjustmentLayerSnapshot::new(vec![
-        antitone::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings {
+    let snapshot = GradingSnapshot::new(vec![
+        antitone::adjustment_layers::AdjustmentLayer::global(GradeSettings {
             wb: Balance {
                 warmth: -0.11,
                 tint: 0.07,
             },
-            contrast: 1.03,
+            tone: antitone::grade::ToneSettings {
+                contrast: 1.03,
+                ..Default::default()
+            },
             ..Default::default()
         }),
         adjustment(
@@ -397,15 +416,20 @@ fn roll_and_photo_wb_precede_local_grading_at_the_current_default_gamma() {
                 start: SourcePoint([125., 83.]),
                 end: SourcePoint([141., 99.]),
             },
-            AdjustmentLayerSettings {
+            GradeSettings {
                 exposure: 0.3,
                 wb: Balance {
                     warmth: 0.13,
                     tint: 0.09,
                 },
-                contrast: 1.02,
-                saturation: 1.1,
-                ..Default::default()
+                tone: antitone::grade::ToneSettings {
+                    contrast: 1.02,
+                    ..Default::default()
+                },
+                saturation: antitone::grade::SaturationSettings {
+                    amount: 1.1,
+                    ..Default::default()
+                },
             },
         ),
     ])
@@ -446,13 +470,19 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
     let size = [31, 19];
     for (gamma, global, count) in [0.60, 0.65].into_iter().flat_map(|gamma| {
         [
-            (gamma, AdjustmentLayerSettings::default(), 3),
+            (gamma, GradeSettings::default(), 3),
             (
                 gamma,
-                AdjustmentLayerSettings {
+                GradeSettings {
                     exposure: -2.,
-                    contrast: 1.05,
-                    saturation: 1.2,
+                    tone: antitone::grade::ToneSettings {
+                        contrast: 1.05,
+                        ..Default::default()
+                    },
+                    saturation: antitone::grade::SaturationSettings {
+                        amount: 1.2,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
                 if gamma == 0.60 { 3 } else { 4 },
@@ -487,24 +517,28 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
                         end: SourcePoint([7000., 4400.]),
                     }
                 },
-                photo: AdjustmentLayerSettings {
+                grade: GradeSettings {
                     exposure: 0.25,
                     wb: Balance {
                         warmth: 0.005,
                         tint: -0.003,
                     },
-                    contrast: 1.01,
-                    tone_colour_preservation: 0.25,
-                    saturation: 1.02,
-                    vibrance: 0.4,
-                    ..Default::default()
+                    tone: antitone::grade::ToneSettings {
+                        contrast: 1.01,
+                        preserve_colour: 0.25,
+                        ..Default::default()
+                    },
+                    saturation: antitone::grade::SaturationSettings {
+                        amount: 1.02,
+                        vibrance: 0.4,
+                    },
                 },
                 enabled: true,
                 invert: i % 3 == 0,
                 strength: 0.6,
             })
             .collect();
-        let snapshot = AdjustmentLayerSnapshot::new(
+        let snapshot = GradingSnapshot::new(
             std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(global))
                 .chain(layers)
                 .collect(),
@@ -601,7 +635,7 @@ fn default_response_ordered_locals_preserve_corrected_noisy_shadows() {
                     start: SourcePoint([121., 80.]),
                     end: SourcePoint([149., 87.]),
                 },
-                AdjustmentLayerSettings {
+                GradeSettings {
                     exposure: 0.5,
                     wb: Balance {
                         warmth: 0.02,
@@ -617,19 +651,25 @@ fn default_response_ordered_locals_preserve_corrected_noisy_shadows() {
                     angle: 0.3,
                     feather: 0.8,
                 },
-                AdjustmentLayerSettings {
+                GradeSettings {
                     exposure: -0.25,
-                    contrast: 1.05,
-                    saturation: 1.1,
+                    tone: antitone::grade::ToneSettings {
+                        contrast: 1.05,
+                        ..Default::default()
+                    },
+                    saturation: antitone::grade::SaturationSettings {
+                        amount: 1.1,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
             ),
         ];
         let mut results = Vec::new();
         for _ in 0..2 {
-            let snapshot = AdjustmentLayerSnapshot::new(
+            let snapshot = GradingSnapshot::new(
                 std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(
-                    AdjustmentLayerSettings::default(),
+                    GradeSettings::default(),
                 ))
                 .chain(layers.clone())
                 .collect(),
@@ -693,16 +733,21 @@ fn local_bypasses_preserve_bits_and_only_active_masks_require_geometry() {
     let area = SourceRegion::from([0, 0, 8, 8]);
     let pixels = pixels(SourceRaster::new(area, [8, 8]).unwrap());
     let source = ProcessingSource::new(&device, &pixels, matrix(), None).unwrap();
-    let global = AdjustmentLayerSettings {
-        contrast: 0.71,
-        saturation: 1.8,
+    let global = GradeSettings {
+        tone: antitone::grade::ToneSettings {
+            contrast: 0.71,
+            ..Default::default()
+        },
+        saturation: antitone::grade::SaturationSettings {
+            amount: 1.8,
+            ..Default::default()
+        },
         ..Default::default()
     };
-    let empty =
-        AdjustmentLayerSnapshot::new(vec![antitone::adjustment_layers::AdjustmentLayer::global(
-            global,
-        )])
-        .unwrap();
+    let empty = GradingSnapshot::new(vec![antitone::adjustment_layers::AdjustmentLayer::global(
+        global,
+    )])
+    .unwrap();
     let prepared = AuthoredPhotograph::new(
         &device.limits(),
         calibration(),
@@ -744,7 +789,7 @@ fn local_bypasses_preserve_bits_and_only_active_masks_require_geometry() {
     for mode in 0..4 {
         let mut a = adjustment(
             mask,
-            AdjustmentLayerSettings {
+            GradeSettings {
                 exposure: 3.,
                 ..Default::default()
             },
@@ -753,15 +798,18 @@ fn local_bypasses_preserve_bits_and_only_active_masks_require_geometry() {
             0 => a.enabled = false,
             1 => a.strength = 0.,
             2 => {
-                a.photo = AdjustmentLayerSettings {
-                    pivot: 1.,
-                    tone_colour_preservation: 1.,
+                a.grade = GradeSettings {
+                    tone: antitone::grade::ToneSettings {
+                        pivot: 1.,
+                        preserve_colour: 1.,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 }
             }
             _ => {}
         }
-        let snapshot = AdjustmentLayerSnapshot::new(vec![
+        let snapshot = GradingSnapshot::new(vec![
             antitone::adjustment_layers::AdjustmentLayer::global(global),
             a,
         ])
@@ -829,20 +877,17 @@ fn source_centres_at_nonzero_origins_preserve_fractional_mask_geometry() {
             feather: 1.,
         },
     ] {
-        let snapshot =
-            AdjustmentLayerSnapshot::new(vec![
-                antitone::adjustment_layers::AdjustmentLayer::global(
-                    AdjustmentLayerSettings::default(),
-                ),
-                adjustment(
-                    mask,
-                    AdjustmentLayerSettings {
-                        exposure: 1.,
-                        ..Default::default()
-                    },
-                ),
-            ])
-            .unwrap();
+        let snapshot = GradingSnapshot::new(vec![
+            antitone::adjustment_layers::AdjustmentLayer::global(GradeSettings::default()),
+            adjustment(
+                mask,
+                GradeSettings {
+                    exposure: 1.,
+                    ..Default::default()
+                },
+            ),
+        ])
+        .unwrap();
         let grade = AuthoredPhotograph::new(
             &device.limits(),
             calibration(),
@@ -876,10 +921,13 @@ fn source_centres_at_nonzero_origins_preserve_fractional_mask_geometry() {
 fn proxy_and_padded_tiles_agree_with_same_full_source_pixels() {
     let (device, queue, kernel) = context();
     let area = SourceRegion::from([120, 80, 27, 24]);
-    let snapshot = AdjustmentLayerSnapshot::new(vec![
-        antitone::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings {
+    let snapshot = GradingSnapshot::new(vec![
+        antitone::adjustment_layers::AdjustmentLayer::global(GradeSettings {
             exposure: 0.7,
-            contrast: 1.13,
+            tone: antitone::grade::ToneSettings {
+                contrast: 1.13,
+                ..Default::default()
+            },
             ..Default::default()
         }),
         adjustment(
@@ -887,15 +935,20 @@ fn proxy_and_padded_tiles_agree_with_same_full_source_pixels() {
                 start: SourcePoint([120.5, 90.5]),
                 end: SourcePoint([140.5, 100.5]),
             },
-            AdjustmentLayerSettings {
+            GradeSettings {
                 exposure: 1.2,
                 wb: Balance {
                     warmth: 0.31,
                     tint: -0.67,
                 },
-                contrast: 0.41,
-                saturation: 1.73,
-                ..Default::default()
+                tone: antitone::grade::ToneSettings {
+                    contrast: 0.41,
+                    ..Default::default()
+                },
+                saturation: antitone::grade::SaturationSettings {
+                    amount: 1.73,
+                    ..Default::default()
+                },
             },
         ),
         adjustment(
@@ -905,9 +958,15 @@ fn proxy_and_padded_tiles_agree_with_same_full_source_pixels() {
                 angle: 0.713,
                 feather: 0.73,
             },
-            AdjustmentLayerSettings {
-                contrast: 1.41,
-                saturation: 0.31,
+            GradeSettings {
+                tone: antitone::grade::ToneSettings {
+                    contrast: 1.41,
+                    ..Default::default()
+                },
+                saturation: antitone::grade::SaturationSettings {
+                    amount: 0.31,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
         ),
@@ -987,7 +1046,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
     let roll = FilmBaseline::default();
     let camera_matrix = matrix();
     let (source, pixels) = source(&device, area, [8, 8], camera_matrix);
-    let empty = AdjustmentLayerSnapshot::new(vec![]).unwrap();
+    let empty = GradingSnapshot::new(vec![]).unwrap();
     let upstream = AuthoredPhotograph::new(
         &device.limits(),
         &input,
@@ -1017,19 +1076,22 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
     );
     for exposure in [-2., 0., 2.] {
         for contrast in [0.4, 1., 1.6] {
-            let photo = AdjustmentLayerSettings {
+            let photo = GradeSettings {
                 exposure,
-                contrast,
-                pivot: 0.03,
-                tone_colour_preservation: 1.,
-                saturation: 1.73,
-                vibrance: 0.43,
+                tone: antitone::grade::ToneSettings {
+                    contrast,
+                    pivot: 0.03,
+                    preserve_colour: 1.,
+                    ..Default::default()
+                },
+                saturation: antitone::grade::SaturationSettings {
+                    amount: 1.73,
+                    vibrance: 0.43,
+                },
                 ..Default::default()
             };
-            let snapshot = AdjustmentLayerSnapshot::new(vec![
-                antitone::adjustment_layers::AdjustmentLayer::global(
-                    AdjustmentLayerSettings::default(),
-                ),
+            let snapshot = GradingSnapshot::new(vec![
+                antitone::adjustment_layers::AdjustmentLayer::global(GradeSettings::default()),
                 adjustment(mask, photo),
             ])
             .unwrap();
@@ -1082,16 +1144,16 @@ fn ordered_attenuation_and_amplification_restore_the_input() {
         start: SourcePoint([-2., 0.]),
         end: SourcePoint([-1., 0.]),
     };
-    let snapshot = AdjustmentLayerSnapshot::new(
+    let snapshot = GradingSnapshot::new(
         std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(
-            AdjustmentLayerSettings::default(),
+            GradeSettings::default(),
         ))
         .chain(
             [-2., -2., 2., 2.]
                 .map(|exposure| {
                     adjustment(
                         mask,
-                        AdjustmentLayerSettings {
+                        GradeSettings {
                             exposure,
                             ..Default::default()
                         },
@@ -1115,8 +1177,8 @@ fn ordered_attenuation_and_amplification_restore_the_input() {
         &device.limits(),
         calibration(),
         FilmBaseline::default(),
-        AdjustmentLayerSnapshot::new(vec![antitone::adjustment_layers::AdjustmentLayer::global(
-            AdjustmentLayerSettings::default(),
+        GradingSnapshot::new(vec![antitone::adjustment_layers::AdjustmentLayer::global(
+            GradeSettings::default(),
         )])
         .unwrap(),
         matrix(),
@@ -1154,7 +1216,7 @@ fn unrepresentable_masks_are_no_ops_even_when_inverted() {
     let (device, queue, kernel) = context();
     let area = SourceRegion::from([0, 0, 8, 8]);
     let (camera, pixels) = source(&device, area, [8, 8], matrix());
-    let exposure = AdjustmentLayerSettings {
+    let exposure = GradeSettings {
         exposure: 1.,
         ..Default::default()
     };
@@ -1176,7 +1238,7 @@ fn unrepresentable_masks_are_no_ops_even_when_inverted() {
             &device.limits(),
             calibration(),
             FilmBaseline::default(),
-            AdjustmentLayerSnapshot::new(layers).unwrap(),
+            GradingSnapshot::new(layers).unwrap(),
             matrix(),
             area,
         )
@@ -1215,22 +1277,28 @@ fn extreme_stacks_render_but_mismatched_camera_basis_rejects() {
             start: SourcePoint([0., 0.]),
             end: SourcePoint([8., 0.]),
         },
-        AdjustmentLayerSettings {
+        GradeSettings {
             exposure: 16.,
-            contrast: 1.6,
+            tone: antitone::grade::ToneSettings {
+                contrast: 1.6,
+                ..Default::default()
+            },
             ..Default::default()
         },
     );
     let (deep_source, deep_pixels) = source(&device, area, [8, 8], matrix());
     for preserve in [0., 0.5, 1.] {
         let layer = AdjustmentLayer {
-            photo: AdjustmentLayerSettings {
-                tone_colour_preservation: preserve,
-                ..active.photo
+            grade: GradeSettings {
+                tone: antitone::grade::ToneSettings {
+                    preserve_colour: preserve,
+                    ..active.grade.tone
+                },
+                ..active.grade
             },
             ..active
         };
-        let stack = AdjustmentLayerSnapshot::new(vec![layer; 16]).unwrap();
+        let stack = GradingSnapshot::new(vec![layer; 16]).unwrap();
         let deep_grade = AuthoredPhotograph::new(
             &device.limits(),
             calibration(),
@@ -1268,22 +1336,19 @@ fn extreme_stacks_render_but_mismatched_camera_basis_rejects() {
         );
     }
 
-    let grade =
-        AuthoredPhotograph::new(
-            &device.limits(),
-            calibration(),
-            FilmBaseline::default(),
-            AdjustmentLayerSnapshot::new(vec![
-                antitone::adjustment_layers::AdjustmentLayer::global(
-                    AdjustmentLayerSettings::default(),
-                ),
-                active,
-            ])
-            .unwrap(),
-            matrix(),
-            area,
-        )
-        .unwrap();
+    let grade = AuthoredPhotograph::new(
+        &device.limits(),
+        calibration(),
+        FilmBaseline::default(),
+        GradingSnapshot::new(vec![
+            antitone::adjustment_layers::AdjustmentLayer::global(GradeSettings::default()),
+            active,
+        ])
+        .unwrap(),
+        matrix(),
+        area,
+    )
+    .unwrap();
     let (source, pixels) = source(&device, area, [8, 8], DMat3::IDENTITY);
     let output = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,

@@ -4,8 +4,8 @@ use super::*;
 use crate::photographic::graph::authoring::PhotographTaps;
 use crate::{
     Error,
-    adjustment_layers::AdjustmentLayerSnapshot,
     geometry::Composition,
+    grade::GradingSnapshot,
     photographic::stages::flat_field::GpuFlatField,
     photographic::{
         graph::authoring::Assembly,
@@ -40,7 +40,7 @@ pub(crate) struct OriginalControls<'a> {
     pub field: Option<Arc<GpuFlatField>>,
     pub input: InputSettings,
     pub baseline: FilmBaseline,
-    pub grade: AdjustmentLayerSnapshot,
+    pub grade: GradingSnapshot,
     pub repairs: &'a [crate::dust_repair::Repair],
     pub composition: Composition,
     pub stages: Assembly,

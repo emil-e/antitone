@@ -16,13 +16,13 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
                     let layers = source.adjustment_layers.as_mut().unwrap();
                     layers
                         .edit(layers.records()[0].id, |layer| {
-                            layer.photo.exposure = -0.17 + 0.05 * index as f64;
-                            layer.photo.wb = crate::color::Balance {
+                            layer.grade.exposure = -0.17 + 0.05 * index as f64;
+                            layer.grade.wb = crate::color::Balance {
                                 warmth: -0.03,
                                 tint: 0.02,
                             };
-                            layer.photo.contrast = 1.12;
-                            layer.photo.saturation = 0.89;
+                            layer.grade.tone.contrast = 1.12;
+                            layer.grade.saturation.amount = 0.89;
                         })
                         .unwrap();
                 }
@@ -203,7 +203,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
                 let layers = project.sources[0].adjustment_layers.as_mut().unwrap();
                 layers
                     .edit(layers.records()[0].id, |layer| {
-                        layer.photo.saturation = 0.89
+                        layer.grade.saturation.amount = 0.89
                     })
                     .unwrap();
             });

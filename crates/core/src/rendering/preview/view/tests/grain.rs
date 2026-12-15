@@ -1,5 +1,5 @@
 use super::*;
-use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerStack};
+use crate::adjustment_layers::AdjustmentLayer;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::processing::InvertedPixel;
@@ -177,7 +177,7 @@ fn configured_probe(
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         }),
     ));
-    let snapshot = AdjustmentLayerSnapshot::new(vec![]).unwrap();
+    let snapshot = GradingSnapshot::new(vec![]).unwrap();
     let grade = Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
@@ -513,18 +513,23 @@ fn complete_ordered_grade_precedes_image_mtf_and_unblurred_grain() {
         let base = probe_view(&device, &queue, &renderer, &kernels, [1.8, 1.], true, 17);
         let source = base.product.as_ref().unwrap().fixture_input();
         let layers = vec![
-            AdjustmentLayer::global(AdjustmentLayerSettings {
+            AdjustmentLayer::global(GradeSettings {
                 exposure: 0.7,
                 ..Default::default()
             }),
-            AdjustmentLayer::global(AdjustmentLayerSettings {
-                contrast: 1.4,
-                saturation: 1.1,
+            AdjustmentLayer::global(GradeSettings {
+                tone: crate::grade::ToneSettings {
+                    contrast: 1.4,
+                    ..Default::default()
+                },
+                saturation: crate::grade::SaturationSettings {
+                    amount: 1.1,
+                    ..Default::default()
+                },
                 ..Default::default()
             }),
         ];
-        let snapshot = AdjustmentLayerSnapshot::new(layers.clone()).unwrap();
-        let scalar = AdjustmentLayerStack::new(layers).unwrap();
+        let snapshot = GradingSnapshot::new(layers).unwrap();
         let settings = GrainSettings {
             enabled: true,
             size: 1.8 / 6000. * 100.,
@@ -564,7 +569,7 @@ fn complete_ordered_grade_precedes_image_mtf_and_unblurred_grain() {
             "grain uses the destination footprint"
         );
         let grade = |rgb: [f32; 3]| {
-            scalar
+            snapshot
                 .apply(
                     InvertedPixel {
                         rgb: DVec3::from_array(rgb.map(f64::from)),

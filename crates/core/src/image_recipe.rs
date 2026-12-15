@@ -1,10 +1,10 @@
 //! Captured photographic intent, independent of execution quality and output target.
 use crate::{
     Error,
-    adjustment_layers::AdjustmentLayerSnapshot,
     dust_repair::Repair,
     flat_field::FlatField,
     geometry::{Composition, Orientation},
+    grade::GradingSnapshot,
     processing::{FilmBaseline, FilmNoiseReduction, InputInterpretation},
     project::{Project, Source, SourceId},
     source::Development,
@@ -65,7 +65,7 @@ pub struct ImageRecipe {
     pub denoise: Option<FilmNoiseReduction>,
     /// Captured pre-photo controls. Digital captures the neutral transform.
     pub baseline: FilmBaseline,
-    pub grade: AdjustmentLayerSnapshot,
+    pub grade: GradingSnapshot,
     pub composition: Composition,
     pub grain: crate::photographic::stages::grain::GrainSettings,
     pub grain_seed: u64,
@@ -162,7 +162,7 @@ impl ImageRecipe {
                 .map_or(0, |field| field.retained_bytes())
             + self.luts.retained_bytes()
             + self.grade.retained_bytes()
-            - std::mem::size_of::<AdjustmentLayerSnapshot>()
+            - std::mem::size_of::<GradingSnapshot>()
             + self.repairs.capacity() * std::mem::size_of::<Repair>()
             + self
                 .repairs
@@ -246,7 +246,7 @@ impl Project {
             },
             denoise: self.input.noise_reduction(),
             baseline: self.input.film_baseline(),
-            grade: source.grade_snapshot(),
+            grade: source.grade_snapshot().with_project_grade(self.grade)?,
             composition: Composition::with_crop(
                 active_area,
                 self.input.scan_orientation(),

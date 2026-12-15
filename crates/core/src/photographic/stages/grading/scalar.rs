@@ -3,7 +3,7 @@
 use super::{MAX_TONAL_EV, contrast, tonal_ranges};
 use crate::color::film_wb_matrix;
 use crate::processing::FilmBaseline;
-use crate::{Error, adjustment_layers::AdjustmentLayerSettings, color::oklab};
+use crate::{Error, color::oklab, grade::GradeSettings};
 use glam::{DMat3, DVec3};
 use std::ops::RangeInclusive;
 
@@ -19,74 +19,90 @@ fn finite(rgb: DVec3) -> Result<DVec3, Error> {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Grade {
-    photo: AdjustmentLayerSettings,
+    settings: GradeSettings,
     pub(crate) qp: f64,
 }
 
 impl Grade {
-    pub fn new(photo: AdjustmentLayerSettings) -> Result<Self, Error> {
+    pub fn new(settings: GradeSettings) -> Result<Self, Error> {
         for (value, low, high, name) in [
             (
-                photo.contrast,
+                settings.tone.contrast,
                 *CONTRAST_RANGE.start(),
                 *CONTRAST_RANGE.end(),
                 "contrast must be within 0.4..2",
             ),
-            (photo.pivot, 0.01, 1., "pivot must be within 0.01..1"),
             (
-                photo.tone_colour_preservation,
+                settings.tone.pivot,
+                0.01,
+                1.,
+                "pivot must be within 0.01..1",
+            ),
+            (
+                settings.tone.preserve_colour,
                 0.,
                 1.,
                 "tone colour preservation must be within 0..1",
             ),
             (
-                photo.shadows,
+                settings.tone.shadows,
                 -MAX_TONAL_EV,
                 MAX_TONAL_EV,
                 "shadows must be within -3..3 EV",
             ),
             (
-                photo.highlights,
+                settings.tone.highlights,
                 -MAX_TONAL_EV,
                 MAX_TONAL_EV,
                 "highlights must be within -3..3 EV",
             ),
-            (photo.saturation, 0., 2., "saturation must be within 0..2"),
-            (photo.vibrance, -1., 1., "vibrance must be within -1..1"),
+            (
+                settings.saturation.amount,
+                0.,
+                2.,
+                "saturation must be within 0..2",
+            ),
+            (
+                settings.saturation.vibrance,
+                -1.,
+                1.,
+                "vibrance must be within -1..1",
+            ),
         ] {
             if !value.is_finite() || !(low..=high).contains(&value) {
                 return Err(Error::InvalidParameter(name));
             }
         }
         Ok(Self {
-            photo,
-            qp: contrast::encode(photo.pivot),
+            settings,
+            qp: contrast::encode(settings.tone.pivot),
         })
     }
 
     pub fn apply(&self, rgb: DVec3) -> Result<DVec3, Error> {
         finite(rgb)?;
-        let ev = if self.photo.shadows == 0. && self.photo.highlights == 0. {
+        let GradeSettings {
+            tone, saturation, ..
+        } = self.settings;
+        let ev = if tone.shadows == 0. && tone.highlights == 0. {
             0.
         } else {
-            tonal_ranges::offset(rgb, self.photo.shadows, self.photo.highlights)
+            tonal_ranges::offset(rgb, tone.shadows, tone.highlights)
         };
         let mut toned = if ev == 0. {
             rgb
         } else {
             finite(rgb * ev.exp2())?
         };
-        if self.photo.contrast != 1. {
-            toned = finite(
-                toned.map(|v| contrast::tone(v, self.photo.contrast, self.photo.pivot, self.qp)),
-            )?;
+        if tone.contrast != 1. {
+            toned = finite(toned.map(|v| contrast::tone(v, tone.contrast, tone.pivot, self.qp)))?;
         }
-        let preserve = if ev != 0. || self.photo.contrast != 1. {
-            self.photo.tone_colour_preservation
+        let preserve = if ev != 0. || tone.contrast != 1. {
+            tone.preserve_colour
         } else {
             0.
         };
-        if preserve == 0. && self.photo.saturation == 1. && self.photo.vibrance == 0.
+        if preserve == 0. && saturation.amount == 1. && saturation.vibrance == 0.
             || rgb.x == rgb.y && rgb.y == rgb.z
         {
             return Ok(toned);
@@ -97,8 +113,8 @@ impl Grade {
             rgb,
             toned,
             preserve,
-            self.photo.saturation,
-            self.photo.vibrance,
+            saturation.amount,
+            saturation.vibrance,
         ))
     }
 }
