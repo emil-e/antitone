@@ -97,7 +97,30 @@ fn activity_footer_preserves_geometry_and_keeps_cancel_in_place_until_acknowledg
             h.step();
             assert!(!signal.is_cancelled() && !h.read(Editor::interaction_blocked));
 
-            h.get_by_role_and_label(Role::Button, cancel).click();
+            // Counts can appear or clear in the middle of a click or while × has focus.
+            h.get_by_role_and_label(Role::Button, cancel).focus();
+            h.step();
+            assert!(h.get_by_role_and_label(Role::Button, cancel).is_focused());
+            let at = button.center();
+            h.hover_at(at);
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+            activity.reporter().indeterminate(name);
+            h.step();
+            assert_eq!(h.get_by_label(cancel).rect(), button);
+            assert!(h.get_by_role_and_label(Role::Button, cancel).is_focused());
+            assert!(!signal.is_cancelled());
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
             h.run_steps(2);
             assert!(signal.is_cancelled());
             let disabled = h.get_by_role_and_label(Role::Button, cancel);

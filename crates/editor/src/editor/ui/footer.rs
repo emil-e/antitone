@@ -56,7 +56,8 @@ pub(in crate::editor) fn status_footer(
 fn row(ui: &mut Ui, id: &str, rect: Rect) -> Ui {
     let mut child = ui.new_child(
         UiBuilder::new()
-            .id_salt(id)
+            // The optional count must not change Cancel's widget ID mid-click or while focused.
+            .id(ui.id().with(id))
             .max_rect(rect)
             .layout(Layout::left_to_right(Align::Center)),
     );
