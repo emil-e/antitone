@@ -1,5 +1,5 @@
 //! Weak device-local sharing; active consumers own immutable LUT resource leases.
-use super::{LookId, Lut, Lut3D};
+use super::{Lut, Lut3D, LutId};
 use crate::Error;
 use std::{
     collections::HashMap,
@@ -8,7 +8,7 @@ use std::{
 
 #[derive(Default)]
 pub(crate) struct Cache {
-    luts: HashMap<LookId, Weak<Lut>>,
+    luts: HashMap<LutId, Weak<Lut>>,
 }
 impl Cache {
     pub fn get(&mut self, device: &wgpu::Device, lut: &Lut3D) -> Result<(Arc<Lut>, bool), Error> {

@@ -128,7 +128,10 @@ fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade()
     );
     let directory = tempfile::tempdir().unwrap();
     let write_file =
-        |name: &str, format, settings, look: Option<std::sync::Arc<crate::looks::LookAsset>>| {
+        |name: &str,
+         format,
+         settings,
+         look: Option<std::sync::Arc<crate::colour_treatments::LutAsset>>| {
             let path = directory.path().join(name);
             write(
                 &renderer,

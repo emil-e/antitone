@@ -32,14 +32,22 @@ fn lightroom_send_uses_accepted_state_without_applying_crop_or_look_work() {
             calibrated(&mut h);
             let expected = h.read(|editor| editor.document.capture().project);
             let (draft, held) = if preparing_look {
-                let gate = h.update(crate::editor::look::testing::Gate::install);
-                let asset = Arc::new(crate::looks::LookAsset::new(
+                let gate = h.update(crate::editor::treatments::testing::Gate::install);
+                let asset = Arc::new(crate::colour_treatments::LutAsset::new(
                     "Pending look".into(),
                     Arc::new(
-                        crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.5; 3]; 8]).unwrap(),
+                        crate::colour_treatments::Lut3D::new(
+                            2,
+                            [0.; 3],
+                            [1.; 3],
+                            vec![[0.5; 3]; 8],
+                        )
+                        .unwrap(),
                     ),
                 ));
-                h.enter(|editor, cx| editor.select_look(look::Source::Loaded(asset), cx));
+                h.enter(|editor, cx| {
+                    editor.select_treatment(treatments::Source::Loaded(asset), cx)
+                });
                 let held = gate.next(&mut h.application);
                 assert!(held.valid);
                 (None, Some(held))

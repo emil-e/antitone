@@ -20,25 +20,28 @@ values for **35mm** or **Medium format** without turning Grain or Halation on or
 ### LUT
 
 **Load LUT…** imports a creative 3D `.cube` with ACEScct / AP1 input and output.
-Choose a loaded LUT in the menu, or **None** to bypass it. It runs before **Film &
-paper**; you can use either independently. Don't use a display or camera-conversion
+Choose a loaded LUT in the menu, or **None** to bypass it. It runs before
+**Reproduction**; you can use either independently. Don't use a display or camera-conversion
 LUT in this slot.
 
-### Film & paper
+### Reproduction
 
-- **Negative** simulates a camera film stock. **None** skips that simulation; it
-  does not turn off film-scan inversion.
-- **Paper** selects a print or reproduction treatment. Choose **Negative: None**
-  to use Paper alone, or **None** in both menus to bypass film and paper entirely.
-  The **Frontier A / B** options are under Paper and work with colour negatives or
-  no simulated negative.
-- A simulated negative needs a compatible paper. If you switch between colour and
-  black-and-white treatments, the app asks before replacing an incompatible choice.
+Choose a **Process** to apply it to the whole project:
 
-**Where the looks come from**
+- **None** bypasses reproduction. This is the starting setting.
+- **Colour print** and **Black & white print** start with a default **Paper**.
+  Choose another paper to compare prints.
+- **Frontier** starts with **Variant** A. Try B for a different minilab response.
+
+Leave **Simulated negative** at **None** to work directly from the positive, or choose
+a film stock. This setting doesn't affect film-scan inversion. Switching between Colour
+print and Frontier keeps your colour stock. Switching to or from Black & white print
+clears the stock. **Undo** restores the whole previous selection.
+
+**Where the processes come from**
 
 - **Colour film and paper** use stock and paper data from Andrea Volpato's
-  [spektrafilm](../assets/spektrafilm/README.md). With **Negative: None**, the
+  [spektrafilm](../assets/spektrafilm/README.md). With **Simulated negative: None**, the
   same paper data are used with a reference response instead of a named film stock.
 - **Black-and-white film and paper** come from [manufacturer publications](../assets/papers/README.md).
   Antitone reconstructs the film and paper response curves from those sources. The
@@ -48,7 +51,7 @@ LUT in this slot.
   derived from Fujifilm Frontier 350/370 software parameters, rather than measured
   profiles of a particular scanner or print.
 
-![Rendering with Supra Endura paper and the simulated Negative set to None](../assets/docs/rendering-paper.png)
+![Rendering with Supra Endura paper and Simulated negative set to None](../assets/docs/rendering-paper.png)
 
 ### Target
 
@@ -71,9 +74,9 @@ to match the preview, use the same target and a display that supports it.
 
 | Format | Use it for | What it includes |
 | --- | --- | --- |
-| **JPEG** | Sharing a finished photograph | LUT, film and paper, and display rendering in sRGB or Display P3, with an embedded colour profile |
+| **JPEG** | Sharing a finished photograph | LUT, reproduction, and display rendering in sRGB or Display P3, with an embedded colour profile |
 | **TIFF** | A finished image in lossless 16-bit RGB | Same display rendering, with Rec.2020 PQ HDR also available |
-| **EXR** | Continuing the grade or compositing in a scene-linear workflow | Inversion, grading and film texture in scene-linear AP0; skips LUT, film and paper, and display rendering |
+| **EXR** | Continuing the grade or compositing in a scene-linear workflow | Inversion, grading and film texture in scene-linear AP0; skips LUT, reproduction, and display rendering |
 
 ### Export dialog
 

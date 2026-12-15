@@ -82,7 +82,7 @@ fn detect(
 
 #[test]
 fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission() {
-    use crate::looks::{LookAsset, Lut3D};
+    use crate::colour_treatments::{Lut3D, LutAsset};
     let (mut document, _directory, _, _) = fixture_document();
     let instance = crate::gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
@@ -97,7 +97,7 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
         },
     ))
     .unwrap();
-    document.project.rendering.lut = Some(Arc::new(LookAsset::new(
+    document.project.rendering.lut = Some(Arc::new(LutAsset::new(
         "Valid look beyond this device's capacity".into(),
         Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
     )));

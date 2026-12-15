@@ -17,7 +17,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct AuthoredPhotograph {
     processing: Processing,
-    luts: crate::looks::LutChain,
+    luts: crate::colour_treatments::LutChain,
     definition: Arc<crate::photographic::graph::authoring::Assembly>,
     pub(crate) repairs: Vec<crate::dust_repair::Repair>,
     pub(crate) replacements: Vec<crate::photographic::stages::healing::fixtures::Replacement>,
@@ -202,7 +202,7 @@ impl AuthoredPhotograph {
     }
 
     /// Rendering is downstream of photographic processing; source inspection bypasses both LUTs.
-    pub fn with_luts(mut self, luts: impl Into<crate::looks::LutChain>) -> Self {
+    pub fn with_luts(mut self, luts: impl Into<crate::colour_treatments::LutChain>) -> Self {
         self.luts = if self.is_positive() {
             luts.into()
         } else {
@@ -211,7 +211,7 @@ impl AuthoredPhotograph {
         self
     }
 
-    pub fn luts(&self) -> &crate::looks::LutChain {
+    pub fn luts(&self) -> &crate::colour_treatments::LutChain {
         &self.luts
     }
 
@@ -302,7 +302,7 @@ impl AuthoredPhotograph {
 }
 
 impl AuthoredPhotograph {
-    pub(crate) fn look_id(&self) -> Option<crate::looks::LookId> {
+    pub(crate) fn look_id(&self) -> Option<crate::colour_treatments::LutId> {
         self.luts.id()
     }
 
@@ -419,9 +419,12 @@ mod tests {
             image_sigma: 0.04,
             ..Default::default()
         };
-        project.rendering.lut = Some(Arc::new(crate::looks::LookAsset::new(
+        project.rendering.lut = Some(Arc::new(crate::colour_treatments::LutAsset::new(
             "Captured".into(),
-            Arc::new(crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4; 3]; 8]).unwrap()),
+            Arc::new(
+                crate::colour_treatments::Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4; 3]; 8])
+                    .unwrap(),
+            ),
         )));
         let source = project.source(id).unwrap();
         let development = crate::source::Development::synthetic(

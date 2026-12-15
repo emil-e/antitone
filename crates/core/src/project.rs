@@ -20,7 +20,7 @@ pub use json::Save;
 pub(crate) use json::zero_number;
 mod lut;
 
-pub const SCHEMA_VERSION: u32 = 52;
+pub const SCHEMA_VERSION: u32 = 53;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;
@@ -112,18 +112,14 @@ impl Source {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Look {
-    /// Display name retained for a treatment that the current catalogue cannot resolve.
-    pub name: String,
-    pub model: LookModel,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum LookModel {
-    /// Without a negative, expose the paper directly from the positive image.
-    Photochemical {
+#[serde(tag = "process", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Reproduction {
+    ColourPrint {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        negative: Option<String>,
+        paper: String,
+    },
+    BlackAndWhitePrint {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         negative: Option<String>,
         paper: String,
@@ -136,20 +132,17 @@ pub enum LookModel {
     },
 }
 
-impl Look {
-    pub fn display_name(&self) -> &str {
-        crate::looks::display_name_or(&self.name, "Unnamed Film & paper")
-    }
-
+impl Reproduction {
     fn validate(&self) -> Result<()> {
-        let (negative, medium) = match &self.model {
-            LookModel::Photochemical { negative, paper } => (negative, paper),
-            LookModel::Frontier { negative, variant } => (negative, variant),
+        let (negative, medium) = match self {
+            Self::ColourPrint { negative, paper }
+            | Self::BlackAndWhitePrint { negative, paper } => (negative, paper),
+            Self::Frontier { negative, variant } => (negative, variant),
         };
-        use crate::looks::valid_material_id;
+        use crate::colour_treatments::valid_material_id;
         require(
             valid_material_id(medium) && negative.as_deref().is_none_or(valid_material_id),
-            "invalid Film & paper material ID",
+            "invalid reproduction catalogue ID",
         )
     }
 }
@@ -163,27 +156,27 @@ pub struct Rendering {
     #[serde(default, skip_serializing_if = "HalationSettings::is_default")]
     pub halation: HalationSettings,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "lut")]
-    pub lut: Option<std::sync::Arc<crate::looks::LookAsset>>,
+    pub lut: Option<std::sync::Arc<crate::colour_treatments::LutAsset>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub look: Option<Look>,
+    pub reproduction: Option<Reproduction>,
 }
 
 impl Rendering {
     pub fn luts(
         &self,
-        prepared_look: Option<std::sync::Arc<crate::looks::LookAsset>>,
-    ) -> crate::looks::LutChain {
-        crate::looks::LutChain {
+        prepared_reproduction: Option<std::sync::Arc<crate::colour_treatments::LutAsset>>,
+    ) -> crate::colour_treatments::LutChain {
+        crate::colour_treatments::LutChain {
             lut: self.lut.clone(),
-            film_and_paper: prepared_look,
+            reproduction: prepared_reproduction,
         }
     }
 
     fn validate(&self) -> Result<()> {
         self.grain.validate()?;
         self.halation.validate()?;
-        if let Some(look) = &self.look {
-            look.validate()?;
+        if let Some(reproduction) = &self.reproduction {
+            reproduction.validate()?;
         }
         Ok(())
     }
@@ -196,7 +189,7 @@ impl Default for Rendering {
             grain: Default::default(),
             halation: Default::default(),
             lut: None,
-            look: None,
+            reproduction: None,
         }
     }
 }

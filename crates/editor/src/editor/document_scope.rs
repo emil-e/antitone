@@ -58,8 +58,8 @@ pub(super) struct DocumentScope {
     pub write: super::save::State,
     pub files: super::files::State,
     pub external_edit: super::external_edit::State,
-    pub lut: super::look::lut::State,
-    pub film_and_paper: super::look::film_and_paper::State,
+    pub lut: super::treatments::SlotState,
+    pub reproduction: super::treatments::SlotState,
     pub dialog_action: Option<crate::application::Task<()>>,
     pub dust: super::dust::State,
     #[cfg(test)]
@@ -190,7 +190,7 @@ impl DocumentScope {
             source,
             development.binding()?,
             self.exposure_value(source),
-            self.state.project.film_and_paper_asset(),
+            self.state.project.reproduction_asset(),
             Some(development.orientation(source)?),
         )
     }
@@ -330,7 +330,7 @@ impl From<Document> for DocumentScope {
             files: super::files::State::default(),
             external_edit: super::external_edit::State::default(),
             lut: Default::default(),
-            film_and_paper: Default::default(),
+            reproduction: Default::default(),
             dialog_action: None,
             dust: super::dust::State::default(),
             #[cfg(test)]

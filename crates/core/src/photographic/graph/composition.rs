@@ -704,7 +704,7 @@ pub(crate) fn inspection_view(
 #[cfg(feature = "render")]
 pub fn display_output(
     image: Value,
-    luts: &crate::looks::LutChain,
+    luts: &crate::colour_treatments::LutChain,
     looks: &crate::photographic::stages::look::Looks,
     drt: &crate::photographic::stages::display_rendering::Target,
 ) -> Result<Value, Error> {

@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    looks::{LookAsset, Lut3D},
+    colour_treatments::{Lut3D, LutAsset},
     ocio::CpuRenderer,
     processing::Pipeline,
 };
@@ -200,7 +200,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         FileKey::new(&document.source_path(id).unwrap()),
         Arc::new(Proxy::from_cached([size[0], size[1]], pixels.clone(), DMat3::IDENTITY).unwrap()),
     );
-    let look = Arc::new(LookAsset::new(
+    let look = Arc::new(LutAsset::new(
         "Proxy look".into(),
         Arc::new(
             Lut3D::new(

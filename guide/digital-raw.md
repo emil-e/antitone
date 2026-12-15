@@ -17,9 +17,9 @@ Select the photograph in the filmstrip and open **Photo**. Start with **Exposure
 then try **Warmth** and **Tint** or the white balance eyedropper on an area that should
 be neutral.
 
-To try a print look, open **Rendering → Film & paper**, leave **Negative** at **None**
-and select a **Paper**. Use **None** for both if you want display rendering without film
-or paper simulation. Rendering choices apply to the entire project.
+To try a print, open **Rendering → Reproduction** and set **Process** to **Colour print**.
+Try different papers, or set **Process** back to **None** to bypass reproduction.
+Rendering choices apply to the entire project.
 
 ## 3. Save and export
 

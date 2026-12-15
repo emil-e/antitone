@@ -6,11 +6,11 @@ This catalogue supplies camera-negative and print-media processing for Antitone'
 
 The generator evaluates the upstream deterministic, nonspatial model. It exports characteristic curves and their DIR pre-correction, the donor/receiver matrix, windowed sensitivities, dye/base spectra, input-gamut remapping coordinates and enlarger calibration. Hanatos's spectral family is shared across stocks. The stock-specific optimized window is enabled; the chromaticity correction surface and additional camera UV/IR filters are disabled.
 
-The Rust [consumer](../../crates/core/src/looks/spektrafilm.rs) uses [paper-independent stock formation](../../crates/core/src/looks/spektrafilm/negative.rs), shared with Frontier, and constructs pair-specific spectral printing lookups on demand before sampling a final ACEScct/AP1 LUT. Installed data does not contain final LUTs for every combination. The current on-demand spectral printing grid is 33³; its cubic interpolation is an implementation choice checked against source evaluations.
+The Rust [consumer](../../crates/core/src/colour_treatments/spektrafilm.rs) uses [paper-independent stock formation](../../crates/core/src/colour_treatments/spektrafilm/negative.rs), shared with Frontier, and constructs pair-specific spectral printing lookups on demand before sampling a final ACEScct/AP1 LUT. Installed data does not contain final LUTs for every combination. The current on-demand spectral printing grid is 33³; its cubic interpolation is an implementation choice checked against source evaluations.
 
 Each print medium has a sampled density-to-readout component combined with the pinned inverse authoring DRT. All media compress gamut directly in the same wide authoring reference, without a separate lightness rolloff. Neutral exposure calibration and final readout use this common finish. The component is not a measured scanner-device profile. The component stores ACEScct/AP1 coordinates; ordinary selected-output ACES still follows the accepted final LUT. End users need neither Python, an OCIO installation nor a compiler.
 
-The camera-negative entry contains upstream negative-film profiles; printing media include papers and printing-film profiles. With a selected negative, the driver uses that stock's formation and spectral projection, with print time calibrated to viewed Y=0.1 through the common finish. With **Negative None**, the driver uses direct paper exposure.
+The camera-negative entry contains upstream negative-film profiles; printing media include papers and printing-film profiles. With a selected negative, the driver uses that stock's formation and spectral projection, with print time calibrated to viewed Y=0.1 through the common finish. With **Simulated negative: None**, the driver uses direct paper exposure.
 
 Only final numeric LUTs execute on photographic pixels. Treatments use the shared 65³ float32 authoring grid; explicit bake dimensions remain available for diagnostics.
 
@@ -18,7 +18,7 @@ Source interpretation, photographic grading and existing grain remain upstream o
 
 ## Direct-paper calibration target
 
-The [direct driver](../../crates/core/src/looks/spektrafilm/direct_paper.rs) uses two shared matrices. **A** maps linear AP1 to exposure records. Weak records are compressed relative to the strongest record before the [reference-negative curve](../../crates/core/src/looks/characteristic.rs): the knee is 18% of the peak and the asymptotic floor is 10%. Subtract the resulting densities from the reference grey density, then apply **B** to those signed log-exposure offsets. Add the paper's layer-specific grey log exposures before developing its curves. Negative offsets mean less exposure than grey. Mixing offsets rather than the absolute log exposures preserves the paper's grey anchor.
+The [direct driver](../../crates/core/src/colour_treatments/spektrafilm/direct_paper.rs) uses two shared matrices. **A** maps linear AP1 to exposure records. Weak records are compressed relative to the strongest record before the [reference-negative curve](../../crates/core/src/colour_treatments/characteristic.rs): the knee is 18% of the peak and the asymptotic floor is 10%. Subtract the resulting densities from the reference grey density, then apply **B** to those signed log-exposure offsets. Add the paper's layer-specific grey log exposures before developing its curves. Negative offsets mean less exposure than grey. Mixing offsets rather than the absolute log exposures preserves the paper's grey anchor.
 
 ### Reference and eligibility
 
@@ -61,7 +61,7 @@ Generation requires a clean pinned upstream checkout and writes only a fresh can
 Inspect the candidate and stage runtime `*.z`, `index.rs`, `selection.json` and `provenance.json` here, with `conformance.json` in [test fixtures](../../tests/fixtures/spektrafilm/). Then run the native/component GPU conformance tests before committing the components and fixtures together:
 
 ```sh
-cargo test --locked --release -p antitone --features gpu,project,ocio-reference --lib looks::spektrafilm
+cargo test --locked --release -p antitone --features gpu,project,ocio-reference --lib colour_treatments::spektrafilm
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 

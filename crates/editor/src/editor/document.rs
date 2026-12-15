@@ -207,7 +207,7 @@ impl Document {
             source,
             development.binding()?,
             self.reference_exposure(source).cloned(),
-            self.project.film_and_paper_asset(),
+            self.project.reproduction_asset(),
             Some(development.orientation(source)?),
         )
     }

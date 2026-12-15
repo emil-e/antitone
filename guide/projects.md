@@ -22,9 +22,9 @@ before saving. See [Shortcuts](shortcuts.md) for keys.
 ## What the project keeps
 
 The project records accepted calibration, corrections, grades, crops, repairs, and
-rendering choices. It embeds the accepted LUT and film and paper treatments, so
-reopening the project does not need the original LUT file. Viewer zoom, selection
-and source-inspection settings are for the current session.
+rendering choices. It saves the [reproduction process](rendering-and-export.md#reproduction)
+and its settings, and embeds the imported LUT so you don't need the original LUT file.
+Viewer zoom, selection and source-inspection settings are for the current session.
 
 Exported files are separate from the project. If you change a grade after exporting,
 export again to write the revised image.

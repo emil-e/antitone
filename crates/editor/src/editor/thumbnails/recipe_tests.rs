@@ -264,7 +264,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
 
 #[test]
 fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
-    use crate::looks::{LookAsset, Lut3D};
+    use crate::colour_treatments::{Lut3D, LutAsset};
     let (device, queue) = gpu();
     let mut thumbnails = Thumbnails::with_disk(
         device.clone(),
@@ -292,8 +292,7 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
         gpu_bytes: 0,
     });
     let lut = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
-    document.project.rendering.lut =
-        Some(Arc::new(LookAsset::new("Card look".into(), lut.clone())));
+    document.project.rendering.lut = Some(Arc::new(LutAsset::new("Card look".into(), lut.clone())));
     let key = tests::key(&document, id);
     let looked = complete(&mut thumbnails, &document, key.clone()).unwrap();
     let view = looked.positive().unwrap();
@@ -601,10 +600,10 @@ fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geomet
 
 #[test]
 fn cpu_look_charges_follow_node_allocations_not_equal_contents_or_wrapper_identity() {
-    use crate::looks::{LookAsset, Lut3D};
+    use crate::colour_treatments::{Lut3D, LutAsset};
     let mut document: crate::editor::document_scope::DocumentScope = tests::fixture().into();
     document.project.set_dmin(Some([0.8; 3]));
-    let asset = |lut| Arc::new(LookAsset::new("Shared".into(), lut));
+    let asset = |lut| Arc::new(LutAsset::new("Shared".into(), lut));
     let lut = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
     document.project.rendering.lut = Some(asset(lut.clone()));
     // Failed entries still retain their recipe's CPU look, but no GPU LUT.
@@ -737,7 +736,7 @@ fn assert_document_cards_finish(show_selected: bool) {
 
 #[test]
 fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_browsing() {
-    use crate::looks::{LookAsset, Lut3D};
+    use crate::colour_treatments::{Lut3D, LutAsset};
     let (device, queue) = gpu();
     let mut thumbnails = Thumbnails::with_disk(
         device.clone(),
@@ -764,7 +763,7 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
     document.project.set_dmin(Some([0.8; 3]));
     // The production look grid is 129³. A constant authored LUT makes its resource
     // footprint realistic without bringing a built-in generator or photographs into this test.
-    document.project.rendering.lut = Some(Arc::new(LookAsset::new(
+    document.project.rendering.lut = Some(Arc::new(LutAsset::new(
         "Shared roll look".into(),
         Arc::new(
             Lut3D::new(

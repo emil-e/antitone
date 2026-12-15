@@ -1,9 +1,9 @@
 use super::*;
-use crate::looks::{
-    material::Selection as MaterialSelection,
+use crate::colour_treatments::{
     monochrome::{
         Negative as MonochromeNegative, Paper as MonochromePaper, Selection as MonochromeSelection,
     },
+    reproduction::Selection as ReproductionSelection,
     spektrafilm::{Negative, Paper, Selection},
 };
 
@@ -16,7 +16,7 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
         ("bypass".to_owned(), None),
         (
             "bw-paper".to_owned(),
-            Some(MaterialSelection::Monochrome(
+            Some(ReproductionSelection::BlackAndWhitePrint(
                 MonochromePaper::default().into(),
             )),
         ),
@@ -52,13 +52,14 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
     }
     for (name, selection) in routes {
         harness.enter(|e, cx| match selection {
-            None => e.clear_film_and_paper(),
-            Some(selection) => {
-                e.select_look(super::super::super::look::Source::Materials(selection), cx)
-            }
+            None => e.clear_reproduction(),
+            Some(selection) => e.select_treatment(
+                super::super::super::treatments::Source::Reproduction(selection),
+                cx,
+            ),
         });
         wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
-            e.document.film_and_paper.pending.is_none()
+            e.document.reproduction.pending.is_none()
         });
         settle_view(harness);
         wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
@@ -71,14 +72,14 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
             assert_eq!(e.document.project.input, input);
             assert_eq!(e.document.project.rendering.grain, grain);
             assert_eq!(
-                e.document.project.prepared_materials(),
+                e.document.project.resolved_reproduction(),
                 selection,
                 "requested {name} material was not accepted",
             );
             assert!(!e.dialogs.is_open());
         });
         harness
-            .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Paper")
+            .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Process")
             .scroll_to_me();
         harness.try_run_realtime().unwrap();
         let name = format!("{prefix}-{name}");
@@ -150,18 +151,21 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
             paper: Paper::default(),
         };
         harness.enter(|e, cx| {
-            e.select_look(
-                super::super::super::look::Source::Materials(colour.into()),
+            e.select_treatment(
+                super::super::super::treatments::Source::Reproduction(colour.into()),
                 cx,
             )
         });
         wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
-            e.document.film_and_paper.pending.is_none()
+            e.document.reproduction.pending.is_none()
         });
         settle_view(&mut harness);
         harness.read(|e| {
             assert!(!e.dialogs.is_open());
-            assert_eq!(e.document.project.prepared_materials(), Some(colour.into()));
+            assert_eq!(
+                e.document.project.resolved_reproduction(),
+                Some(colour.into())
+            );
         });
         harness
             .get_by_role_and_label(egui::accesskit::Role::CheckBox, "Enable")

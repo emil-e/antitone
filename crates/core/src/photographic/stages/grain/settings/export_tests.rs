@@ -35,47 +35,49 @@ fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene
     let directory = tempfile::tempdir().unwrap();
     let film = GrainPreset::ThirtyFiveMm.settings();
     let seed = (1 << 60) + 17;
-    let write_file = |name: &str,
-                      settings,
-                      seed,
-                      format,
-                      look: Option<std::sync::Arc<crate::looks::LookAsset>>| {
-        let path = directory.path().join(name);
-        write(
-            &renderer,
-            &device,
-            &queue,
-            Request {
-                source: &scan,
-                reference_ev: None,
-                field: None,
-                input: InputSettings::Digital {},
-                baseline: Default::default(),
-                grade: GradingSnapshot::new(vec![]).unwrap(),
-                repairs: &[],
-                composition,
-                format,
-                luts: look.into(),
-                calculation: Some(std::sync::Arc::new({
-                    let definition = crate::photographic::graph::authoring::Assembly::film(
-                        settings,
-                        composition.crop().size,
-                        seed,
-                    )
-                    .unwrap();
-                    move |input| definition.compose(input)
-                })),
-            },
-            &path,
-            Overwrite::Refuse,
-        )
-        .unwrap();
-        path
-    };
-    let look = Arc::new(crate::looks::LookAsset::new(
+    let write_file =
+        |name: &str,
+         settings,
+         seed,
+         format,
+         look: Option<std::sync::Arc<crate::colour_treatments::LutAsset>>| {
+            let path = directory.path().join(name);
+            write(
+                &renderer,
+                &device,
+                &queue,
+                Request {
+                    source: &scan,
+                    reference_ev: None,
+                    field: None,
+                    input: InputSettings::Digital {},
+                    baseline: Default::default(),
+                    grade: GradingSnapshot::new(vec![]).unwrap(),
+                    repairs: &[],
+                    composition,
+                    format,
+                    luts: look.into(),
+                    calculation: Some(std::sync::Arc::new({
+                        let definition = crate::photographic::graph::authoring::Assembly::film(
+                            settings,
+                            composition.crop().size,
+                            seed,
+                        )
+                        .unwrap();
+                        move |input| definition.compose(input)
+                    })),
+                },
+                &path,
+                Overwrite::Refuse,
+            )
+            .unwrap();
+            path
+        };
+    let look = Arc::new(crate::colour_treatments::LutAsset::new(
         "constant stage-order witness".into(),
         Arc::new(
-            crate::looks::Lut3D::new(2, [-16.; 3], [16.; 3], vec![[0.4, 0.2, 0.3]; 8]).unwrap(),
+            crate::colour_treatments::Lut3D::new(2, [-16.; 3], [16.; 3], vec![[0.4, 0.2, 0.3]; 8])
+                .unwrap(),
         ),
     ));
     let clean_tiff = write_file(

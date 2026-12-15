@@ -271,7 +271,7 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Opening project…").modal());
         let block = self.workspace_input.block();
-        let looks = self.look.services.clone();
+        let services = self.treatments.services.clone();
         self.document.files.open = cx.spawn(move |cx| async move {
             let _workspace = block;
             let read_path = path.clone();
@@ -281,7 +281,7 @@ impl Editor {
                     Err(Error::Project("The project reader stopped unexpectedly".into()))
                 });
             if let Ok(document) = &mut result {
-                look::restore_materials(&mut document.project, looks).await;
+                treatments::restore_reproduction(&mut document.project, services).await;
             }
             drop(activity);
             cx.update(|editor| match result {

@@ -1,0 +1,103 @@
+use super::*;
+use crate::photographic::stages::look;
+#[test]
+fn all_material_bakes_execute_the_same_tetrahedra_on_gpu_and_cpu() {
+    pollster::block_on(async {
+        let adapter = crate::gpu::instance()
+            .request_adapter(&Default::default())
+            .await
+            .unwrap();
+        let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
+            .await
+            .unwrap();
+        let reference =
+            crate::colour_treatments::reference::ReferenceTransforms::new(&device, &queue)
+                .await
+                .unwrap();
+        let f = catalogue::fixtures();
+        let context = crate::evaluation::Context::new(&device, Default::default());
+        for case in &f.cases {
+            let selection = case.selection();
+            let model = Model::new(selection);
+            let asset = model
+                .bake(
+                    crate::colour_treatments::authoring::DEFAULT_GRID,
+                    &AtomicBool::new(false),
+                )
+                .unwrap();
+            crate::colour_treatments::sampling::assert_material_vertices(asset.lut(), |rgb| {
+                model.encoded(rgb)
+            });
+            let min = look::decode(crate::colour_treatments::authoring::DOMAIN_MIN);
+            let max = look::decode(crate::colour_treatments::authoring::domain_max());
+            // Out-of-window clipping has a different contract from native material
+            // evaluation. The sampler's independent analytic tests cover that rule;
+            // this comparison uses source probes inside its declared input window.
+            let cases = f
+                .inputs
+                .iter()
+                .zip(&case.reference_rgb)
+                .filter(|(rgb, _)| rgb.min_element() >= min && rgb.max_element() <= max)
+                .collect::<Vec<_>>();
+            assert!(cases.iter().any(|(rgb, _)| rgb.min_element() < 0.));
+            assert!(cases.iter().any(|(rgb, _)| rgb.max_element() > 1.));
+            let input = cases
+                .iter()
+                .map(|(rgb, _)| [rgb.x as f32, rgb.y as f32, rgb.z as f32, 1.])
+                .collect::<Vec<_>>();
+            let scene = look::sample_lut(&context, &queue, asset.lut(), &input);
+            for (input, actual) in input.iter().zip(&scene) {
+                let input = DVec3::new(input[0] as f64, input[1] as f64, input[2] as f64);
+                let expected = asset.lut().apply(input).unwrap();
+                let actual = DVec3::new(actual[0] as f64, actual[1] as f64, actual[2] as f64);
+                // f32 coordinate/weight/log/exp arithmetic versus f64 sampling
+                // of the same supplied nodes, not a photographic error budget.
+                let roundoff = 64. * f64::from(f32::EPSILON) * expected.abs().max(DVec3::ONE);
+                assert!(actual.is_finite());
+                assert!(
+                    (actual - expected).abs().cmple(roundoff).all(),
+                    "{} GPU {actual:?}, tetrahedral reference {expected:?}",
+                    selection.name()
+                );
+            }
+            let viewed = reference.apply(&device, &queue, false, &scene).unwrap();
+            assert_eq!(viewed.len(), cases.len());
+            let maximum = viewed
+                .iter()
+                .zip(&cases)
+                .map(|(actual, (_, expected))| {
+                    (DVec3::new(actual[0] as f64, actual[1] as f64, actual[2] as f64) - **expected)
+                        .abs()
+                        .max_element()
+                })
+                .fold(0., f64::max);
+            // These statistics locate bake approximation differences. Their
+            // visibility is judged on ordinary ramps through the target DRT and
+            // encoding, not by imposing an unexplained raw/reference maximum.
+            println!(
+                "{}: {} source probes through {}³/GPU/reference DRT: maxRGB {maximum}",
+                selection.name(),
+                cases.len(),
+                asset.lut().size()
+            );
+            {
+                let mut errors = viewed
+                    .iter()
+                    .zip(&cases)
+                    .map(|(actual, (input, expected))| {
+                        let actual =
+                            DVec3::new(actual[0] as f64, actual[1] as f64, actual[2] as f64);
+                        (
+                            (actual - **expected).abs().max_element(),
+                            **input,
+                            actual,
+                            **expected,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                errors.sort_by(|a, b| b.0.total_cmp(&a.0));
+                println!("{} largest errors: {:?}", selection.name(), &errors[..3]);
+            }
+        }
+    });
+}

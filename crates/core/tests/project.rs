@@ -810,7 +810,7 @@ fn dmin_is_rgb_only_and_survives_removal_of_all_source_records() {
     let calibration = project.calibration().unwrap().unwrap();
     let dmin = calibration.dmin.to_array();
     let mut value = serde_json::to_value(&project).unwrap();
-    assert_eq!(value["schema"], 52);
+    assert_eq!(value["schema"], 53);
     assert!(value["sources"][0].get("fingerprint").is_none());
     assert_eq!(
         value["input"]["interpretation"]["dmin"],

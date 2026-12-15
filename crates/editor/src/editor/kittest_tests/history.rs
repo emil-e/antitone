@@ -695,7 +695,7 @@ fn native_history_actions_cannot_interrupt_a_held_slider_or_an_open_popup() {
 #[test]
 fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() {
     use crate::{
-        looks::{LookAsset, Lut3D},
+        colour_treatments::{Lut3D, LutAsset},
         platform::menu::Action,
     };
     setup(|mut h| {
@@ -708,12 +708,14 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
                 }
             }
         }
-        let chosen = Arc::new(LookAsset::new(
+        let chosen = Arc::new(LutAsset::new(
             "History look".into(),
             Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
         ));
         let original = h.read(|editor| editor.document.state.project.clone());
-        h.enter(|editor, cx| editor.select_look(look::Source::Loaded(chosen.clone()), cx));
+        h.enter(|editor, cx| {
+            editor.select_treatment(treatments::Source::Loaded(chosen.clone()), cx)
+        });
         wait_for(&mut h, |e| e.document.lut.pending.is_none());
         h.read(|editor| assert!(!editor.dialogs.is_open(), "{}", editor.status));
         let accepted = h.read(|editor| editor.document.state.project.clone());
@@ -745,7 +747,7 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
                 chosen.lut()
             ))
         });
-        h.update(|editor| editor.clear_look());
+        h.update(|editor| editor.clear_lut());
         h.step();
         h.read(|editor| assert!(editor.document.state.project.rendering.lut.is_none()));
         native_action(&mut h, Action::Undo);

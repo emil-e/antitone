@@ -103,8 +103,10 @@ fn metadata_replay(completed: bool) {
 #[test]
 fn look_history_updates_the_normal_positive_view_without_ending_the_picker() {
     setup(|mut h| {
-        let asset = crate::editor::kittest_tests::looks::constant_asset(0.4);
-        h.enter(|editor, cx| editor.select_look(look::Source::Loaded(asset.clone()), cx));
+        let asset = crate::editor::kittest_tests::colour_treatments::constant_asset(0.4);
+        h.enter(|editor, cx| {
+            editor.select_treatment(treatments::Source::Loaded(asset.clone()), cx)
+        });
         wait_for(&mut h, |editor| editor.document.lut.pending.is_none());
         open(&mut h, PickerCase::Wb);
         workflow::wait_settled(&mut h);
@@ -118,7 +120,7 @@ fn look_history_updates_the_normal_positive_view_without_ending_the_picker() {
                 .view()
                 .clone()
         });
-        h.update(Editor::clear_look);
+        h.update(Editor::clear_lut);
         for expected in [None, Some(asset.lut().id()), None] {
             workflow::wait_settled(&mut h);
             h.render().unwrap();

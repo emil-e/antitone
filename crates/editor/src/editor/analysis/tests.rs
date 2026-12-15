@@ -305,21 +305,21 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
 
 #[test]
 fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capture() {
-    use crate::looks::{LookAsset, Lut3D, material, monochrome};
+    use crate::colour_treatments::{Lut3D, LutAsset, monochrome, reproduction};
     let editor = state();
     let paper_a = monochrome::Paper::default();
     let paper_b = monochrome::Paper::from_id("foma_fomabrom_variant_glossy_filter_2").unwrap();
     let install = |editor: &mut Editor, paper: monochrome::Paper, value| {
-        let selection = material::Selection::Monochrome(paper.into());
-        let asset = Arc::new(LookAsset::new(
+        let selection = reproduction::Selection::BlackAndWhitePrint(paper.into());
+        let asset = Arc::new(LutAsset::new(
             selection.name(),
             Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[value; 3]; 8]).unwrap()),
         ));
-        let mut edit = editor.edit_document("Film & paper").unwrap();
+        let mut edit = editor.edit_document("Reproduction").unwrap();
         edit.update(|document| {
             document
                 .project
-                .set_film_and_paper(Some((selection.record(), asset.clone())))
+                .set_reproduction(Some((selection.record(), asset.clone())))
         });
         editor.commit_document(edit).unwrap();
         (selection.record(), asset.id())
@@ -335,9 +335,12 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
         app.enter(|e, cx| e.accept_analysis(&request, Ok(Some(Box::new(fitted))), false, cx));
         let assert_treatment = |e: &Editor, roll| {
             assert_eq!(e.document.project.input.film_baseline(), roll);
-            assert_eq!(e.document.project.rendering.look.as_ref(), Some(&record));
-            assert_eq!(e.document.project.film_and_paper_asset().unwrap().id(), lut);
-            assert!(e.document.project.unavailable_film_and_paper().is_none());
+            assert_eq!(
+                e.document.project.rendering.reproduction.as_ref(),
+                Some(&record)
+            );
+            assert_eq!(e.document.project.reproduction_asset().unwrap().id(), lut);
+            assert!(e.document.project.unavailable_reproduction().is_none());
         };
         app.read(|e| assert_treatment(e, fitted_roll));
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));

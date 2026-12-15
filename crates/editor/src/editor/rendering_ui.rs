@@ -16,7 +16,7 @@ impl Editor {
         } else {
             ui::SectionLead::First
         };
-        self.look_controls(ui, cx, lut_lead);
+        self.colour_treatment_controls(ui, cx, lut_lead);
         self.preview_target_controls(ui);
     }
 }

@@ -433,7 +433,7 @@ fn all_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes() {
             ),
             (
                 crate::editor::ui::InspectorTab::Rendering,
-                ["LUT", "Film & paper", "Display P3"],
+                ["LUT", "Reproduction", "Display P3"],
             ),
         ] {
             let mut editor = fixture();

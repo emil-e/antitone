@@ -4,7 +4,7 @@ use antitone::geometry::TextureMapping;
 use antitone::gpu::submission::Queue;
 use antitone::rendering::preview::{CameraCalculation, DisplayTexture, Draw, Presentation};
 use antitone::rendering::preview::{DisplayFrame, FrameDraw, PaintedFrame};
-use antitone::{Error, evaluation::Value, looks::LutChain};
+use antitone::{Error, colour_treatments::LutChain, evaluation::Value};
 use std::sync::Arc;
 
 pub struct ImagePaint(Image);

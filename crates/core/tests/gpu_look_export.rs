@@ -17,10 +17,10 @@ mod render_fixture;
 use antitone::grade::GradeSettings;
 use antitone::{
     adjustment_layers::AdjustmentLayerPipeline,
+    colour_treatments::{Lut3D, LutAsset},
     export::{ExrPrecision, Overwrite},
     geometry::{Composition, Orientation},
     grade::GradingSnapshot,
-    looks::{LookAsset, Lut3D},
     processing::{Calibration, FilmBaseline, InputSettings},
     rendering::OutputTarget,
     scan::DevelopedSource,
@@ -79,7 +79,7 @@ fn fixture() -> (
         composition,
     )
 }
-fn look(minimum: [f32; 3], maximum: [f32; 3]) -> Arc<LookAsset> {
+fn look(minimum: [f32; 3], maximum: [f32; 3]) -> Arc<LutAsset> {
     let mut nodes = vec![];
     for b in 0..2 {
         for g in 0..2 {
@@ -90,7 +90,7 @@ fn look(minimum: [f32; 3], maximum: [f32; 3]) -> Arc<LookAsset> {
             }
         }
     }
-    Arc::new(LookAsset::new(
+    Arc::new(LutAsset::new(
         "Test scene look".into(),
         Arc::new(Lut3D::new(2, minimum, maximum, nodes).unwrap()),
     ))
@@ -139,7 +139,7 @@ fn repaired_tiff_applies_the_scene_look_after_neutral_replacement_and_matches_sc
 
 #[test]
 fn every_colour_medium_paper_only_tiff_matches_scalar_for_both_outputs_without_another_negative() {
-    use antitone::looks::spektrafilm::{Model, Paper, Selection};
+    use antitone::colour_treatments::spektrafilm::{Model, Paper, Selection};
     for paper in Paper::all() {
         let selection = Selection {
             negative: None,
@@ -148,7 +148,7 @@ fn every_colour_medium_paper_only_tiff_matches_scalar_for_both_outputs_without_a
         let asset = Model::new(selection, &std::sync::atomic::AtomicBool::new(false))
             .unwrap()
             .bake(
-                antitone::looks::authoring::DEFAULT_GRID,
+                antitone::colour_treatments::authoring::DEFAULT_GRID,
                 &std::sync::atomic::AtomicBool::new(false),
             )
             .unwrap();
@@ -156,7 +156,7 @@ fn every_colour_medium_paper_only_tiff_matches_scalar_for_both_outputs_without_a
     }
 }
 
-fn compare_tiff(repaired: bool, asset: Arc<LookAsset>) {
+fn compare_tiff(repaired: bool, asset: Arc<LutAsset>) {
     let (device, queue, renderer) = context();
     let (scan, calibration, roll, grade, composition) = fixture();
     let (instructions, repairs) = if repaired {

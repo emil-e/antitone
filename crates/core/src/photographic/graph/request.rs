@@ -2,11 +2,11 @@
 
 use super::view_source::SourceRequest;
 use super::*;
+use crate::colour_treatments::LutChain;
 use crate::image_recipe::{
     ImageRecipe,
     quality::{PreviewQuality, Quality},
 };
-use crate::looks::LutChain;
 use crate::photographic::camera::camera_source;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::stages::interpretation::InspectionView;
@@ -17,7 +17,7 @@ use crate::scan::DevelopedSource;
 
 static NO_LUTS: LutChain = LutChain {
     lut: None,
-    film_and_paper: None,
+    reproduction: None,
 };
 
 #[derive(Clone, PartialEq)]
@@ -100,7 +100,7 @@ impl PhotographRequest {
         feature = "render",
         feature = "ocio-reference"
     ))]
-    pub(crate) fn look_id(&self) -> Option<crate::looks::LookId> {
+    pub(crate) fn look_id(&self) -> Option<crate::colour_treatments::LutId> {
         self.luts().id()
     }
 }

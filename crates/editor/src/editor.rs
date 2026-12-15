@@ -76,8 +76,8 @@ use thumbnails::Thumbnails;
 mod adjustment_layers;
 pub mod external_edit;
 pub mod integrations;
-mod look;
 mod processing;
+mod treatments;
 use adjustment_layers::AdjustmentLayerEditor;
 mod white_balance;
 use canvas::{
@@ -269,7 +269,7 @@ pub struct Editor {
     canvas_frame: canvas::Frame,
     presentation: Result<Presentation, Error>,
     effective_preview_target: Option<OutputTarget>,
-    look: look::Session,
+    treatments: treatments::Session,
     status: String,
     workspace_input: workspace_input::WorkspaceInput,
     activities: Activities,
@@ -331,7 +331,7 @@ impl Editor {
         let mut editor = Self::state();
 
         editor.initialize_viewer(&device, &queue);
-        editor.look.services = Some(look::Services::new(device.limits()));
+        editor.treatments.services = Some(treatments::Services::new(device.limits()));
         editor.gpu = Some(GpuHandles {
             evaluation: evaluation.clone(),
             queue: queue.clone(),
@@ -360,7 +360,7 @@ impl Editor {
         self.welcome = false;
         self.apply_cache_budgets();
         self.canvas_frame = Default::default();
-        self.remember_imported_look();
+        self.remember_imported_lut();
         self.status = "Project ready".into();
     }
 
@@ -374,11 +374,11 @@ impl Editor {
         if let Some(id) = selected.or_else(|| self.document.project.source_ids().next()) {
             self.browse_photo(id, cx);
         }
-        if let Some(reason) = self.document.project.unavailable_film_and_paper() {
+        if let Some(reason) = self.document.project.unavailable_reproduction() {
             drop(self.dialogs.report(dialogs::Message {
                 severity: ui::Severity::Warning,
-                title: "Film & paper unavailable",
-                explanation: "The project opened without applying this treatment. Its selection was kept. Choose another treatment or reset Film & paper to export a display image.".into(),
+                title: "Reproduction unavailable",
+                explanation: "The project opened without applying this treatment. Its selection was kept. Choose another treatment or reset Reproduction to export a display image.".into(),
                 details: reason.to_owned(),
             }));
         }
@@ -430,7 +430,7 @@ impl Editor {
             welcome: false,
             #[cfg(test)]
             picker_results: Default::default(),
-            look: Default::default(),
+            treatments: Default::default(),
             status: "Add scans to begin".into(),
             activities: Activities::new(workspace_input.clone()),
             #[cfg(test)]

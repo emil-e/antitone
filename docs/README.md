@@ -13,7 +13,7 @@ Before changing application code, read [architecture](architecture.md) and [deve
 | What does the bare-light reference correct? | [Flat-field correction](flat-field.md) |
 | Where do image MTF and grain enter the picture? | [Film texture](processing.md#film-texture) |
 | How do display and scene-linear output differ? | [Colour and output](colour-and-output.md) |
-| How are film/paper components generated? | [Spektrafilm](../assets/spektrafilm/README.md) and [independent B&W materials](../assets/papers/README.md) |
+| How do reproduction processes work? | [Spektrafilm](../assets/spektrafilm/README.md), [independent B&W materials](../assets/papers/README.md) and [Frontier](../assets/frontier/README.md) |
 | Which pixels does a crop, pick or export represent? | [Geometry](geometry.md) |
 | How can features share film and picture locations? | [Spatial metadata](spatial-metadata.md) |
 | How do tools, workers and previews stay coherent? | [Editor](editor.md) |
@@ -40,7 +40,7 @@ Where each area's implementation lives — navigation, not specification. Follow
 | Image evaluation | [framework](../crates/evaluation/src/evaluation.rs), [operations and values](../crates/evaluation/src/evaluation/value.rs) | Graph planning, bounded execution and reuse |
 | Rendering/output | [display rendering](../crates/core/src/photographic/stages/display_rendering.rs), [preview rendering](../crates/core/src/rendering/preview.rs), [export](../crates/core/src/export.rs), [OCIO reference](../crates/ocio-reference/native/rendering_transform.h) | ACES, file encoding and output safety |
 | Film texture | [photographic stages](../crates/core/src/photographic/stages.rs), [graph composition](../crates/core/src/photographic/graph/composition.rs) | Coordinated source-scale image MTF and RGB grain, with independent halation |
-| Colour treatments | [asset/import](../crates/core/src/looks.rs), [film/paper model](../crates/core/src/looks/spektrafilm.rs), [Look stage](../crates/core/src/photographic/stages/look.rs), [selection](../crates/editor/src/editor/look.rs) | Imported LUTs and catalogue Film & paper treatments before output ACES |
+| Colour treatments | [asset/import](../crates/core/src/colour_treatments.rs), [reproduction](../crates/core/src/colour_treatments/reproduction.rs), [LUT execution](../crates/core/src/photographic/stages/look.rs), [selection](../crates/editor/src/editor/treatments.rs) | Imported LUTs and catalogue reproduction processes before output ACES |
 | Geometry | [geometry](../crates/core/src/geometry.rs), [coverage](../crates/core/src/coverage.rs), [crop](../crates/core/src/crop.rs), [auto-crop](../crates/core/src/auto_crop.rs) | Coordinate mappings, source-cell coverage, measured-frame proposals |
 | Canvas | [interactive preview](../crates/editor/src/editor/canvas/interactive.rs), [original-sample preview](../crates/editor/src/editor/canvas/original.rs), [display frames](../crates/core/src/rendering/preview/view.rs), [desktop paint](../crates/editor/src/paint.rs), [viewport](../crates/editor/src/viewport.rs) | Navigation, physical-view grading and inspection, original-sample tool reconstruction and presentation |
 | Scopes | [measurement](../crates/core/src/scopes.rs), [GPU reduction](../crates/core/src/gpu_scopes.rs) | Approximate visible-image output statistics |

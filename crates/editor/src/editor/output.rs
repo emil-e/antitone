@@ -384,7 +384,7 @@ pub(super) struct RecipeCapture {
     #[cfg(test)]
     known_development: Option<crate::source::Development>,
     reference: Option<crate::exposure_reference::ReferenceExposure>,
-    look: Option<Arc<crate::looks::LookAsset>>,
+    reproduction: Option<Arc<crate::colour_treatments::LutAsset>>,
 }
 
 impl RecipeCapture {
@@ -417,7 +417,7 @@ impl RecipeCapture {
             self.project.source(self.id)?,
             basis,
             self.reference.clone().or(reference),
-            self.look.clone(),
+            self.reproduction.clone(),
             orientation,
         )
     }
@@ -643,10 +643,10 @@ impl Editor {
         if matches!(
             options.plan.target(),
             crate::export::RenderTarget::Display(_)
-        ) && let Some(reason) = self.document.project.unavailable_film_and_paper()
+        ) && let Some(reason) = self.document.project.unavailable_reproduction()
         {
             return Err(Error::Export(format!(
-                "{reason} Choose another Film & paper treatment or reset the section before exporting."
+                "{reason} Choose another reproduction process or reset the section before exporting."
             )));
         }
         let mut protected = self
@@ -742,7 +742,7 @@ impl Editor {
                     .document
                     .exposure_value(registered)
                     .or_else(|| ready.and_then(|ready| ready.reference.clone())),
-                look: project.film_and_paper_asset(),
+                reproduction: project.reproduction_asset(),
             },
             path,
         })

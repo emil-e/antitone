@@ -39,7 +39,7 @@ fixtures and omits the hero. Keep those test-pattern shots under `.cache/`.
 | `window-overview` | Analyzed, cropped positives in the viewer and filmstrip, with Conversion open. |
 | `grading-photo` | The valley frame with its exposure refined in Photo, before adding a paper look. |
 | `viewer-bar` | Viewer help open over the same photograph. |
-| `rendering-paper` | Paper applied, Negative set to None. |
+| `rendering-paper` | Colour print with Supra Endura paper and Simulated negative set to None. |
 | `export-dialog` | The export options, with counts matching the filmstrip and current selection. |
 
 All shots should be upright, with no pointer, spinner, or fallback previews where the

@@ -1,5 +1,5 @@
 //! Project LUTs use the file's fixed working space, sampling rules and encoding.
-use crate::looks::{LookAsset, decode_lut, encode_samples};
+use crate::colour_treatments::{LutAsset, decode_lut, encode_samples};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
@@ -14,10 +14,10 @@ struct ImportedLut {
 }
 
 pub(super) fn serialize<S: Serializer>(
-    asset: &Option<Arc<LookAsset>>,
+    asset: &Option<Arc<LutAsset>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    let encode = |asset: &LookAsset| -> Result<ImportedLut, S::Error> {
+    let encode = |asset: &LutAsset| -> Result<ImportedLut, S::Error> {
         let lut = asset.lut();
         let (domain_min, domain_max) = lut.domain();
         Ok(ImportedLut {
@@ -37,7 +37,7 @@ pub(super) fn serialize<S: Serializer>(
 
 pub(super) fn deserialize<'de, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<Arc<LookAsset>>, D::Error> {
+) -> Result<Option<Arc<LutAsset>>, D::Error> {
     let decode = |stored: ImportedLut| {
         decode_lut(
             stored.size,
@@ -45,7 +45,7 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(
             stored.domain_max,
             &stored.samples,
         )
-        .map(|lut| Arc::new(LookAsset::new(stored.name, lut)))
+        .map(|lut| Arc::new(LutAsset::new(stored.name, lut)))
     };
     Option::<ImportedLut>::deserialize(deserializer)?
         .map(decode)

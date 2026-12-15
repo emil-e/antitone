@@ -188,7 +188,7 @@ fn precision(ui: &mut egui::Ui, draft: &mut Draft) {
             .response
             .labelled_by(label);
     });
-    ui.small("Creative look and display rendering are not applied.");
+    ui.small("LUT, reproduction and display rendering are not applied.");
 }
 
 fn jpeg_quality(ui: &mut egui::Ui, draft: &mut Draft) {

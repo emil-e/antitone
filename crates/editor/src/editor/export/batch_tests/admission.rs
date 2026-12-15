@@ -132,30 +132,27 @@ fn cold_export_renders_finite_out_of_range_roll_and_effect_amounts() {
 }
 
 #[test]
-fn unavailable_film_and_paper_blocks_display_but_not_scene_linear_export() {
+fn unavailable_reproduction_blocks_display_but_not_scene_linear_export() {
     let (mut editor, reads) = cold_editor(Default::default());
     let directory = tempfile::tempdir().unwrap();
     let mut options = draft(directory.path());
     options.kind = Kind::Tiff;
     let project = &mut editor.document.state.project;
-    project.rendering.look = Some(crate::project::Look {
-        name: "Retired paper".into(),
-        model: crate::project::LookModel::Photochemical {
-            negative: None,
-            paper: "retired_paper".into(),
-        },
+    project.rendering.reproduction = Some(crate::project::Reproduction::ColourPrint {
+        negative: None,
+        paper: "retired_paper".into(),
     });
     let issue = project
         .rendering
-        .look
+        .reproduction
         .as_ref()
         .unwrap()
         .resolve()
         .unwrap_err();
-    project.record_film_and_paper(Err(issue.to_string()));
+    project.record_reproduction(Err(issue.to_string()));
 
     let error = editor.capture_export(&options).err().unwrap().to_string();
-    assert!(error.contains("Retired paper") && error.contains("reset"));
+    assert!(error.contains("retired_paper") && error.contains("reset"));
     assert!(reads.lock().unwrap().is_empty());
 
     options.kind = Kind::Exr;
@@ -167,11 +164,11 @@ fn unavailable_film_and_paper_blocks_display_but_not_scene_linear_export() {
             .test_recipe()
             .unwrap()
             .luts
-            .film_and_paper
+            .reproduction
             .is_none()
     }));
 
-    editor.document.state.project.set_film_and_paper(None);
+    editor.document.state.project.set_reproduction(None);
     options.kind = Kind::Tiff;
     assert_eq!(editor.capture_export(&options).unwrap().photos.len(), 2);
 }
@@ -379,11 +376,11 @@ fn cold_digital_export_reports_a_bad_recorded_baseline_and_continues() {
     });
 }
 
-fn look(size: u32) -> Arc<crate::looks::LookAsset> {
-    Arc::new(crate::looks::LookAsset::new(
+fn look(size: u32) -> Arc<crate::colour_treatments::LutAsset> {
+    Arc::new(crate::colour_treatments::LutAsset::new(
         "Capacity witness".into(),
         Arc::new(
-            crate::looks::Lut3D::new(
+            crate::colour_treatments::Lut3D::new(
                 size,
                 [0.; 3],
                 [1.; 3],

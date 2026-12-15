@@ -193,8 +193,10 @@ fn working_rendering_progresses_while_modal_input_is_reserved() {
 #[test]
 fn picker_preserves_display_and_manual_source_navigation() {
     workflow::calibrated_workflow(|mut h, _, _directory| {
-        let asset = crate::editor::kittest_tests::looks::constant_asset(0.4);
-        h.enter(|editor, cx| editor.select_look(look::Source::Loaded(asset.clone()), cx));
+        let asset = crate::editor::kittest_tests::colour_treatments::constant_asset(0.4);
+        h.enter(|editor, cx| {
+            editor.select_treatment(treatments::Source::Loaded(asset.clone()), cx)
+        });
         wait_for(&mut h, |editor| editor.document.lut.pending.is_none());
         h.update(|editor| {
             let area = editor.selected_area().unwrap();

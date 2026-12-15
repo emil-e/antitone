@@ -16,13 +16,13 @@ mod tests;
 #[derive(Clone, Debug)]
 pub(in crate::editor) struct ProjectVersion {
     project: Arc<Project>,
-    film_and_paper: Option<Arc<PreparedFilmAndPaper>>,
+    reproduction: Option<Arc<PreparedReproduction>>,
 }
 
 #[derive(Clone, Debug)]
-struct PreparedFilmAndPaper {
-    model: crate::project::LookModel,
-    result: Result<Arc<crate::looks::LookAsset>, Arc<str>>,
+struct PreparedReproduction {
+    record: crate::project::Reproduction,
+    result: Result<Arc<crate::colour_treatments::LutAsset>, Arc<str>>,
 }
 
 impl PartialEq for ProjectVersion {
@@ -39,68 +39,69 @@ impl ProjectVersion {
     pub(super) fn with_edits(&self, project: Arc<Project>) -> Self {
         Self {
             project,
-            film_and_paper: self.film_and_paper.clone(),
+            reproduction: self.reproduction.clone(),
         }
     }
 
-    pub(super) fn record_film_and_paper(
+    pub(super) fn record_reproduction(
         &mut self,
-        result: Result<Arc<crate::looks::LookAsset>, String>,
+        result: Result<Arc<crate::colour_treatments::LutAsset>, String>,
     ) {
-        self.film_and_paper = self.rendering.look.as_ref().map(|record| {
-            Arc::new(PreparedFilmAndPaper {
-                model: record.model.clone(),
+        self.reproduction = self.rendering.reproduction.as_ref().map(|record| {
+            Arc::new(PreparedReproduction {
+                record: record.clone(),
                 result: result.map_err(Into::into),
             })
         });
     }
 
-    pub(super) fn set_film_and_paper(
+    pub(super) fn set_reproduction(
         &mut self,
-        choice: Option<(crate::project::Look, Arc<crate::looks::LookAsset>)>,
+        choice: Option<(
+            crate::project::Reproduction,
+            Arc<crate::colour_treatments::LutAsset>,
+        )>,
     ) {
         match choice {
             Some((record, asset)) => {
-                self.rendering.look = Some(record);
-                self.record_film_and_paper(Ok(asset));
+                self.rendering.reproduction = Some(record);
+                self.record_reproduction(Ok(asset));
             }
             None => {
-                self.rendering.look = None;
-                self.film_and_paper = None;
+                self.rendering.reproduction = None;
+                self.reproduction = None;
             }
         }
     }
 
-    fn prepared_film_and_paper(&self) -> Option<&PreparedFilmAndPaper> {
-        let materials = self.rendering.look.as_ref()?;
-        self.film_and_paper
+    fn prepared_reproduction(&self) -> Option<&PreparedReproduction> {
+        let record = self.rendering.reproduction.as_ref()?;
+        self.reproduction
             .as_deref()
-            .filter(|prepared| prepared.model == materials.model)
+            .filter(|prepared| &prepared.record == record)
     }
 
-    pub(super) fn film_and_paper_asset(&self) -> Option<Arc<crate::looks::LookAsset>> {
-        self.prepared_film_and_paper()?
-            .result
-            .as_ref()
-            .ok()
-            .cloned()
+    pub(super) fn reproduction_asset(&self) -> Option<Arc<crate::colour_treatments::LutAsset>> {
+        self.prepared_reproduction()?.result.as_ref().ok().cloned()
     }
 
     #[cfg(test)]
-    pub(super) fn prepared_materials(&self) -> Option<crate::looks::material::Selection> {
-        self.prepared_film_and_paper()?.result.as_ref().ok()?;
-        self.rendering.look.as_ref()?.resolve().ok()
+    pub(super) fn resolved_reproduction(
+        &self,
+    ) -> Option<crate::colour_treatments::reproduction::Selection> {
+        self.prepared_reproduction()?.result.as_ref().ok()?;
+        self.rendering.reproduction.as_ref()?.resolve().ok()
     }
 
-    pub(super) fn luts(&self) -> crate::looks::LutChain {
-        self.rendering.luts(self.film_and_paper_asset())
+    pub(super) fn luts(&self) -> crate::colour_treatments::LutChain {
+        self.rendering.luts(self.reproduction_asset())
     }
 
-    pub(super) fn unavailable_film_and_paper(&self) -> Option<&str> {
-        self.rendering.look.as_ref()?;
-        match self.prepared_film_and_paper() {
+    pub(super) fn unavailable_reproduction(&self) -> Option<&str> {
+        self.rendering.reproduction.as_ref()?;
+        match self.prepared_reproduction() {
             Some(prepared) => prepared.result.as_ref().err().map(AsRef::as_ref),
-            None => Some("The selected Film & paper treatment has not been prepared."),
+            None => Some("The selected reproduction has not been prepared."),
         }
     }
 }
@@ -128,7 +129,7 @@ impl From<Arc<Project>> for ProjectVersion {
     fn from(project: Arc<Project>) -> Self {
         Self {
             project,
-            film_and_paper: None,
+            reproduction: None,
         }
     }
 }
