@@ -11,9 +11,10 @@ use crate::photographic::stages::interpretation::InputTransform;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::processing::{FilmBaseline, InputSettings};
 use crate::{
-    adjustment_layers::{AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot},
+    adjustment_layers::AdjustmentLayer,
     color::Balance,
     geometry::SourceRegion,
+    grade::{GradeSettings, GradingSnapshot},
     processing::{Calibration, NegativeInput, Response},
 };
 use glam::{DMat3, DVec3, Vec4};
@@ -337,12 +338,11 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
             exposure: 0.5,
             ..Default::default()
         };
-        let layers =
-            AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
-                exposure: 0.25,
-                ..Default::default()
-            })])
-            .unwrap();
+        let layers = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+            exposure: 0.25,
+            ..Default::default()
+        })])
+        .unwrap();
         let grade = Arc::new(Grading::new(&device.limits(), roll, layers, area).unwrap());
         let negative = InputSettings::from(NegativeInput {
             calibration: Calibration {

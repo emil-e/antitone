@@ -1,8 +1,8 @@
 //! Compile selected photographic GPU paths before recording foreground work.
 
 use super::resident;
-use crate::adjustment_layers::AdjustmentLayerSnapshot;
 use crate::evaluation::{CellRegion, Context, Domain, Grid, Value, borrowed_input};
+use crate::grade::GradingSnapshot;
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::stages::{
@@ -69,7 +69,7 @@ pub fn resident_camera(context: &Context, targets: &[&Target]) -> Result<(), Err
         Grading::new(
             &device.limits(),
             Default::default(),
-            AdjustmentLayerSnapshot::new(vec![])?,
+            GradingSnapshot::new(vec![])?,
             [0, 0, 1, 1].into(),
         )?,
         &[],

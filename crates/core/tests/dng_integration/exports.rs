@@ -3,8 +3,9 @@ use authored_export::{Format, Request};
 #[path = "../../../../tests/support/working_precision.rs"]
 mod working_precision;
 use antitone::{
-    adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
+    adjustment_layers::AdjustmentLayerPipeline,
     export::{ExrPrecision, Overwrite},
+    grade::GradingSnapshot,
     processing::{Calibration, InputSettings},
     rendering::OutputTarget,
 };
@@ -78,11 +79,11 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
         }
     }
     let calibration = loaded.calibration().unwrap().unwrap();
-    let grade = AdjustmentLayerSnapshot::new(
+    let grade = GradingSnapshot::new(
         std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(
             source.adjustment_layers.as_ref().unwrap().records()[0]
                 .adjustment
-                .photo,
+                .grade,
         ))
         .chain(Vec::new())
         .collect(),

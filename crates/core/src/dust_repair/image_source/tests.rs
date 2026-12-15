@@ -196,7 +196,7 @@ fn repair_inputs_keep_masked_values_zero_and_saturate_extreme_required_values() 
         crate::photographic::stages::grading::Grading::new(
             &device.limits(),
             Default::default(),
-            crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            crate::grade::GradingSnapshot::new(vec![]).unwrap(),
             scan.area(),
         )
         .unwrap(),
@@ -329,8 +329,8 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
     ));
     recipe.baseline.exposure = 1.;
     let mut layers = recipe.grade.layers().to_vec();
-    layers[0].photo.exposure = 1.;
-    recipe.grade = crate::adjustment_layers::AdjustmentLayerSnapshot::new(layers).unwrap();
+    layers[0].grade.exposure = 1.;
+    recipe.grade = crate::grade::GradingSnapshot::new(layers).unwrap();
     recipe.repairs = vec![Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,

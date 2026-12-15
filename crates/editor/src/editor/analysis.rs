@@ -169,7 +169,7 @@ impl Editor {
                 [record] => {
                     record.adjustment
                         != crate::adjustment_layers::AdjustmentLayer::global(
-                            AdjustmentLayerSettings::default(),
+                            GradeSettings::default(),
                         )
                 }
                 _ => true,

@@ -3,90 +3,11 @@ use crate::{
     Error,
     color::{Balance, wb_matrix},
     geometry::SourcePoint,
+    grade::{GradeSettings, GradingSnapshot, SaturationSettings, ToneSettings},
     photographic::stages::grading::Grade,
     processing::{FilmBaseline, InputPipeline, InvertedPixel, exposure_multiplier},
 };
 use glam::{DMat3, DVec2, DVec3};
-
-pub const DEFAULT_PIVOT: f64 = 0.18;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "project", serde(deny_unknown_fields))]
-pub struct AdjustmentLayerSettings {
-    pub exposure: f64,
-    pub wb: Balance,
-    #[cfg_attr(feature = "project", serde(default = "identity_amount"))]
-    pub contrast: f64,
-    #[cfg_attr(feature = "project", serde(default = "default_pivot"))]
-    pub pivot: f64,
-    #[cfg_attr(feature = "project", serde(default))]
-    pub tone_colour_preservation: f64,
-    #[cfg_attr(feature = "project", serde(default, skip_serializing_if = "zero_ev"))]
-    pub shadows: f64,
-    #[cfg_attr(feature = "project", serde(default, skip_serializing_if = "zero_ev"))]
-    pub highlights: f64,
-    #[cfg_attr(feature = "project", serde(default = "identity_amount"))]
-    pub saturation: f64,
-    #[cfg_attr(feature = "project", serde(default))]
-    pub vibrance: f64,
-}
-
-impl std::hash::Hash for AdjustmentLayerSettings {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.wb.hash(state);
-        for value in [
-            self.exposure,
-            self.contrast,
-            self.pivot,
-            self.tone_colour_preservation,
-            self.shadows,
-            self.highlights,
-            self.saturation,
-            self.vibrance,
-        ] {
-            crate::float_hash::f64(value, state);
-        }
-    }
-}
-
-#[cfg(feature = "project")]
-fn zero_ev(value: &f64) -> bool {
-    *value == 0.
-}
-
-fn identity_amount() -> f64 {
-    1.
-}
-
-fn default_pivot() -> f64 {
-    DEFAULT_PIVOT
-}
-
-impl Default for AdjustmentLayerSettings {
-    fn default() -> Self {
-        Self {
-            exposure: 0.,
-            wb: Balance::default(),
-            contrast: identity_amount(),
-            pivot: default_pivot(),
-            tone_colour_preservation: 0.,
-            shadows: 0.,
-            highlights: 0.,
-            saturation: identity_amount(),
-            vibrance: 0.,
-        }
-    }
-}
-
-impl AdjustmentLayerSettings {
-    pub fn validate(self) -> Result<Self, Error> {
-        exposure_multiplier(self.exposure)?;
-        wb_matrix(self.wb)?;
-        Grade::new(self)?;
-        Ok(self)
-    }
-}
 
 /// Analytic coverage in original developed-source pixel-edge coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -238,31 +159,32 @@ fn smoothstep(t: f64) -> f64 {
 }
 
 /// Attenuates layer amounts towards identity, retaining pivot and blend settings.
-pub fn weighted_settings(
-    photo: AdjustmentLayerSettings,
-    weight: f64,
-) -> Result<AdjustmentLayerSettings, Error> {
-    photo.validate()?;
+pub fn weighted_settings(grade: GradeSettings, weight: f64) -> Result<GradeSettings, Error> {
+    grade.validate()?;
     unit_interval(weight, "adjustment layer weight must be within 0..1")?;
-    Ok(weighted(photo, weight))
+    Ok(weighted(grade, weight))
 }
 
-fn weighted(photo: AdjustmentLayerSettings, weight: f64) -> AdjustmentLayerSettings {
+fn weighted(grade: GradeSettings, weight: f64) -> GradeSettings {
     if weight == 1. {
-        return photo;
+        return grade;
     }
-    AdjustmentLayerSettings {
-        exposure: weight * photo.exposure,
+    GradeSettings {
+        exposure: weight * grade.exposure,
         wb: Balance {
-            warmth: weight * photo.wb.warmth,
-            tint: weight * photo.wb.tint,
+            warmth: weight * grade.wb.warmth,
+            tint: weight * grade.wb.tint,
         },
-        contrast: 1. + weight * (photo.contrast - 1.),
-        shadows: weight * photo.shadows,
-        highlights: weight * photo.highlights,
-        saturation: 1. + weight * (photo.saturation - 1.),
-        vibrance: weight * photo.vibrance,
-        ..photo
+        tone: ToneSettings {
+            contrast: 1. + weight * (grade.tone.contrast - 1.),
+            shadows: weight * grade.tone.shadows,
+            highlights: weight * grade.tone.highlights,
+            ..grade.tone
+        },
+        saturation: SaturationSettings {
+            amount: 1. + weight * (grade.saturation.amount - 1.),
+            vibrance: weight * grade.saturation.vibrance,
+        },
     }
 }
 
@@ -271,7 +193,7 @@ fn weighted(photo: AdjustmentLayerSettings, weight: f64) -> AdjustmentLayerSetti
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
 pub struct AdjustmentLayer {
     pub mask: AdjustmentLayerCoverage,
-    pub photo: AdjustmentLayerSettings,
+    pub grade: GradeSettings,
     pub enabled: bool,
     pub invert: bool,
     pub strength: f64,
@@ -280,7 +202,7 @@ pub struct AdjustmentLayer {
 impl std::hash::Hash for AdjustmentLayer {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.mask.hash(state);
-        self.photo.hash(state);
+        self.grade.hash(state);
         self.enabled.hash(state);
         self.invert.hash(state);
         crate::float_hash::f64(self.strength, state);
@@ -288,10 +210,10 @@ impl std::hash::Hash for AdjustmentLayer {
 }
 
 impl AdjustmentLayer {
-    pub fn global(photo: AdjustmentLayerSettings) -> Self {
+    pub fn global(grade: GradeSettings) -> Self {
         Self {
             mask: AdjustmentLayerCoverage::Global {},
-            photo,
+            grade,
             enabled: true,
             invert: false,
             strength: 1.,
@@ -299,15 +221,7 @@ impl AdjustmentLayer {
     }
 
     pub(crate) fn is_active(self) -> bool {
-        self.enabled
-            && self.strength != 0.
-            && (self.photo.exposure != 0.
-                || self.photo.wb != Balance::default()
-                || self.photo.contrast != 1.
-                || self.photo.shadows != 0.
-                || self.photo.highlights != 0.
-                || self.photo.saturation != 1.
-                || self.photo.vibrance != 0.)
+        self.enabled && self.strength != 0. && !self.grade.is_identity()
     }
 
     pub fn weight(self, point: SourcePoint) -> Result<f64, Error> {
@@ -324,7 +238,7 @@ impl AdjustmentLayer {
 
     pub fn validate(self) -> Result<Self, Error> {
         self.mask.validate()?;
-        self.photo.validate()?;
+        self.grade.validate()?;
         unit_interval(
             self.strength,
             "adjustment layer strength must be within 0..1",
@@ -333,55 +247,23 @@ impl AdjustmentLayer {
     }
 }
 
-/// Owned processing values, independent of adjustment names/IDs and later document edits.
-#[derive(Debug, Clone, PartialEq, Hash)]
-pub struct AdjustmentLayerSnapshot {
-    layers: AdjustmentLayerStack,
-}
-
-impl AdjustmentLayerSnapshot {
-    pub fn new(layers: Vec<AdjustmentLayer>) -> Result<Self, Error> {
-        Ok(Self {
-            layers: AdjustmentLayerStack::new(layers)?,
-        })
-    }
-
-    /// Captures values already checked by the project layer collection.
-    #[cfg(feature = "project")]
-    pub(crate) fn from_accepted(layers: Vec<AdjustmentLayer>) -> Self {
-        Self {
-            layers: AdjustmentLayerStack { layers },
-        }
-    }
-
-    /// Explicit owned snapshot payload, excluding allocator bookkeeping.
-    pub fn retained_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-            + self.layers.layers.capacity() * std::mem::size_of::<AdjustmentLayer>()
-    }
-
-    pub fn layers(&self) -> &[AdjustmentLayer] {
-        &self.layers.layers
-    }
-}
-
 /// Photographic processing of working positives at original source pixel centres.
 #[derive(Debug, Clone)]
 pub struct GradingPipeline {
     baseline: crate::processing::BaselineTransform,
-    layers: AdjustmentLayerStack,
+    grade: GradingSnapshot,
 }
 
 impl GradingPipeline {
-    pub fn new(baseline: FilmBaseline, grade: AdjustmentLayerSnapshot) -> Result<Self, Error> {
+    pub fn new(baseline: FilmBaseline, grade: GradingSnapshot) -> Result<Self, Error> {
         Ok(Self {
             baseline: crate::processing::BaselineTransform::new(baseline),
-            layers: grade.layers,
+            grade,
         })
     }
 
     pub fn apply(&self, rgb: DVec3, source_pixel: [u32; 2]) -> Result<DVec3, Error> {
-        self.layers.apply_rgb(
+        self.grade.apply_rgb(
             self.baseline.apply(rgb)?,
             SourcePoint(source_pixel.map(|v| f64::from(v) + 0.5)),
         )
@@ -399,7 +281,7 @@ impl AdjustmentLayerPipeline {
     pub fn new(
         input: impl Into<crate::processing::InputInterpretation>,
         baseline: FilmBaseline,
-        grade: AdjustmentLayerSnapshot,
+        grade: GradingSnapshot,
         camera_to_ap1: DMat3,
     ) -> Result<Self, Error> {
         Ok(Self {
@@ -422,20 +304,7 @@ impl AdjustmentLayerPipeline {
     }
 }
 
-/// An immutable validated scalar stack; persistence and GPU preflight are separate.
-#[derive(Debug, Clone, PartialEq, Hash)]
-pub struct AdjustmentLayerStack {
-    layers: Vec<AdjustmentLayer>,
-}
-
-impl AdjustmentLayerStack {
-    pub fn new(layers: Vec<AdjustmentLayer>) -> Result<Self, Error> {
-        for adjustment in &layers {
-            adjustment.validate()?;
-        }
-        Ok(Self { layers })
-    }
-
+impl GradingSnapshot {
     /// Takes Baseline-graded AP1 at an original source pixel centre.
     pub fn apply(
         &self,
@@ -451,18 +320,14 @@ impl AdjustmentLayerStack {
             return Err(Error::NumericalOverflow);
         }
         let point = source_point(point)?;
-        for adjustment in &self.layers {
-            let photo = adjustment.photo;
-            if !adjustment.is_active() {
-                continue;
-            }
+        for adjustment in self.active_adjustments() {
             let weight = adjustment.weight_at(point)?;
             if weight == 0. {
                 continue;
             }
-            let photo = weighted(photo, weight);
-            let matrix = wb_matrix(photo.wb)? * exposure_multiplier(photo.exposure)?;
-            rgb = Grade::new(photo)?.apply(matrix * rgb)?;
+            let grade = weighted(adjustment.grade, weight);
+            let matrix = wb_matrix(grade.wb)? * exposure_multiplier(grade.exposure)?;
+            rgb = Grade::new(grade)?.apply(matrix * rgb)?;
         }
         Ok(rgb)
     }

@@ -1,6 +1,6 @@
 //! Original-footprint, scalar-mask and encoded-lifetime regressions on production objects.
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerSettings;
+use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
@@ -73,17 +73,15 @@ fn physical_view_colour_matches_scalar_continuous_source_masks() {
             })
             .collect::<Vec<_>>();
         let source = authored_source(&device, renderer, kernels, &values, frame);
-        let snapshot = AdjustmentLayerSnapshot::new(
+        let snapshot = GradingSnapshot::new(
             std::iter::once(crate::adjustment_layers::AdjustmentLayer::global(
-                AdjustmentLayerSettings::default(),
+                GradeSettings::default(),
             ))
             .chain(local_pair(area))
             .collect(),
         )
         .unwrap();
-        let scalar =
-            crate::adjustment_layers::AdjustmentLayerStack::new(snapshot.layers().to_vec())
-                .unwrap();
+        let scalar = snapshot.clone();
         let view = render(
             &device,
             &queue,
@@ -164,8 +162,8 @@ fn physical_view_original_footprints_match_scalar_correction_and_signed_hdr() {
         let scalar = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             input,
             roll,
-            AdjustmentLayerSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
-                AdjustmentLayerSettings::default(),
+            GradingSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
+                GradeSettings::default(),
             )])
             .unwrap(),
             scan.camera_to_ap1(),
@@ -219,13 +217,13 @@ fn physical_view_encoded_versions_survive_owner_release_and_abandoned_encoders_d
         )
         .unwrap();
         let source = authored_source(&device, renderer, kernels, &values, frame);
-        let photo = AdjustmentLayerSettings {
+        let photo = GradeSettings {
             exposure: 1.,
             ..Default::default()
         };
         let roll = FilmBaseline::default();
         let input = AuthoredPhotograph::from(
-            crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+            crate::grade::GradingSnapshot::new(vec![
                 crate::adjustment_layers::AdjustmentLayer::global(photo),
             ])
             .and_then(|snapshot| {

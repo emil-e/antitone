@@ -5,14 +5,13 @@ fn candidate(
     device: &wgpu::Device,
     source: Arc<PreparedRaster>,
     film: GrainSettings,
-    photo: AdjustmentLayerSettings,
+    photo: GradeSettings,
     previous: Option<&Arc<DisplayFrame>>,
 ) -> Arc<DisplayFrame> {
-    let snapshot =
-        AdjustmentLayerSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
-            photo,
-        )])
-        .unwrap();
+    let snapshot = GradingSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
+        photo,
+    )])
+    .unwrap();
     let grade = Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
@@ -60,7 +59,7 @@ fn halation_strength_refreshes_pixels_but_reuses_completed_grain_at_fixed_suppor
                 &device.limits(),
                 InputSettings::Digital {},
                 FilmBaseline::default(),
-                AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                GradingSnapshot::new(vec![]).unwrap(),
                 source.spec.matrix(),
                 source.spec.area,
             )
@@ -196,7 +195,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             amount: 0.1,
             colour: 0.8,
         };
-        let photo = AdjustmentLayerSettings {
+        let photo = GradeSettings {
             exposure: 0.5,
             ..Default::default()
         };
@@ -207,7 +206,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
                 amount: 0.,
                 ..settings
             },
-            AdjustmentLayerSettings::default(),
+            GradeSettings::default(),
             Some(&base),
         );
         let cold_zero = candidate(
@@ -217,7 +216,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
                 amount: 0.,
                 ..settings
             },
-            AdjustmentLayerSettings::default(),
+            GradeSettings::default(),
             None,
         );
         assert!(
@@ -282,7 +281,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             &device,
             source.clone(),
             warm_settings,
-            AdjustmentLayerSettings::default(),
+            GradeSettings::default(),
             Some(&edited),
         );
         let warm_field = field(&warm).as_buffer().unwrap().clone();
@@ -304,7 +303,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             &device,
             cold_source,
             warm_settings,
-            AdjustmentLayerSettings::default(),
+            GradeSettings::default(),
             None,
         );
         assert_ne!(&warm_field, field(&cold).as_buffer().unwrap());
@@ -323,7 +322,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
                 image_sigma: warm_settings.image_sigma * 1.2,
                 ..warm_settings
             },
-            AdjustmentLayerSettings::default(),
+            GradeSettings::default(),
             Some(&warm),
         );
         assert_eq!(
@@ -383,7 +382,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             &device,
             shifted_source,
             warm_settings,
-            AdjustmentLayerSettings::default(),
+            GradeSettings::default(),
             Some(&warm),
         );
         let shifted_field = field(&shifted).as_buffer().unwrap().clone();

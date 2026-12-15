@@ -21,9 +21,7 @@ fn row_icon_actions_preserve_selection_and_show_active_and_bypassed_states() {
                     .unwrap()
                     .add(
                         "Whole photo".into(),
-                        crate::adjustment_layers::AdjustmentLayer::global(
-                            AdjustmentLayerSettings::default(),
-                        ),
+                        crate::adjustment_layers::AdjustmentLayer::global(GradeSettings::default()),
                     )
                     .unwrap();
             });
@@ -55,7 +53,7 @@ fn row_icon_actions_preserve_selection_and_show_active_and_bypassed_states() {
                     editor.photo_settings(),
                     adjustment_layers::layers(editor).records()[0]
                         .adjustment
-                        .photo
+                        .grade
                 );
             });
             assert_eq!(

@@ -371,7 +371,7 @@ fn an_unrepresentable_mask_does_not_interrupt_preview_or_prevent_repair() {
             editor
                 .edit_adjustment_layers(|layers| {
                     layers.edit(layers.records()[0].id, |layer| {
-                        layer.photo.exposure = 1.;
+                        layer.grade.exposure = 1.;
                         layer.invert = true;
                         layer.mask = crate::adjustment_layers::AdjustmentLayerCoverage::Radial {
                             center: crate::geometry::SourcePoint([216., 88.]),

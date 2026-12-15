@@ -1,7 +1,7 @@
 #[path = "support/negative_response.rs"]
 mod negative_response;
 
-use antitone::adjustment_layers::AdjustmentLayerSettings;
+use antitone::grade::GradeSettings;
 use antitone::{
     color::{Balance, wb_matrix},
     processing::{
@@ -69,20 +69,20 @@ fn camera_matrix_follows_inversion_and_precedes_photographic_wb() {
             tint: 0.15,
         },
     };
-    let photo = AdjustmentLayerSettings {
+    let photo = GradeSettings {
         exposure: -0.5,
         wb: Balance {
             warmth: 0.2,
             tint: -0.1,
         },
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     };
     let camera = DVec3::new(0.01, 0.1, 0.1);
     let inverted = Inversion::new(interpretation)
         .unwrap()
         .apply(camera)
         .unwrap();
-    let actual = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+    let actual = antitone::grade::GradingSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(photo),
     ])
     .and_then(|layers| {
@@ -144,12 +144,12 @@ fn white_balance_is_a_replacement_residual_after_roll_wb_not_a_second_total_corr
     let residual = antitone::sampling::white_balance(&[before_photo]).unwrap();
     assert!((residual.warmth - (total.warmth - roll.wb.warmth)).abs() < 1e-11);
     assert!((residual.tint - (total.tint - roll.wb.tint)).abs() < 1e-11);
-    let photo = AdjustmentLayerSettings {
+    let photo = GradeSettings {
         wb: residual,
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     };
     close(
-        antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+        antitone::grade::GradingSnapshot::new(vec![
             antitone::adjustment_layers::AdjustmentLayer::global(photo),
         ])
         .and_then(|layers| {

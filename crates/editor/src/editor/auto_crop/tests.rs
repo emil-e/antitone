@@ -109,7 +109,7 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
         let layers = s.adjustment_layers.as_mut().unwrap();
         layers
             .edit(layers.records()[0].id, |layer| {
-                layer.photo.exposure = i as f64 / 10.
+                layer.grade.exposure = i as f64 / 10.
             })
             .unwrap();
         std::fs::write(&s.path, b"metadata-only source fixture").unwrap();
@@ -169,7 +169,7 @@ fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
                         start: crate::geometry::SourcePoint([100., 80.]),
                         end: crate::geometry::SourcePoint([650., 450.]),
                     },
-                    photo: AdjustmentLayerSettings {
+                    grade: GradeSettings {
                         exposure: 0.25,
                         ..Default::default()
                     },

@@ -167,7 +167,7 @@ impl SourceRequest {
             &wgpu::Limits::default(),
             input,
             Default::default(),
-            crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new())?,
+            crate::grade::GradingSnapshot::new(Vec::new())?,
             matrix,
             frame.composition.area(),
         )?;

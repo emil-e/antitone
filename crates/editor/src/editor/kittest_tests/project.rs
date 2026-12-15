@@ -2,6 +2,72 @@ use super::workflow::{enter_numeric, wait_settled};
 use super::*;
 
 #[test]
+fn project_controls_edit_the_shared_grade_without_retargeting_photo_controls() {
+    workflow::calibrated_workflow(|mut harness, _, _directory| {
+        harness.update(|editor| {
+            editor.document.thumbnails =
+                Thumbnails::without_disk_for_source(editor.source_services.as_ref().unwrap())
+                    .with_sources(editor.document.cache.clone());
+        });
+        set_layout(&mut harness, egui::vec2(1280., 1100.), 340.);
+        let before = harness.read(|editor| editor.document.state.project.clone());
+        let picker = "Pick neutral for white balance";
+        harness.get_by_label(picker);
+        stage(&mut harness, "Project");
+        for absent in [picker, "Add global", "Strength"] {
+            assert!(harness.query_by_label(absent).is_none(), "{absent}");
+        }
+        enter_numeric(&mut harness, "Exposure", "-0.25");
+        enter_numeric(&mut harness, "Warmth", "0.2");
+        enter_numeric(&mut harness, "Contrast", "1.25");
+        enter_numeric(&mut harness, "Shadows", "0.5");
+        enter_numeric(&mut harness, "Saturation", "0.75");
+        let graded = harness.read(|editor| {
+            let project = &editor.document.state.project;
+            assert_eq!(project.sources, before.sources);
+            assert_eq!(project.input, before.input);
+            assert_eq!(project.grade.exposure, -0.25);
+            assert_eq!(project.grade.wb.warmth, 0.2);
+            assert_eq!(project.grade.tone.contrast, 1.25);
+            assert_eq!(project.grade.tone.shadows, 0.5);
+            assert_eq!(project.grade.saturation.amount, 0.75);
+            project.grade
+        });
+        wait_settled(&mut harness);
+        wait_for(&mut harness, |editor| {
+            editor
+                .document
+                .thumbnails
+                .ready_count(&editor.document, editor.preview_target())
+                == before.sources.len()
+        });
+        harness.event(egui::Event::PointerGone);
+        harness.step();
+        save_capture(&harness.render().unwrap(), "project-grade");
+        adjustment_layers::click(&mut harness, "Reset Tone");
+        harness.read(|editor| {
+            assert_eq!(
+                editor.document.project.grade,
+                GradeSettings {
+                    tone: Default::default(),
+                    ..graded
+                }
+            );
+        });
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        harness.step();
+        harness.read(|editor| assert_eq!(editor.document.project.grade, graded));
+        stage(&mut harness, "Photo");
+        harness.get_by_label(picker);
+        enter_numeric(&mut harness, "Contrast", "0.8");
+        harness.read(|editor| {
+            assert_eq!(editor.photo_settings().tone.contrast, 0.8);
+            assert_eq!(editor.document.project.grade, graded);
+        });
+    });
+}
+
+#[test]
 fn unsupported_project_open_requires_acknowledgement_without_discarding_edits() {
     let directory = tempfile::tempdir().unwrap();
     let current = directory.path().join("current.antitone");
@@ -684,8 +750,8 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                     .unwrap()
                     .records()[0]
                     .adjustment
-                    .photo,
-                AdjustmentLayerSettings::default()
+                    .grade,
+                GradeSettings::default()
             )
         });
         stage(&mut harness, "Photo");

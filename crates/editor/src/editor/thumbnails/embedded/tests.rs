@@ -992,13 +992,18 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         .unwrap();
     layers
         .edit(layers.records()[0].id, |layer| {
-            layer.photo = AdjustmentLayerSettings {
-                contrast: 1.2,
-                pivot: 0.25,
-                tone_colour_preservation: 0.5,
-                saturation: 1.3,
-                vibrance: 0.5,
-                ..AdjustmentLayerSettings::default()
+            layer.grade = GradeSettings {
+                tone: crate::grade::ToneSettings {
+                    contrast: 1.2,
+                    pivot: 0.25,
+                    preserve_colour: 0.5,
+                    ..Default::default()
+                },
+                saturation: crate::grade::SaturationSettings {
+                    amount: 1.3,
+                    vibrance: 0.5,
+                },
+                ..GradeSettings::default()
             }
         })
         .unwrap();

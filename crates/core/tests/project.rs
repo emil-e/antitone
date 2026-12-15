@@ -8,7 +8,7 @@ use recipe_fixture::RecipeFixture;
 #[path = "project/film.rs"]
 mod film;
 
-use antitone::adjustment_layers::AdjustmentLayerSettings;
+use antitone::grade::GradeSettings;
 use antitone::{
     color::Balance,
     processing::{DEFAULT_GAMMA, InputSettings, Response},
@@ -75,13 +75,13 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
         .unwrap();
     layers
         .edit(layers.records()[0].id, |layer| {
-            layer.photo = AdjustmentLayerSettings {
+            layer.grade = GradeSettings {
                 exposure: 0.5,
                 wb: Balance {
                     warmth: 0.1,
                     tint: -0.05,
                 },
-                ..AdjustmentLayerSettings::default()
+                ..GradeSettings::default()
             }
         })
         .unwrap();
@@ -195,7 +195,7 @@ fn input_stage_roundtrips() {
 }
 
 #[test]
-fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
+fn layer_and_project_grades_roundtrip_independently() {
     let directory = tempfile::tempdir().unwrap();
     let (mut project, id, _) = fixture(directory.path());
     let before = project
@@ -206,15 +206,19 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
         .unwrap()
         .records()[0]
         .adjustment
-        .photo;
-    let photo = AdjustmentLayerSettings {
-        contrast: 1.923456789012345,
-        pivot: 0.23456789012345,
-        tone_colour_preservation: 0.3456789012345,
-        shadows: 2.56789012345,
-        highlights: -2.6789012345,
-        saturation: 1.23456789012345,
-        vibrance: 0.456789012345,
+        .grade;
+    let photo = GradeSettings {
+        tone: antitone::grade::ToneSettings {
+            contrast: 1.923456789012345,
+            pivot: 0.23456789012345,
+            preserve_colour: 0.3456789012345,
+            shadows: 2.56789012345,
+            highlights: -2.6789012345,
+        },
+        saturation: antitone::grade::SaturationSettings {
+            amount: 1.23456789012345,
+            vibrance: 0.456789012345,
+        },
         ..before
     };
     let layers = project
@@ -224,7 +228,7 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
         .as_mut()
         .unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo = photo)
+        .edit(layers.records()[0].id, |layer| layer.grade = photo)
         .unwrap();
     let path = directory.path().join("grade.antitone.json");
     project.save(&path, Save::New).unwrap();
@@ -238,60 +242,29 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
             .unwrap()
             .records()[0]
             .adjustment
-            .photo,
+            .grade,
         photo
     );
-    let mut json: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let pointer = "/sources/0/adjustment_layers/0/adjustment/photo";
-    let saved_photo = json.pointer(pointer).unwrap();
-    assert_eq!(
-        saved_photo["tone_colour_preservation"],
-        serde_json::json!(photo.tone_colour_preservation)
-    );
-    assert!(saved_photo.get("contrast_colour_mix").is_none());
+    let json = serde_json::to_value(&project).unwrap();
+    assert!(json.get("grade").is_none());
+    let saved = &json["sources"][0]["adjustment_layers"][0]["adjustment"]["grade"];
+    assert_eq!(saved, &serde_json::to_value(photo).unwrap());
 
-    let mut obsolete = json.clone();
-    let fields = obsolete
-        .pointer_mut(pointer)
-        .unwrap()
-        .as_object_mut()
-        .unwrap();
-    let preserve = fields.remove("tone_colour_preservation").unwrap();
-    fields.insert("contrast_colour_mix".into(), preserve);
-    let obsolete_path = directory.path().join("obsolete-tone.antitone");
-    std::fs::write(&obsolete_path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
-    assert!(Project::load(&obsolete_path).is_err());
-
-    for source in json["sources"].as_array_mut().unwrap() {
-        let fields = source["adjustment_layers"][0]["adjustment"]["photo"]
-            .as_object_mut()
-            .unwrap();
-        for name in [
-            "contrast",
-            "pivot",
-            "tone_colour_preservation",
-            "shadows",
-            "highlights",
-            "saturation",
-            "vibrance",
-        ] {
-            fields.remove(name);
-        }
-    }
-    let old: Project = serde_json::from_value(json).unwrap();
-    serde_json::to_value(&old).unwrap();
-    assert_eq!(
-        old.source(id)
-            .unwrap()
-            .adjustment_layers
-            .as_ref()
-            .unwrap()
-            .records()[0]
-            .adjustment
-            .photo,
-        before
-    );
+    project.grade.tone.pivot = 0.3;
+    let pivot_only = serde_json::to_value(&project).unwrap();
+    assert_eq!(pivot_only["grade"]["tone"]["pivot"], 0.3);
+    project.grade.saturation.vibrance = -0.75;
+    project.grade.exposure = 0.125;
+    let graded = directory.path().join("project-grade.antitone");
+    project.save(&graded, Save::New).unwrap();
+    assert_eq!(Project::load(&graded).unwrap(), project);
+    let mut malformed = serde_json::to_value(&project).unwrap();
+    malformed["grade"]["tone"]["contrast"] = 2.1.into();
+    std::fs::write(&graded, serde_json::to_vec(&malformed).unwrap()).unwrap();
+    assert!(Project::load(&graded).is_err());
+    let mut unknown = serde_json::to_value(&project).unwrap();
+    unknown["grade"]["tone"]["other"] = 1.into();
+    assert!(serde_json::from_value::<Project>(unknown).is_err());
     let layers = project
         .source_mut(id)
         .unwrap()
@@ -300,7 +273,7 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
         .unwrap();
     assert!(
         layers
-            .edit(layers.records()[0].id, |layer| layer.photo.contrast =
+            .edit(layers.records()[0].id, |layer| layer.grade.tone.contrast =
                 2_f64.next_up())
             .is_err()
     );
@@ -558,7 +531,7 @@ fn shared_orientation_roundtrips_independent_edits_in_scan_then_photo_order() {
             .unwrap()
             .records()[0]
             .adjustment
-            .photo,
+            .grade,
     );
     *project.input.scan_orientation_mut().unwrap() = Orientation {
         turns: QuarterTurns::One,
@@ -588,7 +561,7 @@ fn shared_orientation_roundtrips_independent_edits_in_scan_then_photo_order() {
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo
+                .grade
         ),
         numerical
     );
@@ -767,7 +740,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
     let dir = tempfile::tempdir().unwrap();
     let (mut project, dmin_source_id, photo_id) = fixture(dir.path());
     let calibration = project.calibration().unwrap().unwrap();
-    let before = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+    let before = antitone::grade::GradingSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(
             project
                 .source(photo_id)
@@ -777,7 +750,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo,
+                .grade,
         ),
     ])
     .and_then(|layers| {
@@ -801,7 +774,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
     let restored = Project::load(&path).unwrap();
     assert_eq!(restored, project);
     assert_eq!(restored.calibration().unwrap().unwrap(), calibration);
-    let after = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+    let after = antitone::grade::GradingSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(
             restored
                 .source(photo_id)
@@ -811,7 +784,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
                 .unwrap()
                 .records()[0]
                 .adjustment
-                .photo,
+                .grade,
         ),
     ])
     .and_then(|layers| {
@@ -837,7 +810,7 @@ fn dmin_is_rgb_only_and_survives_removal_of_all_source_records() {
     let calibration = project.calibration().unwrap().unwrap();
     let dmin = calibration.dmin.to_array();
     let mut value = serde_json::to_value(&project).unwrap();
-    assert_eq!(value["schema"], 51);
+    assert_eq!(value["schema"], 52);
     assert!(value["sources"][0].get("fingerprint").is_none());
     assert_eq!(
         value["input"]["interpretation"]["dmin"],
@@ -1034,7 +1007,7 @@ fn extended_white_balance_roundtrips_only_for_the_film_baseline() {
         .unwrap();
     assert!(
         layers
-            .edit(layers.records()[0].id, |layer| layer.photo.wb = extended)
+            .edit(layers.records()[0].id, |layer| layer.grade.wb = extended)
             .is_err()
     );
     let InputSettings::Film {
@@ -1069,7 +1042,7 @@ fn malformed_source_records_are_rejected() {
         .unwrap();
     assert!(
         layers
-            .edit(layers.records()[0].id, |layer| layer.photo.wb.warmth =
+            .edit(layers.records()[0].id, |layer| layer.grade.wb.warmth =
                 f64::INFINITY)
             .is_err()
     );

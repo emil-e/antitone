@@ -52,7 +52,7 @@ fn weight_images_preserve_original_coordinates_for_identity_controls_and_disable
             invert,
             strength,
             enabled,
-            photo: AdjustmentLayerSettings::default(),
+            grade: GradeSettings::default(),
         };
         let image = Grading::weight_image(samples.source.clone(), selected).unwrap();
         let mut count = 0;
@@ -110,16 +110,13 @@ fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_lat
     });
     let input = |enabled, invert, strength| {
         let mut recipe = editor
-            .positive_recipe(
-                InputSettings::Digital {},
-                AdjustmentLayerSettings::default(),
-            )
+            .positive_recipe(InputSettings::Digital {}, GradeSettings::default())
             .unwrap();
-        recipe.grade = AdjustmentLayerSnapshot::new(vec![AdjustmentLayer {
+        recipe.grade = GradingSnapshot::new(vec![AdjustmentLayer {
             enabled,
             invert,
             strength,
-            ..AdjustmentLayer::global(AdjustmentLayerSettings::default())
+            ..AdjustmentLayer::global(GradeSettings::default())
         }])
         .unwrap();
         LayerInput { recipe, index: 0 }
@@ -237,7 +234,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
         }
         assert!(black && lit_sum.max_element() > 0.);
         let recipe = editor
-            .positive_recipe(&input, AdjustmentLayerSettings::default())
+            .positive_recipe(&input, GradeSettings::default())
             .unwrap();
         let roll_balance = baseline(
             gpu,
@@ -326,10 +323,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
             );
         }
         let mut recipe = editor
-            .positive_recipe(
-                InputSettings::Digital {},
-                AdjustmentLayerSettings::default(),
-            )
+            .positive_recipe(InputSettings::Digital {}, GradeSettings::default())
             .unwrap();
         recipe.neutral.reference = scan_reference.clone();
         let roll_balance = baseline(

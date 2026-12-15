@@ -221,7 +221,7 @@ fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
         .unwrap();
     layers
         .edit(layers.records()[0].id, |layer| {
-            layer.photo.exposure = 7.12345
+            layer.grade.exposure = 7.12345
         })
         .unwrap();
     document.project.input.film_baseline_mut().unwrap().exposure = 1.5;
@@ -647,13 +647,18 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
         super::super::adjustment_layers::Target::Layer(record.id)
     );
     let mut adjustment = record.adjustment;
-    adjustment.photo = AdjustmentLayerSettings {
+    adjustment.grade = GradeSettings {
         exposure: 1.25,
-        contrast: 1.2,
-        pivot: 0.25,
-        tone_colour_preservation: 0.75,
-        saturation: 1.3,
-        vibrance: 0.25,
+        tone: crate::grade::ToneSettings {
+            contrast: 1.2,
+            pivot: 0.25,
+            preserve_colour: 0.75,
+            ..Default::default()
+        },
+        saturation: crate::grade::SaturationSettings {
+            amount: 1.3,
+            vibrance: 0.25,
+        },
         ..Default::default()
     };
     editor.photo_control(
@@ -664,7 +669,7 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
         move |v| *v = adjustment,
     );
     let adjusted = recipe(&editor, id);
-    assert_eq!(adjusted.grade.layers()[0].photo, editor.photo_settings());
+    assert_eq!(adjusted.grade.layers()[0].grade, editor.photo_settings());
     assert_ne!(adjusted, first);
     assert_eq!(recipe(&editor, other), other_before);
     let accepted_key = key(&editor.document, id);
@@ -685,10 +690,10 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
         .as_mut()
         .unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = -1.25)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = -1.25)
         .unwrap();
     let other_input = recipe(&editor, other);
-    assert_eq!(other_input.grade.layers()[0].photo.exposure, -1.25);
+    assert_eq!(other_input.grade.layers()[0].grade.exposure, -1.25);
     assert_eq!(
         other_input.grade,
         editor
@@ -698,6 +703,19 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
             .unwrap()
             .grade_snapshot()
     );
+
+    let mut edit = editor.edit_project("Project grade").unwrap();
+    edit.update(|project| project.grade.exposure = 0.75);
+    editor.commit_project(edit).unwrap();
+    for (source, prior) in [(id, adjusted), (other, other_input)] {
+        let thumbnail = recipe(&editor, source);
+        let document = editor.document.capture().image_recipe(source).unwrap();
+        assert_eq!(thumbnail.grade, document.grade);
+        assert_ne!(thumbnail.grade, prior.grade);
+        assert_eq!(thumbnail.grade.layers(), prior.grade.layers());
+        assert_eq!(thumbnail.neutral, prior.neutral);
+    }
+    assert_ne!(key(&editor.document, id), accepted_key);
 }
 
 #[test]

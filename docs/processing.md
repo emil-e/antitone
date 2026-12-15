@@ -12,7 +12,8 @@ developed camera RGB
   → normalized, ungraded working positive → optional dust repair
   → Film scan: optional noise reduction
   → Film scan: baseline exposure and photographic white balance
-  → ordered adjustment layers: exposure, white balance, tone and saturation
+  → Photo: ordered adjustment layers
+  → Project: shared whole-image grade
   → optional emulation: image MTF → halation → grain
   → working positive, ready for display rendering or scene-linear export
 ```
@@ -99,6 +100,7 @@ Photographic WB instead acts on the interpreted positive. Antitone uses Bradford
 | Gamma balance | Changes the native-channel inversion curves |
 | Film baseline WB | Shared photographic colour balance before Photo grading |
 | Layer WB | Photographic colour balance at that layer's position, after any Film baseline |
+| Project WB | Shared colour balance after all Photo layers, before Project tone and saturation |
 
 The **Pick Gamma Balance** eyedropper fits relative channel gammas from the log attenuation of the area's mean corrected camera light relative to Dmin. The patch supplies a density span, not a white reference. The picker changes gamma balance only; use the Film white balance picker separately to neutralize a patch.
 
@@ -114,7 +116,7 @@ Each proposed gamma inverts the frozen originals through the shared GPU response
 
 ## Grade in a common working space
 
-After input interpretation, each source's metadata-derived camera matrix maps the positive to AP1/ACEScg with a D60 white. This gives grading and rendering a common basis — a pragmatic colour conversion, not proof that the original scene's spectra or film dyes have been recovered. Converted working values can still be signed. Film baseline and layer exposures use stops.
+After input interpretation, each source's metadata-derived camera matrix maps the positive to AP1/ACEScg with a D60 white. This gives grading and rendering a common basis — a pragmatic colour conversion, not proof that the original scene's spectra or film dyes have been recovered. Converted working values can still be signed. Photographic exposures use stops.
 
 ### Ungraded positive and repair placement
 
@@ -166,7 +168,9 @@ Execution acquires enclosing source windows or aligned view slices with real-edg
 
 A [run](../crates/evaluation/src/evaluation/working.rs) owns deduplicated physical resources through GPU completion independently of cross-request retention. GPU-only submissions can overlap within a bounded queue; readback and worker completion wait for required work. Cancellation preserves completion-owned cleanup. Cache limits control optional retention, not total GPU memory: live outputs, state, and inputs still depend on declared support.
 
-### Photo tone and saturation
+### Photographic tone and saturation
+
+Photo layers and the Project grade apply the same [controls](../crates/core/src/grade.rs) in order: exposure and Bradford WB in AP1, then Tone and OKLab Saturation/Vibrance. The Project grade shapes the input to Rendering across all photos, including those with no layers.
 
 Shadows and Highlights apply one exposure gain per pixel before Contrast. AP1 luminance in the Contrast ACEScc coordinate selects the side of fixed middle grey (0.18), independently of Pivot. Each slider acts only on its side of grey. Its offset starts at zero with zero slope and grows toward the set EV without a hard cutoff. Zero is identity, and the gain leaves black at zero and retains RGB ratios and signed channel values.
 
@@ -178,13 +182,13 @@ Saturation scales OKLab a/b uniformly, retaining L and hue. Vibrance adds a sele
 
 ### Adjustment layers change controls, not rendered pixels
 
-Each layer has the same photographic controls and global, linear-gradient or radial-gradient coverage. Layers run bottom to top in the editor's list, applying exposure and Bradford WB in AP1, then Tone and OKLab Saturation/Vibrance before rendering or geometric averaging. Global coverage is simply weight one; a whole-image finishing grade can follow a gradient, and nonlinear stages make order significant.
+Photo layers run bottom to top in the editor's list with global, linear-gradient or radial-gradient coverage. The snapshot keeps the Project grade separate so a layer measurement can stop inside the Photo stack. Rendering evaluates it at full weight after the last layer in the same grading pass.
 
 Coverage, inversion and strength produce a weight between zero and one: exposure, WB, Shadows, Highlights and Vibrance scale by it, while contrast and saturation interpolate toward identity. Thus half coverage of +1 EV means +0.5 EV — not a halfway blend of two output pixels. Masks are analytic gradients, not retained rasters; [geometry](geometry.md#source-anchored-local-masks) explains why composition and navigation must not move them. Grading consumes immutable snapshots. When a mask exceeds the shader's numerical range, its layer has no effect, even when inverted. The snapshot still retains the authored mask so it can be edited.
 
 ### Film texture
 
-Rendering owns coupled image-MTF/grain and independently enabled halation after the complete adjustment-layer stack, before LUT, Film & paper and ACES. [Composition](../crates/core/src/photographic/graph/composition.rs) places [image MTF](../crates/core/src/photographic/stages/image_mtf.rs), halation, then RGB log-light [grain](../crates/core/src/photographic/stages/grain.rs). The stages own their settings, mathematics and upstream reads; [common execution](architecture.md#pixel-stages-and-spatial-support) manages the supplied work and resources.
+Rendering owns coupled image-MTF/grain and independently enabled halation after the Project grade, before LUT, Film & paper and ACES. [Composition](../crates/core/src/photographic/graph/composition.rs) places [image MTF](../crates/core/src/photographic/stages/image_mtf.rs), halation, then RGB log-light [grain](../crates/core/src/photographic/stages/grain.rs). The stages own their settings, mathematics and upstream reads; [common execution](architecture.md#pixel-stages-and-spatial-support) manages the supplied work and resources.
 
 Size is a percentage of the accepted cropped frame's shorter side, measured in original-source pixels. A tighter crop therefore reduces the source-unit MTF blur and grain scale instead of magnifying an uncropped-frame blur. Exact turns/flips, viewport zoom, pan and output resolution do not redefine that reference. Size uses a fixed grain-basis unit; spectrum scale is 1.375 times that value. GrainSettings stores both lengths; its shared Size control scales them proportionally, preserving the authored image-response/grain relationship rather than adding independently scaled noise over the image.
 
@@ -226,9 +230,9 @@ Negative inversion requires finite, positive Dmin in every camera channel. Both 
 
 - [Processing](../crates/core/src/processing.rs): calibration, input interpretation and Film baseline settings.
 - [Colour](../crates/core/src/color.rs): working-space matrices, balance coordinates and Bradford WB.
-- [Photographic grading](../crates/core/src/photographic/stages/grading.rs): Film baseline, layer tone and colour, and stable signed evaluation.
+- [Photographic grading](../crates/core/src/photographic/stages/grading.rs): Film baseline, tone and colour, and stable signed evaluation.
 - [Sampling](../crates/core/src/sampling.rs): manual reference and neutral fitting.
 - [Photographic composition](../crates/core/src/photographic/graph/composition.rs): stage order, reusable prefixes and quality variants.
-- [Adjustment layers](../crates/core/src/adjustment_layers.rs) and [Grading stage](../crates/core/src/photographic/stages/grading.rs): coverage, shared control settings and complete ordered snapshots.
+- [Adjustment layers](../crates/core/src/adjustment_layers.rs) and [grades](../crates/core/src/grade.rs): coverage, shared control settings and complete ordered snapshots.
 
 GPU photographic components define the rendered pixels; CPU calculations prepare parameters and perform statistics, fitting and healing. Test expectations need their own justification: a second renderer establishes agreement, not photographic correctness. Start with the [test guidance](development.md#meaningful-tests) and relevant [development checks](development.md#feature-specific-checks).

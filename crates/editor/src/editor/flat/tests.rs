@@ -426,23 +426,23 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     )
                     .unwrap(),
                 ));
-                let mut layers =
-                    crate::project::AdjustmentLayers::with_global(AdjustmentLayerSettings {
-                        exposure: 0.7,
-                        ..AdjustmentLayerSettings::default()
-                    })
-                    .unwrap();
+                let mut layers = crate::project::AdjustmentLayers::with_global(GradeSettings {
+                    exposure: 0.7,
+                    ..GradeSettings::default()
+                })
+                .unwrap();
                 let selected_layer = layers.records()[0].id;
                 layers
                     .add(
                         "Finishing".into(),
-                        crate::adjustment_layers::AdjustmentLayer::global(
-                            AdjustmentLayerSettings {
-                                exposure: -0.4,
+                        crate::adjustment_layers::AdjustmentLayer::global(GradeSettings {
+                            exposure: -0.4,
+                            tone: crate::grade::ToneSettings {
                                 contrast: 0.8,
-                                ..AdjustmentLayerSettings::default()
+                                ..Default::default()
                             },
-                        ),
+                            ..GradeSettings::default()
+                        }),
                     )
                     .unwrap();
                 e.document

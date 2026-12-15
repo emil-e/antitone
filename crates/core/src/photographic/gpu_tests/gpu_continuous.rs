@@ -1,6 +1,6 @@
 #![cfg(all(feature = "gpu", target_os = "macos"))]
 use crate::photographic::graph::test_support::CameraFixture;
-use antitone::adjustment_layers::AdjustmentLayerSettings;
+use antitone::grade::GradeSettings;
 
 use glam::{DMat3, DVec3};
 use {
@@ -107,7 +107,7 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
             dmin: DVec3::splat(0.7),
         };
         let roll = FilmBaseline::default();
-        let photo = AdjustmentLayerSettings {
+        let photo = GradeSettings {
             exposure: 4.,
             ..Default::default()
         };
@@ -117,7 +117,7 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
             &device.limits(),
             calibration,
             roll,
-            antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+            antitone::grade::GradingSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(photo),
             ])
             .unwrap(),
@@ -134,7 +134,7 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
             parameters,
             Some(&grade),
         );
-        let reference = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+        let reference = antitone::grade::GradingSnapshot::new(vec![
             antitone::adjustment_layers::AdjustmentLayer::global(photo),
         ])
         .and_then(|layers| {

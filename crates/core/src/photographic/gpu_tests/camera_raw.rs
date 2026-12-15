@@ -2,7 +2,7 @@
 use crate::photographic::graph::test_support::CameraFixture;
 use crate::raw_test_support::train_raw;
 use antitone as api;
-use antitone::adjustment_layers::AdjustmentLayerSettings;
+use antitone::grade::GradeSettings;
 use glam::Vec4;
 use {
     crate::photographic::camera::ProcessingSource,
@@ -36,15 +36,15 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
         baseline: Default::default(),
         scan_orientation: Default::default(),
     };
-    let photo = AdjustmentLayerSettings {
+    let photo = GradeSettings {
         exposure: 0.25,
         wb: Balance {
             warmth: -0.15,
             tint: 0.12,
         },
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     };
-    let pipeline = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+    let pipeline = antitone::grade::GradingSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(photo),
     ])
     .and_then(|layers| {
@@ -73,7 +73,7 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
             &device.limits(),
             input,
             roll,
-            antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+            antitone::grade::GradingSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(photo),
             ])
             .unwrap(),

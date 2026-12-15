@@ -1,8 +1,8 @@
 use super::*;
 use crate::adjustment_layers::AdjustmentLayer;
-use crate::adjustment_layers::AdjustmentLayerSettings;
-use crate::adjustment_layers::AdjustmentLayerSnapshot;
 use crate::color::Balance;
+use crate::grade::GradeSettings;
+use crate::grade::GradingSnapshot;
 use crate::photographic::graph::authoring::{Assembly, SourceImages};
 use crate::photographic::stages::grading::Grading;
 use crate::photographic::stages::interpretation::InputTransform;
@@ -248,6 +248,56 @@ fn close(actual: DVec3, expected: DVec3) {
 }
 
 #[test]
+fn project_contrast_follows_photo_exposure_even_when_the_photo_stack_is_empty_or_masked() {
+    use crate::{
+        adjustment_layers::AdjustmentLayerCoverage, geometry::SourcePoint, grade::ToneSettings,
+    };
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let area = [0, 0, 2, 1].into();
+    let grey = 0.18;
+    let input = source(Arc::new(Pixels {
+        domain: Domain {
+            bounds: Some(CellRegion::new([0; 2], [2, 1])),
+            grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+        },
+        values: vec![[0.09, 0.09, 0.09, 0.]; 2],
+    }));
+    let photo = AdjustmentLayer {
+        mask: AdjustmentLayerCoverage::Linear {
+            start: SourcePoint([0.5, 0.5]),
+            end: SourcePoint([1.5, 0.5]),
+        },
+        ..AdjustmentLayer::global(GradeSettings {
+            exposure: 1.,
+            ..Default::default()
+        })
+    };
+    let project = GradeSettings {
+        tone: ToneSettings {
+            contrast: 2.,
+            pivot: grey,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // A contrast slope of two squares the ratio to middle grey. Only the
+    // exposed pixel reaches the pivot; reversing the order would give 0.09.
+    for (layers, right) in [(vec![], grey / 4.), (vec![photo], grey)] {
+        let snapshot = GradingSnapshot::new(layers)
+            .unwrap()
+            .with_project_grade(project)
+            .unwrap();
+        let grading =
+            Grading::new(&device.limits(), FilmBaseline::default(), snapshot, area).unwrap();
+        let image = grading.compose(input.clone()).unwrap();
+        let actual = read(renderer.evaluation(), &queue, image);
+        close(actual[0], DVec3::splat(grey / 4.));
+        close(actual[1], DVec3::splat(right));
+    }
+}
+
+#[test]
 fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let context = renderer.evaluation();
@@ -293,12 +343,11 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
         exposure: 1.,
         ..Default::default()
     };
-    let layers =
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
-            exposure: -2.,
-            ..Default::default()
-        })])
-        .unwrap();
+    let layers = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+        exposure: -2.,
+        ..Default::default()
+    })])
+    .unwrap();
     let grade = Arc::new(Grading::new(&device.limits(), roll, layers.clone(), area).unwrap());
     let images = SourceImages::from_codes(
         codes,
@@ -387,7 +436,7 @@ fn filtered_output_keeps_upstream_nodes_and_explicit_reconstruction_order() {
             exposure: 1.,
             ..Default::default()
         },
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+        GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
             exposure: -2.,
             ..Default::default()
         })])

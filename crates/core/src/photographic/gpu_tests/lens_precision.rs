@@ -5,7 +5,7 @@
     target_os = "macos"
 ))]
 use crate::photographic::graph::test_support::CameraFixture;
-use antitone::adjustment_layers::AdjustmentLayerSettings;
+use antitone::grade::GradeSettings;
 
 use antitone as api;
 use glam::{DMat3, DVec3};
@@ -397,12 +397,12 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
     };
     for &exposure in exposures {
         let roll = FilmBaseline::default();
-        let photo = AdjustmentLayerSettings {
+        let photo = GradeSettings {
             exposure,
             ..Default::default()
         };
         let pipeline = calibration.map(|cal| {
-            antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+            antitone::grade::GradingSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(photo),
             ])
             .and_then(|layers| {
@@ -517,7 +517,7 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
             }
         }
         let parameters = match calibration {
-            Some(cal) => antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+            Some(cal) => antitone::grade::GradingSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(photo),
             ])
             .and_then(|snapshot| {

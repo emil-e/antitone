@@ -2,8 +2,9 @@ use super::*;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::{
-    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings},
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     geometry::{SourcePoint, SourceRegion},
+    grade::GradeSettings,
 };
 
 #[test]
@@ -70,8 +71,8 @@ fn complete_grades_reuse_the_input_image_and_replace_all_layer_values() {
         let neutral = read(&device, &queue, source.pixels());
         let mut previous = None;
         for (global_ev, local_ev) in [(0.5, 0.75), (0.6, 0.75), (0.5, 0.5), (0.5, 0.)] {
-            let snapshot = AdjustmentLayerSnapshot::new(vec![
-                AdjustmentLayer::global(AdjustmentLayerSettings {
+            let snapshot = GradingSnapshot::new(vec![
+                AdjustmentLayer::global(GradeSettings {
                     exposure: global_ev,
                     ..Default::default()
                 }),
@@ -80,7 +81,7 @@ fn complete_grades_reuse_the_input_image_and_replace_all_layer_values() {
                         start: SourcePoint([0., 0.]),
                         end: SourcePoint([256., 192.]),
                     },
-                    photo: AdjustmentLayerSettings {
+                    grade: GradeSettings {
                         exposure: local_ev,
                         ..Default::default()
                     },
@@ -161,7 +162,7 @@ fn spatial_grades_require_the_input_coordinate_extent_but_global_grades_do_not()
                 start: SourcePoint([0., 0.]),
                 end: SourcePoint([256., 192.]),
             },
-            photo: AdjustmentLayerSettings {
+            grade: GradeSettings {
                 exposure: 0.5,
                 ..Default::default()
             },
@@ -175,7 +176,7 @@ fn spatial_grades_require_the_input_coordinate_extent_but_global_grades_do_not()
                     &device.limits(),
                     cal,
                     FilmBaseline::default(),
-                    AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
+                    GradingSnapshot::new(vec![layer]).unwrap(),
                     scan.camera_to_ap1(),
                     area,
                 )
@@ -205,7 +206,7 @@ fn spatial_grades_require_the_input_coordinate_extent_but_global_grades_do_not()
                 "local adjustments must not silently disappear outside a mismatched grade extent"
             );
             assert!(
-                admit(area, AdjustmentLayer::global(local.photo)).is_ok(),
+                admit(area, AdjustmentLayer::global(local.grade)).is_ok(),
                 "global grading does not depend on an input extent"
             );
         }

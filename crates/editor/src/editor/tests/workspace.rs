@@ -109,7 +109,7 @@ fn icon_tabs_have_equal_named_hit_regions_and_keep_keyboard_focus_after_selectio
         .filter(|(_, node)| node.role() == egui::accesskit::Role::Tab)
         .collect();
     nodes.sort_by(|(_, a), (_, b)| a.bounds().unwrap().x0.total_cmp(&b.bounds().unwrap().x0));
-    assert_eq!(nodes.len(), 3);
+    assert_eq!(nodes.len(), 4);
     let tab_width = nodes[0].1.bounds().unwrap().width();
     let photo_id = nodes[1].0;
     let photo_bounds = nodes[1].1.bounds().unwrap();
@@ -121,7 +121,10 @@ fn icon_tabs_have_equal_named_hit_regions_and_keep_keyboard_focus_after_selectio
     let bounds = nodes[0].1.bounds().unwrap();
     let connector_gap = egui::pos2(first_gap as f32, ((bounds.y0 + bounds.y1) * 0.5) as f32);
     let mut previous_right = 0.;
-    for ((_, node), name) in nodes.into_iter().zip(["Conversion", "Photo", "Rendering"]) {
+    for ((_, node), name) in nodes
+        .into_iter()
+        .zip(["Conversion", "Photo", "Project", "Rendering"])
+    {
         assert_eq!(node.label(), Some(name));
         assert_eq!(node.is_selected(), Some(name == "Conversion"));
 
@@ -413,7 +416,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
 }
 
 #[test]
-fn all_three_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes() {
+fn all_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes() {
     for (width, height) in [(315., 800.), (270., 600.)] {
         for (tab, names) in [
             (
@@ -423,6 +426,10 @@ fn all_three_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes()
             (
                 crate::editor::ui::InspectorTab::Photo,
                 ["Layers", "Contrast", "Vibrance"],
+            ),
+            (
+                crate::editor::ui::InspectorTab::Project,
+                ["Exposure", "Contrast", "Vibrance"],
             ),
             (
                 crate::editor::ui::InspectorTab::Rendering,

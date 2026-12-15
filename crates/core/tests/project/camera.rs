@@ -75,11 +75,11 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
             *selected = response;
         }
         let positive = |p: &Project| {
-            antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+            antitone::grade::GradingSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(
                     p.sources[0].adjustment_layers.as_ref().unwrap().records()[0]
                         .adjustment
-                        .photo,
+                        .grade,
                 ),
             ])
             .and_then(|layers| {

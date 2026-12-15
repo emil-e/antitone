@@ -1,8 +1,8 @@
 use super::*;
 use antitone::{
-    adjustment_layers::AdjustmentLayerSnapshot,
     export::{ExrPrecision, Overwrite},
     geometry::Composition,
+    grade::GradingSnapshot,
 };
 use authored_export::{Format, Request};
 
@@ -54,7 +54,7 @@ fn repaired_source_supplies_measurements_proxies_and_scene_linear_export() {
             field: None,
             input: InputSettings::Digital {},
             baseline: Default::default(),
-            grade: AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            grade: GradingSnapshot::new(vec![]).unwrap(),
             repairs: &[],
             composition: Composition::new(scan.area(), Default::default(), Default::default())
                 .unwrap(),

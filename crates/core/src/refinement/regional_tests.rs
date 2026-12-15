@@ -4,12 +4,11 @@ use crate::rendering::OutputTarget;
 use crate::scan::DevelopedSource;
 #[cfg(feature = "ocio-reference")]
 use crate::{
-    adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot, GradingPipeline,
-    },
+    adjustment_layers::{AdjustmentLayer, GradingPipeline},
     crop::Crop,
     frame_raster::FrameRaster,
     geometry::{Composition, FramePoint},
+    grade::{GradeSettings, GradingSnapshot},
     photographic::test_inputs::AuthoredPhotograph,
     processing::{FilmBaseline, InputSettings},
 };
@@ -283,13 +282,18 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
         exposure: 0.,
         ..Default::default()
     };
-    let layers =
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+    let layers = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+        tone: crate::grade::ToneSettings {
             contrast: 1.4,
-            saturation: 1.1,
             ..Default::default()
-        })])
-        .unwrap();
+        },
+        saturation: crate::grade::SaturationSettings {
+            amount: 1.1,
+            ..Default::default()
+        },
+        ..Default::default()
+    })])
+    .unwrap();
     let source =
         crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap();
     let gpu = Arc::new(

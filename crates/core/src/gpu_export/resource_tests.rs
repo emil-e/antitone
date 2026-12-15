@@ -1,12 +1,12 @@
 //! Opt-in bounded resource observation, not pressure or physical interaction acceptance.
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::cache_observation as observation;
 use crate::crop::Crop;
 use crate::frame_raster::FrameRaster;
 use crate::geometry::Orientation;
 use crate::geometry::QuarterTurns;
 use crate::gpu_export::authored::Request;
+use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
@@ -125,9 +125,15 @@ fn exercise(
             .map_err(|e| e.to_string())?;
         let adjusted = (calibration).validate().map_err(|e| e.to_string())?;
         let roll = FilmBaseline::default();
-        let photo = AdjustmentLayerSettings {
-            contrast: 0.8,
-            saturation: 1.1,
+        let photo = GradeSettings {
+            tone: crate::grade::ToneSettings {
+                contrast: 0.8,
+                ..Default::default()
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 1.1,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let layers = match std::env::var("ANTITONE_EXPORT_RESOURCE_LOCALS").as_deref() {
@@ -136,7 +142,7 @@ fn exercise(
             _ => return Err("resource layers must be0 or2".into()),
         };
         println!("export_resources ordered_locals={}", layers.len());
-        let snapshot = AdjustmentLayerSnapshot::new(
+        let snapshot = GradingSnapshot::new(
             std::iter::once(crate::adjustment_layers::AdjustmentLayer::global(photo))
                 .chain(layers)
                 .collect(),
@@ -379,9 +385,9 @@ fn exercise(
                 monitor.phase(
                     "grade-retained-detail-after-export-no-original-reacquisition",
                     || -> Result<(), Error> {
-                        let edited = AdjustmentLayerSnapshot::new(
+                        let edited = GradingSnapshot::new(
                             std::iter::once(crate::adjustment_layers::AdjustmentLayer::global(
-                                AdjustmentLayerSettings {
+                                GradeSettings {
                                     exposure: 0.25,
                                     ..photo
                                 },
@@ -439,7 +445,7 @@ pub(super) fn resource_locals(
                 start: SourcePoint([x, y]),
                 end: SourcePoint([x + width, y + height]),
             },
-            photo: AdjustmentLayerSettings {
+            grade: GradeSettings {
                 exposure: 0.5,
                 wb: crate::color::Balance {
                     warmth: 0.003,
@@ -458,10 +464,16 @@ pub(super) fn resource_locals(
                 angle: 0.3,
                 feather: 0.4,
             },
-            photo: AdjustmentLayerSettings {
+            grade: GradeSettings {
                 exposure: -0.25,
-                contrast: 1.05,
-                saturation: 1.08,
+                tone: crate::grade::ToneSettings {
+                    contrast: 1.05,
+                    ..Default::default()
+                },
+                saturation: crate::grade::SaturationSettings {
+                    amount: 1.08,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             enabled: true,
@@ -493,9 +505,9 @@ fn reference_benchmark_counts_samples_and_preserves_bounded_stop_checks() {
         field: None,
         input: calibration.into(),
         baseline: FilmBaseline::default(),
-        grade: AdjustmentLayerSnapshot::new(vec![
-            crate::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings::default()),
-        ])
+        grade: GradingSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
+            GradeSettings::default(),
+        )])
         .unwrap(),
         repairs: &[],
         composition,

@@ -26,9 +26,12 @@ fn layers() -> AdjustmentLayers {
                 start: SourcePoint([100., 100.]),
                 end: SourcePoint([800., 500.]),
             },
-            AdjustmentLayerSettings {
+            GradeSettings {
                 exposure: 0.25,
-                contrast: 1.01,
+                tone: crate::grade::ToneSettings {
+                    contrast: 1.01,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
         ),
@@ -40,9 +43,12 @@ fn layers() -> AdjustmentLayers {
                 angle: 0.3,
                 feather: 0.8,
             },
-            AdjustmentLayerSettings {
+            GradeSettings {
                 exposure: -0.125,
-                saturation: 1.02,
+                saturation: crate::grade::SaturationSettings {
+                    amount: 1.02,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
         ),
@@ -52,7 +58,7 @@ fn layers() -> AdjustmentLayers {
                 name.into(),
                 AdjustmentLayer {
                     mask,
-                    photo,
+                    grade: photo,
                     enabled: true,
                     invert: false,
                     strength: 0.6,
@@ -75,7 +81,7 @@ fn tiny_mask() -> AdjustmentLayers {
                     angle: 0.,
                     feather: 0.5,
                 },
-                photo: AdjustmentLayerSettings {
+                grade: GradeSettings {
                     exposure: 1.,
                     ..Default::default()
                 },

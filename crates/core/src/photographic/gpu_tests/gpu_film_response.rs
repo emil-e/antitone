@@ -1,8 +1,9 @@
 #![cfg(feature = "gpu")]
 use crate::photographic::graph::test_support::CameraFixture;
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use antitone::adjustment_layers::{
-    AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
+use antitone::{
+    adjustment_layers::AdjustmentLayer,
+    grade::{GradeSettings, GradingSnapshot},
 };
 use glam::{DMat3, DVec3};
 use {
@@ -165,7 +166,7 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
                     wb: balances[case / 19 % 4],
                     exposure: exposure / 2.,
                 };
-                let photo = AdjustmentLayerSettings {
+                let photo = GradeSettings {
                     wb: balances[case / 17 % 4],
                     exposure: exposure / 2.,
                     ..Default::default()
@@ -174,7 +175,7 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
                     &device.limits(),
                     interpretation,
                     roll,
-                    AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(photo)]).unwrap(),
+                    GradingSnapshot::new(vec![AdjustmentLayer::global(photo)]).unwrap(),
                     matrix,
                     [0, 0, positives.len() as u32 + 2, 1].into(),
                 ) {
@@ -275,7 +276,7 @@ fn iso_speed_point_has_fixed_working_light_and_zero_light_stays_finite_on_gpu() 
             &device.limits(),
             interpretation,
             FilmBaseline::default(),
-            AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            GradingSnapshot::new(vec![]).unwrap(),
             DMat3::IDENTITY,
             [0, 0, 2, 1].into(),
         )
@@ -339,7 +340,7 @@ fn gpu_strong_shoulder_reaches_the_transmission_tangent_before_its_pole() {
             &device.limits(),
             interpretation,
             FilmBaseline::default(),
-            AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            GradingSnapshot::new(vec![]).unwrap(),
             DMat3::IDENTITY,
             [0, 0, samples.len() as u32, 1].into(),
         )
@@ -405,7 +406,7 @@ fn analytic_highlight_tail_and_camera_unit_scaling_reach_the_gpu_unchanged() {
                 &device.limits(),
                 interpretation,
                 FilmBaseline::default(),
-                AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                GradingSnapshot::new(vec![]).unwrap(),
                 DMat3::IDENTITY,
                 [0, 0, samples.len() as u32, 1].into(),
             )

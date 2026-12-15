@@ -179,6 +179,7 @@ pub(in crate::editor) enum InspectorTab {
     #[default]
     Conversion,
     Photo,
+    Project,
     Rendering,
 }
 
@@ -200,6 +201,12 @@ pub(in crate::editor) fn inspector_tabs(ui: &mut Ui, selected: &mut InspectorTab
             Icon::Photo,
             "Photo",
             "Grade this photograph with adjustment layers.",
+        ),
+        (
+            InspectorTab::Project,
+            Icon::Project,
+            "Project",
+            "Grade all photographs after their individual adjustments and before rendering.",
         ),
         (
             InspectorTab::Rendering,

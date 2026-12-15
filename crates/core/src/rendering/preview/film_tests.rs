@@ -7,9 +7,9 @@ use std::sync::Arc;
 #[test]
 fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_representation() {
     use crate::{
-        adjustment_layers::AdjustmentLayerSnapshot, frame_raster::FrameRaster,
-        geometry::Composition, gpu_scopes::ScopeRequest, grain::GrainPreset,
-        photographic::test_inputs::AuthoredPhotograph, processing::InputSettings,
+        frame_raster::FrameRaster, geometry::Composition, gpu_scopes::ScopeRequest,
+        grade::GradingSnapshot, grain::GrainPreset, photographic::test_inputs::AuthoredPhotograph,
+        processing::InputSettings,
     };
     pollster::block_on(async {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -34,7 +34,7 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
             &device.limits(),
             InputSettings::Digital {},
             Default::default(),
-            AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            GradingSnapshot::new(vec![]).unwrap(),
             DMat3::IDENTITY,
             area.into(),
         )
@@ -126,8 +126,8 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
 #[test]
 fn cropped_frame_not_grade_source_or_tile_dimensions_controls_film_scale() {
     use crate::adjustment_layers::AdjustmentLayer;
-    use crate::adjustment_layers::AdjustmentLayerSettings;
-    use crate::adjustment_layers::AdjustmentLayerSnapshot;
+    use crate::grade::GradeSettings;
+    use crate::grade::GradingSnapshot;
     use crate::photographic::stages::grading::Grading;
     use crate::photographic::stages::interpretation::InputTransform;
     use crate::photographic::test_inputs::AuthoredPhotograph;
@@ -146,12 +146,11 @@ fn cropped_frame_not_grade_source_or_tile_dimensions_controls_film_scale() {
             exposure: 0.5,
             ..Default::default()
         };
-        let snapshot =
-            AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
-                exposure: 0.25,
-                ..Default::default()
-            })])
-            .unwrap();
+        let snapshot = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+            exposure: 0.25,
+            ..Default::default()
+        })])
+        .unwrap();
         let shared =
             Arc::new(Grading::new(&device.limits(), roll, snapshot.clone(), small).unwrap());
         let fresh = Arc::new(Grading::new(&device.limits(), roll, snapshot, large).unwrap());

@@ -4,7 +4,7 @@ use crate::{ocio::CpuRenderer, processing::InputSettings};
 use crate::exposure_fixture;
 
 #[test]
-fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
+fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_project_grade() {
     use crate::{
         frame_raster::FrameRaster,
         rendering::preview::{PhotographRequest, ViewKernels, ViewWork, readback::image_pixels},
@@ -19,6 +19,7 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
     project.source_mut(id).unwrap().crop = None;
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
+    project.grade.exposure = -1.;
 
     let unresolved = project.image_recipe_for_native(id, &source, None).unwrap();
     let prepared =
@@ -59,7 +60,7 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
     assert!(renderer.finish_frame(&detail, &|| false).unwrap());
     let ev = recipe.neutral.starting_exposure().unwrap().ev();
     assert!((ev - 1.3).abs() < 0.07);
-    let scene = 6000. / 65535. * ev.exp2();
+    let scene = 6000. / 65535. * ev.exp2() * 0.5;
     let expected = CpuRenderer::new(target)
         .unwrap()
         .render(&[DVec3::splat(scene)])
@@ -77,13 +78,12 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
     check_display(&detail);
 
     // Later edits must not change the already-bound photograph.
+    project.grade.exposure = 1.;
     project.source_mut(id).unwrap().adjustment_layers = Some(
-        crate::project::AdjustmentLayers::with_global(
-            crate::adjustment_layers::AdjustmentLayerSettings {
-                exposure: 3.,
-                ..Default::default()
-            },
-        )
+        crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
+            exposure: 3.,
+            ..Default::default()
+        })
         .unwrap(),
     );
     let thumbnail = renderer
@@ -242,7 +242,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                     .grade_snapshot()
                     .layers()
                     .iter()
-                    .all(|layer| layer.photo.exposure == 0.)
+                    .all(|layer| layer.grade.exposure == 0.)
             );
             match format {
                 Format::Tiff(_) => {

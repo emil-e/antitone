@@ -1,6 +1,6 @@
 use super::*;
-use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::gpu_export::authored::{Request, write};
+use crate::grade::GradeSettings;
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline},
     dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
@@ -52,23 +52,28 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
         dmin: DVec3::splat(0.8),
     };
     let roll = FilmBaseline::default();
-    let grade = AdjustmentLayerSnapshot::new(vec![
-        crate::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings {
+    let grade = GradingSnapshot::new(vec![
+        crate::adjustment_layers::AdjustmentLayer::global(GradeSettings {
             exposure: 0.5,
-            contrast: 0.8,
-            saturation: 1.1,
             wb: crate::color::Balance {
                 warmth: 0.04,
                 tint: -0.03,
             },
-            ..Default::default()
+            tone: crate::grade::ToneSettings {
+                contrast: 0.8,
+                ..Default::default()
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 1.1,
+                ..Default::default()
+            },
         }),
         AdjustmentLayer {
             mask: AdjustmentLayerCoverage::Linear {
                 start: SourcePoint([f64::from(a.x), f64::from(a.y)]),
                 end: SourcePoint([f64::from(a.x + a.width), f64::from(a.y + a.height)]),
             },
-            photo: AdjustmentLayerSettings {
+            grade: GradeSettings {
                 exposure: 0.5,
                 ..Default::default()
             },

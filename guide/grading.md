@@ -1,4 +1,4 @@
-# Photo controls
+# Photo and Project controls
 
 **Photo** contains adjustment layers for the active photograph. The photo toolbar at
 the right of the viewer bar is available on every tab. Use its **Turn left / right** and
@@ -7,8 +7,12 @@ the right of the viewer bar is available on every tab. Use its **Turn left / rig
 
 ## Grading controls
 
-The controls below edit the selected adjustment layer. The **Layers** header shows
+In **Photo**, the controls below edit the selected layer. The **Layers** header shows
 which one is selected even when collapsed. New photos start with one **Global** layer.
+
+In **Project**, the same controls apply to every photograph after its layers and before
+[Rendering](rendering-and-export.md). For example, if a paper look makes the whole roll
+too contrasty, lower **Project → Contrast** and compare several frames in Lightbox.
 
 Hold **Shift** for finer adjustments. Double-click a control's name to reset it, or
 use the section reset to restore that group of controls.
@@ -22,9 +26,8 @@ the shared exposure set in Conversion.
 ### White balance
 
 **Warmth** shifts between cool and warm; **Tint** shifts between green and magenta.
-The **White balance wheel** lets you adjust both at once. Use the section's
-**eyedropper** on a neutral grey area to set white balance from the photograph.
-This is a per-layer correction, applied after any Film baseline white balance.
+The **White balance wheel** lets you adjust both at once. In **Photo**, use the
+**eyedropper** on a neutral grey area to set the selected layer’s white balance.
 
 ### Tone
 

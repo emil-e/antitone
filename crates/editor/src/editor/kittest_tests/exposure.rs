@@ -281,7 +281,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
                     editor
                         .edit_adjustment_layers(|layers| {
                             layers
-                                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.6)
+                                .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.6)
                                 .unwrap();
                             Ok(())
                         })
@@ -425,7 +425,8 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
 #[test]
 fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     use crate::{
-        adjustment_layers::{AdjustmentLayer, AdjustmentLayerSettings},
+        adjustment_layers::AdjustmentLayer,
+        grade::GradeSettings,
         project::{AdjustmentLayers, Save},
     };
     let file = crate::exposure_fixture::neutral_dng(1.3);
@@ -447,7 +448,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
         layers
             .add(
                 "Range control".into(),
-                AdjustmentLayer::global(AdjustmentLayerSettings {
+                AdjustmentLayer::global(GradeSettings {
                     exposure,
                     ..Default::default()
                 }),
@@ -555,7 +556,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
                 .as_mut()
                 .unwrap();
             layers
-                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.)
+                .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.)
                 .unwrap();
         });
         h.step();

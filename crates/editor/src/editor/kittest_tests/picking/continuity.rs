@@ -158,7 +158,7 @@ fn layer_grading_replaces_the_working_image_while_picking() {
         editor
             .edit_adjustment_layers(|layers| {
                 layers
-                    .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                    .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
                     .unwrap();
                 Ok(())
             })
@@ -298,7 +298,7 @@ fn photographic_history_replaces_the_working_image_without_ending_the_picker() {
         h.update(|editor| {
             editor
                 .edit_adjustment_layers(|layers| {
-                    layers.edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                    layers.edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
                 })
                 .unwrap();
         });

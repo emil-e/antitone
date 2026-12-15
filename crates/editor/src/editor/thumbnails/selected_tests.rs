@@ -226,7 +226,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                     .as_mut()
                     .unwrap();
                 layers
-                    .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                    .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
                     .unwrap();
                 let before = editor.document.state.project.clone();
 
@@ -777,7 +777,7 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                                 start: SourcePoint([12., 7.]),
                                 end: SourcePoint([876., 583.]),
                             },
-                            photo: AdjustmentLayerSettings {
+                            grade: GradeSettings {
                                 exposure: 1.,
                                 ..Default::default()
                             },

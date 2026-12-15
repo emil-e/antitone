@@ -58,7 +58,7 @@ struct Grade {
 enum GradeDefinition {
     Baseline(crate::processing::FilmBaseline, u32),
     Layers {
-        layers: crate::adjustment_layers::AdjustmentLayerSnapshot,
+        layers: crate::grade::GradingSnapshot,
         area: crate::geometry::SourceRegion,
         coverage: u32,
         coordinates: Option<crate::photographic::camera::SourceGeometry>,
@@ -127,7 +127,7 @@ impl Grading {
         let grade = Self::new(
             &device.limits(),
             Default::default(),
-            crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![])?,
+            crate::grade::GradingSnapshot::new(vec![])?,
             [0, 0, 1, 1].into(),
         )?;
         let mut images = Vec::new();
@@ -245,8 +245,9 @@ impl Grading {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
+    use crate::{
+        adjustment_layers::AdjustmentLayer,
+        grade::{GradeSettings, GradingSnapshot},
     };
 
     #[test]
@@ -259,7 +260,7 @@ mod tests {
         let grading = Grading::new(
             &wgpu::Limits::default(),
             Default::default(),
-            AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+            GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
                 exposure: 1.,
                 ..Default::default()
             })])

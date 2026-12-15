@@ -490,7 +490,7 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
                 .grade_snapshot()
                 .layers()
                 .iter()
-                .all(|layer| layer.photo.exposure == 0.)
+                .all(|layer| layer.grade.exposure == 0.)
         );
         let prepared = crate::photo_preparation::native(
             None,

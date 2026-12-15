@@ -64,6 +64,7 @@ pub mod geometry;
 pub mod gpu;
 #[cfg(all(feature = "gpu", feature = "export", feature = "raw"))]
 pub mod gpu_export;
+pub mod grade;
 #[cfg(feature = "project")]
 pub mod image_recipe;
 pub mod lens;

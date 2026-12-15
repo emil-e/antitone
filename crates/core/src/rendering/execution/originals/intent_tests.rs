@@ -23,8 +23,9 @@ fn execute(
     )
 }
 use crate::{
-    adjustment_layers::{AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot},
+    adjustment_layers::AdjustmentLayer,
     crop::Crop,
+    grade::{GradeSettings, GradingSnapshot},
     looks::{LookAsset, Lut3D},
     processing::InputSettings,
 };
@@ -74,14 +75,18 @@ fn request(
         field: None,
         input: InputSettings::Digital {},
         baseline: Default::default(),
-        grade: AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(
-            AdjustmentLayerSettings {
-                exposure: 0.7,
+        grade: GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+            exposure: 0.7,
+            tone: crate::grade::ToneSettings {
                 contrast: 1.25,
-                saturation: 1.1,
                 ..Default::default()
             },
-        )])
+            saturation: crate::grade::SaturationSettings {
+                amount: 1.1,
+                ..Default::default()
+            },
+            ..Default::default()
+        })])
         .unwrap(),
         repairs: &[],
         composition: Composition::with_crop(

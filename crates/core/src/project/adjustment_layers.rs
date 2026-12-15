@@ -1,5 +1,5 @@
 use super::*;
-use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerSnapshot};
+use crate::{adjustment_layers::AdjustmentLayer, grade::GradingSnapshot};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -43,12 +43,12 @@ impl<'de> Deserialize<'de> for AdjustmentLayers {
 
 impl AdjustmentLayers {
     pub fn with_default_global() -> Self {
-        Self::global_record(AdjustmentLayer::global(AdjustmentLayerSettings::default()))
+        Self::global_record(AdjustmentLayer::global(GradeSettings::default()))
     }
 
-    pub fn with_global(photo: AdjustmentLayerSettings) -> Result<Self> {
+    pub fn with_global(grade: GradeSettings) -> Result<Self> {
         Ok(Self::global_record(
-            AdjustmentLayer::global(photo).validate()?,
+            AdjustmentLayer::global(grade).validate()?,
         ))
     }
 
@@ -172,13 +172,13 @@ impl AdjustmentLayers {
 }
 
 impl Source {
-    pub fn grade_snapshot(&self) -> AdjustmentLayerSnapshot {
+    pub fn grade_snapshot(&self) -> GradingSnapshot {
         let layers = self
             .adjustment_layers
             .iter()
             .flat_map(AdjustmentLayers::records)
             .map(|record| record.adjustment)
             .collect();
-        AdjustmentLayerSnapshot::from_accepted(layers)
+        GradingSnapshot::from_accepted(layers)
     }
 }

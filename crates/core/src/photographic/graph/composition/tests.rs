@@ -170,8 +170,9 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
 ))]
 #[test]
 fn a_film_baseline_prefix_does_not_admit_or_author_later_layers() {
-    use crate::adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
+    use crate::{
+        adjustment_layers::AdjustmentLayer,
+        grade::{GradeSettings, GradingSnapshot},
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     use crate::processing::{Calibration, NegativeInput, Response};
@@ -189,12 +190,11 @@ fn a_film_baseline_prefix_does_not_admit_or_author_later_layers() {
     );
     project.input.film_baseline_mut().unwrap().exposure = 1.;
     let mut recipe = fixture_recipe(&project, id);
-    recipe.grade =
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
-            exposure: 2.,
-            ..Default::default()
-        })])
-        .unwrap();
+    recipe.grade = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+        exposure: 2.,
+        ..Default::default()
+    })])
+    .unwrap();
     let codes = evaluation::source(Arc::new(CameraCodes));
     let roll = measured_baseline(codes.clone(), None, &recipe).unwrap();
     let mut constrained = device.limits();
@@ -527,16 +527,22 @@ fn native_canvas_builds_an_8k_graph_before_device_admission() {
 ))]
 #[test]
 fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_physical_views() {
-    use crate::adjustment_layers::AdjustmentLayerSettings;
+    use crate::grade::GradeSettings;
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let source = project.source_mut(id).unwrap();
 
     source.adjustment_layers = Some(
-        crate::project::AdjustmentLayers::with_global(AdjustmentLayerSettings {
+        crate::project::AdjustmentLayers::with_global(GradeSettings {
             exposure: 0.1,
-            contrast: 1.15,
-            saturation: 0.9,
+            tone: crate::grade::ToneSettings {
+                contrast: 1.15,
+                ..Default::default()
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 0.9,
+                ..Default::default()
+            },
             ..Default::default()
         })
         .unwrap(),
@@ -781,14 +787,15 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
 ))]
 #[test]
 fn display_grid_grading_preserves_the_photographs_mask_extent() {
-    use crate::adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings,
-    };
     use crate::geometry::{Composition, SourcePoint};
+    use crate::{
+        adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
+        grade::GradeSettings,
+    };
 
     let (device, _queue, _renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
-    let mut layer = AdjustmentLayer::global(AdjustmentLayerSettings {
+    let mut layer = AdjustmentLayer::global(GradeSettings {
         exposure: 1.,
         ..Default::default()
     });

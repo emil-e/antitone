@@ -26,12 +26,10 @@ fn range_stack(document: &mut Document, id: crate::project::SourceId) {
         layers
             .add(
                 "Range control".into(),
-                crate::adjustment_layers::AdjustmentLayer::global(
-                    crate::adjustment_layers::AdjustmentLayerSettings {
-                        exposure,
-                        ..Default::default()
-                    },
-                ),
+                crate::adjustment_layers::AdjustmentLayer::global(crate::grade::GradeSettings {
+                    exposure,
+                    ..Default::default()
+                }),
             )
             .unwrap();
     }

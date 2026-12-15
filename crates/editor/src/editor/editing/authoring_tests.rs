@@ -36,7 +36,7 @@ fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
 
     editor.photo_control(
         ui::ControlResponse::action(egui::Id::new("layer-authoring"), true),
-        |layer| layer.photo.exposure = 0.75,
+        |layer| layer.grade.exposure = 0.75,
     );
     assert_eq!(editor.photo_settings().exposure, 0.75, "{}", editor.status);
     editor
@@ -58,7 +58,7 @@ fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
     let accepted = editor.document.state.project.clone();
     editor.photo_control(
         ui::ControlResponse::action(egui::Id::new("invalid-layer"), true),
-        |layer| layer.photo.contrast = f64::NAN,
+        |layer| layer.grade.tone.contrast = f64::NAN,
     );
     assert_eq!(editor.document.state.project, accepted);
 }
@@ -125,7 +125,7 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
                             angle: 0.,
                             feather: 0.5,
                         },
-                        ..AdjustmentLayer::global(AdjustmentLayerSettings {
+                        ..AdjustmentLayer::global(GradeSettings {
                             exposure: 1.,
                             ..Default::default()
                         })

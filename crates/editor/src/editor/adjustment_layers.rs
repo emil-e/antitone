@@ -35,7 +35,7 @@ impl AdjustmentLayerEditor {
 
 impl Editor {
     #[cfg(test)]
-    pub(super) fn selected_adjustment_layer_settings(&self) -> Option<AdjustmentLayerSettings> {
+    pub(super) fn selected_adjustment_layer_settings(&self) -> Option<GradeSettings> {
         let Target::Layer(id) = self.adjustment_layer_target() else {
             return None;
         };
@@ -47,13 +47,13 @@ impl Editor {
             .adjustment_layers
             .as_ref()?
             .get(id)
-            .map(|record| record.adjustment.photo)
+            .map(|record| record.adjustment.grade)
     }
 
     pub(super) fn overlay_adjustment_layer_settings(
         &self,
         source: &mut Source,
-        photo: AdjustmentLayerSettings,
+        photo: GradeSettings,
     ) -> Result<(), Error> {
         if self.document.visit.current_source == Some(source.id)
             && let Target::Layer(id) = self.adjustment_layer_target()
@@ -75,7 +75,7 @@ impl Editor {
                 if let Some(adjustment) = draft {
                     *layer = adjustment;
                 }
-                layer.photo = photo;
+                layer.grade = photo;
             })?;
         }
         Ok(())
@@ -84,8 +84,8 @@ impl Editor {
     pub(super) fn adjustment_layer_snapshot(
         &self,
         source: &Source,
-        photo: AdjustmentLayerSettings,
-    ) -> Result<AdjustmentLayerSnapshot, Error> {
+        photo: GradeSettings,
+    ) -> Result<GradingSnapshot, Error> {
         let mut candidate = source.clone();
         self.overlay_adjustment_layer_settings(&mut candidate, photo)?;
         Ok(candidate.grade_snapshot())

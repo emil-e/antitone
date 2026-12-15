@@ -3,7 +3,7 @@ use crate::evaluation::*;
 use crate::photographic::graph::original_image;
 use crate::photographic::stages::grading::Grading;
 use crate::{
-    adjustment_layers::AdjustmentLayerSnapshot,
+    grade::GradingSnapshot,
     processing::{FilmBaseline, InputSettings},
     render_fixture::RenderFixture,
     scan::{DevelopedSource, ImageSource},
@@ -152,7 +152,7 @@ fn supplied_early_highlights_source_observation() {
                     exposure: ev,
                     ..Default::default()
                 },
-                AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                GradingSnapshot::new(vec![]).unwrap(),
                 scan.area(),
             )
             .unwrap();

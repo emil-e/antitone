@@ -16,15 +16,14 @@ mod reference_export;
 #[path = "../../../tests/support/render_fixture.rs"]
 mod render_fixture;
 use antitone as api;
-use antitone::adjustment_layers::AdjustmentLayerSettings;
+use antitone::grade::GradeSettings;
 use antitone::{
-    adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline, AdjustmentLayerSnapshot,
-    },
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline},
     crop::Crop,
     export::Overwrite,
     flat_field::FlatField,
     geometry::{Composition, SourcePoint, SourceRegion},
+    grade::GradingSnapshot,
     photographic::stages::flat_field::GpuFlatField,
     processing::{FilmBaseline, InputSettings},
     rendering::OutputTarget,
@@ -129,13 +128,13 @@ fn saturation_vibrance_with_film_paper_samples() {
                         exposure: 2.,
                         ..Default::default()
                     },
-                    grade: AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(
-                        AdjustmentLayerSettings {
-                            saturation,
+                    grade: GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+                        saturation: antitone::grade::SaturationSettings {
+                            amount: saturation,
                             vibrance,
-                            ..Default::default()
                         },
-                    )])
+                        ..Default::default()
+                    })])
                     .unwrap(),
                     repairs: &[],
                     composition,
@@ -253,20 +252,24 @@ fn photographic_tiff_pairs() {
                 ("mixed", 0.5, 0.5),
             ] {
                 let photo = if edited != "none" {
-                    AdjustmentLayerSettings {
+                    GradeSettings {
                         exposure: 2.,
                         wb: antitone::color::Balance {
                             warmth: 0.15,
                             tint: -0.1,
                         },
-                        contrast: 0.8,
-                        tone_colour_preservation: colour,
-                        saturation: 1.2,
-                        vibrance,
-                        ..Default::default()
+                        tone: antitone::grade::ToneSettings {
+                            contrast: 0.8,
+                            preserve_colour: colour,
+                            ..Default::default()
+                        },
+                        saturation: antitone::grade::SaturationSettings {
+                            amount: 1.2,
+                            vibrance,
+                        },
                     }
                 } else {
-                    AdjustmentLayerSettings::default()
+                    GradeSettings::default()
                 };
                 let layers = if edited != "none" {
                     vec![AdjustmentLayer {
@@ -277,17 +280,21 @@ fn photographic_tiff_pairs() {
                                 (region.y + region.height) as f64,
                             ]),
                         },
-                        photo: AdjustmentLayerSettings {
+                        grade: GradeSettings {
                             exposure: -0.5,
                             wb: antitone::color::Balance {
                                 warmth: -0.1,
                                 tint: 0.05,
                             },
-                            contrast: 1.1,
-                            tone_colour_preservation: colour,
-                            saturation: 0.9,
-                            vibrance,
-                            ..Default::default()
+                            tone: antitone::grade::ToneSettings {
+                                contrast: 1.1,
+                                preserve_colour: colour,
+                                ..Default::default()
+                            },
+                            saturation: antitone::grade::SaturationSettings {
+                                amount: 0.9,
+                                vibrance,
+                            },
                         },
                         enabled: true,
                         invert: false,
@@ -296,7 +303,7 @@ fn photographic_tiff_pairs() {
                 } else {
                     vec![]
                 };
-                let grade = AdjustmentLayerSnapshot::new(
+                let grade = GradingSnapshot::new(
                     std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(photo))
                         .chain(layers)
                         .collect(),

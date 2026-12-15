@@ -97,12 +97,10 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
         })
         .unwrap();
     project.source_mut(id).unwrap().adjustment_layers = Some(
-        crate::project::AdjustmentLayers::with_global(
-            crate::adjustment_layers::AdjustmentLayerSettings {
-                exposure: 1.,
-                ..Default::default()
-            },
-        )
+        crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
+            exposure: 1.,
+            ..Default::default()
+        })
         .unwrap(),
     );
     let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();

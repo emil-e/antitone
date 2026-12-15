@@ -6,7 +6,7 @@ use glam::DVec3;
 use std::time::Duration;
 
 fn warm_layer() -> crate::adjustment_layers::AdjustmentLayer {
-    crate::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings {
+    crate::adjustment_layers::AdjustmentLayer::global(GradeSettings {
         wb: Balance {
             warmth: 0.35,
             tint: 0.2,
@@ -127,26 +127,30 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
         warmth: 0.2,
         tint: -0.1,
     };
-    let mut layers = AdjustmentLayers::with_global(AdjustmentLayerSettings {
+    let mut layers = AdjustmentLayers::with_global(GradeSettings {
         wb: upstream,
         exposure: 1.,
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     })
     .unwrap();
     let selected = layers
         .add(
             "Selected".into(),
-            AdjustmentLayer::global(AdjustmentLayerSettings {
+            AdjustmentLayer::global(GradeSettings {
                 wb: Balance {
                     warmth: 0.4,
                     tint: 0.3,
                 },
                 exposure: 0.5,
-                ..AdjustmentLayerSettings::default()
+                ..GradeSettings::default()
             }),
         )
         .unwrap();
     layers.add("Warm downstream".into(), warm_layer()).unwrap();
+    editor.document.project.grade.wb = Balance {
+        warmth: -0.5,
+        tint: 0.3,
+    };
     editor
         .document
         .project
@@ -172,7 +176,7 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
         .edit_adjustment_layers(|layers| {
             layers
                 .edit(layers.records()[0].id, |layer| {
-                    layer.photo.wb = Balance::default()
+                    layer.grade.wb = Balance::default()
                 })
                 .unwrap();
             Ok(())
@@ -253,16 +257,22 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
             invert,
             strength,
             enabled: true,
-            photo: AdjustmentLayerSettings {
+            grade: GradeSettings {
                 exposure: 0.5,
                 wb: Balance {
                     warmth: 0.8,
                     tint: -0.7,
                 },
-                contrast: 1.5,
-                saturation: 1.8,
-                vibrance: 0.9,
-                ..Default::default()
+                tone: crate::grade::ToneSettings {
+                    contrast: 1.5,
+                    shadows: 1.,
+                    highlights: -0.75,
+                    ..Default::default()
+                },
+                saturation: crate::grade::SaturationSettings {
+                    amount: 1.8,
+                    vibrance: 0.9,
+                },
             },
         };
         let mut layers = AdjustmentLayers::default();
@@ -270,7 +280,7 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
         layers
             .add(
                 "Finishing".into(),
-                AdjustmentLayer::global(AdjustmentLayerSettings {
+                AdjustmentLayer::global(GradeSettings {
                     wb: Balance {
                         warmth: -0.5,
                         tint: 0.4,
@@ -313,14 +323,13 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
             )
             .unwrap();
         let mut measured = selected;
-        measured.photo.wb = balance;
-        measured.photo.contrast = 1.;
-        measured.photo.saturation = 1.;
-        measured.photo.vibrance = 0.;
+        measured.grade.wb = balance;
+        measured.grade.tone = Default::default();
+        measured.grade.saturation = Default::default();
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             InputSettings::Digital {},
             editor.document.project.input.film_baseline(),
-            AdjustmentLayerSnapshot::new(vec![measured]).unwrap(),
+            GradingSnapshot::new(vec![measured]).unwrap(),
             developed.camera_to_ap1(),
         )
         .unwrap();
@@ -352,7 +361,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
         .edit_adjustment_layers(|layers| {
             layers.add(
                 "Other".into(),
-                AdjustmentLayer::global(AdjustmentLayerSettings {
+                AdjustmentLayer::global(GradeSettings {
                     wb: Balance {
                         warmth: 0.4,
                         tint: -0.2,
@@ -490,7 +499,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
         .unwrap()
         .records()[0]
         .id;
-    let other = AdjustmentLayerSettings {
+    let other = GradeSettings {
         exposure: 0.5,
         wb: Balance {
             warmth: 0.4,
@@ -576,7 +585,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
                     .find(|layer| layer.id == first)
                     .unwrap()
                     .adjustment
-                    .photo
+                    .grade
                     .wb,
                 value
             );
@@ -586,7 +595,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
                     .find(|layer| layer.id == second)
                     .unwrap()
                     .adjustment
-                    .photo,
+                    .grade,
                 other
             );
             assert_eq!(
@@ -614,7 +623,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
         .unwrap()
         .records()[0]
         .id;
-    let second_settings = AdjustmentLayerSettings {
+    let second_settings = GradeSettings {
         exposure: 0.5,
         ..Default::default()
     };
@@ -703,7 +712,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
                     .find(|l| l.id == first)
                     .unwrap()
                     .adjustment
-                    .photo
+                    .grade
                     .wb,
                 balance
             );
@@ -713,7 +722,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
                     .find(|l| l.id == second)
                     .unwrap()
                     .adjustment
-                    .photo,
+                    .grade,
                 second_settings
             );
             assert_eq!(
@@ -869,9 +878,12 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     };
     // Near the ACEScc foot, losing the baseline changes chromaticity. Pure-log
     // contrast commutes with exposure scaling and cannot distinguish that error.
-    let mut layers = crate::project::AdjustmentLayers::with_global(AdjustmentLayerSettings {
+    let mut layers = crate::project::AdjustmentLayers::with_global(GradeSettings {
         exposure: -12.,
-        contrast: 0.6,
+        tone: crate::grade::ToneSettings {
+            contrast: 0.6,
+            ..Default::default()
+        },
         ..Default::default()
     })
     .unwrap();
@@ -942,14 +954,14 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
         .unwrap();
 
     let rendered = |balance| {
-        let target = AdjustmentLayer::global(AdjustmentLayerSettings {
+        let target = AdjustmentLayer::global(GradeSettings {
             wb: balance,
             ..Default::default()
         });
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             InputSettings::Digital {},
             FilmBaseline::default(),
-            AdjustmentLayerSnapshot::new(vec![upstream, target]).unwrap(),
+            GradingSnapshot::new(vec![upstream, target]).unwrap(),
             scan.camera_to_ap1() * 2.75_f64.exp2(),
         )
         .unwrap();

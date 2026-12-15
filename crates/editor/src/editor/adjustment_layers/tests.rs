@@ -139,7 +139,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         assert!(
             editor
                 .edit_adjustment_layers(|layers| {
-                    layers.edit(order[0], |layer| layer.photo.contrast = f64::NAN)
+                    layers.edit(order[0], |layer| layer.grade.tone.contrast = f64::NAN)
                 })
                 .is_err()
         );
@@ -177,7 +177,7 @@ fn drop_uses_current_order_and_preserves_edits_made_during_the_drag() {
                     .edit(layers.records()[0].id, |layer| layer.strength = 0.5)
                     .unwrap();
                 let mut extra = layers.records()[0].adjustment;
-                extra.photo = AdjustmentLayerSettings::default();
+                extra.grade = GradeSettings::default();
                 let new = layers.add("Unrelated".into(), extra)?;
                 layers.move_relative(new, order[0], false)
             })
@@ -218,7 +218,7 @@ fn undo_during_layer_drag_only_blocks_drop_if_the_destination_disappears() {
                         .as_mut()
                         .unwrap();
                     let mut adjustment = layers.records()[0].adjustment;
-                    adjustment.photo = AdjustmentLayerSettings::default();
+                    adjustment.grade = GradeSettings::default();
                     destination = layers.add("New destination".into(), adjustment).unwrap();
                 } else {
                     project.input.film_baseline_mut().unwrap().exposure = 0.75;
@@ -266,7 +266,7 @@ fn drop_positions_insert_without_swapping_neighbours_or_consuming_ids() {
         editor
             .edit_adjustment_layers(|layers| {
                 let mut adjustment = layers.records()[0].adjustment;
-                adjustment.photo = AdjustmentLayerSettings::default();
+                adjustment.grade = GradeSettings::default();
                 layers.add("Identity".into(), adjustment)?;
                 Ok(())
             })
@@ -574,8 +574,8 @@ fn malformed_mask_edit_preserves_grade_view_revision_and_allocator() {
         let viewport = editor.document.visit.canvas.viewport;
         let result = editor.edit_adjustment_layers(|layers| {
             let mut adjustment = layers.records()[0].adjustment;
-            adjustment.photo.exposure = 16.;
-            adjustment.photo.contrast = 1.6;
+            adjustment.grade.exposure = 16.;
+            adjustment.grade.tone.contrast = 1.6;
             adjustment.strength = 1.;
             for _ in 0..16 {
                 layers.add("Exposure".into(), adjustment)?;
@@ -606,7 +606,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
         for reorder in [false, true] {
             let (mut editor, _, _) = processing::tests::fixture().await;
             *editor.document.project.input.film_baseline_mut().unwrap() = FilmBaseline::default();
-            editor.set_test_photo_settings(|photo| *photo = AdjustmentLayerSettings::default());
+            editor.set_test_photo_settings(|photo| *photo = GradeSettings::default());
             assert_eq!(editor.gamma(), 0.6);
             let source = editor
                 .document
@@ -617,14 +617,17 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
             let base = source.adjustment_layers.as_ref().unwrap().records()[0].adjustment;
             let photos = if reorder {
                 let mut photos = vec![
-                    AdjustmentLayerSettings {
-                        contrast: 1.4,
+                    GradeSettings {
+                        tone: crate::grade::ToneSettings {
+                            contrast: 1.4,
+                            ..Default::default()
+                        },
                         ..Default::default()
                     };
                     4
                 ];
                 photos.extend(
-                    [AdjustmentLayerSettings {
+                    [GradeSettings {
                         exposure: 16.,
                         ..Default::default()
                     }; 2],
@@ -632,7 +635,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
                 photos
             } else {
                 vec![
-                    AdjustmentLayerSettings {
+                    GradeSettings {
                         exposure: 16.,
                         ..Default::default()
                     };
@@ -646,7 +649,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
                     .add(
                         "Range boundary".into(),
                         AdjustmentLayer {
-                            photo,
+                            grade: photo,
                             enabled: reorder || index < last,
                             strength: 1.,
                             ..base
@@ -707,7 +710,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
         *editor.document.project.input.film_baseline_mut().unwrap() = FilmBaseline::default();
-        editor.set_test_photo_settings(|photo| *photo = AdjustmentLayerSettings::default());
+        editor.set_test_photo_settings(|photo| *photo = GradeSettings::default());
         let source = editor
             .document
             .state
@@ -721,7 +724,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
                 .add(
                     "Exposure".into(),
                     AdjustmentLayer {
-                        photo: AdjustmentLayerSettings {
+                        grade: GradeSettings {
                             exposure: 16.,
                             ..Default::default()
                         },
@@ -755,7 +758,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
             layers
                 .records()
                 .iter()
-                .all(|record| record.adjustment.photo.exposure == 16.)
+                .all(|record| record.adjustment.grade.exposure == 16.)
         );
         let source = editor
             .document
@@ -792,7 +795,7 @@ fn disabling_and_editing_an_inactive_record_does_not_drop_its_mask_or_controls()
         editor.reveal_adjustment_layers();
         editor.set_layer_enabled(id, false);
         editor
-            .edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.photo.exposure = 1.25))
+            .edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.grade.exposure = 1.25))
             .unwrap();
         let adjustment = editor
             .document
@@ -806,7 +809,7 @@ fn disabling_and_editing_an_inactive_record_does_not_drop_its_mask_or_controls()
             .records()[0]
             .adjustment;
         assert_eq!(adjustment.mask, mask);
-        assert_eq!(adjustment.photo.exposure, 1.25);
+        assert_eq!(adjustment.grade.exposure, 1.25);
         assert!(!adjustment.enabled);
         assert!(matches!(mask, AdjustmentLayerCoverage::Linear { .. }));
         editor.set_layer_enabled(id, true);

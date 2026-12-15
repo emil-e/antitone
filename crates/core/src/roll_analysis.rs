@@ -1,8 +1,8 @@
 //! Estimate Film inversion and the shared baseline from captured roll evidence.
 use crate::{
     Error,
-    adjustment_layers::AdjustmentLayerSettings,
     color::{AP1_TO_XYZ, Balance, wb_matrix},
+    grade::GradeSettings,
     processing::{
         Calibration, FilmBaseline, FilmInterpretation, InputInterpretation, NegativeInput,
     },
@@ -53,7 +53,7 @@ pub struct FrameStatistics {
 pub struct Proposal {
     pub negative: NegativeInput,
     pub baseline: FilmBaseline,
-    pub photos: Vec<AdjustmentLayerSettings>,
+    pub photos: Vec<GradeSettings>,
     pub frames: Vec<FrameStatistics>,
 }
 

@@ -1,5 +1,5 @@
 //! Saved project records and their file boundary.
-use crate::adjustment_layers::AdjustmentLayerSettings;
+use crate::grade::GradeSettings;
 use crate::{
     Error,
     crop::Crop,
@@ -20,7 +20,7 @@ pub use json::Save;
 pub(crate) use json::zero_number;
 mod lut;
 
-pub const SCHEMA_VERSION: u32 = 51;
+pub const SCHEMA_VERSION: u32 = 52;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;
@@ -212,6 +212,8 @@ pub struct Project {
     pub sources: Vec<Source>,
     /// Input mode and its accepted interpretation and scan settings.
     pub input: InputSettings,
+    #[serde(default, skip_serializing_if = "GradeSettings::is_default")]
+    pub grade: GradeSettings,
     pub rendering: Rendering,
 }
 
@@ -221,6 +223,7 @@ impl Default for Project {
             schema: SchemaVersion,
             sources: Vec::new(),
             input: InputSettings::default(),
+            grade: GradeSettings::default(),
             rendering: Rendering::default(),
         }
     }
@@ -321,6 +324,7 @@ impl Project {
 
     fn validate_file(&self) -> Result<()> {
         self.input.validate_controls()?;
+        self.grade.validate()?;
         self.rendering.validate()?;
 
         let mut ids = HashSet::with_capacity(self.sources.len());

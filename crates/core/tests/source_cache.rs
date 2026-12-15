@@ -324,7 +324,7 @@ fn exact_keys_follow_the_locator_and_development_not_the_grade() {
     input.record.source.id = SourceId(99);
     let layers = input.record.source.adjustment_layers.as_mut().unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 2.0)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 2.0)
         .unwrap();
     assert_eq!(
         SourceKey::capture(input.file.path(), &input.record.development).unwrap(),

@@ -135,7 +135,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
                     start: crate::geometry::SourcePoint([0., 0.]),
                     end: crate::geometry::SourcePoint([256., 192.]),
                 },
-                photo: AdjustmentLayerSettings {
+                grade: GradeSettings {
                     exposure: 0.75,
                     ..Default::default()
                 },
@@ -171,7 +171,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
         .as_mut()
         .unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 1.)
         .unwrap();
     let failed_key = tests::key(&document, id);
     thumbnails
@@ -194,7 +194,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
         .as_mut()
         .unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.25)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.25)
         .unwrap();
     let readmitted = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
     assert!(readmitted.positive().is_some());
@@ -238,7 +238,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
         .as_mut()
         .unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.5)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.5)
         .unwrap();
     let graded = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
     assert!(graded.positive().is_some());
@@ -379,7 +379,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                     .unwrap();
                 layers
                     .edit(layers.records()[0].id, |layer| {
-                        layer.photo.exposure = exposure
+                        layer.grade.exposure = exposure
                     })
                     .unwrap();
                 editor.set_test_photo_settings(|photo| photo.exposure = exposure);
@@ -482,7 +482,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                 .as_mut()
                 .unwrap();
             layers
-                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.25)
+                .edit(layers.records()[0].id, |layer| layer.grade.exposure = 1.25)
                 .unwrap();
             let key = tests::key(&editor.document, id);
             editor
@@ -540,7 +540,7 @@ fn replacing_a_grade_preserves_other_photos_in_the_roll_cache() {
         .as_mut()
         .unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.5)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.5)
         .unwrap();
     let replacement = tests::key(&document, first);
     complete(&mut thumbnails, &document, replacement.clone()).unwrap();

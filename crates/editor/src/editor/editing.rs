@@ -345,7 +345,7 @@ impl Editor {
 }
 
 impl Editor {
-    pub(super) fn photo_settings(&self) -> AdjustmentLayerSettings {
+    pub(super) fn photo_settings(&self) -> GradeSettings {
         let project = self.document.project_snapshot();
         let Some(source) = self.document.visit.current_source else {
             return Default::default();
@@ -358,15 +358,12 @@ impl Editor {
             .ok()
             .and_then(|s| s.adjustment_layers.as_ref())
             .and_then(|layers| layers.get(layer))
-            .map(|record| record.adjustment.photo)
+            .map(|record| record.adjustment.grade)
             .unwrap_or_default()
     }
 
     #[cfg(test)]
-    pub(super) fn set_test_photo_settings(
-        &mut self,
-        edit: impl FnOnce(&mut AdjustmentLayerSettings),
-    ) {
+    pub(super) fn set_test_photo_settings(&mut self, edit: impl FnOnce(&mut GradeSettings)) {
         let source = self.document.visit.current_source.expect("selected photo");
         let adjustment_layers::Target::Layer(layer) = self.adjustment_layer_target() else {
             panic!("selected layer")
@@ -379,7 +376,7 @@ impl Editor {
             .adjustment_layers
             .as_mut()
             .expect("selected layer stack")
-            .edit(layer, |layer| edit(&mut layer.photo))
+            .edit(layer, |layer| edit(&mut layer.grade))
             .expect("usable fixture layer");
     }
 

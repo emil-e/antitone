@@ -2,11 +2,11 @@
 mod negative_response;
 
 use antitone::Error;
-use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::color::{
     AP0_TO_XYZ, AP1_TO_XYZ, BRADFORD, Balance, ap0_to_ap1, ap1_to_ap0, ap1_to_cones, neutral_wb,
     wb_matrix,
 };
+use antitone::grade::GradeSettings;
 use antitone::processing::{
     Calibration, DEFAULT_GAMMA, FilmBaseline, InputSettings, Inversion, NegativeInput, Pipeline,
     Response, exposure_multiplier,
@@ -418,10 +418,10 @@ fn exposure_scopes_combine_without_changing_inversion() {
     .unwrap()
     .apply(scan)
     .unwrap();
-    let combined = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
-        antitone::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings {
+    let combined = antitone::grade::GradingSnapshot::new(vec![
+        antitone::adjustment_layers::AdjustmentLayer::global(GradeSettings {
             exposure: -0.5,
-            ..AdjustmentLayerSettings::default()
+            ..GradeSettings::default()
         }),
     ])
     .and_then(|layers| {
@@ -610,19 +610,19 @@ fn moving_bradford_wb_to_ap1_preserves_the_xyz_operation() {
         exposure: 1.25,
         ..FilmBaseline::default()
     };
-    let photo = AdjustmentLayerSettings {
+    let photo = GradeSettings {
         exposure: -0.75,
         wb: Balance {
             warmth: 0.3,
             tint: -0.2,
         },
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     };
     let interpretation = neg(cal, DEFAULT_GAMMA, Balance::default());
     let scan = scan_for_positive(interpretation, DVec3::new(0.2, 0.5, 0.8));
     let inverted = Inversion::new(interpretation).unwrap().apply(scan).unwrap();
     assert!((AP0_TO_XYZ * inverted.rgb).y > 0.);
-    let processed = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+    let processed = antitone::grade::GradingSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(photo),
     ])
     .and_then(|layers| {
@@ -683,10 +683,10 @@ fn photo_pick_uses_ap1_after_the_inversion_conversion() {
     let solved = white_balance(&[before_wb.rgb]).unwrap();
     close(solved.warmth, correction.warmth);
     close(solved.tint, correction.tint);
-    let positive = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
-        antitone::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings {
+    let positive = antitone::grade::GradingSnapshot::new(vec![
+        antitone::adjustment_layers::AdjustmentLayer::global(GradeSettings {
             wb: solved,
-            ..AdjustmentLayerSettings::default()
+            ..GradeSettings::default()
         }),
     ])
     .and_then(|layers| {
@@ -888,15 +888,16 @@ fn layer_white_balance_respects_fractional_patch_area_when_samples_disagree() {
 
 #[test]
 fn one_photographic_stage_grades_working_positives_without_input_settings() {
-    use antitone::adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot, GradingPipeline,
+    use antitone::{
+        adjustment_layers::{AdjustmentLayer, GradingPipeline},
+        grade::{GradeSettings, GradingSnapshot},
     };
     let grade = GradingPipeline::new(
         FilmBaseline {
             exposure: 0.5,
             ..Default::default()
         },
-        AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+        GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
             exposure: 0.25,
             ..Default::default()
         })])

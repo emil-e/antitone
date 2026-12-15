@@ -2,8 +2,8 @@ use super::*;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::{
-    adjustment_layers::AdjustmentLayerSnapshot,
     dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
+    grade::GradingSnapshot,
     photographic::stages::grain::{GrainPreset, GrainSettings},
     processing::InputPipeline,
 };
@@ -19,7 +19,7 @@ fn capture(
             &device.limits(),
             InputSettings::Digital {},
             Default::default(),
-            AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            GradingSnapshot::new(vec![]).unwrap(),
             InputSettings::Digital {}
                 .positive_matrix(scan.camera_to_ap1(), None)
                 .unwrap(),

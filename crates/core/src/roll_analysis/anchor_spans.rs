@@ -143,7 +143,7 @@ pub(crate) fn prepare_baseline(
     Ok((!cancelled()).then(|| Proposal {
         negative,
         baseline: FilmBaseline { wb, exposure: 0. },
-        photos: vec![AdjustmentLayerSettings::default(); frames.len()],
+        photos: vec![GradeSettings::default(); frames.len()],
         frames: counts
             .into_iter()
             .map(|balance_samples| FrameStatistics {

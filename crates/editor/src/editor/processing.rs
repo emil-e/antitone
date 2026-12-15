@@ -79,7 +79,7 @@ impl Editor {
         &self,
         input: impl Into<InputSettings>,
         source: &Source,
-        photo: AdjustmentLayerSettings,
+        photo: GradeSettings,
     ) -> Result<crate::image_recipe::ImageRecipe, Error> {
         let grade = self.adjustment_layer_snapshot(source, photo)?;
         self.capture_recipe(source, input.into(), grade)
@@ -89,7 +89,7 @@ impl Editor {
         &self,
         source: &Source,
         input: InputSettings,
-        grade: AdjustmentLayerSnapshot,
+        grade: GradingSnapshot,
     ) -> Result<crate::image_recipe::ImageRecipe, Error> {
         let project = self.document.project_snapshot();
         let interpretation = input.interpretation();
@@ -109,7 +109,7 @@ impl Editor {
             },
             denoise: input.noise_reduction(),
             baseline: input.film_baseline(),
-            grade,
+            grade: grade.with_project_grade(project.grade)?,
             composition: Composition::with_crop(
                 active,
                 input.scan_orientation(),
@@ -127,7 +127,7 @@ impl Editor {
     pub(super) fn positive_recipe(
         &self,
         input: impl Into<InputSettings>,
-        photo: AdjustmentLayerSettings,
+        photo: GradeSettings,
     ) -> Result<crate::image_recipe::ImageRecipe, Error> {
         let id = self
             .document
@@ -142,7 +142,7 @@ impl Editor {
     pub(super) fn prepared_positive_recipe(
         &self,
         input: impl Into<InputSettings>,
-        photo: AdjustmentLayerSettings,
+        photo: GradeSettings,
     ) -> Result<Arc<crate::image_recipe::ImageRecipe>, Error> {
         let recipe = Arc::new(self.positive_recipe(input, photo)?);
         let limits = self

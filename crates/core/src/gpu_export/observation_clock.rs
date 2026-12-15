@@ -33,11 +33,11 @@ mod tests {
     use super::*;
     use crate::gpu_export::authored::Request;
     use crate::{
-        adjustment_layers::AdjustmentLayerSnapshot,
         crop::Crop,
         export::Overwrite,
         geometry::Composition,
         gpu_export::authored::{self as gpu_export, Format},
+        grade::GradingSnapshot,
         processing::{Calibration, FilmBaseline},
         render_fixture::RenderFixture,
         rendering::OutputTarget,
@@ -95,9 +95,9 @@ mod tests {
             }
             .into(),
             baseline: FilmBaseline::default(),
-            grade: AdjustmentLayerSnapshot::new(vec![
-                crate::adjustment_layers::AdjustmentLayer::global(Default::default()),
-            ])
+            grade: GradingSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
+                Default::default(),
+            )])
             .unwrap(),
             repairs: &[],
             composition,

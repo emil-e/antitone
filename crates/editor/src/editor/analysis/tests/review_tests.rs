@@ -199,45 +199,51 @@ fn all_ordered_photo_fields_control_the_warning_in_one_review_not_a_second_dialo
                     0 => {
                         let layers = other.adjustment_layers.as_mut().unwrap();
                         layers
-                            .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.1)
+                            .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.1)
                             .unwrap()
                     }
                     1 => {
                         let layers = other.adjustment_layers.as_mut().unwrap();
                         layers
-                            .edit(layers.records()[0].id, |layer| layer.photo.wb.warmth = 0.1)
+                            .edit(layers.records()[0].id, |layer| layer.grade.wb.warmth = 0.1)
                             .unwrap()
                     }
                     2 => {
                         let layers = other.adjustment_layers.as_mut().unwrap();
                         layers
-                            .edit(layers.records()[0].id, |layer| layer.photo.contrast = 1.1)
+                            .edit(layers.records()[0].id, |layer| {
+                                layer.grade.tone.contrast = 1.1
+                            })
                             .unwrap()
                     }
                     3 => {
                         let layers = other.adjustment_layers.as_mut().unwrap();
                         layers
-                            .edit(layers.records()[0].id, |layer| layer.photo.pivot = 0.3)
+                            .edit(layers.records()[0].id, |layer| layer.grade.tone.pivot = 0.3)
                             .unwrap()
                     }
                     4 => {
                         let layers = other.adjustment_layers.as_mut().unwrap();
                         layers
                             .edit(layers.records()[0].id, |layer| {
-                                layer.photo.tone_colour_preservation = 0.4
+                                layer.grade.tone.preserve_colour = 0.4
                             })
                             .unwrap()
                     }
                     5 => {
                         let layers = other.adjustment_layers.as_mut().unwrap();
                         layers
-                            .edit(layers.records()[0].id, |layer| layer.photo.saturation = 1.1)
+                            .edit(layers.records()[0].id, |layer| {
+                                layer.grade.saturation.amount = 1.1
+                            })
                             .unwrap()
                     }
                     _ => {
                         let layers = other.adjustment_layers.as_mut().unwrap();
                         layers
-                            .edit(layers.records()[0].id, |layer| layer.photo.vibrance = 0.4)
+                            .edit(layers.records()[0].id, |layer| {
+                                layer.grade.saturation.vibrance = 0.4
+                            })
                             .unwrap()
                     }
                 }
@@ -265,7 +271,7 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
             other.path = "other.ARW".into();
             let layers = other.adjustment_layers.as_mut().unwrap();
             layers
-                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.7)
+                .edit(layers.records()[0].id, |layer| layer.grade.exposure = 1.7)
                 .unwrap();
             let development = editor
                 .document
@@ -334,7 +340,9 @@ fn default_photos_still_require_area_review_but_retired_grades_do_not_trigger_re
             retired.path = "retired.ARW".into();
             let layers = retired.adjustment_layers.as_mut().unwrap();
             layers
-                .edit(layers.records()[0].id, |layer| layer.photo.contrast = 1.3)
+                .edit(layers.records()[0].id, |layer| {
+                    layer.grade.tone.contrast = 1.3
+                })
                 .unwrap();
             let retired = editor.document.state.project.add_source(retired).unwrap();
             editor
@@ -587,7 +595,7 @@ fn valid_sampling_exceptions_have_no_inspect_badge_or_extra_photo_warning() {
 fn composed_review_shows_reset_consequence_and_has_one_analyze_or_cancel_action() {
     for accept in [false, true] {
         let mut editor = ready_state();
-        editor.set_test_photo_settings(|photo| photo.pivot = 0.3);
+        editor.set_test_photo_settings(|photo| photo.tone.pivot = 0.3);
         let ctx = egui::Context::default();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(prepared);

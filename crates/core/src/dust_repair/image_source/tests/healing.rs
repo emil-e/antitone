@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    adjustment_layers::AdjustmentLayerSnapshot,
     dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
+    grade::GradingSnapshot,
     image_recipe::ImageRecipe,
     processing::{Calibration, InputPipeline},
 };
@@ -115,8 +115,8 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
     let mut graded = recipe.clone();
     graded.baseline.exposure = 3.;
     let mut layers = graded.grade.layers().to_vec();
-    layers[0].photo.exposure = 2.;
-    graded.grade = AdjustmentLayerSnapshot::new(layers).unwrap();
+    layers[0].grade.exposure = 2.;
+    graded.grade = GradingSnapshot::new(layers).unwrap();
     assert_eq!(result, pixels(&graded));
     let mut interpreted = recipe.clone();
     if let crate::processing::InputInterpretation::Film(

@@ -6,8 +6,9 @@ use ocio::CpuRenderer;
 
 #[path = "../../../tests/support/render_fixture.rs"]
 mod render_fixture;
-use antitone::adjustment_layers::{
-    AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
+use antitone::{
+    adjustment_layers::AdjustmentLayer,
+    grade::{GradeSettings, GradingSnapshot},
 };
 #[path = "support/calculation.rs"]
 mod calculation;
@@ -112,7 +113,7 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
                     &device.limits(),
                     input,
                     roll,
-                    AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                    GradingSnapshot::new(vec![]).unwrap(),
                     matrix,
                     [12, 12, 8640, 5760].into(),
                     Some(gpu.clone()),
@@ -243,17 +244,22 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
             exposure: -2.,
             ..FilmBaseline::default()
         };
-        let photo = AdjustmentLayerSettings {
+        let photo = GradeSettings {
             wb: Balance {
                 warmth: -0.1,
                 tint: 0.2,
             },
             exposure: 0.5,
-            contrast: 1.2,
-            saturation: 1.3,
-            ..AdjustmentLayerSettings::default()
+            tone: antitone::grade::ToneSettings {
+                contrast: 1.2,
+                ..Default::default()
+            },
+            saturation: antitone::grade::SaturationSettings {
+                amount: 1.3,
+                ..Default::default()
+            },
         };
-        let pipeline = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+        let pipeline = antitone::grade::GradingSnapshot::new(vec![
             antitone::adjustment_layers::AdjustmentLayer::global(photo),
         ])
         .and_then(|layers| {
@@ -287,7 +293,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                 baseline: Default::default(),
                 scan_orientation: Default::default(),
             };
-            let pipeline = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+            let pipeline = antitone::grade::GradingSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(photo),
             ])
             .and_then(|layers| {
@@ -301,7 +307,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                 .map(|s| pipeline.apply(*s, [0, 0]).unwrap().rgb)
                 .collect();
             (
-                AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(photo)])
+                GradingSnapshot::new(vec![AdjustmentLayer::global(photo)])
                     .and_then(|snapshot| {
                         calculation::photograph(
                             &device.limits(),
@@ -355,7 +361,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                     &working,
                 ),
                 (
-                    AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(photo)])
+                    GradingSnapshot::new(vec![AdjustmentLayer::global(photo)])
                         .and_then(|snapshot| {
                             calculation::photograph(
                                 &device.limits(),

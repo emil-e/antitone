@@ -173,7 +173,7 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
                         start: SourcePoint([128., 128.]),
                         end: SourcePoint([320., 128.]),
                     },
-                    photo: AdjustmentLayerSettings::default(),
+                    grade: GradeSettings::default(),
                     enabled: true,
                     invert: false,
                     strength: 1.,
@@ -376,7 +376,7 @@ fn accepted_history_restores_exact_settings_and_activates_the_edited_photo_witho
     editor.record_edit(before.clone(), "Photo exposure", Some(ids[0]));
     let after = editor.document.state.project.clone();
     editor.document.visit.current_source = Some(ids[1]);
-    editor.set_test_photo_settings(|photo| *photo = AdjustmentLayerSettings::default());
+    editor.set_test_photo_settings(|photo| *photo = GradeSettings::default());
     editor.document.visit.canvas.viewport.zoom = Some(1.75);
     let viewport = editor.document.visit.canvas.viewport;
     editor = accept_history(editor, Direction::Undo);
@@ -664,7 +664,7 @@ fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
             .as_mut()
             .unwrap();
         layers
-            .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+            .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
             .unwrap();
     });
     let mut first_accepted = original.clone();
@@ -675,7 +675,7 @@ fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
         .as_mut()
         .unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
         .unwrap();
     assert!(
         editor
@@ -729,7 +729,7 @@ fn photo_controls_accept_short_updates_with_one_exact_history_entry() {
         super::super::adjustment_layers::Target::Layer(record.id)
     );
     let mut adjustment = record.adjustment;
-    adjustment.photo.exposure = 7.123456789012345;
+    adjustment.grade.exposure = 7.123456789012345;
     editor.photo_control(
         ui::ControlResponse {
             active: true,
@@ -762,7 +762,7 @@ fn photo_controls_accept_short_updates_with_one_exact_history_entry() {
             .unwrap()
             .records()[0]
             .adjustment
-            .photo
+            .grade
             .exposure,
         7.123456789012345
     );
@@ -934,7 +934,7 @@ fn set_photo_exposure(editor: &mut Editor, id: SourceId, exposure: f64) {
     let layers = source.adjustment_layers.as_mut().unwrap();
     layers
         .edit(layers.records()[0].id, |layer| {
-            layer.photo.exposure = exposure
+            layer.grade.exposure = exposure
         })
         .unwrap();
 }
@@ -982,7 +982,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
                     .unwrap()
                     .grade_snapshot()
                     .layers()[0]
-                    .photo
+                    .grade
                     .exposure,
                 0.
             );

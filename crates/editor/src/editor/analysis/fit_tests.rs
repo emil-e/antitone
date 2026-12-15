@@ -130,8 +130,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
 #[test]
 fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
     use crate::{
-        adjustment_layers::{AdjustmentLayer, AdjustmentLayerSettings},
-        editor::adjustment_layers::Target,
+        adjustment_layers::AdjustmentLayer, editor::adjustment_layers::Target, grade::GradeSettings,
     };
     let scheduler = source_loading::SourceLoader::new();
     let mut editor = fixture(scheduler.clone());
@@ -147,7 +146,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
         .unwrap()
         .add(
             "Other".into(),
-            AdjustmentLayer::global(AdjustmentLayerSettings::default()),
+            AdjustmentLayer::global(GradeSettings::default()),
         )
         .unwrap();
     editor.select_adjustment_layer(Target::Layer(old_layer));

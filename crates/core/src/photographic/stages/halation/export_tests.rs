@@ -1,14 +1,13 @@
 use super::{HalationSettings, reference};
 use crate::{
-    adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
-    },
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     export::{ExrPrecision, Overwrite},
     geometry::{Composition, SourcePoint},
     gpu_export::{
         authored::{Format, Request, write},
         tests::{context, exr_pixels, tiff_pixels},
     },
+    grade::{GradeSettings, GradingSnapshot},
     processing::InputSettings,
     rendering::OutputTarget,
     scan::DevelopedSource,
@@ -32,8 +31,8 @@ fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade()
         size: 0.4,
         strength: 0.4,
     };
-    let grade = AdjustmentLayerSnapshot::new(vec![
-        AdjustmentLayer::global(AdjustmentLayerSettings {
+    let grade = GradingSnapshot::new(vec![
+        AdjustmentLayer::global(GradeSettings {
             exposure: 0.4,
             ..Default::default()
         }),
@@ -47,7 +46,7 @@ fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade()
                 angle: 0.,
                 feather: 0.,
             },
-            photo: AdjustmentLayerSettings {
+            grade: GradeSettings {
                 exposure: 2.,
                 ..Default::default()
             },

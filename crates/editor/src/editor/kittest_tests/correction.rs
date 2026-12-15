@@ -1033,7 +1033,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             editor_input,
             roll,
-            AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            GradingSnapshot::new(vec![]).unwrap(),
             scan.camera_to_ap1(),
         )
         .unwrap();
@@ -1076,7 +1076,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             editor
                 .edit_adjustment_layers(|layers| {
                     layers
-                        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.125)
+                        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.125)
                         .unwrap();
                     Ok(())
                 })

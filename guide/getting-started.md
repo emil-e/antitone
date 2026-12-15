@@ -38,8 +38,9 @@ corrections.
 
 Select a frame in the filmstrip and open **Photo**. Try **Exposure** on that frame,
 or use [Crop & straighten](grading.md#crop-and-straighten) if you want to trim the border.
-If the whole roll needs the same exposure or white balance correction, make it in **Conversion**
-instead. Save the project when you're happy with the grade.
+Use **Conversion** to correct the starting exposure or white balance of the roll.
+For a shared look after individual edits, try **Contrast** and **Saturation** in
+[Project](grading.md#grading-controls). Save the project when you're happy with the grade.
 
 ![The Photo panel with a cropped and graded valley frame](../assets/docs/grading-photo.png)
 

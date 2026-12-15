@@ -153,9 +153,15 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
         editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
         *editor.document.project.input.film_baseline_mut().unwrap() = FilmBaseline::default();
         editor.set_test_photo_settings(|photo| {
-            *photo = AdjustmentLayerSettings {
-                contrast: 0.8,
-                saturation: 1.3,
+            *photo = GradeSettings {
+                tone: crate::grade::ToneSettings {
+                    contrast: 0.8,
+                    ..Default::default()
+                },
+                saturation: crate::grade::SaturationSettings {
+                    amount: 1.3,
+                    ..Default::default()
+                },
                 ..Default::default()
             }
         });
@@ -210,7 +216,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             .as_mut()
             .unwrap();
         layers
-            .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+            .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
             .unwrap();
         editor = wait(editor, |editor, cx| {
             editor.export(

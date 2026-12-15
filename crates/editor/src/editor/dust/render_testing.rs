@@ -1,8 +1,8 @@
 //! Observe accepted repair instructions and read their original-grid GPU output.
 use super::*;
 use crate::{
-    adjustment_layers::AdjustmentLayerSnapshot,
     evaluation::{CellRegion, Region, Tiling},
+    grade::GradingSnapshot,
     image_recipe::ImageRecipe,
     photographic::{
         graph::original_image,
@@ -41,7 +41,7 @@ pub(super) fn repaired_pixels(
         Grading::new(
             &limits,
             Default::default(),
-            AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
+            GradingSnapshot::new(Vec::new()).unwrap(),
             source.area(),
         )
         .unwrap(),

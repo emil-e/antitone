@@ -289,7 +289,7 @@ fn exercise_analyze(
                 tint: -0.05,
             }
         });
-        editor.set_test_photo_settings(|photo| photo.contrast = 1.2);
+        editor.set_test_photo_settings(|photo| photo.tone.contrast = 1.2);
         let ids = adjustment_layers::install_layers(editor);
         let mut layers = editor
             .document
@@ -300,7 +300,7 @@ fn exercise_analyze(
             .clone()
             .unwrap();
         layers
-            .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.25)
+            .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.25)
             .unwrap();
         layers
             .edit(layers.records()[1].id, |layer| layer.enabled = false)
@@ -426,8 +426,8 @@ fn exercise_analyze(
                 assert_eq!(
                     source.adjustment_layers.as_ref().unwrap().records()[0]
                         .adjustment
-                        .photo,
-                    AdjustmentLayerSettings::default()
+                        .grade,
+                    GradeSettings::default()
                 );
                 let layers = source.adjustment_layers.as_ref().unwrap();
                 assert_eq!(layers.records().len(), 1);
@@ -449,9 +449,9 @@ fn exercise_analyze(
             let layers = source.adjustment_layers.as_mut().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| {
-                    layer.photo = prior.adjustment_layers.as_ref().unwrap().records()[0]
+                    layer.grade = prior.adjustment_layers.as_ref().unwrap().records()[0]
                         .adjustment
-                        .photo
+                        .grade
                 })
                 .unwrap();
             assert_eq!(&source, prior);

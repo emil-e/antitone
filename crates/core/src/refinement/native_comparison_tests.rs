@@ -1,9 +1,9 @@
 //! Compare production regional refinement of an authored RAW against explicitly composed stages.
 
-use crate::adjustment_layers::AdjustmentLayerSnapshot;
 use crate::evaluation::{Context, Region, Tiling, Value, diagnostics};
 use crate::geometry::Composition;
 use crate::gpu::submission::Queue;
+use crate::grade::GradingSnapshot;
 use crate::photographic::stages::grading::Grading;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::photographic::test_support::evaluation_reference::{
@@ -38,15 +38,20 @@ fn case(device: &wgpu::Device, scan: Arc<crate::scan::DevelopedSource>, size: [u
         exposure: -0.3,
         ..Default::default()
     };
-    let snapshot =
-        AdjustmentLayerSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
-            crate::adjustment_layers::AdjustmentLayerSettings {
+    let snapshot = GradingSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
+        crate::grade::GradeSettings {
+            tone: crate::grade::ToneSettings {
                 contrast: 1.2,
-                saturation: 0.9,
                 ..Default::default()
             },
-        )])
-        .unwrap();
+            saturation: crate::grade::SaturationSettings {
+                amount: 0.9,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    )])
+    .unwrap();
     let film = crate::photographic::stages::grain::GrainSettings {
         enabled: true,
         amount: 0.,
@@ -156,7 +161,7 @@ fn immutable_programs_are_reused_without_retaining_the_native_source() {
                     exposure,
                     ..Default::default()
                 },
-                AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+                GradingSnapshot::new(vec![]).unwrap(),
                 InputSettings::Digital {}
                     .positive_matrix(scan.camera_to_ap1(), None)
                     .unwrap(),

@@ -3,11 +3,11 @@
 use antitone::photographic::graph::{display_output, original_image};
 use antitone::{
     Error,
-    adjustment_layers::AdjustmentLayerSnapshot,
     dust_repair::Repair,
     evaluation::Value,
     export::{FileFormat, FloatPrecision, Overwrite, Plan, RenderTarget},
     geometry::Composition,
+    grade::GradingSnapshot,
     photographic::camera::camera_source,
     photographic::stages::flat_field::GpuFlatField,
     photographic::stages::grading::Grading,
@@ -42,7 +42,7 @@ pub struct Request<'a> {
     pub field: Option<Arc<GpuFlatField>>,
     pub input: InputSettings,
     pub baseline: FilmBaseline,
-    pub grade: AdjustmentLayerSnapshot,
+    pub grade: GradingSnapshot,
     pub repairs: &'a [Repair],
     pub composition: Composition,
     pub format: Format,

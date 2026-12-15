@@ -42,7 +42,7 @@ fn input(limits: &wgpu::Limits, exposure: f64) -> AuthoredPhotograph {
             exposure,
             ..Default::default()
         },
-        crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
+        crate::grade::GradingSnapshot::new(Vec::new()).unwrap(),
         DMat3::IDENTITY,
         frame().composition.area(),
     )

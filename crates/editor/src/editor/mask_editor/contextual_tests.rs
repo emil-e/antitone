@@ -119,7 +119,7 @@ fn refinement_changes_only_geometry_and_preserves_later_accepted_controls() {
         let (mut editor, _, _) = processing::tests::fixture().await;
         let id = start(&mut editor);
         editor
-            .edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.photo.exposure = 0.75))
+            .edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.grade.exposure = 0.75))
             .unwrap();
         let graded = editor.document.state.project.clone();
         let source = editor.document.visit.current_source.unwrap();
@@ -135,7 +135,7 @@ fn refinement_changes_only_geometry_and_preserves_later_accepted_controls() {
                 .find(|layer| layer.id == id)
                 .unwrap()
                 .adjustment
-                .photo
+                .grade
                 .exposure,
             0.75
         );
@@ -196,7 +196,7 @@ fn history_retains_refinement_and_release_applies_only_mask_geometry_to_restored
                         .as_mut()
                         .unwrap();
                     layers
-                        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
                         .unwrap();
                 } else {
                     project.rendering.grain.amount = 0.12;

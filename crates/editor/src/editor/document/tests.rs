@@ -1,8 +1,8 @@
 use super::*;
 use crate::{
-    adjustment_layers::AdjustmentLayerSettings,
     color::Balance,
     dust_repair::{RepairId, RepairMask, RepairOrigin},
+    grade::GradeSettings,
     scan::DevelopedSource,
     source::{DevelopmentRequest, DevelopmentWhiteBalance},
 };
@@ -88,7 +88,7 @@ fn uncalibrated_adjustment_stacks_are_durable_and_malformed_coverage_cannot_repl
                     start: SourcePoint([0., 0.]),
                     end: SourcePoint([900., 0.]),
                 },
-                photo: AdjustmentLayerSettings::default(),
+                grade: GradeSettings::default(),
                 enabled: false,
                 invert: false,
                 strength: 1.,
@@ -499,13 +499,13 @@ fn stable_identity_keeps_photo_edits_independent_of_order_and_locator() {
         panic!()
     };
     let (one, two) = (one.id, two.id);
-    let photo = AdjustmentLayerSettings {
+    let photo = GradeSettings {
         exposure: 7.123456789012345,
         wb: Balance {
             warmth: 0.25,
             tint: -0.125,
         },
-        ..AdjustmentLayerSettings::default()
+        ..GradeSettings::default()
     };
     let layers = document
         .project
@@ -515,7 +515,7 @@ fn stable_identity_keeps_photo_edits_independent_of_order_and_locator() {
         .as_mut()
         .unwrap();
     layers
-        .edit(layers.records()[0].id, |layer| layer.photo = photo)
+        .edit(layers.records()[0].id, |layer| layer.grade = photo)
         .unwrap();
     document.project.sources.reverse();
     let moved = directory.path().join("renamed.ARW");
@@ -532,7 +532,7 @@ fn stable_identity_keeps_photo_edits_independent_of_order_and_locator() {
             .unwrap()
             .records()[0]
             .adjustment
-            .photo,
+            .grade,
         photo
     );
     assert_eq!(
@@ -545,8 +545,8 @@ fn stable_identity_keeps_photo_edits_independent_of_order_and_locator() {
             .unwrap()
             .records()[0]
             .adjustment
-            .photo,
-        AdjustmentLayerSettings::default()
+            .grade,
+        GradeSettings::default()
     );
     assert_eq!(
         document.project.source_ids().collect::<Vec<_>>(),
@@ -568,7 +568,7 @@ fn saved_snapshot_and_save_as_preserve_exact_settings_and_relative_locators() {
         .unwrap();
     layers
         .edit(layers.records()[0].id, |layer| {
-            layer.photo.exposure = 7.123456789012345
+            layer.grade.exposure = 7.123456789012345
         })
         .unwrap();
     assert!(document.dirty());
@@ -603,7 +603,7 @@ fn saved_snapshot_and_save_as_preserve_exact_settings_and_relative_locators() {
             .unwrap()
             .records()[0]
             .adjustment
-            .photo
+            .grade
             .exposure,
         7.123456789012345
     );

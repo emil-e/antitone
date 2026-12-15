@@ -91,12 +91,10 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
 
     // Control: upstream changes must not inherit the downstream-only reuse above.
     project.source_mut(id).unwrap().adjustment_layers = Some(
-        crate::project::AdjustmentLayers::with_global(
-            crate::adjustment_layers::AdjustmentLayerSettings {
-                exposure: 1.,
-                ..Default::default()
-            },
-        )
+        crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
+            exposure: 1.,
+            ..Default::default()
+        })
         .unwrap(),
     );
     let changed_recipe = super::fixture_recipe(&project, id);

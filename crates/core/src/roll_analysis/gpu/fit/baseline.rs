@@ -2,10 +2,11 @@
 use super::supported_frames;
 use crate::{
     Error,
-    adjustment_layers::{AdjustmentLayer, AdjustmentLayerSnapshot},
+    adjustment_layers::AdjustmentLayer,
     color::Balance,
     evaluation,
     gpu::submission::Queue,
+    grade::GradingSnapshot,
     photographic::{
         camera::SourceGeometry,
         stages::{flat_field::GpuFlatField, grading::Grading, interpretation::InputTransform},
@@ -163,7 +164,7 @@ pub fn check_proposal(
         }
         let area = frame.area;
         InputTransform::new(proposal.negative, frame.camera_to_ap1)?;
-        let layers = AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(*photo)])?;
+        let layers = GradingSnapshot::new(vec![AdjustmentLayer::global(*photo)])?;
         Grading::new(
             &evaluation.device().limits(),
             proposal.baseline,

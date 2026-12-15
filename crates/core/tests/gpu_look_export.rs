@@ -14,11 +14,12 @@ mod ocio;
 mod reference_export;
 #[path = "../../../tests/support/render_fixture.rs"]
 mod render_fixture;
-use antitone::adjustment_layers::AdjustmentLayerSettings;
+use antitone::grade::GradeSettings;
 use antitone::{
-    adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
+    adjustment_layers::AdjustmentLayerPipeline,
     export::{ExrPrecision, Overwrite},
     geometry::{Composition, Orientation},
+    grade::GradingSnapshot,
     looks::{LookAsset, Lut3D},
     processing::{Calibration, FilmBaseline, InputSettings},
     rendering::OutputTarget,
@@ -52,7 +53,7 @@ fn fixture() -> (
     Arc<DevelopedSource>,
     Calibration,
     FilmBaseline,
-    AdjustmentLayerSnapshot,
+    GradingSnapshot,
     Composition,
 ) {
     let scan = DevelopedSource::open(
@@ -64,11 +65,10 @@ fn fixture() -> (
     let calibration = Calibration {
         dmin: DVec3::splat(3000. / 4031.),
     };
-    let grade =
-        AdjustmentLayerSnapshot::new(vec![antitone::adjustment_layers::AdjustmentLayer::global(
-            AdjustmentLayerSettings::default(),
-        )])
-        .unwrap();
+    let grade = GradingSnapshot::new(vec![antitone::adjustment_layers::AdjustmentLayer::global(
+        GradeSettings::default(),
+    )])
+    .unwrap();
     let composition =
         Composition::new(scan.area(), Orientation::default(), Orientation::default()).unwrap();
     (

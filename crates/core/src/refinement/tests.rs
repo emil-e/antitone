@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    adjustment_layers::AdjustmentLayerSettings,
     geometry::Composition,
+    grade::GradeSettings,
     processing::{Calibration, FilmBaseline},
 };
 use glam::DVec3;
@@ -53,8 +53,8 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
         .validate()
         .unwrap();
         let roll = FilmBaseline::default();
-        let photo = AdjustmentLayerSettings::default();
-        let pipeline = crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
+        let photo = GradeSettings::default();
+        let pipeline = crate::grade::GradingSnapshot::new(vec![
             crate::adjustment_layers::AdjustmentLayer::global(photo),
         ])
         .and_then(|layers| {
@@ -70,7 +70,7 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
             &device.limits(),
             calibration,
             roll,
-            crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
+            crate::grade::GradingSnapshot::new(vec![]).unwrap(),
             scan.camera_to_ap1(),
             scan.area(),
         )

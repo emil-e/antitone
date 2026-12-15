@@ -1,5 +1,5 @@
 #![cfg(feature = "project")]
-use antitone::adjustment_layers::AdjustmentLayerSettings;
+use antitone::grade::GradeSettings;
 use antitone::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline},
     geometry::SourcePoint,
@@ -14,10 +14,13 @@ fn adjustment() -> AdjustmentLayer {
             start: SourcePoint([-10.25, 20.125]),
             end: SourcePoint([900.5, 20.125]),
         },
-        photo: AdjustmentLayerSettings {
+        grade: GradeSettings {
             exposure: 1.123456789012345,
-            contrast: 1.2,
-            ..AdjustmentLayerSettings::default()
+            tone: antitone::grade::ToneSettings {
+                contrast: 1.2,
+                ..Default::default()
+            },
+            ..GradeSettings::default()
         },
         enabled: true,
         invert: false,
@@ -58,10 +61,12 @@ fn with_locals() -> (Project, SourceId) {
                     feather: 0.6543210987654321,
                 },
                 invert: true,
-                photo: AdjustmentLayerSettings {
-                    saturation: 0.6,
-                    vibrance: 0.4,
-                    ..AdjustmentLayerSettings::default()
+                grade: GradeSettings {
+                    saturation: antitone::grade::SaturationSettings {
+                        amount: 0.6,
+                        vibrance: 0.4,
+                    },
+                    ..GradeSettings::default()
                 },
                 ..adjustment()
             },
@@ -87,7 +92,7 @@ fn initial_global_layer_is_serialized_as_an_ordinary_layer_and_empty_stacks_roun
     let snapshot = project.source(id).unwrap().grade_snapshot();
     assert_eq!(
         snapshot.layers(),
-        &[AdjustmentLayer::global(AdjustmentLayerSettings::default())]
+        &[AdjustmentLayer::global(GradeSettings::default())]
     );
     assert_eq!(serde_json::from_value::<Project>(json).unwrap(), project);
     project
@@ -237,7 +242,7 @@ fn malformed_layer_records_fail_to_parse() {
             serde_json::json!(-0.1),
         ),
         (
-            "/sources/0/adjustment_layers/0/adjustment/photo/contrast",
+            "/sources/0/adjustment_layers/0/adjustment/grade/tone/contrast",
             serde_json::json!(2.1),
         ),
         (
@@ -266,7 +271,7 @@ fn malformed_layer_records_fail_to_parse() {
         "/sources/0/adjustment_layers/0",
         "/sources/0/adjustment_layers/0/adjustment",
         "/sources/0/adjustment_layers/0/adjustment/mask",
-        "/sources/0/adjustment_layers/0/adjustment/photo",
+        "/sources/0/adjustment_layers/0/adjustment/grade",
     ] {
         let mut json = original.clone();
         json.pointer_mut(pointer)
@@ -320,9 +325,9 @@ fn spatial_pipeline_uses_snapshot_and_full_source_pixel_centres() {
             start: SourcePoint([12., 7.]),
             end: SourcePoint([16., 7.]),
         },
-        photo: AdjustmentLayerSettings {
+        grade: GradeSettings {
             exposure: 2.,
-            ..AdjustmentLayerSettings::default()
+            ..GradeSettings::default()
         },
         strength: 1.,
         ..adjustment()
