@@ -213,23 +213,8 @@ impl Editor {
                 .expect("history entry selected in this transaction")
         };
         self.document.roll_order.drag = None;
-        // Replaying a permutation reveals the saved order without replacing the visit.
-        let project = &self.document.state.project;
-        let reordered = before.sources.len() == project.sources.len()
-            && before.source_ids().ne(project.source_ids())
-            && {
-                let previous: std::collections::HashMap<_, _> = before
-                    .sources
-                    .iter()
-                    .map(|source| (source.id, source))
-                    .collect();
-                project
-                    .sources
-                    .iter()
-                    .all(|source| previous.get(&source.id) == Some(&source))
-            };
-
         self.document.retain_source_evidence();
+        let project = &self.document.state.project;
         let selected = photo
             .filter(|id| project.contains_source(*id))
             .or(self
@@ -244,34 +229,8 @@ impl Editor {
                     .get(previous_index.min(last))
                     .map(|source| source.id)
             });
-        let next = selected.and_then(|id| self.document.source_input(id).ok());
-        let stage_changed = before.input.is_negative() != self.document.project.input.is_negative();
-        let same_visit = !stage_changed
-            && self.document.visit.current_source == selected
-            && (reordered
-                || match (&next, &self.document.visit.canvas.ready) {
-                    (Some(input), Some(ready)) => {
-                        input.matches(&ready.path, &ready.file, &ready.record)
-                    }
-                    (Some(input), None) => self
-                        .document
-                        .visit
-                        .source
-                        .input
-                        .as_ref()
-                        .is_some_and(|current| current.same_request(input)),
-                    (None, _) => true,
-                });
-        if !same_visit {
-            if self.document.visit.current_source == selected {
-                self.reinterpret_photo();
-                if let Some(selected) = selected {
-                    self.start_source_acquisition(selected, cx);
-                }
-            } else {
-                self.activate_photo(selected, cx);
-            }
-        }
+        let stage_changed = before.input.is_negative() != project.input.is_negative();
+        self.reconcile_source_visit(selected, cx);
         if stage_changed {
             self.retire_input_mode();
         }

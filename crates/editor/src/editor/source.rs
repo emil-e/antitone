@@ -321,22 +321,54 @@ impl Developed {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct Demand {
+    file: source_loading::FileKey,
+    development: source_loading::DevelopmentRequest,
+}
+
 #[derive(Default)]
 pub(super) struct State {
+    // The visit keeps its requested source even when the acquisition fails.
+    demand: Option<Demand>,
     task: Option<crate::application::Task<()>>,
-
-    pub input: Option<crate::photo_acquisition::CapturedInput>,
 }
 
 impl State {
     pub fn pending(&self) -> bool {
         self.task.is_some()
     }
+
+    #[cfg(test)]
+    pub(super) fn requested_file(&self) -> Option<&source_loading::FileKey> {
+        self.demand.as_ref().map(|demand| &demand.file)
+    }
 }
 
 impl Editor {
-    fn photo_request(&self, source: crate::project::SourceId) -> Result<Request, Error> {
-        Ok(self.request(self.document.source_input(source)?))
+    fn source_demand(&self, id: crate::project::SourceId) -> Option<Demand> {
+        let path = self.document.source_path(id).ok()?;
+        Some(Demand {
+            file: self.document.file_key(&path),
+            development: crate::photo_acquisition::development_request(
+                &self.document.project.input,
+            ),
+        })
+    }
+
+    pub(super) fn reconcile_source_visit(
+        &mut self,
+        selected: Option<crate::project::SourceId>,
+        cx: &UiContext<'_, Self>,
+    ) {
+        if self.document.visit.current_source != selected {
+            self.activate_photo(selected, cx);
+        } else if let Some(id) = selected
+            && self.document.visit.source.demand != self.source_demand(id)
+        {
+            self.reinterpret_photo();
+            self.start_source_acquisition(id, cx);
+        }
     }
 
     pub(super) fn reference_request(&self, path: PathBuf) -> Request {
@@ -454,8 +486,9 @@ impl Editor {
         source: crate::project::SourceId,
         cx: &UiContext<'_, Self>,
     ) {
-        let request = match self.photo_request(source) {
-            Ok(request) => request,
+        self.document.visit.source.demand = self.source_demand(source);
+        let request = match self.document.source_input(source) {
+            Ok(input) => self.request(input),
             Err(error) => {
                 self.source_result(Err(error.to_string()));
                 return;
@@ -465,7 +498,6 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Loading photo…"));
 
-        self.document.visit.source.input = Some(request.source.clone());
         let services = self.source_services.clone();
         let cancelled = crate::cancellation::Cancellation::default();
         let retire = cancelled.cancel_on_drop();
@@ -509,7 +541,7 @@ impl Editor {
 
     fn source_result(&mut self, result: Result<Box<Ready>, String>) {
         let source = self.document.visit.current_source.map(|source| source.0);
-        self.document.visit.source = State::default();
+        self.document.visit.source.task = None;
 
         if result.is_err() {
             self.document.visit.pending_preview = None;

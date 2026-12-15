@@ -679,6 +679,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
     };
     editor.document.visit.current_source =
         Some(editor.document.register_resolved(record.clone()).unwrap());
+    crate::editor::source::testing::capture_selected_demand(editor);
     editor.document.visit.canvas.ready = Some(Ready {
         reference: None,
         developed: developed_fixture(),
