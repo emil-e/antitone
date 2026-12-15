@@ -1,7 +1,7 @@
 use super::{decode, encode};
 use crate::{
     Error,
-    looks::{Lut3D, require},
+    colour_treatments::{Lut3D, require},
 };
 use glam::DVec3;
 

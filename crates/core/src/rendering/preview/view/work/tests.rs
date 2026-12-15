@@ -526,8 +526,8 @@ fn a_busy_navigation_composite_holds_its_raster_until_completion() {
 fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
     use crate::rendering::preview::readback::image_pixels;
     use crate::{
+        colour_treatments::LutAsset,
         dust_repair::{RepairMask, RepairOrigin},
-        looks::LookAsset,
     };
 
     let (device, queue) = crate::gpu::test_device();
@@ -579,7 +579,7 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
     let native_layout = *native.descriptor;
     drop(native);
     let lut = Arc::new(
-        LookAsset::import_cube(
+        LutAsset::import_cube(
             &format!("LUT_3D_SIZE 2\n{}", "0.37 0.63 0.42\n".repeat(8)),
             "constant colour",
         )

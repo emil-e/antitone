@@ -70,7 +70,7 @@ pub struct ImageRecipe {
     pub grain: crate::photographic::stages::grain::GrainSettings,
     pub grain_seed: u64,
     pub halation: crate::photographic::stages::halation::HalationSettings,
-    pub luts: crate::looks::LutChain,
+    pub luts: crate::colour_treatments::LutChain,
     pub repairs: Vec<Repair>,
 }
 
@@ -176,7 +176,7 @@ impl ImageRecipe {
 }
 
 impl Project {
-    /// Bind accepted edits to an explicitly supplied development, without Film & paper.
+    /// Bind accepted edits to an explicitly supplied development, without Reproduction.
     pub fn image_recipe(&self, id: SourceId, binding: SourceBinding) -> Result<ImageRecipe, Error> {
         let source = self.source(id)?;
         self.image_recipe_with_reference(source, binding, None, source.orientation)
@@ -208,9 +208,9 @@ impl Project {
         reference: Option<crate::exposure_reference::ReferenceExposure>,
         orientation: Option<Orientation>,
     ) -> Result<ImageRecipe, Error> {
-        if self.rendering.look.is_some() {
+        if self.rendering.reproduction.is_some() {
             return Err(Error::Rendering(
-                "Film & paper must be prepared before recipe capture".into(),
+                "Reproduction must be prepared before recipe capture".into(),
             ));
         }
         self.image_recipe_in(source, binding, reference, None, orientation)
@@ -222,7 +222,7 @@ impl Project {
         source: &Source,
         binding: SourceBinding,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
-        film_and_paper: Option<Arc<crate::looks::LookAsset>>,
+        reproduction: Option<Arc<crate::colour_treatments::LutAsset>>,
         orientation: Option<Orientation>,
     ) -> Result<ImageRecipe, Error> {
         let active_area = binding.development().layout.active_area.into();
@@ -256,7 +256,7 @@ impl Project {
             grain: self.rendering.grain,
             grain_seed: source.id.0,
             halation: self.rendering.halation,
-            luts: self.rendering.luts(film_and_paper),
+            luts: self.rendering.luts(reproduction),
             repairs: source.repairs.repairs().to_vec(),
         })
     }

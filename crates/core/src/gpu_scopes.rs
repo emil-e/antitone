@@ -1,10 +1,10 @@
 use crate::Error;
+use crate::colour_treatments::{LutChain, LutId};
 use crate::evaluation::Value;
 use crate::frame_raster::FrameRaster;
 use crate::geometry::TextureMapping;
 #[cfg(all(feature = "raw", feature = "project"))]
 use crate::gpu::submission::Queue;
-use crate::looks::{LookId, LutChain};
 use crate::photographic::parameters::ProcessingParameters;
 use crate::rendering::preview::{CameraCalculation, DisplayTexture};
 #[cfg(all(feature = "raw", feature = "project"))]
@@ -33,7 +33,7 @@ struct Key {
     rendered_source: Option<(crate::photographic::graph::view_source::SourceRequest, bool)>,
     image: Weak<DisplayTexture>,
     calculation: Option<crate::evaluation::value::WeakValue>,
-    look: Option<LookId>,
+    look: Option<LutId>,
     settings: Settings,
     frame: FrameRaster,
     mapping: TextureMapping,

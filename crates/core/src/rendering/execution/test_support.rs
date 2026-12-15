@@ -45,7 +45,7 @@ pub(crate) struct OriginalControls<'a> {
     pub composition: Composition,
     pub stages: Assembly,
     pub output: OutputReference,
-    pub luts: crate::looks::LutChain,
+    pub luts: crate::colour_treatments::LutChain,
     pub encoding: SampleEncoding,
 }
 

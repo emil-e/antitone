@@ -43,6 +43,8 @@ pub mod dust_repair;
 pub use antitone_evaluation::evaluation;
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use antitone_source::embedded_preview;
+#[cfg(any(feature = "project", feature = "gpu"))]
+pub mod colour_treatments;
 #[cfg(feature = "gpu")]
 mod evaluation_errors;
 #[cfg(all(test, feature = "gpu"))]
@@ -70,8 +72,6 @@ pub mod image_recipe;
 pub mod lens;
 #[cfg(feature = "logging")]
 pub mod logging;
-#[cfg(any(feature = "project", feature = "gpu"))]
-pub mod looks;
 #[cfg(all(test, feature = "gpu"))]
 #[path = "../../../tests/support/numeric_key.rs"]
 mod numeric_fixture;

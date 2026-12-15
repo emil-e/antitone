@@ -2,9 +2,9 @@
 
 use super::DisplayTexture;
 use crate::Error;
+use crate::colour_treatments::LutChain;
 use crate::evaluation::{self, Value};
 use crate::gpu::allocation::DeviceAllocationExt;
-use crate::looks::LutChain;
 use crate::photographic::camera::{ProcessingSource, SourceGeometry};
 use crate::photographic::graph::resident;
 use crate::photographic::parameters::ProcessingParameters;

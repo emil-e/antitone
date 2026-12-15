@@ -90,7 +90,7 @@ fn inspector_dropdowns_keep_pointer_and_keyboard_menu_activation() {
 
 #[test]
 fn selectors_inside_a_group_keep_visible_labels_and_accessible_values() {
-    for name in ["Negative", "Paper", "LUT"] {
+    for name in ["Process", "Simulated negative", "Paper", "Variant", "LUT"] {
         let context = Context::default();
         let render = || {
             frame(&context, 270., true, vec![], |ui| {

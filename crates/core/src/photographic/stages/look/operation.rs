@@ -1,7 +1,7 @@
 //! Immutable 3D-LUT resources and photographic Look operations.
 use crate::{
     Error,
-    looks::{LookId, Lut3D},
+    colour_treatments::{Lut3D, LutId},
 };
 use std::sync::{Arc, Mutex};
 use wgpu::util::DeviceExt;
@@ -31,7 +31,11 @@ impl Looks {
         }
     }
 
-    pub fn apply(&self, image: Value, chain: &crate::looks::LutChain) -> Result<Value, Error> {
+    pub fn apply(
+        &self,
+        image: Value,
+        chain: &crate::colour_treatments::LutChain,
+    ) -> Result<Value, Error> {
         chain.assets().try_fold(image, |image, asset| {
             let look = self.resource(asset.lut())?;
             Ok(Value::from_operation(
@@ -52,7 +56,10 @@ impl Looks {
         self.cache.lock().unwrap().live()
     }
 
-    pub(crate) fn resource(&self, lut: &crate::looks::Lut3D) -> Result<Arc<Lut>, Error> {
+    pub(crate) fn resource(
+        &self,
+        lut: &crate::colour_treatments::Lut3D,
+    ) -> Result<Arc<Lut>, Error> {
         let (value, _uploaded) = self.cache.lock().unwrap().get(&self.device, lut)?;
         #[cfg(test)]
         if _uploaded {
@@ -88,7 +95,7 @@ impl Operation for LookOperation {
     fn key(&self) -> Option<RetainedKey> {
         {
             #[derive(Debug, PartialEq, Hash)]
-            struct Content(crate::looks::LookId);
+            struct Content(crate::colour_treatments::LutId);
             Some(RetainedKey::new(Content(self.look.id())))
         }
     }
@@ -121,7 +128,7 @@ mod sampling_fixture;
 pub(crate) use sampling_fixture::sample_lut;
 
 fn calculation(
-    id: LookId,
+    id: LutId,
     parameters: Parameters,
     nodes: crate::evaluation::FunctionBinding,
 ) -> crate::evaluation::value::Operation {
@@ -153,7 +160,7 @@ fn prewarm_calculation(coverage: bool) -> crate::evaluation::value::Operation {
         dimensions: [0, 2, 0, u32::from(coverage)],
     };
     calculation(
-        LookId([0; 32]),
+        LutId([0; 32]),
         parameters,
         crate::evaluation::FunctionBinding::Storage(bytemuck::cast_slice(&[[0f32; 4]; 8]).into()),
     )
@@ -170,7 +177,7 @@ pub struct Lut {
     minimum: [f32; 3],
     maximum: [f32; 3],
     size: u32,
-    id: LookId,
+    id: LutId,
 }
 
 impl Lut {
@@ -231,7 +238,7 @@ impl Lut {
             dimensions: [0, self.size, 0, u32::from(coverage)],
         }
     }
-    pub fn id(&self) -> LookId {
+    pub fn id(&self) -> LutId {
         self.id
     }
 
@@ -252,7 +259,7 @@ struct Parameters {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::{Lut, sample_lut};
-    use crate::looks::Lut3D;
+    use crate::colour_treatments::Lut3D;
     use glam::DVec3;
 
     fn decode(x: f64) -> f64 {

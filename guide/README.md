@@ -18,7 +18,7 @@ For camera and file support, see the [README](../README.md#current-state).
 | [Photo toolbar](grading.md#crop-and-straighten) | Individual orientation, crop, [finding dust](grading.md#find-dust) and manual repair |
 | [Photo](grading.md) | Adjustment layers for the current photograph |
 | [Project](grading.md#grading-controls) | One shared grade after individual adjustments |
-| [Rendering](rendering-and-export.md) | Project-wide film texture, creative LUT, film and paper, and display target |
+| [Rendering](rendering-and-export.md) | Project-wide film texture, creative LUT, reproduction, and display target |
 | [Viewer](viewer.md) | Single Photo, Lightbox, source inspection, filmstrip and scopes |
 | [Analyze](analyze.md) | Review the sampling areas and establish the Film baseline |
 | [Export](rendering-and-export.md#export) | Select photographs, format, colour space and destination |

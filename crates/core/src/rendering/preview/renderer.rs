@@ -107,7 +107,7 @@ impl PreviewRenderer {
     pub fn display_output(
         &self,
         image: crate::evaluation::Value,
-        luts: &crate::looks::LutChain,
+        luts: &crate::colour_treatments::LutChain,
         target: crate::rendering::OutputTarget,
     ) -> Result<crate::evaluation::Value, Error> {
         crate::photographic::graph::display_output(

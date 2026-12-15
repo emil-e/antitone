@@ -2,7 +2,7 @@ use crate::{
     Error, evaluation::*, photographic::graph::display_output, photographic::stages::look,
 };
 use crate::{
-    looks::{LookAsset, Lut3D},
+    colour_treatments::{Lut3D, LutAsset},
     rendering::OutputTarget,
 };
 use std::sync::Arc;
@@ -13,7 +13,7 @@ fn render_reference(
     device: &wgpu::Device,
     (definition, source): (Value, SuppliedImage),
     target: OutputTarget,
-    luts: &crate::looks::LutChain,
+    luts: &crate::colour_treatments::LutChain,
     destination: &wgpu::Texture,
 ) -> Result<crate::rendering::recorded_image::Texture, Error> {
     let endpoint = display_output(definition, luts, &renderer.looks, renderer.drt.get(target))?;
@@ -29,7 +29,7 @@ fn render_reference(
 #[cfg(all(feature = "project", feature = "ocio-reference"))]
 #[test]
 fn frontier_baked_luts_compose_both_targets() {
-    use crate::looks::{
+    use crate::colour_treatments::{
         LutChain,
         frontier::{Selection, Variant},
     };
@@ -53,7 +53,7 @@ fn frontier_baked_luts_compose_both_targets() {
     let input = buffer(&device, &pixels);
     for negative in [
         None,
-        crate::looks::spektrafilm::Negative::from_id("kodak_portra_400"),
+        crate::colour_treatments::spektrafilm::Negative::from_id("kodak_portra_400"),
     ] {
         for (variant, bank) in [(Variant::A, "A"), (Variant::B, "B")] {
             let name = format!("{}/{bank}", negative.map_or("none", |s| s.id()));
@@ -64,7 +64,7 @@ fn frontier_baked_luts_compose_both_targets() {
             );
             let chain = LutChain {
                 lut: None,
-                film_and_paper: Some(asset.clone()),
+                reproduction: Some(asset.clone()),
             };
             for (target, key) in [
                 (OutputTarget::Srgb, "Srgb"),
@@ -179,7 +179,7 @@ fn texture(device: &wgpu::Device, size: [u32; 2], format: wgpu::TextureFormat) -
     })
 }
 
-fn asset() -> Arc<LookAsset> {
+fn asset() -> Arc<LutAsset> {
     let mut nodes = vec![];
     for b in 0..2 {
         for g in 0..2 {
@@ -188,7 +188,7 @@ fn asset() -> Arc<LookAsset> {
             }
         }
     }
-    Arc::new(LookAsset::new(
+    Arc::new(LutAsset::new(
         "Tetrahedral hinges".into(),
         Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], nodes).unwrap()),
     ))
@@ -480,11 +480,11 @@ fn display_and_look_values_preserve_sample_flags_and_ignore_uncovered_nonfinite_
     }
 }
 
-fn look_assets() -> Vec<Arc<LookAsset>> {
+fn look_assets() -> Vec<Arc<LutAsset>> {
     let assets = vec![asset()];
     #[cfg(feature = "project")]
     let assets = {
-        use crate::looks::frontier::{Selection, Variant};
+        use crate::colour_treatments::frontier::{Selection, Variant};
         let mut assets = assets;
         for variant in Variant::all() {
             assets.push(Arc::new(
@@ -501,7 +501,7 @@ fn look_assets() -> Vec<Arc<LookAsset>> {
     assets
 }
 
-fn compare_sample_flags(look: Arc<LookAsset>) {
+fn compare_sample_flags(look: Arc<LutAsset>) {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let source = buffer(
         &device,
@@ -619,7 +619,7 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
         }
     }
     let base = source(Arc::new(Pixel(domain)));
-    let different = Arc::new(LookAsset::new(
+    let different = Arc::new(LutAsset::new(
         "Different numeric look".into(),
         Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], vec![[0.3; 3]; 8]).unwrap()),
     ));
@@ -628,9 +628,9 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
     let scope = context.materializations();
     let budget = Tiling { tile: [1, 1] };
     for (fails, paired) in [(false, false), (true, false), (false, true), (true, true)] {
-        let chain = |first: &Arc<LookAsset>| crate::looks::LutChain {
+        let chain = |first: &Arc<LutAsset>| crate::colour_treatments::LutChain {
             lut: Some(first.clone()),
-            film_and_paper: paired.then(|| different.clone()),
+            reproduction: paired.then(|| different.clone()),
         };
         let look = asset();
         let input = if fails {
@@ -647,12 +647,12 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
                 .unwrap();
         let selected = chain(&look);
         let display = renderer.drt.get(OutputTarget::Srgb);
-        let renamed = Arc::new(LookAsset::new("Different label".into(), look.lut().clone()));
+        let renamed = Arc::new(LutAsset::new("Different label".into(), look.lut().clone()));
         let looked = renderer.looks.apply(input.clone(), &selected).unwrap();
         let independent = other.looks.apply(input.clone(), &chain(&renamed)).unwrap();
         let resources = look::applied_luts(&looked);
         assert_eq!(
-            crate::looks::LutChain::ordered_id(resources.iter().map(|lut| lut.id())),
+            crate::colour_treatments::LutChain::ordered_id(resources.iter().map(|lut| lut.id())),
             selected.id()
         );
         assert_eq!(resources.len(), if paired { 2 } else { 1 });
@@ -661,9 +661,9 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
                 .looks
                 .apply(
                     input.clone(),
-                    &crate::looks::LutChain {
+                    &crate::colour_treatments::LutChain {
                         lut: Some(different.clone()),
-                        film_and_paper: Some(look.clone()),
+                        reproduction: Some(look.clone()),
                     },
                 )
                 .unwrap();
@@ -836,7 +836,7 @@ fn display_attachment_admission_checks_format_extent_and_complete_grid() {
 #[cfg(feature = "ocio-reference")]
 #[test]
 fn two_lut_operations_apply_in_declared_order_with_independent_bypass_and_shared_resources() {
-    use crate::looks::LutChain;
+    use crate::colour_treatments::LutChain;
     use glam::DVec3;
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let make = |swap: bool| {
@@ -848,7 +848,7 @@ fn two_lut_operations_apply_in_declared_order_with_independent_bypass_and_shared
                 }
             }
         }
-        Arc::new(LookAsset::new(
+        Arc::new(LutAsset::new(
             if swap { "Swap" } else { "Half red" }.into(),
             Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], nodes).unwrap()),
         ))
@@ -875,12 +875,12 @@ fn two_lut_operations_apply_in_declared_order_with_independent_bypass_and_shared
         let chain = if reversed {
             LutChain {
                 lut: Some(half.clone()),
-                film_and_paper: Some(swap.clone()),
+                reproduction: Some(swap.clone()),
             }
         } else {
             LutChain {
                 lut: first.then(|| swap.clone()),
-                film_and_paper: second.then(|| half.clone()),
+                reproduction: second.then(|| half.clone()),
             }
         };
         let expected: Vec<_> = encoded
@@ -934,8 +934,8 @@ fn two_lut_operations_apply_in_declared_order_with_independent_bypass_and_shared
             assert!(Arc::ptr_eq(&a, &b));
             assert_ne!(chain.id(), Some(swap.id()));
             let reverse = LutChain {
-                lut: chain.film_and_paper.clone(),
-                film_and_paper: chain.lut.clone(),
+                lut: chain.reproduction.clone(),
+                reproduction: chain.lut.clone(),
             };
             assert_ne!(chain.id(), reverse.id());
         }

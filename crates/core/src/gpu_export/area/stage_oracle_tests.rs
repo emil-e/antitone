@@ -101,10 +101,10 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
         )
         .unwrap(),
     );
-    let asset = Arc::new(crate::looks::LookAsset::new(
+    let asset = Arc::new(crate::colour_treatments::LutAsset::new(
         "Stage oracle".into(),
         Arc::new(
-            crate::looks::Lut3D::new(
+            crate::colour_treatments::Lut3D::new(
                 2,
                 [-2.; 3],
                 [2.; 3],

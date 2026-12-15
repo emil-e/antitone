@@ -61,7 +61,7 @@ fn output_directory(name: &str) -> PathBuf {
 }
 
 #[test]
-#[ignore = "private read-only RAW; writes saturation/Vibrance comparisons with and without Film & paper"]
+#[ignore = "private read-only RAW; writes saturation/Vibrance comparisons with and without Reproduction"]
 fn saturation_vibrance_with_film_paper_samples() {
     let output = output_directory("colourfulness");
     let (scan, calibration) = train_raw::load();
@@ -98,10 +98,12 @@ fn saturation_vibrance_with_film_paper_samples() {
         (device, queue, renderer)
     });
     let paper = std::sync::Arc::new(
-        antitone::looks::material::Selection::from(antitone::looks::spektrafilm::Selection {
-            negative: None,
-            paper: Default::default(),
-        })
+        antitone::colour_treatments::reproduction::Selection::from(
+            antitone::colour_treatments::spektrafilm::Selection {
+                negative: None,
+                paper: Default::default(),
+            },
+        )
         .bake(65, &std::sync::atomic::AtomicBool::new(false))
         .unwrap(),
     );
@@ -139,8 +141,8 @@ fn saturation_vibrance_with_film_paper_samples() {
                     repairs: &[],
                     composition,
                     format: Format::Tiff(OutputTarget::Srgb),
-                    luts: antitone::looks::LutChain {
-                        film_and_paper: asset.clone(),
+                    luts: antitone::colour_treatments::LutChain {
+                        reproduction: asset.clone(),
                         ..Default::default()
                     },
                     calculation: None,

@@ -211,7 +211,7 @@ fn vibrance_changes_muted_colours_more_without_rotating_hue_or_reordering_chroma
 #[test]
 fn standalone_vibrance_precedes_film_paper_and_both_display_targets() {
     use crate::{
-        looks::{LutChain, spektrafilm},
+        colour_treatments::{LutChain, spektrafilm},
         ocio::CpuRenderer,
         rendering::OutputTarget,
     };
@@ -269,7 +269,7 @@ fn standalone_vibrance_precedes_film_paper_and_both_display_targets() {
         }
         for asset in [None, Some(paper.clone())] {
             let chain = LutChain {
-                film_and_paper: asset.clone(),
+                reproduction: asset.clone(),
                 ..Default::default()
             };
             let treated: Vec<_> = working

@@ -917,11 +917,16 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
     setup(|mut h, _directory| {
         h.update(|editor| {
             editor.document.state.project.rendering.lut =
-                Some(Arc::new(crate::looks::LookAsset::new(
+                Some(Arc::new(crate::colour_treatments::LutAsset::new(
                     "Preview look".into(),
                     Arc::new(
-                        crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8])
-                            .unwrap(),
+                        crate::colour_treatments::Lut3D::new(
+                            2,
+                            [0.; 3],
+                            [1.; 3],
+                            vec![[0.4, 0.3, 0.2]; 8],
+                        )
+                        .unwrap(),
                     ),
                 )))
         });

@@ -34,7 +34,7 @@ pub(super) enum FailureCase {
     FlatCorrection,
     Save,
     Export,
-    Look,
+    Treatment,
 }
 
 impl FailureCase {
@@ -45,7 +45,7 @@ impl FailureCase {
             Self::FlatCorrection => "Could not change correction",
             Self::Save => "Could not save project",
             Self::Export => "Could not export image",
-            Self::Look => "Could not prepare look",
+            Self::Treatment => "Could not prepare colour treatment",
         }
     }
 }
@@ -64,7 +64,7 @@ impl Editor {
             FailureCase::FlatCorrection => self.correction_failed(details),
             FailureCase::Save => self.save_failed(details),
             FailureCase::Export => self.export_failed(details),
-            FailureCase::Look => self.look_failed(details),
+            FailureCase::Treatment => self.treatment_failed(details),
         }
     }
 }

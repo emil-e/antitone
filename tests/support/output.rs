@@ -46,7 +46,7 @@ pub struct Request<'a> {
     pub repairs: &'a [Repair],
     pub composition: Composition,
     pub format: Format,
-    pub luts: antitone::looks::LutChain,
+    pub luts: antitone::colour_treatments::LutChain,
     pub calculation: Option<Arc<Calculation>>,
 }
 impl Request<'_> {

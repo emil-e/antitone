@@ -142,10 +142,10 @@ fn renderer_exports_exact_rotated_tiff_and_both_exr_precisions_and_stops_safely(
     }
     assert_eq!(std::fs::read(&keep).unwrap(), b"existing destination");
 
-    let look = Arc::new(crate::looks::LookAsset::new(
+    let look = Arc::new(crate::colour_treatments::LutAsset::new(
         "EXR bypass witness".into(),
         Arc::new(
-            crate::looks::Lut3D::new(
+            crate::colour_treatments::Lut3D::new(
                 2,
                 [-2.; 3],
                 [2.; 3],

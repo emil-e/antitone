@@ -19,8 +19,7 @@ fn control_state(h: &mut Harness<'_, Editor>, tool_active: bool) {
             "Rendering",
             vec![
                 (Role::ComboBox, "LUT"),
-                (Role::ComboBox, "Negative"),
-                (Role::ComboBox, "Paper"),
+                (Role::ComboBox, "Process"),
                 (Role::ComboBox, "Target"),
             ],
         ),

@@ -6,7 +6,7 @@ A working positive and a displayed photograph are not the same representation. T
 signed/HDR AP1 photographic grade
   → optional emulation (image MTF → independent halation → grain)
   ├→ scene-linear reconstruction → AP0 float samples → file codec
-  └→ optional LUT → optional Film & paper → ACES output transform → target-linear RGB
+  └→ optional LUT → optional Reproduction → ACES output transform → target-linear RGB
        ├→ display-referred reconstruction → target transfer + quantization → file codec
        ├→ scopes
        └→ extended-sRGB presentation → OS monitor conversion
@@ -28,11 +28,11 @@ The GPU [DRT stage](../crates/core/src/photographic/stages/display_rendering.rs)
 
 ## Colour treatments precede output rendering
 
-Rendering owns two independently bypassable project-wide colour assets: an imported **LUT**, followed by **Film & paper**. Both execute after photographic grading and grain, before selected-output ACES. Every resolved treatment uses the same AP1/D60 LUT contract: ACEScct input coordinates and node values, tetrahedral interpolation, then decoding to linear AP1. Enabling both slots composes two image nodes in that order. Selected positive views, thumbnails, scopes and display-referred exports capture the same ordered assets. Source inspection, calibration measurements, Analyze and ungraded repair evaluation bypass them.
+Rendering owns two independently bypassable project-wide colour assets: an imported **LUT**, followed by **Reproduction**. Both execute after photographic grading and grain, before selected-output ACES. Every resolved treatment uses the same AP1/D60 LUT contract: ACEScct input coordinates and node values, tetrahedral interpolation, then decoding to linear AP1. Enabling both slots composes two image nodes in that order. Selected positive views, thumbnails, scopes and display-referred exports capture the same ordered assets. Source inspection, calibration measurements, Analyze and ungraded repair evaluation bypass them.
 
 Import declares this working-space contract: a `.cube` cannot prove colour intent, so use a creative ACEScct/AP1 LUT rather than an output-rendering, display or camera-conversion LUT. Import checks dimensions, domain, sample layout and that the samples decode to finite scene-linear float32. Finite values outside each LUT's declared input window clip component-wise at that sampling boundary; upstream working data and stored samples remain unchanged. Reusable LUT/Display values identify ordered numeric content and output target independently of any texture attachment.
 
-[Projects embed imported LUTs and record Film & paper selections](projects.md#save-colour-treatment-choices). [Spektrafilm](../assets/spektrafilm/README.md) supplies factored upstream data and native algorithms for combined negative/paper or paper-only processing. Paper-only consumes the interpreted positive through a declared exposure adapter rather than recovering a real negative's spectrum. Independently sourced [B&W materials](../assets/papers/README.md) supply scalar negative formation and fixed-grade paper responses with neutral transmission/reflection. Providers retain their own selection and source models; shared preparation samples them into 65³ float32 LUTs. [Frontier A/B](../assets/frontier/README.md) support Negative None or a colour stock and bake their complete formation, scanner readout and density response through this same boundary. Provider provenance does not select a pixel executor. Ordinary selected-output ACES follows.
+[Projects embed imported LUTs and record Reproduction selections](projects.md#save-colour-treatment-choices). [Spektrafilm](../assets/spektrafilm/README.md) supplies factored upstream data and native algorithms for combined negative/paper or paper-only processing. Paper-only consumes the interpreted positive through a declared exposure adapter rather than recovering a real negative's spectrum. Independently sourced [B&W materials](../assets/papers/README.md) supply scalar negative formation and fixed-grade paper responses with neutral transmission/reflection. Providers retain their own selection and source models; shared preparation samples them into 65³ float32 LUTs. [Frontier A/B](../assets/frontier/README.md) accept the positive or a simulated colour negative and bake their complete formation, scanner readout and density response through this same boundary. Provider provenance does not select a pixel executor. Ordinary selected-output ACES follows.
 
 ## Source inspection has its own exposure convention
 

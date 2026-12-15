@@ -24,9 +24,9 @@ fn execute(
 }
 use crate::{
     adjustment_layers::AdjustmentLayer,
+    colour_treatments::{Lut3D, LutAsset},
     crop::Crop,
     grade::{GradeSettings, GradingSnapshot},
-    looks::{LookAsset, Lut3D},
     processing::InputSettings,
 };
 use std::{cell::Cell, path::Path};
@@ -40,8 +40,8 @@ fn scan() -> Arc<DevelopedSource> {
     .unwrap()
 }
 
-fn look() -> Arc<LookAsset> {
-    Arc::new(LookAsset::new(
+fn look() -> Arc<LutAsset> {
+    Arc::new(LutAsset::new(
         "output reference fixture".into(),
         Arc::new(
             Lut3D::new(

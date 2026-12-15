@@ -1,5 +1,7 @@
 use super::*;
-use crate::{geometry::QuarterTurns, looks::spektrafilm::Paper, platform::menu::Action};
+use crate::{
+    colour_treatments::spektrafilm::Paper, geometry::QuarterTurns, platform::menu::Action,
+};
 use std::path::Path;
 mod photochemical;
 
@@ -23,7 +25,7 @@ fn documented_states_render() {
         orient_roll(&mut harness, roll.orientation);
         harness.read(|editor| {
             assert!(editor.calibration().is_none());
-            assert!(editor.document.project.rendering.look.is_none());
+            assert!(editor.document.project.rendering.reproduction.is_none());
         });
         wait_for_with_timeout(&mut harness, WAIT, |e| {
             !e.document.visit.working_view.updating
@@ -266,6 +268,12 @@ fn settle_positive(harness: &mut Harness<'_, Editor>) {
 
 fn select_paper(harness: &mut Harness<'_, Editor>, paper: Paper) {
     let role = egui::accesskit::Role::ComboBox;
+    scroll_to_control(harness, role, "Process");
+    harness.get_by_role_and_label(role, "Process").click();
+    frames(harness);
+    harness.get_by_label("Colour print").click();
+    frames(harness);
+    wait_for_with_timeout(harness, WAIT, |e| e.document.reproduction.pending.is_none());
     scroll_to_control(harness, role, "Paper");
     harness.get_by_role_and_label(role, "Paper").click();
     frames(harness);
@@ -273,18 +281,16 @@ fn select_paper(harness: &mut Harness<'_, Editor>, paper: Paper) {
     frames(harness);
     harness.get_by_label(paper.name()).click();
     frames(harness);
-    wait_for_with_timeout(harness, WAIT, |e| {
-        e.document.film_and_paper.pending.is_none()
-    });
+    wait_for_with_timeout(harness, WAIT, |e| e.document.reproduction.pending.is_none());
     harness.read(|e| {
         let asset = e
             .document
             .project
             .rendering
-            .look
+            .reproduction
             .as_ref()
             .expect("paper applied");
-        assert_eq!(asset.name, paper.name());
+        assert_eq!(asset.resolve().unwrap().name(), paper.name());
     });
 }
 

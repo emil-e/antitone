@@ -187,10 +187,10 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             }
             // A contrasting look must neither affect scene EXR pixels nor allocate a GPU LUT.
             if matches!(format, Format::Exr(_)) {
-                use crate::looks::{LookAsset, Lut3D};
+                use crate::colour_treatments::{Lut3D, LutAsset};
 
                 let lut = Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.; 3]; 8]).unwrap();
-                project.rendering.lut = Some(Arc::new(LookAsset::new(
+                project.rendering.lut = Some(Arc::new(LutAsset::new(
                     "EXR bypass control".into(),
                     Arc::new(lut),
                 )));

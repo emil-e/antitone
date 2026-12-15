@@ -254,7 +254,7 @@ impl DisplayFrame {
         feature = "render",
         feature = "ocio-reference"
     ))]
-    pub fn look_id(&self) -> Option<crate::looks::LookId> {
+    pub fn look_id(&self) -> Option<crate::colour_treatments::LutId> {
         self.capture.look_id()
     }
 

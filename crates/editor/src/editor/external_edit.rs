@@ -121,7 +121,7 @@ impl Editor {
         let stop = cancelled.clone();
         let retire = cancelled.cancel_on_drop();
         self.document.external_edit.cancelled = stop.clone();
-        let looks = self.look.services.clone();
+        let services = self.treatments.services.clone();
         self.document.external_edit.task = cx.spawn(move |cx| async move {
             let _retire = retire;
             let mut result = crate::background::run(move |_| {
@@ -133,7 +133,8 @@ impl Editor {
             .map_err(|_| "External edit reader panicked".to_owned())
             .and_then(|result| result.map_err(|error| error.to_string()));
             if let Ok(opened) = &mut result {
-                super::look::restore_materials(&mut opened.document.project, looks).await;
+                super::treatments::restore_reproduction(&mut opened.document.project, services)
+                    .await;
             }
             drop(activity);
             cx.update(|editor| match result {
@@ -350,14 +351,14 @@ mod tests {
     #[test]
     fn opening_an_external_session_prepares_the_saved_materials_before_activation() {
         let mut document = document();
-        let selection = crate::looks::material::Selection::Monochrome(
-            crate::looks::monochrome::Paper::default().into(),
+        let selection = crate::colour_treatments::reproduction::Selection::BlackAndWhitePrint(
+            crate::colour_treatments::monochrome::Paper::default().into(),
         );
         let record = selection.record();
-        document.project.rendering.look = Some(record.clone());
+        document.project.rendering.reproduction = Some(record.clone());
 
         let mut editor = crate::editor::tests::fixture();
-        editor.look.services = Some(look::Services::new(Default::default()));
+        editor.treatments.services = Some(treatments::Services::new(Default::default()));
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| editor.open_external(Request::new(ReopenedStub(document)), cx));
             app.run_until(Duration::from_secs(30), |editor| {
@@ -365,9 +366,9 @@ mod tests {
             });
             app.read(|editor| {
                 let project = &editor.document.project;
-                assert_eq!(project.rendering.look.as_ref(), Some(&record));
-                assert_eq!(project.prepared_materials(), Some(selection));
-                assert!(project.unavailable_film_and_paper().is_none());
+                assert_eq!(project.rendering.reproduction.as_ref(), Some(&record));
+                assert_eq!(project.resolved_reproduction(), Some(selection));
+                assert!(project.unavailable_reproduction().is_none());
             });
         });
     }

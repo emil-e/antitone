@@ -2,10 +2,10 @@
 
 use antitone::{
     Error,
+    colour_treatments::LutChain,
     evaluation::Value,
     frame_raster::FrameRaster,
     gpu_scopes::{GpuScopes, ScopeDraw, ScopeRequest},
-    looks::LutChain,
     photographic::parameters::ProcessingParameters,
     rendering::preview::CameraCalculation,
     scopes::Settings,

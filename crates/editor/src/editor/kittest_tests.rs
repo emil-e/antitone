@@ -10,6 +10,7 @@ mod adjustment_layers;
 mod analyze;
 mod authoring;
 mod auto_crop;
+mod colour_treatments;
 mod correction;
 mod crop;
 mod departure;
@@ -28,7 +29,6 @@ mod halation;
 mod history;
 mod lightbox;
 mod lightroom;
-mod looks;
 mod masks;
 mod menus;
 mod noise_reduction;
@@ -611,7 +611,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
             FailureCase::FlatCorrection,
             FailureCase::Save,
             FailureCase::Export,
-            FailureCase::Look,
+            FailureCase::Treatment,
         ] {
             match kind {
                 FailureCase::FlatReference => harness.enter(|editor, cx| {
@@ -643,9 +643,9 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
                     });
                     harness.enter(|editor, cx| editor.apply_flat_edit(cx));
                 }
-                FailureCase::Look => harness.enter(|editor, cx| {
-                    editor.select_look(
-                        look::Source::Imported(directory.path().join("missing-look.cube")),
+                FailureCase::Treatment => harness.enter(|editor, cx| {
+                    editor.select_treatment(
+                        treatments::Source::Imported(directory.path().join("missing-look.cube")),
                         cx,
                     )
                 }),

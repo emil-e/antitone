@@ -38,10 +38,10 @@ fn cold_job_retains_one_look_across_source_sizes_and_releases_it_on_success_or_s
         Default::default(),
     )])
     .unwrap();
-    let look = Arc::new(crate::looks::LookAsset::new(
+    let look = Arc::new(crate::colour_treatments::LutAsset::new(
         "Lifetime fixture".into(),
         Arc::new(
-            crate::looks::Lut3D::new(
+            crate::colour_treatments::Lut3D::new(
                 2,
                 [-2.; 3],
                 [2.; 3],
@@ -58,7 +58,7 @@ fn cold_job_retains_one_look_across_source_sizes_and_releases_it_on_success_or_s
             .unwrap(),
         ),
     ));
-    let request = |look: Option<Arc<crate::looks::LookAsset>>| Request {
+    let request = |look: Option<Arc<crate::colour_treatments::LutAsset>>| Request {
         calculation: None,
         source: &scan,
         reference_ev: None,

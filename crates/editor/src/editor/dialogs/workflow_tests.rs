@@ -200,7 +200,7 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
             let details = failure.details.clone();
             assert!(!details.is_empty());
             assert_eq!(editor.document.project, before);
-            editor.clear_look();
+            editor.clear_lut();
             assert_eq!(editor.dialogs.message().unwrap().details, details);
             details
         });
@@ -266,7 +266,7 @@ fn rejected_support_and_accepted_state_remain_visible_until_acknowledgement() {
     assert!(
         editor.document.flat_edit().unwrap().task.is_none() && !editor.document.write.pending()
     );
-    editor.clear_look();
+    editor.clear_lut();
     assert!(editor.dialogs.is_open());
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {

@@ -202,7 +202,7 @@ fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_t
 
 #[test]
 fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
-    use crate::looks::{LookAsset, Lut3D};
+    use crate::colour_treatments::{Lut3D, LutAsset};
     let instance = crate::gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     let (device, queue) = pollster::block_on(crate::gpu::submission::request_device(
@@ -216,7 +216,7 @@ fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
         },
     ))
     .unwrap();
-    let asset = Arc::new(LookAsset::new(
+    let asset = Arc::new(LutAsset::new(
         "Stored samples".into(),
         Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
     ));
@@ -347,7 +347,7 @@ fn a_conflicting_edit_declines_save_without_retiring_the_edit_or_queueing_a_tran
 
 #[test]
 fn metadata_save_and_open_preserve_missing_or_corrupt_photos_and_look_data_without_services() {
-    use crate::looks::{LookAsset, Lut3D};
+    use crate::colour_treatments::{Lut3D, LutAsset};
     for corrupt in [false, true] {
         let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
         let mut state = Document::default();
@@ -357,7 +357,7 @@ fn metadata_save_and_open_preserve_missing_or_corrupt_photos_and_look_data_witho
         } else {
             std::fs::remove_file(raw.path()).unwrap();
         }
-        state.project.rendering.lut = Some(Arc::new(LookAsset::new(
+        state.project.rendering.lut = Some(Arc::new(LutAsset::new(
             "Captured look".into(),
             Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
         )));

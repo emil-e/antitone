@@ -487,7 +487,7 @@ impl ImageKey {
         self.version.recipe()?.neutral.correction.as_ref()
     }
 
-    pub(crate) fn luts(&self) -> crate::looks::LutChain {
+    pub(crate) fn luts(&self) -> crate::colour_treatments::LutChain {
         self.version
             .recipe()
             .map_or_else(Default::default, |recipe| recipe.luts.clone())

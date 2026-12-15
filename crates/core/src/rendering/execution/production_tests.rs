@@ -155,10 +155,10 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
         .unwrap(),
     );
     input.repairs = vec![repair.clone()];
-    let look = Arc::new(crate::looks::LookAsset::new(
+    let look = Arc::new(crate::colour_treatments::LutAsset::new(
         "production layered look".into(),
         Arc::new(
-            crate::looks::Lut3D::new(
+            crate::colour_treatments::Lut3D::new(
                 2,
                 [-2.; 3],
                 [2.; 3],

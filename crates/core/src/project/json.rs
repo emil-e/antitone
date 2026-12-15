@@ -22,7 +22,7 @@ pub(crate) mod zero_number {
 /// Bound individual decoded strings before serde_json allocates their complete contents.
 /// Source/repair arrays and the complete document remain streaming and uncapped.
 pub(super) fn bounded_strings(input: impl Read) -> impl Read {
-    StringBudget::new(input, crate::looks::MAX_EMBEDDED_TEXT_BYTES)
+    StringBudget::new(input, crate::colour_treatments::MAX_EMBEDDED_TEXT_BYTES)
 }
 
 #[derive(Clone, Copy)]
