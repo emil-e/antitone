@@ -158,6 +158,13 @@ impl<'a> TextAction<'a> {
     }
 }
 
+pub(in crate::editor) fn style_standalone_action(ui: &mut Ui) {
+    let visuals = ui.visuals_mut();
+    let idle = &mut visuals.widgets.inactive;
+    idle.weak_bg_fill = visuals.panel_fill.lerp_to_gamma(idle.weak_bg_fill, 0.5);
+    idle.bg_stroke = egui::Stroke::new(1., visuals.widgets.hovered.weak_bg_fill);
+}
+
 /// Standalone inspector commands share a resting frame and balanced content padding.
 pub(in crate::editor) struct InspectorAction<'a> {
     label: &'a str,
@@ -193,10 +200,7 @@ impl<'a> InspectorAction<'a> {
         ui.push_id(self.name, |ui| {
             ui.add_enabled_ui(self.enabled, |ui| {
                 ui.spacing_mut().button_padding = egui::vec2(8., 3.);
-                let visuals = ui.visuals_mut();
-                let idle = &mut visuals.widgets.inactive;
-                idle.weak_bg_fill = visuals.panel_fill.lerp_to_gamma(idle.weak_bg_fill, 0.5);
-                idle.bg_stroke = egui::Stroke::new(1., visuals.widgets.hovered.weak_bg_fill);
+                style_standalone_action(ui);
 
                 let mut atoms = egui::Atoms::new(self.label);
                 let icon_id = ui.make_persistent_id("icon");

@@ -1,15 +1,16 @@
 use super::{
-    Editor, SourceId, UiContext,
+    Editor, FileAction, SourceId, UiContext,
     roll_order::{self, Drag, Sort, View},
     roll_selection::{PhotoCardAction, take_navigation_step},
     thumbnails,
     tool::RollPreview,
-    ui::{ContactSheetLayout, Reveal, focused_delete},
+    ui::{CONTROL_HEIGHT, ContactSheetLayout, Icon, Reveal, ToolBar, focused_delete, icons},
 };
 use std::ops::Range;
 
 pub(super) const MIN_HEIGHT: f32 = 52.;
 pub(super) const MAX_HEIGHT: f32 = 240.;
+pub(super) const PANEL_ID: &str = "thumbnail-filmstrip";
 
 #[derive(Default)]
 pub(super) struct State {
@@ -74,6 +75,9 @@ fn show_preview(
     if let Some(sort) = actions.sort {
         editor.sort_photos(sort, cx);
     }
+    if actions.add_scans {
+        editor.file_action(FileAction::Add, ui.ctx(), cx);
+    }
     thumbnails
 }
 
@@ -84,6 +88,7 @@ struct Actions {
     remove: bool,
     drop_slot: Option<usize>,
     sort: Option<Sort>,
+    add_scans: bool,
 }
 
 fn show_cards(
@@ -96,8 +101,34 @@ fn show_cards(
     let resized_height = panel(ui, editor.preferences.filmstrip_height, |ui, layout| {
         let project = editor.document.state.project.clone();
         let can_drag = ui.is_enabled() && project.sources.len() > 1 && editor.reorder_available();
-        actions.sort =
-            roll_order::sort_control(ui, can_drag && editor.document.roll_order.drag.is_none());
+        let gap = ToolBar::GAP;
+        let size = ((ui.available_height() - gap) * 0.5)
+            .floor()
+            .clamp(1., CONTROL_HEIGHT);
+        let card_gap = ui.spacing().item_spacing.x;
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.allocate_ui_with_layout(
+            egui::vec2(CONTROL_HEIGHT, 2. * size + gap),
+            egui::Layout::top_down(egui::Align::Center),
+            |ui| {
+                let spacing = ui.spacing_mut();
+                spacing.item_spacing.y = gap;
+                spacing.interact_size.y = size;
+
+                actions.add_scans = icons::button_at(
+                    ui,
+                    Icon::Add,
+                    editor.file_command_available(),
+                    "Add Scans…",
+                    "Add Scans…",
+                    size,
+                )
+                .clicked();
+                let can_sort = can_drag && editor.document.roll_order.drag.is_none();
+                actions.sort = roll_order::sort_control(ui, can_sort, size);
+            },
+        );
+        ui.spacing_mut().item_spacing.x = card_gap;
         ui.add(egui::Separator::default().spacing(1.));
 
         let order: Vec<_> = project.source_ids().collect();
@@ -244,7 +275,7 @@ fn panel(
 ) -> Option<f32> {
     let max_height = (ui.ctx().content_rect().height() * 0.35).clamp(MIN_HEIGHT, MAX_HEIGHT);
     let height = preferred_height.min(max_height).min(ui.available_height());
-    let panel_id = egui::Id::new("thumbnail-filmstrip");
+    let panel_id = egui::Id::new(PANEL_ID);
     if let Some(mut state) = egui::containers::panel::PanelState::load(ui.ctx(), panel_id) {
         // Window constraints must not replace the user's preferred height.
         state.outer_rect.min.y = state.outer_rect.max.y - height;
@@ -258,7 +289,10 @@ fn panel(
         .max_size(max_height)
         .frame(
             egui::Frame::side_top_panel(ui.style())
-                .inner_margin(egui::Margin::symmetric(10, 6))
+                .inner_margin(egui::Margin {
+                    left: 6,
+                    ..egui::Margin::symmetric(10, 6)
+                })
                 .fill(egui::Color32::from_gray(22)),
         )
         .show(ui, |ui| {

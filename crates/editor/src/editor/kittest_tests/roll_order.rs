@@ -36,8 +36,25 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         let [a, b, c, d] = ids[..] else {
             panic!("four imported photos")
         };
+        let assert_toolbar = |h: &Harness<'_, Editor>| {
+            let add = h
+                .get_by_role_and_label(egui::accesskit::Role::Button, "Add Scans…")
+                .rect();
+            let sort = h.get_by_label("Sort photos").rect();
+            assert!(add.bottom() < sort.top());
+            assert!((add.center().x - sort.center().x).abs() <= 1.);
+            let interactive = h.ctx.interactive_rects_last_pass();
+            assert!(interactive.contains(&add) && interactive.contains(&sort));
+        };
+        assert_toolbar(&h);
         let sort = h.get_by_label("Sort photos").rect();
         assert!(sort.right() < h.get_by_label("frame10.dng").rect().left());
+
+        let height = h.update(|e| {
+            std::mem::replace(&mut e.preferences.filmstrip_height, filmstrip::MIN_HEIGHT)
+        });
+        h.run_steps(3);
+        assert_toolbar(&h);
         h.get_by_label("Sort photos").click();
         h.run_steps(3);
         assert!(
@@ -47,7 +64,8 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         );
         h.get_by_label("A to Z").click();
         h.step();
-        h.step();
+        h.update(|e| e.preferences.filmstrip_height = height);
+        h.run_steps(3);
         h.read(|e| {
             assert_eq!(
                 e.document.project.source_ids().collect::<Vec<_>>(),

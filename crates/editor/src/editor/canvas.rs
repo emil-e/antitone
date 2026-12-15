@@ -393,8 +393,10 @@ impl Editor {
         let bar_zoom = self.show_viewer_bar(ui, cx);
         let fullscreen = self.fullscreen.is_some();
         let demand = match self.document.viewer_mode {
-            Mode::Lightbox => ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx)),
-            Mode::Photo => {
+            Mode::Lightbox if !self.document.project.sources.is_empty() => {
+                ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx))
+            }
+            Mode::Photo | Mode::Lightbox => {
                 let zoom = bar_zoom
                     .or(menu_zoom)
                     .or_else(|| self.photo_zoom_shortcut(ui));
@@ -814,10 +816,16 @@ impl Editor {
             .intersect(ui.clip_rect())
             .size()
             .max(egui::vec2(1., 1.));
-        let (canvas, response) = ui.allocate_exact_size(available, egui::Sense::click_and_drag());
+        let empty = self.document.project.sources.is_empty();
+        let sense = if empty {
+            egui::Sense::hover()
+        } else {
+            egui::Sense::click_and_drag()
+        };
+        let (canvas, response) = ui.allocate_exact_size(available, sense);
 
         let pixels_per_point = ui.ctx().pixels_per_point();
-        let canvas_input = self.canvas_input_allowed(ui, canvas);
+        let canvas_input = !empty && self.canvas_input_allowed(ui, canvas);
         self.canvas_frame.input_id = canvas_input.then_some(response.id);
         let composition = match self.selected_composition() {
             Ok(Some(composition)) => composition,
@@ -828,15 +836,17 @@ impl Editor {
             Ok(None) => {
                 if let Some(view) = self.activities.view() {
                     view.viewer(ui, canvas);
+                } else if self.interaction_blocked() {
+                    canvas_message(ui, canvas, "Working…");
+                } else if empty {
+                    self.empty_viewer(ui, canvas, cx);
                 } else {
-                    let message = if self.interaction_blocked() {
-                        "Working…"
-                    } else if self.document.visit.source.pending() {
+                    let message = if self.document.visit.source.pending() {
                         "Loading photo…"
                     } else if self.document.visit.current_source.is_some() {
                         "Photo unavailable"
                     } else {
-                        "Add scans to begin"
+                        "No photo selected"
                     };
                     canvas_message(ui, canvas, message);
                 }
@@ -850,6 +860,48 @@ impl Editor {
             ui.painter()
                 .with_clip_rect(canvas)
                 .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
+        }
+    }
+
+    fn empty_viewer(&mut self, ui: &mut egui::Ui, canvas: egui::Rect, cx: &UiContext<'_, Self>) {
+        let label = "Add Scans…";
+        let size = egui::vec2(122., 80.).min(canvas.size());
+        let bounds = egui::Rect::from_center_size(canvas.center(), size);
+        let mut controls = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(bounds)
+                .layout(egui::Layout::top_down(egui::Align::Center)),
+        );
+        ui::style_standalone_action(&mut controls);
+        let button = egui::Button::new("")
+            .frame(true)
+            .min_size(size)
+            .corner_radius(10);
+        let response = controls.add_enabled(self.file_command_available(), button);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
+        });
+        controls.shrink_clip_rect(response.rect);
+        let ink = controls.style().interact(&response).fg_stroke.color;
+        let caption =
+            controls
+                .painter()
+                .layout_no_wrap(label.into(), ui::instrument_font(15.), ink);
+        let icon_size = 30.;
+        let gap = 5.;
+        let center = response.rect.center();
+        let top = center.y - (icon_size + gap + caption.size().y) * 0.5;
+        ui::Icon::Add.paint_at_size(
+            &controls,
+            egui::pos2(center.x, top + icon_size * 0.5),
+            icon_size,
+            egui::Stroke::new(3., ink),
+        );
+        let caption_pos = egui::pos2(center.x - caption.size().x * 0.5, top + icon_size + gap);
+        controls.painter().galley(caption_pos, caption, ink);
+
+        if response.clicked() {
+            self.file_action(FileAction::Add, ui.ctx(), cx);
         }
     }
 }

@@ -48,9 +48,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
                     .ready_count(&e.document, e.document.target())
                     > 0
         });
-        assert!(
-            tile_rect(&h, "Frame 01.dng").bottom() < h.get_by_label("Sort photos").rect().top()
-        );
+        assert!(tile_rect(&h, "Frame 01.dng").bottom() < filmstrip_top(&h));
         h.read(|e| {
             let menu = e.application_menu_state();
             assert_eq!(menu.checked(Action::Lightbox), Some(true));
@@ -88,7 +86,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
             h.run_steps(3);
             h.read(|e| assert_eq!(e.document.visit.current_source, Some(order[index])));
         }
-        let strip_top = h.get_by_label("Sort photos").rect().top();
+        let strip_top = filmstrip_top(&h);
         assert!(
             h.get_all_by_role_and_label(Role::Button, "Frame 14.dng")
                 .any(|tile| tile.rect().top() >= strip_top)
@@ -129,11 +127,11 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
             e.showing_lightbox()
                 && e.document.thumbnails.visible_order().first() == Some(&order[14])
         });
-        let strip = h.get_by_role_and_label(Role::Button, "Sort photos").rect();
-        assert!(tile_rect(&h, "Frame 15.dng").bottom() < strip.top());
+        let strip_top = filmstrip_top(&h);
+        assert!(tile_rect(&h, "Frame 15.dng").bottom() < strip_top);
         assert!(
             h.get_all_by_role_and_label(Role::Button, "Frame 15.dng")
-                .any(|node| node.rect().top() >= strip.top())
+                .any(|node| node.rect().top() >= strip_top)
         );
         h.read(|e| {
             assert!(e.canvas_frame.displayed.is_none());
@@ -294,12 +292,19 @@ fn photo_cards_focus_on_click_and_open_only_on_unmodified_double_click() {
     }
 }
 
+fn filmstrip_top(h: &Harness<'_, Editor>) -> f32 {
+    egui::containers::panel::PanelState::load(&h.ctx, egui::Id::new(filmstrip::PANEL_ID))
+        .expect("visible filmstrip")
+        .outer_rect
+        .top()
+}
+
 fn roll_card<'a>(
     h: &'a Harness<'_, Editor>,
     label: &'a str,
     filmstrip: bool,
 ) -> egui_kittest::Node<'a> {
-    let strip_top = h.get_by_label("Sort photos").rect().top();
+    let strip_top = filmstrip_top(h);
     h.get_all_by_role_and_label(Role::Button, label)
         .find(|card| (card.rect().top() >= strip_top) == filmstrip)
         .unwrap_or_else(|| panic!("missing {label} card (filmstrip={filmstrip})"))
