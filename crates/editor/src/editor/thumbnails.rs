@@ -495,15 +495,7 @@ impl Editor {
         &self,
         id: SourceId,
     ) -> Result<Option<Arc<crate::image_recipe::ImageRecipe>>, String> {
-        if self
-            .document
-            .thumbnails
-            .preview
-            .sources
-            .iter()
-            .any(|(source, _)| *source == id)
-            || !self.input().ready()
-        {
+        if self.thumbnail_uses_inspection(id) {
             Ok(None)
         } else {
             let source = self
@@ -516,11 +508,27 @@ impl Editor {
         }
     }
 
-    fn thumbnail_request(
-        &self,
-        source: &Source,
-    ) -> Result<crate::rendering::preview::PhotographRequest, String> {
-        use crate::rendering::preview::PhotographRequest;
+    fn thumbnail_uses_inspection(&self, id: SourceId) -> bool {
+        !self.input().ready()
+            || self
+                .document
+                .thumbnails
+                .preview
+                .sources
+                .iter()
+                .any(|(source, _)| *source == id)
+    }
+
+    fn thumbnail_request(&self, source: &Source) -> Result<PhotographRequest, String> {
+        if self.thumbnail_uses_inspection(source.id) {
+            return self.thumbnail_inspection(source);
+        }
+        self.positive_recipe_for_source(self.input(), source, self.photo_settings())
+            .map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)))
+            .map_err(|error| error.to_string())
+    }
+
+    fn thumbnail_inspection(&self, source: &Source) -> Result<PhotographRequest, String> {
         if let Some((_, parameters)) = self
             .document
             .thumbnails
@@ -536,14 +544,8 @@ impl Editor {
                     PhotographRequest::inspection(*parameters).map_err(|error| error.to_string())
                 });
         }
-        if !self.input().ready() {
-            return self
-                .source_parameters_for(source, self.source_exposure)
-                .and_then(PhotographRequest::inspection)
-                .map_err(|error| error.to_string());
-        }
-        self.positive_recipe_for_source(self.input(), source, self.photo_settings())
-            .map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)))
+        self.source_parameters_for(source, self.source_exposure)
+            .and_then(PhotographRequest::inspection)
             .map_err(|error| error.to_string())
     }
 }
@@ -562,7 +564,6 @@ pub(super) struct ThumbnailProvider {
 pub(super) struct CardImage<'a> {
     pub thumbnail: Option<Result<ThumbnailDraw<'a>, String>>,
     pub camera_preview: Option<CameraPreviewDraw>,
-    pub updating: bool,
 }
 
 #[derive(Clone)]
@@ -626,7 +627,7 @@ enum ThumbnailPixels {
     Camera {
         image: Arc<CameraCalculation>,
         request: PhotographRequest,
-        correction: correction::Resources,
+        correction: Option<Arc<crate::flat_field::FlatField>>,
     },
 }
 
@@ -648,15 +649,14 @@ impl ThumbnailDraw<'_> {
         else {
             return Ok(());
         };
-        if let Some(paint) = self.paint(mapping)? {
-            ui.painter()
-                .with_clip_rect(draw)
-                .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
-        }
+        let paint = self.paint(mapping)?;
+        ui.painter()
+            .with_clip_rect(draw)
+            .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
         Ok(())
     }
 
-    fn paint(self, mapping: crate::geometry::TextureMapping) -> Result<Option<ImagePaint>, String> {
+    fn paint(self, mapping: crate::geometry::TextureMapping) -> Result<ImagePaint, String> {
         let paint = match self.pixels {
             ThumbnailPixels::Finished(texture) => {
                 let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
@@ -667,16 +667,8 @@ impl ThumbnailDraw<'_> {
                 request,
                 correction,
             } => {
-                if correction.pending() {
-                    return Ok(None);
-                }
                 let request = if request.is_inspection() {
-                    let map = if correction.error().is_none() {
-                        correction.map().cloned()
-                    } else {
-                        None
-                    };
-                    request.with_inspection_correction(map)
+                    request.with_inspection_correction(correction)
                 } else {
                     request
                 };
@@ -688,7 +680,7 @@ impl ThumbnailDraw<'_> {
                 ImagePaint::camera_calculation(presentation, image, root, luts, mapping)
             }
         };
-        paint.map(Some).map_err(|error| error.to_string())
+        paint.map_err(|error| error.to_string())
     }
 }
 
@@ -735,17 +727,6 @@ impl ThumbnailProvider {
         {
             editor.document.thumbnails.release_selected();
         }
-        let field = editor
-            .document
-            .project
-            .input
-            .flat_field()
-            .map(|field| field.map.clone());
-        editor
-            .document
-            .thumbnails
-            .processed
-            .retain_field(field.as_ref());
         Self::default()
     }
 
@@ -766,42 +747,50 @@ impl ThumbnailProvider {
             .zip(composition.as_ref().ok())
             .map(|(texture, composition)| CameraPreviewDraw::new(texture, *composition));
         let processed = thumbnails.processed.image(&key);
-        let updating = match &processed {
-            Some(Ok(thumbnail)) => !thumbnail.current,
-            Some(Err(_)) => false,
-            None => camera_preview.is_none(),
-        };
-        if processed.is_none() {
+        let thumbnail = processed.and_then(|result| {
+            let result = (|| {
+                let thumbnail = result?;
+                let pixels = match &*thumbnail.product {
+                    Product::Graded(frame) => ThumbnailPixels::Finished(frame.texture().clone()),
+                    Product::Camera(image) => {
+                        let correction = editor.correction();
+                        let request = if thumbnail.current {
+                            editor.thumbnail_request(source)?
+                        } else {
+                            editor.thumbnail_inspection(source)?
+                        };
+                        if correction.pending() {
+                            self.awaiting_correction = true;
+                            return Ok(None);
+                        }
+                        let correction = if correction.error().is_none() {
+                            correction.map().cloned()
+                        } else {
+                            None
+                        };
+                        ThumbnailPixels::Camera {
+                            image: image.clone(),
+                            request,
+                            correction,
+                        }
+                    }
+                };
+                Ok(Some(ThumbnailDraw {
+                    pixels,
+                    composition: composition.map_err(|error| error.to_string())?,
+                    presentation: &editor.presentation,
+                }))
+            })();
+            result.transpose()
+        });
+        if thumbnail.is_none() {
             self.camera_previews_wanted
                 .push((self.wanted.len(), key.clone(), path.to_owned()));
         }
         self.wanted.push(key);
-
-        let thumbnail = processed.map(|result| {
-            let thumbnail = result?;
-            let pixels = match &*thumbnail.product {
-                Product::Graded(frame) => ThumbnailPixels::Finished(frame.texture().clone()),
-                Product::Camera(image) => {
-                    let correction = editor.correction();
-                    let request = editor.thumbnail_request(source)?;
-                    self.awaiting_correction |= correction.pending();
-                    ThumbnailPixels::Camera {
-                        image: image.clone(),
-                        request,
-                        correction,
-                    }
-                }
-            };
-            Ok(ThumbnailDraw {
-                pixels,
-                composition: composition.map_err(|error| error.to_string())?,
-                presentation: &editor.presentation,
-            })
-        });
         CardImage {
             thumbnail,
             camera_preview,
-            updating,
         }
     }
 
@@ -1045,7 +1034,10 @@ impl Editor {
             // publishes, completion drains the rest without a delay per card.
             if !continuing
                 && render
-                && thumbnails.processed.previous_product(&key).is_some()
+                && thumbnails
+                    .processed
+                    .previous_product(&key)
+                    .is_some_and(|(_, product)| product.positive().is_some())
                 && thumbnails.defer_refresh(&key, now)
             {
                 return;

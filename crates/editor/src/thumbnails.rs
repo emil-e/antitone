@@ -31,15 +31,8 @@ impl Processed {
         if let Some(product) = self.cache.peek(key) {
             return Some((product.clone(), true));
         }
-        // Keep a previous grade while the current request prepares.
         self.previous_product(key)
-            .map(|(_, product)| Ok(product.clone()))
-            .or_else(|| {
-                self.cache.entries.iter().rev().find_map(|(old, value)| {
-                    (key.same_presentation(old) && value.is_err()).then(|| value.clone())
-                })
-            })
-            .map(|product| (product, false))
+            .map(|(_, product)| (Ok(product.clone()), false))
     }
 }
 
@@ -271,20 +264,14 @@ impl Processed {
 
     pub(crate) fn previous_product(&self, key: &ImageKey) -> Option<(&ImageKey, &Arc<Product>)> {
         self.cache.entries.iter().rev().find_map(|(old, product)| {
-            key.same_presentation(old)
-                .then(|| product.as_ref().ok().map(|product| (old, product)))
-                .flatten()
+            let product = product.as_ref().ok()?;
+            key.can_show_previous(old).then_some((old, product))
         })
     }
 
     pub(crate) fn set_budget(&mut self, bytes: usize) -> usize {
         self.cache.set_budget(bytes);
         self.cache.measured_bytes()
-    }
-
-    pub(crate) fn retain_field(&mut self, field: Option<&Arc<crate::flat_field::FlatField>>) {
-        self.cache
-            .retain(|key, _| key.version.recipe().is_none() || key.field() == field);
     }
 
     pub(crate) fn touch_visible(&mut self, keys: &[ImageKey]) {
@@ -303,11 +290,7 @@ impl Processed {
                     .iter()
                     .any(|(old, product)| old == *key && product.is_ok())
             })
-            .filter_map(|key| {
-                self.previous_product(key)
-                    .or_else(|| self.source_product(key))
-                    .map(|(old, _)| old.clone())
-            })
+            .filter_map(|key| self.previous_product(key).map(|(old, _)| old.clone()))
             .collect::<Vec<_>>();
         wanted.extend(previous);
         self.cache.protect(wanted);
@@ -374,6 +357,17 @@ impl SourceKey {
 
     pub(crate) fn store_key(&self) -> Option<NativeKey> {
         self.store_key_at(self.file.path())
+    }
+
+    fn same_raster(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.file == other.file
+            && self
+                .development
+                .resolved()
+                .ok()
+                .zip(other.development.resolved().ok())
+                .is_some_and(|(a, b)| a.layout.active_area == b.layout.active_area)
     }
 
     pub(crate) fn same_pixels(&self, other: &Self) -> bool {
@@ -488,6 +482,7 @@ impl Product {
 }
 
 impl ImageKey {
+    #[cfg(test)]
     pub(crate) fn field(&self) -> Option<&Arc<crate::flat_field::FlatField>> {
         self.version.recipe()?.neutral.correction.as_ref()
     }
@@ -508,12 +503,17 @@ impl ImageKey {
             }
     }
 
-    pub(crate) fn same_presentation(&self, other: &Self) -> bool {
-        self.source.same_pixels(&other.source)
-            && self.field() == other.field()
-            && self.target == other.target
-            && matches!((self.version.recipe(), other.version.recipe()), (Some(a), Some(b))
-                if a.composition == b.composition)
+    pub(crate) fn can_show_previous(&self, previous: &Self) -> bool {
+        match (&self.version, &previous.version) {
+            // Finished grades cover the full active raster. The draw applies current framing
+            // and interprets the texture in its own output target.
+            (Version::Graded(_), Version::Graded(_)) => self.source.same_raster(&previous.source),
+            // A resident inspection runs today's parameters on compatible developed samples.
+            (Version::Camera | Version::Graded(_), Version::Camera) => {
+                self.source.same_pixels(&previous.source)
+            }
+            _ => false,
+        }
     }
 
     pub(crate) fn estimated_product_bytes(&self) -> Option<usize> {
