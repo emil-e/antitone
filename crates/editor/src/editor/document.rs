@@ -399,6 +399,9 @@ impl Document {
                 return Err(Error::Cancelled);
             }
             if self.find_source(path).is_none() {
+                if std::fs::metadata(path).is_ok_and(|entry| !entry.is_file()) {
+                    return Err(failure(format!("Not a file: {}", path.display())));
+                }
                 self.register(Source::new(absolute(path)?))?;
             }
             progress(index + 1, paths.len());

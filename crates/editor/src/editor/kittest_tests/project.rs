@@ -107,6 +107,171 @@ fn lossless_linear_dng_import_paints_a_developed_photo() {
     });
 }
 
+#[derive(Debug)]
+struct DroppedPath(PathBuf);
+
+impl egui::DroppedFile for DroppedPath {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        panic!("a native drop supplies source paths, not in-memory copies")
+    }
+}
+
+fn drop_paths(harness: &mut Harness<'_, Editor>, paths: impl IntoIterator<Item = PathBuf>) {
+    harness.input_mut().dropped_files = paths
+        .into_iter()
+        .map(|path| Arc::new(DroppedPath(path)) as egui::DroppedFileHandle)
+        .collect();
+    harness.step();
+}
+
+#[test]
+fn dropping_scans_on_welcome_adds_the_raw_paths_as_one_undoable_batch() {
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join("first.DNG");
+    let second = directory.path().join("second.dng");
+    for path in [&first, &second] {
+        std::fs::copy(fixture("patches.dng"), path).unwrap();
+    }
+    let sidecar = directory.path().join("second.xmp");
+    std::fs::write(&sidecar, "not a scan").unwrap();
+    editor_harness(|mut harness, _| {
+        harness.update(|editor| {
+            editor.show_startup_welcome();
+            editor.picker_results.scans = Some(Box::new(|| panic!("drop opened a picker")));
+        });
+        harness.input_mut().hovered_files.push(egui::HoveredFile {
+            path: Some(first.clone()),
+            ..Default::default()
+        });
+        harness.step();
+        harness.get_by_label("Drop to add scans");
+        harness.read(|editor| {
+            assert!(editor.welcome && editor.document.project.sources.is_empty());
+            assert!(editor.document.importing.is_none());
+        });
+
+        harness.input_mut().hovered_files.clear();
+        harness.step();
+        assert!(harness.query_by_label("Drop to add scans").is_none());
+        drop_paths(
+            &mut harness,
+            [first.clone(), sidecar, second.clone(), first.clone()],
+        );
+        harness.read(|editor| assert!(editor.document.importing.is_some()));
+        wait_opened_photo(&mut harness);
+        harness.read(|editor| {
+            let paths: Vec<_> = editor
+                .document
+                .project
+                .source_ids()
+                .map(|id| editor.document.source_path(id).unwrap())
+                .collect();
+            assert_eq!(paths, [first, second]);
+            assert_eq!(
+                editor.document.visit.current_source,
+                editor.document.project.source_ids().next()
+            );
+            assert!(!editor.welcome);
+            assert!(editor.document.dirty());
+        });
+        native_file_action(&mut harness, crate::platform::menu::Action::Undo);
+        harness.read(|editor| {
+            assert!(editor.document.project.sources.is_empty());
+            assert!(!editor.document.dirty());
+        });
+    });
+}
+
+#[test]
+fn dropped_scans_are_not_replayed_after_a_modal_and_non_raw_drops_do_not_import() {
+    use crate::platform::menu::Action;
+
+    editor_harness(|mut harness, _| {
+        harness.update(|editor| host::App::menu_action(editor, Action::Settings));
+        wait_dialog_layout(&mut harness);
+        drop_paths(&mut harness, [fixture("patches.dng")]);
+        harness.read(|editor| assert!(editor.document.importing.is_none()));
+        native_file_action(&mut harness, Action::Close);
+        harness.step();
+        harness.read(|editor| {
+            assert!(!editor.workspace_input.is_blocked());
+            assert!(editor.document.importing.is_none());
+            assert!(editor.document.project.sources.is_empty());
+        });
+
+        let directory = tempfile::tempdir().unwrap();
+        let project_file = directory.path().join("roll.antitone");
+        crate::project::Project::default()
+            .save(&project_file, crate::project::Save::New)
+            .unwrap();
+        drop_paths(&mut harness, [project_file]);
+        harness.read(|editor| {
+            assert_eq!(editor.status, "No RAW files were dropped");
+            assert!(!editor.document.files.pending());
+            assert!(editor.document.importing.is_none());
+            assert!(editor.document.path.is_none());
+            assert!(!editor.document.dirty());
+        });
+        harness.step();
+        harness.get_by_label("No RAW files were dropped");
+
+        let folder = directory.path().join("folder.dng");
+        std::fs::create_dir(&folder).unwrap();
+        drop_paths(&mut harness, [fixture("patches.dng"), folder]);
+        wait_for(&mut harness, |editor| editor.dialogs.is_open());
+        harness.get_by_label("Could not add photos");
+        harness.read(|editor| {
+            assert!(editor.document.project.sources.is_empty());
+            assert!(!editor.document.dirty());
+        });
+    });
+}
+
+#[test]
+fn a_drop_commits_the_focused_number_before_import_reserves_input() {
+    editor_harness(|mut harness, _| {
+        harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
+        wait_opened_photo(&mut harness);
+        stage(&mut harness, "Photo");
+        let role = egui::accesskit::Role::SpinButton;
+        scroll_to_control(&mut harness, role, "Exposure");
+        harness.get_by_role_and_label(role, "Exposure").click();
+        harness.step();
+        harness.event(egui::Event::Text("0.5".into()));
+        harness.step();
+        assert!(harness.ctx.text_edit_focused());
+        harness.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.));
+
+        drop_paths(&mut harness, [fixture("roll-0.dng")]);
+        harness.read(|editor| {
+            assert!(editor.document.importing.is_some());
+            assert_eq!(editor.photo_settings().exposure, 0.5);
+        });
+        wait_opened_photo(&mut harness);
+        harness.read(|editor| {
+            assert_eq!(editor.document.project.sources.len(), 2);
+            assert_eq!(editor.photo_settings().exposure, 0.5);
+        });
+    });
+}
+
+#[test]
+fn a_drop_does_not_preempt_a_queued_native_quit() {
+    editor_harness(|mut harness, _| {
+        harness.update(host::App::request_quit);
+        drop_paths(&mut harness, [fixture("patches.dng")]);
+        harness.read(|editor| {
+            assert!(editor.allow_close);
+            assert!(editor.document.importing.is_none());
+            assert!(editor.document.project.sources.is_empty());
+        });
+    });
+}
+
 #[test]
 fn empty_viewer_add_scans_respects_modal_input_and_imports_the_first_photo() {
     editor_harness(|mut harness, _| {

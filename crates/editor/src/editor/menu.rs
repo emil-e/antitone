@@ -166,9 +166,8 @@ impl Editor {
         state
     }
 
-    pub(super) fn take_menu_command(&mut self, ui: &mut egui::Ui) -> Option<Command> {
-        let state = self.application_menu_state();
-        let text_input_pending = self.menus.text_focused
+    pub(super) fn text_input_pending(&self, ui: &egui::Ui) -> bool {
+        self.menus.text_focused
             && ui.input(|input| {
                 input.events.iter().any(|event| {
                     matches!(
@@ -180,7 +179,12 @@ impl Editor {
                             | egui::Event::Key { pressed: true, .. }
                     )
                 })
-            });
+            })
+    }
+
+    pub(super) fn take_menu_command(&mut self, ui: &mut egui::Ui) -> Option<Command> {
+        let state = self.application_menu_state();
+        let text_input_pending = self.text_input_pending(ui);
         let requested = self
             .menus
             .pending

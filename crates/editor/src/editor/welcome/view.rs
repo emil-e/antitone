@@ -76,7 +76,7 @@ pub(super) fn show(
 
 fn body(ui: &mut Ui, recent: &[RecentProject]) -> Option<Choice> {
     let subtitle = if recent.is_empty() {
-        "Develop your camera-scanned film negatives."
+        "Develop your film negatives."
     } else {
         "Start a new roll or pick up where you left off."
     };
