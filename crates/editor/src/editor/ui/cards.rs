@@ -216,8 +216,12 @@ impl ContactSheetCard {
             super::StatusLevel::Error => "Photo error",
         };
         let response = super::feedback::status_icon(ui, response, name, status.level, reason);
-        status.describe(&self.response, self.active.then_some("Active photo"));
+        self.describe(status);
         response
+    }
+
+    pub fn describe(&self, status: &super::ContextualStatus) {
+        status.describe(&self.response, self.active.then_some("Active photo"));
     }
 
     fn badge(&self, ui: &Ui, text: &str) {

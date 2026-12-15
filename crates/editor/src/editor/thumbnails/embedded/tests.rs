@@ -702,6 +702,171 @@ fn sufficient_camera_preview_and_developed_card_have_matching_display_size() {
 }
 
 #[test]
+fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() {
+    use crate::application::test_support::with_application;
+
+    let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+    let id = editor.document.project.sources[0].id;
+    let services = editor.source_services.as_ref().unwrap();
+    editor.document.thumbnails =
+        Thumbnails::without_disk_for_source(services).with_sources(editor.document.cache.clone());
+    editor.memory_pressure = memory::Pressure::Normal;
+    editor.set_cache_limits(cache_limits::CacheLimits {
+        cpu_bytes: 32 << 20,
+        gpu_bytes: 32 << 20,
+    });
+
+    let context = egui::Context::default();
+    let camera = context.load_texture(
+        "test-camera",
+        egui::ColorImage::filled([8, 4], egui::Color32::RED),
+        egui::TextureOptions::LINEAR,
+    );
+    let accepted = key(&editor.document, id);
+    editor
+        .document
+        .thumbnails
+        .embedded
+        .entries
+        .push((accepted.source.clone(), CameraImage::Ready(camera.clone())));
+
+    with_application(editor, |app| {
+        let frame = |app: &crate::application::test_support::TestApplication<'_, Editor>| {
+            let mut output = app.enter(|editor, cx| {
+                context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1100., 800.),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let filmstrip = editor.show_filmstrip(ui, cx);
+                        let mut lightbox = editor.show_lightbox(ui, cx);
+                        lightbox.append(filmstrip);
+                        lightbox.publish_demand(editor, &context, cx);
+                    },
+                )
+            });
+            output.textures_delta.clear();
+            let is_camera = |shape: &egui::epaint::ClippedShape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == camera.id());
+            let camera_count = output
+                .shapes
+                .iter()
+                .filter(|shape| is_camera(shape))
+                .count();
+            let graded = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Callback(callback) => Some(callback.rect),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            (camera_count, graded)
+        };
+        let (camera_count, processed) = frame(app);
+        assert_eq!(camera_count, 2, "both cards use the camera when cold");
+        assert!(processed.is_empty());
+
+        let ready = |editor: &Editor| {
+            editor
+                .document
+                .thumbnails
+                .ready_count(&editor.document, accepted.target)
+                == 1
+        };
+        app.run_until(Duration::from_secs(30), ready);
+        app.update(|editor| {
+            let map = Arc::new(
+                crate::flat_field::FlatField::from_nodes(
+                    editor.document.fixture_area(id),
+                    [2, 2],
+                    vec![DVec3::splat(1.05); 4],
+                )
+                .unwrap(),
+            );
+            *editor.document.project.input.flat_field_mut().unwrap() = Some(
+                crate::flat_field::FlatFieldSettings::new("reference.dng", map),
+            );
+            editor.set_dmin(Some(DVec3::splat(0.8)));
+            assert!(editor.correction().pending());
+        });
+        let (camera_count, processed) = frame(app);
+        assert_eq!(
+            camera_count, 2,
+            "a waiting inspection cannot displace the JPEG"
+        );
+        assert!(processed.is_empty());
+
+        let correction = app.read(Editor::correction);
+        app.run_until(Duration::from_secs(30), |_| !correction.pending());
+        let (camera_count, processed) = frame(app);
+        assert_eq!(
+            camera_count, 0,
+            "developed inspection beats JPEG while the first grade prepares"
+        );
+        assert_eq!(processed.len(), 2);
+
+        app.run_until(Duration::from_secs(30), ready);
+        let (camera_count, graded) = frame(app);
+        assert_eq!(camera_count, 0);
+        assert_eq!(graded.len(), 2);
+
+        let (commands, _requests) = mpsc::channel();
+        app.update(|editor| {
+            let thumbnails = &mut editor.document.thumbnails;
+            assert!(thumbnails.embedded.get(&accepted.source).is_some());
+            thumbnails.processed.services = Some(Services::Controlled(commands));
+            editor.document.project.source_mut(id).unwrap().crop = Some(crate::crop::Crop {
+                center: [128., 96.],
+                size: [64, 112],
+                angle: 0.,
+            });
+        });
+        let assert_previous =
+            |app: &crate::application::test_support::TestApplication<'_, Editor>| {
+                let (camera_count, graded) = frame(app);
+                assert_eq!(camera_count, 0, "a compatible grade beats a cached JPEG");
+                assert_eq!(
+                    graded.len(),
+                    2,
+                    "Filmstrip and Lightbox both draw the grade"
+                );
+                assert!(
+                    graded.iter().all(|rect| rect.height() > rect.width()),
+                    "the previous landscape grade uses the new portrait framing"
+                );
+            };
+        assert_previous(app);
+
+        app.update(|editor| editor.document.set_target(OutputTarget::Srgb));
+        assert_previous(app);
+
+        app.update(|editor| {
+            let area = editor.document.fixture_area(id);
+            let map = Arc::new(
+                crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::splat(1.1); 4])
+                    .unwrap(),
+            );
+            *editor.document.project.input.flat_field_mut().unwrap() = Some(
+                crate::flat_field::FlatFieldSettings::new("reference.dng", map),
+            );
+        });
+        assert_previous(app);
+
+        app.update(|editor| {
+            editor.set_cache_limits(cache_limits::CacheLimits {
+                cpu_bytes: 0,
+                gpu_bytes: 0,
+            })
+        });
+        assert_previous(app);
+    });
+}
+
+#[test]
 fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_ready() {
     let mut editor = Editor::state();
     *editor.document = fixture();

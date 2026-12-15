@@ -10,7 +10,8 @@ pub(in crate::editor) struct Card<'a> {
 impl Card<'_> {
     pub fn show(self, ui: &egui::Ui, card: &ui::ContactSheetCard, name: &str) -> Option<String> {
         use ui::{ContextualStatus, StatusLevel};
-        let has_thumbnail = self.image.thumbnail.is_some();
+        card.caption(ui, name);
+        let mut loading = None;
         let error = match self.image.thumbnail {
             Some(Ok(thumbnail)) => {
                 draw_thumbnail(thumbnail, self.outline, ui, card.image_rect).err()
@@ -25,8 +26,9 @@ impl Card<'_> {
                     );
                     preview.paint(&ui.painter().with_clip_rect(slot), rect);
                     card.camera_badge(ui);
-                } else if self.image.updating {
+                } else {
                     card.loading(ui);
+                    loading = Some(ContextualStatus::preview_pending());
                 }
                 None
             }
@@ -35,17 +37,9 @@ impl Card<'_> {
         if error.is_some() {
             card.error(ui);
         }
-        card.caption(ui, name);
-        let mut status = if let Some(error) = &error {
-            Some(ContextualStatus::preview_unavailable(
-                "Thumbnail unavailable",
-                error,
-            ))
-        } else if self.image.updating {
-            Some(ContextualStatus::preview_pending(has_thumbnail))
-        } else {
-            None
-        };
+        let mut status = error
+            .as_ref()
+            .map(|error| ContextualStatus::preview_unavailable("Thumbnail unavailable", error));
         if let Some(reason) = self.warning {
             let warning = ContextualStatus::new(StatusLevel::Warning, reason);
             status = Some(match status {
@@ -53,8 +47,15 @@ impl Card<'_> {
                 None => warning,
             });
         }
-        if let Some(status) = status {
-            card.status(ui, &status);
+        match (status, loading) {
+            (Some(status), Some(loading)) => {
+                card.status(ui, &status.combine(loading));
+            }
+            (Some(status), None) => {
+                card.status(ui, &status);
+            }
+            (None, Some(loading)) => card.describe(&loading),
+            (None, None) => {}
         }
         error
     }
@@ -84,4 +85,54 @@ fn draw_thumbnail(
             ));
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_warned_card_keeps_both_reasons_on_the_photo_action() {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut output = context.run_ui(Default::default(), |ui| {
+            let card = ui::ContactSheetLayout::grid(140.).begin(
+                ui,
+                ui.min_rect().min,
+                ui.id().with("photo"),
+                true,
+                true,
+                Some(egui::Sense::click()),
+            );
+            Card {
+                image: CardImage {
+                    thumbnail: None,
+                    camera_preview: None,
+                },
+                warning: Some("No crop proposal".into()),
+                outline: None,
+            }
+            .show(ui, &card, "01.ARW");
+        });
+        output.textures_delta.clear();
+        let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+        let description = nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some("01.ARW"))
+            .and_then(|(_, node)| node.description())
+            .unwrap();
+        for reason in ["Active photo", "No crop proposal", "Preparing preview."] {
+            assert!(description.contains(reason), "{description}");
+        }
+        assert!(
+            nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Photo warning"))
+        );
+        assert!(
+            !nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Photo updating"))
+        );
+    }
 }

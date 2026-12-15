@@ -41,15 +41,8 @@ impl ContextualStatus {
         }
     }
 
-    pub fn preview_pending(showing_previous: bool) -> Self {
-        Self::new(
-            StatusLevel::Activity,
-            if showing_previous {
-                "Updating preview; showing the previous image."
-            } else {
-                "Preparing preview."
-            },
-        )
+    pub fn preview_pending() -> Self {
+        Self::new(StatusLevel::Activity, "Preparing preview.")
     }
 
     pub fn preview_unavailable(summary: &str, detail: &str) -> Self {

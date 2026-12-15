@@ -54,7 +54,7 @@ fn candidate_preview(
                 ui,
                 egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(diameter)),
             );
-            ui::ContextualStatus::preview_pending(false).describe(&response, None);
+            ui::ContextualStatus::preview_pending().describe(&response, None);
         }
     }
     response

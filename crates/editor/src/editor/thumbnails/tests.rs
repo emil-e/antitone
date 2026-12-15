@@ -390,6 +390,8 @@ fn filmstrip_resize_and_selection_preserve_project_state_and_loading_placeholder
             *editor.document = fixture();
             let before = editor.document.state.project.clone();
             let context = egui::Context::default();
+            context.enable_accesskit();
+            let mut first_frame = true;
             let mut run = |events| {
                 let mut source_positions = Vec::new();
                 let mut output = context.run_ui(
@@ -404,12 +406,35 @@ fn filmstrip_resize_and_selection_preserve_project_state_and_loading_placeholder
                     |ui| editor.filmstrip(ui, cx),
                 );
                 output.textures_delta.clear();
+                let mut loading = 0;
                 for shape in output.shapes {
-                    if let egui::Shape::Text(text) = shape.shape
-                        && text.galley.job.text.starts_with("photo-")
-                    {
-                        source_positions.push(text.pos);
+                    if let egui::Shape::Text(text) = shape.shape {
+                        if text.galley.job.text.starts_with("photo-") {
+                            source_positions.push(text.pos);
+                        } else if text.galley.job.text == "…" {
+                            loading += 1;
+                        }
                     }
+                }
+                if std::mem::take(&mut first_frame) {
+                    assert_eq!(loading, source_positions.len());
+                    let nodes = &output
+                        .platform_output
+                        .accesskit_update
+                        .as_ref()
+                        .unwrap()
+                        .nodes;
+                    assert!(nodes.iter().any(|(_, node)| {
+                        node.label() == Some("photo-0.ARW")
+                            && node
+                                .description()
+                                .is_some_and(|text| text.contains("Preparing preview."))
+                    }));
+                    assert!(
+                        !nodes
+                            .iter()
+                            .any(|(_, node)| node.label() == Some("Photo updating"))
+                    );
                 }
                 let demanded = &editor.document.thumbnails.visible;
                 assert_eq!(demanded.len(), source_positions.len());

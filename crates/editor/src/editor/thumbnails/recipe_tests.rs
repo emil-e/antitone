@@ -431,7 +431,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
             assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
                 egui::Shape::Text(text) if text.galley.job.text=="…")));
             assert!(
-                output
+                !output
                     .platform_output
                     .accesskit_update
                     .as_ref()
@@ -439,7 +439,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                     .nodes
                     .iter()
                     .any(|(_, node)| node.label() == Some("Photo updating")),
-                "previous pixels must not claim to be a current grade"
+                "a usable thumbnail should refresh without a status badge"
             );
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             let submission = loop {
@@ -471,17 +471,6 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                     "superseded grades must not compete with other roll photos for retention"
                 )
             });
-            let output = frame(app);
-            assert!(
-                !output
-                    .platform_output
-                    .accesskit_update
-                    .as_ref()
-                    .unwrap()
-                    .nodes
-                    .iter()
-                    .any(|(_, node)| node.label() == Some("Photo updating"))
-            );
         }
         app.update(|editor| {
             let layers = editor
@@ -573,51 +562,41 @@ fn replacing_a_grade_preserves_other_photos_in_the_roll_cache() {
 }
 
 #[test]
-fn previous_card_presentation_requires_matching_source_framing_and_target() {
-    let mut document = document();
+fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geometry() {
+    let document = document();
     let id = document.project.sources[0].id;
-    let original = tests::key(&document, id);
-    let layers = document
-        .project
-        .source_mut(id)
-        .unwrap()
-        .adjustment_layers
-        .as_mut()
-        .unwrap();
-    layers
-        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.5)
-        .unwrap();
     let graded = tests::key(&document, id);
-    assert!(original.same_presentation(&graded));
-    document.project.set_gamma(1.2);
-    let interpreted = tests::key(&document, id);
-    assert_ne!(original.version, interpreted.version);
+    let mut inspection = graded.clone();
+    inspection.version = Version::Camera;
+    assert!(graded.can_show_previous(&inspection));
     assert!(
-        original.same_presentation(&interpreted),
-        "interpretation updates can show an explicitly pending previous grade"
+        !inspection.can_show_previous(&graded),
+        "an explicit source view must not show a grade"
     );
+
+    let mut current = graded.clone();
+    let mut development = graded.source.development.resolved().unwrap().clone();
+    development.white_balance[0] *= 2.;
+    current.source.set_test_development(development.clone());
+    assert!(
+        current.can_show_previous(&graded),
+        "a finished grade does not reuse camera samples"
+    );
+    assert!(
+        !current.can_show_previous(&inspection),
+        "a new calculation needs compatible samples"
+    );
+
+    development.layout.active_area[2] -= 1;
+    current.source.set_test_development(development);
+    assert!(!current.can_show_previous(&graded));
+
     let mut other = graded.clone();
-    other.target = OutputTarget::Srgb;
-    assert!(!original.same_presentation(&other));
-    other = graded.clone();
-    let area = document.fixture_area(id);
-    Arc::make_mut(other.version.recipe_mut().unwrap())
-        .neutral
-        .correction = Some(Arc::new(
-        crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::splat(1.1); 4]).unwrap(),
-    ));
-    assert!(!original.same_presentation(&other));
-    other = graded.clone();
     other.source.file = FileKey::new(std::path::Path::new("changed-source.ARW"));
-    assert!(!original.same_presentation(&other));
-    let uncropped = tests::key(&document, id);
-    document.project.source_mut(id).unwrap().crop = Some(crate::crop::Crop {
-        center: [128., 96.],
-        size: [64, 64],
-        angle: 0.,
-    });
-    let cropped = tests::key(&document, id);
-    assert!(!cropped.same_presentation(&uncropped));
+    assert!(!other.can_show_previous(&graded));
+    other = graded.clone();
+    other.source.id = SourceId(id.0 + 1);
+    assert!(!other.can_show_previous(&graded));
 }
 
 #[test]

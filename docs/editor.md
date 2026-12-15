@@ -202,7 +202,7 @@ The editor uses several image representations for different jobs:
 
 The photo visit publishes acquired RAW pixels independently of the canvas fallback and thumbnail work. The preferred view can render from those pixels while the [canvas prepares its own proxy](../crates/editor/src/editor/canvas.rs). A compatible proxy supplies temporary feedback, even when it omits repairs. The photo and Flat canvases use the same [render request](../crates/core/src/rendering/preview/view/rendering.rs) as the working view: record when possible, otherwise produce on a worker. Navigation, grading and geometry editing remain available. Measurement and export consume original data, regardless of which preview is available.
 
-An embedded preview is already camera-rendered and carries a **Camera** badge. The preview worker decodes it onto source axes without waiting for project orientation. The filmstrip and Lightbox apply the current scan and photo orientation without reloading it. The placeholder keeps the camera's framing until the processed thumbnail is ready. Its colour-managed luminance can seed [Digital starting brightness](processing.md#digital-starting-brightness), but RAW pixels still supply inversion, correction, measurements and exports.
+An embedded preview is already camera-rendered and carries a **Camera** badge. The filmstrip and Lightbox use it only when no usable processed thumbnail is available. The preview worker decodes it onto source axes without waiting for project orientation. Cards apply the current scan and photo orientation without reloading it, but the placeholder keeps the camera's crop. Its colour-managed luminance can seed [Digital starting brightness](processing.md#digital-starting-brightness), but RAW pixels still supply inversion, correction, measurements and exports.
 
 ## Select and remove roll photos
 
@@ -240,7 +240,7 @@ Positive navigation cards capture the complete [photographic intent](processing.
 
 Camera preview display and Digital preparation share bounded JPEG/RGB8 extraction and decoding, including in-flight work. ICC profiles or explicit colour labels, including the matching DNG preview IFD, establish interpretation. The document's recorded starting EV survives pixel eviction; a Digital positive waits for that value before consuming shared proxy pixels.
 
-Cards retain actual camera arguments and calculated values. Each update authors its desired graph: matching stored calculations supply it, while changed interpretation or correction can recompute from resident camera data. Document replacement releases cards; disk-cached proxies provide reuse across opens. When source, correction, framing and target match, a previous card stays visible and the editor defers refresh until its request stabilizes. The refresh then proceeds in card priority order, coalescing intermediate grades without inspecting editing activity. Replacements retire older outputs for that source; shared look allocations are charged once across cards.
+Cards retain actual camera arguments and calculated values. Each update authors its desired graph: matching stored calculations supply it, while changed interpretation or correction can recompute from resident camera data. Document replacement releases cards; disk-cached proxies provide reuse across opens. While a replacement is pending, a compatible previous thumbnail stays visible. A finished positive covers the full active raster, so the card can use the current framing and the texture's own colour target while the new grade or correction renders. Source inspection uses compatible developed samples instead of a finished positive. The editor coalesces updates while the previous image is usable, then refreshes in card priority order. Replacements retire older outputs for that source; shared look allocations are charged once across cards.
 
 ### Retention settings and pressure
 
@@ -295,12 +295,12 @@ Use the named [contextual status pattern](../crates/editor/src/editor/ui/feedbac
 
 | Condition | Presentation |
 | --- | --- |
-| Pending work | Neutral activity; a previous accepted thumbnail awaiting replacement |
+| Pending work | Neutral activity; photo cards show loading only while they have no image |
 | Missing/abstained result | Warning with the specific reason: Auto-crop lacks frame evidence, Analyze lacks sampling support |
 | Failed operation | Error with the specific reason: a repair mask reaches the edge of the processed area |
 | Current/complete | No indicator; the presence of repairs is not a warning |
 
-Error takes precedence over warning, then activity, and concurrent reasons combine into one indicator per surface. Give icon-only status a meaningful accessible name; retire each condition when its owning work completes. Photo cards and Find Dust describe preview readiness on the existing action so the target stays focusable as its image changes.
+Error takes precedence over warning, then activity, and concurrent reasons combine into one indicator per surface. Give icon-only status a meaningful accessible name; retire each condition when its owning work completes. Photo cards and Find Dust describe a missing preview on the existing action so the target stays focusable as its image changes.
 
 ### Tooltips and contextual help
 
