@@ -469,6 +469,13 @@ fn exercise_analyze(
                     .into_iter()
                     .all(|value| (value - 3000. / 4031.).abs() <= 2. / 65535.)
             );
+            assert!(
+                editor.status.contains("little measured colour variation"),
+                "the authored neutral ramp should use the low-chroma fallback: {}",
+                editor.status,
+            );
+            let wb = after.input.film_baseline().wb;
+            assert!(wb.warmth.hypot(wb.tint) < 0.02, "neutral ramp WB: {wb:?}");
         }
     });
     settled_targets(harness, case);

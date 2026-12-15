@@ -1,6 +1,6 @@
 //! Read independent white-balance and orientation proposals from one photo encoding.
 
-use crate::{Error, geometry::QuarterTurns};
+use crate::{Error, geometry::QuarterTurns, roll_analysis::PhotoBalance};
 use antitone_dinov2::Encoder;
 use burn::tensor::{Tensor, TensorData};
 use glam::{DVec2, Vec3};
@@ -16,8 +16,7 @@ mod expected_colour {
 }
 
 pub struct PhotoAnalysis {
-    /// Per-frame vote in Bradford warmth/tint coordinates, before roll-level limits.
-    pub wb: Option<DVec2>,
+    pub balance: PhotoBalance,
     /// Residual clockwise quarter-turn in the input's presented pose.
     pub turn: Option<QuarterTurns>,
 }
@@ -54,6 +53,7 @@ impl Predictor {
             grid,
             mask,
             measured,
+            chroma_spread,
         }) = Photo::new([width, height], positive, support)
         else {
             return Ok(None);
@@ -63,28 +63,25 @@ impl Predictor {
         let turn = orientation::turn(tokens);
 
         // A readout can fail independently of the encoding and the other readout.
-        let analysis = match (wb, turn) {
-            (Ok(wb), Ok(turn)) => PhotoAnalysis {
-                wb,
-                turn: Some(turn),
-            },
-            (Ok(Some(wb)), Err(error)) => {
+        let (vote, turn) = match (wb, turn) {
+            (Ok(vote), Ok(turn)) => (vote, Some(turn)),
+            (Ok(Some(vote)), Err(error)) => {
                 log::warn!("Photo orientation unavailable: {error}");
-                PhotoAnalysis {
-                    wb: Some(wb),
-                    turn: None,
-                }
+                (Some(vote), None)
             }
             (Err(error), Ok(turn)) => {
                 log::warn!("Photo white balance unavailable: {error}");
-                PhotoAnalysis {
-                    wb: None,
-                    turn: Some(turn),
-                }
+                (None, Some(turn))
             }
             (Err(error), Err(_)) | (Ok(None), Err(error)) => return Err(error),
         };
-        Ok(Some(analysis))
+        Ok(Some(PhotoAnalysis {
+            balance: PhotoBalance {
+                chroma_spread,
+                vote,
+            },
+            turn,
+        }))
     }
 
     fn balance(
@@ -119,14 +116,13 @@ impl Predictor {
             .ok_or_else(|| runtime_error("synthetic fixture abstained"))?;
         // Independent Centred RGB WB reference and tuned orientation head on the trial encoder.
         let expected_wb = DVec2::new(0.025619778071897997, 0.3095374740151485);
+        let vote = actual.balance.vote;
         if actual.turn != Some(QuarterTurns::Three)
-            || !actual
-                .wb
-                .is_some_and(|wb| (wb - expected_wb).abs().max_element() < 0.001)
+            || !vote.is_some_and(|wb| (wb - expected_wb).abs().max_element() < 0.001)
         {
             return Err(runtime_error(format_args!(
-                "synthetic fixture: expected {expected_wb} and three clockwise turns, got {:?} and {:?}",
-                actual.wb, actual.turn
+                "synthetic fixture: expected {expected_wb} and three clockwise turns, got {vote:?} and {:?}",
+                actual.turn
             )));
         }
         Ok(())

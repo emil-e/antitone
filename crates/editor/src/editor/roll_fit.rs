@@ -8,13 +8,13 @@ use crate::{
     processing::NegativeInput,
     project::SourceId,
     roll_analysis::{
-        self,
+        self, PhotoBalance,
         gpu::{
             CameraSampler,
             film_photo::{PhotoEvidence, PhotoPrediction, predict_photo},
             fit::{
-                self, BaselineEvidence, BaselineFrame, FrameDomain, FrameMeasurements,
-                InversionFrame,
+                self, BalanceSource, BaselineEvidence, BaselineFrame, FrameDomain,
+                FrameMeasurements, InversionFrame,
             },
         },
     },
@@ -23,7 +23,6 @@ use crate::{
     source::{SourceKey, SourceProvider},
     spatial_metadata::SourceRegions,
 };
-use glam::DVec2;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -48,16 +47,13 @@ use glam::DVec3;
 
 pub(super) struct Estimate {
     negative: NegativeInput,
-    votes: Vec<DVec2>,
-    pub wb_rejections: Vec<(SourceId, String)>,
     baseline: BaselineEvidence,
 }
 
 #[derive(Default)]
 pub(super) struct PhotoPredictions {
     pub poses: HashMap<SourceId, Orientation>,
-    votes: Vec<DVec2>,
-    pub wb_rejections: Vec<(SourceId, String)>,
+    balances: HashMap<SourceId, PhotoBalance>,
 }
 
 impl Estimate {
@@ -68,9 +64,8 @@ impl Estimate {
     pub(super) fn estimate_baseline(
         &self,
         cancelled: impl Fn() -> bool,
-    ) -> Result<Option<roll_analysis::Proposal>, Error> {
-        self.baseline
-            .estimate(self.negative, &self.votes, cancelled)
+    ) -> Result<Option<(roll_analysis::Proposal, BalanceSource)>, Error> {
+        self.baseline.estimate(self.negative, cancelled)
     }
 }
 
@@ -292,9 +287,7 @@ impl CapturedRoll {
             }
             progress(index, total);
             let Some(picture) = self.reviewed_areas(index).picture else {
-                photos
-                    .wb_rejections
-                    .push((id, "no reviewed picture support".into()));
+                log::debug!(source = id.0, reason = "no reviewed picture support"; "analysis_wb_abstained");
                 continue;
             };
             let basis = PhotoBasis {
@@ -337,29 +330,23 @@ impl CapturedRoll {
             else {
                 return Ok(None);
             };
-            match result {
+            let reason = match result {
                 Ok(Some(photo)) => {
-                    if let Some(vote) = photo.wb {
-                        photos.votes.push(vote);
-                    } else {
-                        photos
-                            .wb_rejections
-                            .push((id, "no usable photo white balance vote".into()));
-                    }
+                    photos.balances.insert(id, photo.balance);
                     if let Some(pose) = photo.pose {
                         photos.poses.insert(id, pose);
                     }
+                    if photo.balance.vote.is_some() {
+                        continue;
+                    }
+                    "no usable photo white balance vote".into()
                 }
-                Ok(None) => photos
-                    .wb_rejections
-                    .push((id, "no usable photo model input".into())),
-                Err(error) => photos.wb_rejections.push((id, error)),
-            }
-        }
-        progress(total, total);
-        for (id, reason) in &photos.wb_rejections {
+                Ok(None) => "no usable photo model input".into(),
+                Err(error) => error,
+            };
             log::debug!(source = id.0, reason = reason.as_str(); "analysis_wb_abstained");
         }
+        progress(total, total);
         Ok((!cancelled()).then_some(photos))
     }
 
@@ -520,21 +507,19 @@ impl Fit {
                 .correction
                 .map(|correction| correction.gpu.clone()),
             self.capture
-                .frames
-                .iter()
-                .zip(self.owned)
-                .map(|(frame, measured)| BaselineFrame {
+                .request
+                .document
+                .project
+                .source_ids()
+                .zip(self.capture.frames.iter().zip(self.owned))
+                .map(|(id, (frame, measured))| BaselineFrame {
                     domain: frame.domain(),
                     picture: measured.picture,
+                    photo_balance: photos.balances.get(&id).copied().unwrap_or_default(),
                 })
                 .collect(),
         );
-        Ok(Some(Estimate {
-            negative,
-            votes: photos.votes,
-            wb_rejections: photos.wb_rejections,
-            baseline,
-        }))
+        Ok(Some(Estimate { negative, baseline }))
     }
 
     #[cfg(test)]

@@ -276,7 +276,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
             Ok(Some(Box::new(Outcome {
                 grade,
                 frames: 1,
-                wb_rejections: Vec::new(),
+                balance_source: BalanceSource::PhotoVotes(1),
             })))
         };
         editor.accept_analysis(

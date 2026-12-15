@@ -7,7 +7,7 @@ use crate::{
         Calibration, FilmBaseline, FilmInterpretation, InputInterpretation, NegativeInput,
     },
 };
-use glam::{DMat3, DVec3};
+use glam::{DMat3, DVec2, DVec3};
 
 mod anchor_spans;
 #[cfg(all(
@@ -31,6 +31,15 @@ pub const MAX_SAMPLES_PER_FRAME: usize = 8192;
 pub struct FrameSamples<'a> {
     pub camera_to_ap1: DMat3,
     pub picture: &'a [DVec3],
+}
+
+/// Observed and learned WB evidence in Bradford log-cone warmth/tint coordinates.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PhotoBalance {
+    /// RMS distance of supported patch chroma from the photo's mean.
+    pub chroma_spread: Option<f64>,
+    /// Learned correction before the roll-level limits.
+    pub vote: Option<DVec2>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

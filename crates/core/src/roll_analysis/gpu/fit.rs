@@ -17,7 +17,7 @@ mod baseline;
 mod sampling_eligibility;
 mod shadows;
 
-pub use baseline::{BaselineEvidence, BaselineFrame, FrameDomain, check_proposal};
+pub use baseline::{BalanceSource, BaselineEvidence, BaselineFrame, FrameDomain, check_proposal};
 pub use sampling_eligibility::{SamplingEligibility, sampling_inset};
 
 /// Resolve the 0.5% picture tail with more than a singleton rank.

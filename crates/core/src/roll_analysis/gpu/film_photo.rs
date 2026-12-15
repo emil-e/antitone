@@ -7,10 +7,11 @@ use crate::{
     photo_inference::PhotoAnalysis,
     photographic::stages::flat_field::GpuFlatField,
     processing::NegativeInput,
+    roll_analysis::PhotoBalance,
     scan::AnalysisInput,
     scan_regions::Areas,
 };
-use glam::{DMat3, DVec2, Vec3};
+use glam::{DMat3, Vec3};
 use std::sync::Arc;
 
 pub struct PhotoEvidence<'a> {
@@ -24,7 +25,7 @@ pub struct PhotoEvidence<'a> {
 
 #[derive(Clone, Copy)]
 pub struct PhotoPrediction {
-    pub wb: Option<DVec2>,
+    pub balance: PhotoBalance,
     pub pose: Option<Orientation>,
 }
 
@@ -92,7 +93,7 @@ pub fn predict_photo(
 
     Ok(Some(infer(size, &picture, &support).map(|result| {
         result.map(|photo| PhotoPrediction {
-            wb: photo.wb,
+            balance: photo.balance,
             pose: capture_pose.zip(photo.turn).map(|(mut pose, turn)| {
                 let turns = match turn {
                     QuarterTurns::Zero => 0,
