@@ -116,9 +116,7 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         let correction = editor.correction();
         let expected = crate::rendering::preview::PhotographRequest::inspection(source)
             .unwrap()
-            .with_inspection_correction(
-                correction.prepared().map(|ready| ready.gpu.field().clone()),
-            );
+            .with_inspection_correction(correction.prepared().map(|ready| ready.field().clone()));
         assert!(
             signature.capture == expected,
             "recovery uses source inspection with the applied correction"

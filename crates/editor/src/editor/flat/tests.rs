@@ -508,7 +508,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             app.read(|e| {
                 assert_eq!(e.document.state.project, accepted, "{}", e.status);
                 assert_eq!(
-                    e.correction().prepared().unwrap().gpu.field().clone(),
+                    e.correction().prepared().unwrap().field().clone(),
                     settings.map
                 );
             });
@@ -541,7 +541,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             app.read(|e| {
                 assert_eq!(e.document.state.project, persisted);
                 assert_eq!(
-                    e.correction().prepared().unwrap().gpu.field().clone(),
+                    e.correction().prepared().unwrap().field().clone(),
                     settings.map
                 );
             });
@@ -568,7 +568,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             app.read(|e| {
                 assert_eq!(e.document.state.project, missing);
                 assert_eq!(
-                    e.correction().prepared().unwrap().gpu.field().clone(),
+                    e.correction().prepared().unwrap().field().clone(),
                     settings.map
                 );
                 assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);

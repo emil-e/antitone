@@ -163,21 +163,25 @@ impl GpuProxy {
         spec: crate::photographic::graph::view_source::SourceRequest,
         target: OutputTarget,
     ) -> Result<crate::rendering::preview::view::rendering::Request, Error> {
-        crate::rendering::preview::view::rendering::Request::camera_proxy(
+        use crate::rendering::preview::view::rendering::ImageRequest;
+        let spec = spec.capture(self.0.identity.clone().unwrap_or_else(|| {
+            crate::photographic::camera::identity::Identity::Resident(Arc::downgrade(
+                &self.0.source,
+            ))
+        }))?;
+        let definition = crate::photographic::graph::composition::preview::Preview {
+            limits: &self.0.evaluation.device().limits(),
+            corrections: &self.0.corrections,
+            looks: &self.0.looks,
+            target: self.0.targets.get(target),
+        }
+        .proxy(request, &self.0.source, &spec)
+        .await?;
+        Request::new(
             self.0.evaluation.clone(),
-            &self.0.looks,
-            self.0.targets.get(target),
             kernels,
-            &self.0.source,
-            request.correction(&self.0.corrections)?,
-            request,
-            spec.capture(self.0.identity.clone().unwrap_or_else(|| {
-                crate::photographic::camera::identity::Identity::Resident(Arc::downgrade(
-                    &self.0.source,
-                ))
-            }))?,
+            vec![ImageRequest::new(definition, spec)?],
         )
-        .await
     }
 
     pub fn byte_len(&self) -> u64 {

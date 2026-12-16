@@ -224,7 +224,7 @@ fn nominations_do_not_wait_for_correction_or_display() {
     edit.update(|project| *project.input.flat_field_mut().unwrap() = Some(settings.clone()));
     editor.commit_project(edit).unwrap();
 
-    let correction = crate::editor::correction::Resources::prepare(Some(settings), None);
+    let correction = crate::editor::correction::Resources::unavailable(settings.map);
     editor.document.correction = correction.clone().into();
     editor.source_services = None;
     editor.gpu = None;

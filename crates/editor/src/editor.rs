@@ -25,7 +25,6 @@ use crate::raw::Rect;
 use crate::rendering::OutputTarget;
 use crate::rendering::preview::OriginalViewRequest as ViewRequest;
 use crate::rendering::preview::Presentation;
-#[cfg(test)]
 use crate::scan::DevelopedSource;
 use crate::viewport::Viewport;
 #[cfg(test)]
@@ -112,7 +111,7 @@ mod dust;
 mod flat;
 mod source_sampling;
 mod spatial;
-use correction::Correction;
+
 #[cfg(test)]
 use flat::FlatEdit;
 mod auto_crop;

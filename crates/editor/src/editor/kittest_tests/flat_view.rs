@@ -102,6 +102,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                     crate::rendering::preview::PhotographRequest::inspection(expected).unwrap();
                 assert!(view.matches_photograph(&expected));
                 assert!(view.matches_camera(reference));
+                assert!(view.capture().correction_map().is_none());
                 assert!(view.capture().is_inspection());
                 assert_eq!(editor.document.project, before);
             });

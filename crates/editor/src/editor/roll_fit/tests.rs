@@ -41,7 +41,7 @@ struct Resources {
 }
 
 impl Resources {
-    fn fit(&self, request: Request, input: Option<Arc<Correction>>) -> Result<Fit, Error> {
+    fn fit(&self, request: Request, input: Option<Arc<GpuFlatField>>) -> Result<Fit, Error> {
         let renderer = self.renderers.get(&self.device, &self.queue)?;
         pollster::block_on(Fit::acquire(
             renderer.evaluation().clone(),
@@ -82,7 +82,7 @@ impl Resources {
 
 async fn run(
     request: Request,
-    input: Option<Arc<Correction>>,
+    input: Option<Arc<GpuFlatField>>,
     resources: Resources,
     cancelled: Cancellation,
     progress: impl FnMut(usize, usize),
@@ -155,11 +155,18 @@ fn approved(document: &Document) -> Approved {
     })
 }
 
-fn input(services: &Resources, request: &Request) -> Option<Arc<Correction>> {
-    Correction::prepare(
-        &services.device,
-        request.document.project.input.flat_field(),
-        None,
+fn input(services: &Resources, request: &Request) -> Option<Arc<GpuFlatField>> {
+    pollster::block_on(
+        Arc::new(crate::editor::correction::Cache::new(&services.device))
+            .prepare(
+                request
+                    .document
+                    .project
+                    .input
+                    .flat_field()
+                    .map(|settings| &settings.map),
+            )
+            .acquire(),
     )
     .unwrap()
 }

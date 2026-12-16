@@ -155,13 +155,16 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
                 context.clone(),
                 kernels.clone(),
                 &developed,
-                &crate::photographic::stages::flat_field::resources::Cache::new(&device),
-                rendering::Intent {
-                    capture: &capture,
-                    frame,
+                crate::photographic::graph::composition::preview::Preview {
+                    limits: &device.limits(),
+                    corrections: &Arc::new(
+                        crate::photographic::stages::flat_field::resources::Cache::new(&device),
+                    ),
                     looks: &looks,
-                    transform: targets.get(target),
+                    target: targets.get(target),
                 },
+                &capture,
+                frame,
                 None,
             ))
             .unwrap();

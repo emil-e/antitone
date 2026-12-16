@@ -294,7 +294,7 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
         recipe.halation.size = size;
         let view = composition::preview(
             &device.limits(),
-            &crate::photographic::stages::flat_field::resources::Cache::new(&device),
+            None,
             &developed,
             &recipe,
             (frame, PreviewQuality::Detail),

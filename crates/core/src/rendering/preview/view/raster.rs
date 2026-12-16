@@ -7,8 +7,8 @@ use crate::photographic::camera::SourceGeometry;
 
 /// The uploaded input of a graded thumbnail, independent of any grade.
 pub(crate) struct UploadedCameraProxy {
-    spec: SourceRequest,
-    source: ProcessingSource,
+    pub(crate) spec: SourceRequest,
+    pub(crate) source: ProcessingSource,
 }
 
 impl UploadedCameraProxy {
@@ -43,27 +43,6 @@ impl UploadedCameraProxy {
             Some(geometry),
         )?;
         Ok(Arc::new(Self { spec, source }))
-    }
-
-    pub(crate) async fn definition(
-        &self,
-        device: &wgpu::Device,
-        corrections: &crate::photographic::stages::flat_field::resources::Cache,
-        recipe: &Arc<crate::image_recipe::ImageRecipe>,
-        looks: &crate::photographic::stages::look::Looks,
-        target: &crate::photographic::stages::display_rendering::Target,
-    ) -> Result<Value, Error> {
-        let capture = PhotographRequest::Recipe(recipe.clone());
-        capture.require_sampled(Some(&self.spec.identity))?;
-        let field = capture.correction(corrections)?;
-        let processed = crate::photographic::graph::composition::thumbnail(
-            &device.limits(),
-            &self.source,
-            field,
-            recipe,
-            self.spec.frame(),
-        )?;
-        capture.display(processed, looks, target).await
     }
 }
 

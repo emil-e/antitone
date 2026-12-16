@@ -26,7 +26,7 @@ type Rendering = Shared<BoxFuture<'static, Result<Arc<ViewWork>, Error>>>;
 /// One captured view request and the immutable pixels needed to produce it.
 pub(in crate::editor) struct Demand {
     pub frame: FrameRaster,
-    pub pixels: source::Context,
+    pub pixels: Arc<DevelopedSource>,
     pub capture: PhotographRequest,
     pub target: OutputTarget,
     rendering: OnceLock<Rendering>,
@@ -56,14 +56,14 @@ impl Demand {
 
     pub(in crate::editor) fn same_calculation(&self, other: &Self) -> bool {
         std::ptr::eq(self, other)
-            || self.pixels == other.pixels
+            || self.pixels.identity() == other.pixels.identity()
                 && self.frame == other.frame
                 && self.capture == other.capture
                 && self.target == other.target
     }
 
     pub(in crate::editor) fn same_source(&self, other: &Self) -> bool {
-        self.pixels.source.identity() == other.pixels.source.identity()
+        self.pixels.identity() == other.pixels.identity()
             && self.capture.is_inspection() == other.capture.is_inspection()
     }
 }
@@ -126,11 +126,6 @@ pub(in crate::editor) struct Completion {
     owner: std::sync::Weak<Mailbox>,
     demand: Arc<Demand>,
     result: Result<Arc<Frame>, Error>,
-}
-
-pub(in crate::editor) struct PreviewPreparation {
-    pub mailbox: Arc<Mailbox>,
-    pub kernels: Arc<OnceLock<Arc<ViewKernels>>>,
 }
 
 #[derive(Default)]
@@ -242,7 +237,7 @@ impl WorkingView {
                 .flatten()
                 .or_else(|| self.rendered.clone())
                 .filter(|rendered| {
-                    rendered.matches_camera(&wanted.pixels.source) && rendered.target() == target
+                    rendered.matches_camera(&wanted.pixels) && rendered.target() == target
                 })
         });
         self.updating = true;
@@ -368,9 +363,11 @@ impl WorkingView {
         self.error = Some(error);
     }
 
-    pub(in crate::editor) fn preview_preparation(&self) -> Option<PreviewPreparation> {
+    fn needs_preparation(&self) -> bool {
         let state = self.mailbox.0.lock().unwrap();
-        let wanted = state.demand.as_ref()?;
+        let Some(wanted) = state.demand.as_ref() else {
+            return false;
+        };
         let missing_detail = self
             .frame
             .as_ref()
@@ -380,15 +377,11 @@ impl WorkingView {
             .get()
             .and_then(Shared::peek)
             .is_some_and(|rendering| rendering.as_ref().is_ok_and(|work| work.underlay_pending()));
-        ((missing_detail || pending_underlay)
+        (missing_detail || pending_underlay)
             && self
                 .failed
                 .as_ref()
-                .is_none_or(|failed| !failed.same_calculation(wanted)))
-        .then(|| PreviewPreparation {
-            mailbox: self.mailbox.clone(),
-            kernels: self.kernels.clone(),
-        })
+                .is_none_or(|failed| !failed.same_calculation(wanted))
     }
 
     pub(in crate::editor) fn owns(&self, owner: &std::sync::Weak<Mailbox>) -> bool {
@@ -487,13 +480,11 @@ impl WorkingView {
                 .unwrap_or(frame);
             (frame.clone(), wanted.clone(), state.sequence)
         };
-        if wanted.pixels.correction.pending() {
-            return;
-        }
+
         let rendering = wanted.rendering(|| {
             frame.source.refresh(
                 &frame.renderer,
-                &wanted.pixels.source,
+                &wanted.pixels,
                 &wanted.capture,
                 wanted.frame,
                 frame.targets.get(wanted.target),
@@ -624,7 +615,7 @@ impl WorkingView {
     fn present(&mut self, frame: FrameRaster) -> Result<Option<Arc<DisplayFrame>>, Error> {
         let is_current_source = |rendered: &DisplayFrame| {
             self.wanted.as_ref().is_some_and(|wanted| {
-                rendered.matches_camera(&wanted.pixels.source)
+                rendered.matches_camera(&wanted.pixels)
                     && rendered.is_inspection() == wanted.capture.is_inspection()
             })
         };
@@ -705,35 +696,24 @@ pub(in crate::editor) async fn prepare_images(
         }
         // A superseded graph need not finish acquiring inputs. Once production starts,
         // same-layout captures can still complete while newer controls coalesce.
-        let describe = async {
-            demand
-                .pixels
-                .correction
-                .clone()
-                .acquire()
-                .await
-                .map_err(Error::Gpu)?;
-            demand
-                .rendering(|| {
-                    let previous = mailbox
-                        .0
-                        .lock()
-                        .unwrap()
-                        .completed
-                        .as_ref()
-                        .map(|frame| frame.source.clone());
-                    ViewWork::new(
-                        renderer,
-                        kernels.clone(),
-                        &demand.pixels.source,
-                        &demand.capture,
-                        demand.frame,
-                        targets.get(demand.target),
-                        previous.as_ref(),
-                    )
-                })
-                .await
-        };
+        let describe = demand.rendering(|| {
+            let previous = mailbox
+                .0
+                .lock()
+                .unwrap()
+                .completed
+                .as_ref()
+                .map(|frame| frame.source.clone());
+            ViewWork::new(
+                renderer,
+                kernels.clone(),
+                &demand.pixels,
+                &demand.capture,
+                demand.frame,
+                targets.get(demand.target),
+                previous.as_ref(),
+            )
+        });
         let Some(rendering) = futures_lite::future::or(
             async {
                 changed.await;
@@ -930,7 +910,7 @@ impl Editor {
         if !self.document.visit.working_view.enabled() {
             return Ok(None);
         }
-        let Some(source_input) = self.source_context() else {
+        let Some(photo) = self.document.visit.canvas.ready.as_ref() else {
             self.document.visit.working_view.clear();
             return Ok(None);
         };
@@ -942,7 +922,7 @@ impl Editor {
         self.request_working(
             Demand {
                 frame,
-                pixels: source_input,
+                pixels: photo.developed.clone(),
                 capture: capture.clone(),
                 target,
                 rendering: OnceLock::new(),
@@ -969,36 +949,38 @@ impl Editor {
     }
 }
 
-impl PreviewPreparation {
-    pub async fn prepare(self, services: source::Services) -> Result<Option<Completion>, Error> {
+impl WorkingView {
+    fn prepare(
+        &self,
+        services: &source::Services,
+    ) -> impl Future<Output = Result<Option<Completion>, Error>> + use<> {
+        let mailbox = self.mailbox.clone();
         let kernels = self.kernels.clone();
-        let prepared = crate::background::run(move |stop| {
-            if stop.is_cancelled() {
+        let renderer = services.display.clone();
+        let evaluation = services.evaluation.clone();
+        let queue = services.queue.clone();
+        async move {
+            let device = evaluation.device().clone();
+            let prepared = crate::background::run(move |stop| {
+                if stop.is_cancelled() {
+                    return Ok(None);
+                }
+                let targets = renderer.targets()?;
+                let pipelines = if let Some(pipelines) = kernels.get() {
+                    pipelines.clone()
+                } else {
+                    let prepared = pollster::block_on(ViewKernels::new(&device))?;
+                    kernels.get_or_init(|| prepared).clone()
+                };
+                Ok::<_, crate::Error>(Some((renderer, targets, pipelines)))
+            })
+            .await
+            .map_err(|_| Error::Gpu("Working-source preparation worker panicked".into()))??;
+            let Some((renderer, targets, kernels)) = prepared else {
                 return Ok(None);
-            }
-            let targets = services.display.targets()?;
-            let pipelines = if let Some(pipelines) = kernels.get() {
-                pipelines.clone()
-            } else {
-                let prepared = pollster::block_on(ViewKernels::new(&services.device))?;
-                kernels.get_or_init(|| prepared).clone()
             };
-            Ok::<_, crate::Error>(Some((services, targets, pipelines)))
-        })
-        .await
-        .map_err(|_| Error::Gpu("Working-source preparation worker panicked".into()))??;
-        let Some((services, targets, kernels)) = prepared else {
-            return Ok(None);
-        };
-        Ok(prepare_images(
-            &self.mailbox,
-            &services.evaluation,
-            &services.display,
-            &targets,
-            &kernels,
-            &services.queue,
-        )
-        .await)
+            Ok(prepare_images(&mailbox, &evaluation, &renderer, &targets, &kernels, &queue).await)
+        }
     }
 }
 
@@ -1019,26 +1001,18 @@ impl Editor {
         if self.allow_close {
             return;
         }
-        if self.document.visit.working_view.wanted.is_none() {
+        let working = &mut self.document.visit.working_view;
+        if working.task.is_some() || !working.needs_preparation() {
             return;
         }
-        let Some(services) = self.source_services.clone() else {
-            self.document
-                .visit
-                .working_view
-                .preparation_failed(Error::Gpu("Working-source services unavailable".into()));
+        let Some(services) = self.source_services.as_ref() else {
+            working.preparation_failed(Error::Gpu("Working-source services unavailable".into()));
             return;
         };
-        let Some(request) = self.document.visit.working_view.preview_preparation() else {
-            return;
-        };
-        if self.document.visit.working_view.task.is_some() {
-            return;
-        }
-        let owner = Arc::downgrade(&request.mailbox);
-        let mailbox = request.mailbox.clone();
+        let preparation = working.prepare(services);
+        let owner = Arc::downgrade(&working.mailbox);
+        let mailbox = working.mailbox.clone();
         let Some(task) = cx.spawn(move |cx| async move {
-            let preparation = request.prepare(services);
             let support = async {
                 loop {
                     let changed = mailbox.1.listen();

@@ -29,11 +29,7 @@ fn fixture() -> (Editor, Demand) {
         [64, 48],
     )
     .unwrap();
-    let pixels = source::Context {
-        reference: None,
-        source: scan,
-        correction: Default::default(),
-    };
+    let pixels = scan;
     (editor, demand(frame, pixels, inspection(0.)))
 }
 
@@ -91,7 +87,7 @@ fn positive_demand(base: &Demand, halation_size: f64) -> Demand {
 
 fn assert_display_capture(view: &DisplayFrame, wanted: &Demand) {
     assert!(view.matches_photograph(&wanted.capture));
-    assert!(view.matches_camera(&wanted.pixels.source));
+    assert!(view.matches_camera(&wanted.pixels));
     assert_eq!(view.target(), wanted.target);
 }
 
@@ -358,7 +354,7 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
     frame.output = [32, 24];
     let requested = demand(
         frame,
-        editor.source_context().unwrap(),
+        editor.source_context().unwrap().source,
         PhotographRequest::Recipe(recipe),
     );
     let mut changed = requested.clone();
@@ -477,7 +473,7 @@ fn authored_donor_change_replaces_the_rendered_repair() {
     let frame = FrameRaster::new(recipe.composition, local(32.), local(64.), [32, 32]).unwrap();
     let initial = demand(
         frame,
-        editor.source_context().unwrap(),
+        editor.source_context().unwrap().source,
         PhotographRequest::Recipe(Arc::new(recipe.clone())),
     );
     let mut edited = recipe;
@@ -590,7 +586,7 @@ fn queued_navigation_uses_latest_demand_and_resident_capture_refreshes_the_image
 #[test]
 fn retiring_during_coarse_production_releases_the_old_source_and_only_the_revisit_presents() {
     let (editor, wanted) = fixture();
-    let leased = Arc::downgrade(&wanted.pixels.source);
+    let leased = Arc::downgrade(&wanted.pixels);
     let (_, mut latest) = fixture();
     latest.frame.min.0[0] += 1.;
     latest.frame.max.0[0] += 1.;
@@ -639,7 +635,7 @@ fn retiring_during_coarse_production_releases_the_old_source_and_only_the_revisi
 #[test]
 fn visit_retirement_drops_queued_support_and_cannot_restore_the_old_source() {
     let (editor, wanted) = fixture();
-    let source = Arc::downgrade(&wanted.pixels.source);
+    let source = Arc::downgrade(&wanted.pixels);
     let hold = crate::background::testing::pause();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(wanted, cx));
@@ -661,8 +657,8 @@ fn visit_retirement_drops_queued_support_and_cannot_restore_the_old_source() {
 fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.document.source = true;
-    let input = editor.source_context().unwrap();
-    let scan = input.source.clone();
+    let input = editor.source_context().unwrap().source;
+    let scan = input.clone();
     let composition =
         Composition::new(scan.area(), Default::default(), Default::default()).unwrap();
     let size = composition.size();
@@ -721,7 +717,7 @@ fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
                 "input modality must not withdraw captured physical demand"
             );
             let requested = editor.document.visit.working_view.wanted.clone().unwrap();
-            assert!(requested.pixels.source.identity() == input.source.identity());
+            assert!(requested.pixels.identity() == input.identity());
             assert!(requested.capture.is_inspection());
             requested
         });
@@ -902,7 +898,7 @@ fn repaired_previews_preserve_constant_light_across_pans_between_repairs() {
         let device = services.device.clone();
         let queue = services.queue.clone();
         services.evaluation.set_retention_limit(capacity);
-        let pixels = editor.source_context().unwrap();
+        let pixels = editor.source_context().unwrap().source;
         let coverage = |frame: FrameRaster, x: f64| frame.min.0[0] <= x && x < frame.max.0[0];
         assert!(coverage(left, 90.) && !coverage(left, 500.));
         assert!(coverage(right, 500.) && !coverage(right, 90.));
@@ -1009,7 +1005,7 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
             rendering: OnceLock::new(),
             target: OutputTarget::Srgb,
             frame,
-            pixels: editor.source_context().unwrap(),
+            pixels: editor.source_context().unwrap().source,
             capture: PhotographRequest::Recipe(recipe),
         };
         let services = editor.source_services.as_ref().unwrap().clone();

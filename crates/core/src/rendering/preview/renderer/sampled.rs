@@ -129,9 +129,14 @@ impl PreviewRenderer {
         let device = self.evaluation.device();
         let targets = self.targets()?;
         let transform = targets.get(target);
-        let definition = camera
-            .definition(device, &self.corrections, &recipe, &self.looks, transform)
-            .await?;
+        let definition = crate::photographic::graph::composition::preview::Preview {
+            limits: &device.limits(),
+            corrections: &self.corrections,
+            looks: &self.looks,
+            target: transform,
+        }
+        .thumbnail(&recipe, &camera.source, &camera.spec)
+        .await?;
         Ok(ThumbnailCalculation {
             camera,
             definition,

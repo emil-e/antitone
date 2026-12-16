@@ -46,17 +46,19 @@ impl ViewWork {
         let transform = transform.clone();
         let previous = previous.map(|view| view.raster.spec.clone());
         async move {
+            let limits = context.device().limits();
             let request = rendering::Request::photograph(
                 context,
                 kernels,
                 &source,
-                &corrections,
-                rendering::Intent {
-                    capture: &capture,
-                    frame,
+                crate::photographic::graph::composition::preview::Preview {
+                    limits: &limits,
+                    corrections: &corrections,
                     looks: &looks,
-                    transform: &transform,
+                    target: &transform,
                 },
+                &capture,
+                frame,
                 previous.as_ref(),
             )
             .await?;

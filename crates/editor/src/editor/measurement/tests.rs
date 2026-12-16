@@ -40,7 +40,7 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
     let context = pollster::block_on(input).unwrap();
     let field = context.correction.gpu().unwrap();
     let shared = pollster::block_on(captured.acquire()).unwrap().unwrap();
-    assert!(Arc::ptr_eq(field.as_ref().unwrap(), &shared.gpu));
+    assert!(Arc::ptr_eq(field.as_ref().unwrap(), &shared));
     assert!(Arc::ptr_eq(context.correction.map().unwrap(), &map));
     let scan = context.source.clone();
     let scan_field = Some(map);

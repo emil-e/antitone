@@ -110,10 +110,14 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
             let prefix =
                 PhotographRequest::filtered_fixture(&source.spec, source.definition.clone(), input)
                     .unwrap();
-            let endpoint = capture
-                .display(prefix, renderer.looks(), renderer.drt(target))
-                .await
-                .unwrap();
+            let endpoint = crate::photographic::graph::composition::preview::preview_display(
+                &capture,
+                prefix,
+                renderer.looks(),
+                renderer.drt(target),
+            )
+            .await
+            .unwrap();
             let context = renderer.evaluation();
             let evaluation = PreparedRaster::evaluation(context, endpoint.clone()).unwrap();
             let recorded = context

@@ -10,9 +10,9 @@ use crate::{
 
 pub(super) fn pending_correction(
     editor: &mut Editor,
-    pixels: &mut source::Context,
+    pixels: &Arc<DevelopedSource>,
 ) -> correction::Resources {
-    let area = pixels.source.area();
+    let area = pixels.area();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
@@ -26,7 +26,7 @@ pub(super) fn pending_correction(
     );
     let resources = editor.correction();
     assert!(resources.pending());
-    pixels.correction = resources.clone();
+
     resources
 }
 
@@ -113,7 +113,7 @@ fn source_sampling_demand_uses_acquired_pixels_while_the_cached_proxy_is_still_s
         app.read(|editor| {
             assert!(editor.document.visit.pending_preview.is_some());
             let demand = editor.active_canvas().original.wanted.as_ref().unwrap();
-            assert!(Arc::ptr_eq(&demand.source.source, &source));
+            assert!(Arc::ptr_eq(&demand.source, &source));
         });
     });
 }
@@ -341,118 +341,121 @@ fn replaced_proxy_cannot_publish_into_a_new_request_for_the_same_capture() {
 
 #[test]
 fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_project_gains() {
-    pollster::block_on(async {
-        let (mut editor, device, queue) = crate::editor::processing::tests::fixture().await;
-        let proxy = editor
-            .document
-            .visit
-            .canvas
-            .developed_proxy
-            .clone()
-            .unwrap();
-        let layout = editor.document.visit.canvas.last_layout.unwrap().0;
-        let context = egui::Context::default();
-        let cx = UiContext::render_only();
-        let capture = PhotographRequest::Inspection(
-            InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap(),
-            None,
-        );
-        editor
-            .preview_paint(&proxy, layout, &capture, false, &context, &cx)
-            .unwrap();
-        let original = editor.active_canvas().preview.rendered().unwrap().clone();
-        let original_pixels = crate::preview_readback::frame_pixels(&device, &queue, &original);
-        editor
-            .preview_paint(&proxy, layout, &capture, false, &context, &cx)
-            .unwrap();
-        assert!(
-            Arc::ptr_eq(
-                &original,
-                editor.active_canvas().preview.rendered().unwrap()
-            ),
-            "unchanged inspection must reuse the current rendered value"
-        );
+    let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+    let services = editor.source_services.as_ref().unwrap();
+    let device = services.device.clone();
+    let queue = services.queue.clone();
+    let canvas = &mut editor.document.visit.canvas;
+    let photo = canvas.ready.as_ref().unwrap();
+    let proxy = services
+        .display
+        .developed_proxy(&photo.developed, 128)
+        .unwrap();
 
-        let id = editor.document.visit.current_source.unwrap();
-        let source = editor.document.state.project.source(id).unwrap().clone();
-        let map = Arc::new(
-            crate::flat_field::FlatField::from_nodes(
-                editor.document.state.fixture_area(source.id),
-                [2, 2],
-                vec![glam::DVec3::new(0.8, 1.1, 1.2); 4],
-            )
-            .unwrap(),
-        );
-        *editor
-            .document
-            .state
-            .project
-            .input
-            .flat_field_mut()
-            .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
-            source.path.clone(),
-            map,
-        ));
-        editor.document.correction =
-            Correction::prepare(&device, editor.document.project.input.flat_field(), None)
-                .unwrap()
-                .into();
-        let corrected_capture = capture
-            .clone()
-            .with_inspection_correction(editor.correction().map().cloned());
-        editor
-            .preview_paint(&proxy, layout, &corrected_capture, false, &context, &cx)
-            .unwrap();
-        let corrected = editor.active_canvas().preview.rendered().unwrap().clone();
-        assert!(!Arc::ptr_eq(&original, &corrected));
-        let corrected_pixels = crate::preview_readback::frame_pixels(&device, &queue, &corrected);
-        assert_eq!(original_pixels.len(), corrected_pixels.len());
-        assert!(
-            original_pixels
-                .iter()
-                .zip(&corrected_pixels)
-                .any(|(a, b)| (0..3).any(|channel| (a[channel] - b[channel]).abs() > 1e-4)),
-            "a correction edit must refresh pixels even when proxy, inspection transform and geometry stay the same"
-        );
-        assert_eq!(
-            original_pixels,
-            crate::preview_readback::frame_pixels(&device, &queue, &original),
-            "the prior rendered value remains valid for its held consumer"
-        );
-        editor
-            .preview_paint(&proxy, layout, &corrected_capture, false, &context, &cx)
-            .unwrap();
-        assert!(Arc::ptr_eq(
-            &corrected,
+    let layout = canvas.viewport.layout(
+        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
+        photo.area(),
+        1.,
+    );
+    canvas.developed_proxy = Some(proxy.clone());
+    let context = egui::Context::default();
+    let cx = UiContext::render_only();
+    let capture = PhotographRequest::Inspection(
+        InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap(),
+        None,
+    );
+    editor
+        .preview_paint(&proxy, layout, &capture, false, &context, &cx)
+        .unwrap();
+    let original = editor.active_canvas().preview.rendered().unwrap().clone();
+    let original_pixels = crate::preview_readback::frame_pixels(&device, &queue, &original);
+    editor
+        .preview_paint(&proxy, layout, &capture, false, &context, &cx)
+        .unwrap();
+    assert!(
+        Arc::ptr_eq(
+            &original,
             editor.active_canvas().preview.rendered().unwrap()
-        ));
+        ),
+        "unchanged inspection must reuse the current rendered value"
+    );
 
-        *editor
-            .document
-            .state
-            .project
-            .input
-            .flat_field_mut()
-            .unwrap() = None;
-        editor.document.correction = None.into();
-        editor
-            .preview_paint(&proxy, layout, &capture, false, &context, &cx)
-            .unwrap();
-        let cleared = editor.active_canvas().preview.rendered().unwrap().clone();
-        assert_eq!(
-            original_pixels,
-            crate::preview_readback::frame_pixels(&device, &queue, &cleared)
-        );
-        assert!(
-            proxy.same_source(
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .developed_proxy
-                    .as_ref()
-                    .unwrap()
-            )
-        );
-    });
+    let id = editor.document.visit.current_source.unwrap();
+    let source = editor.document.state.project.source(id).unwrap().clone();
+    let map = Arc::new(
+        crate::flat_field::FlatField::from_nodes(
+            editor.document.state.fixture_area(source.id),
+            [2, 2],
+            vec![glam::DVec3::new(0.8, 1.1, 1.2); 4],
+        )
+        .unwrap(),
+    );
+    *editor
+        .document
+        .state
+        .project
+        .input
+        .flat_field_mut()
+        .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
+        source.path.clone(),
+        map,
+    ));
+    pollster::block_on(editor.correction().wait_until_ready()).unwrap();
+    let corrected_capture = capture
+        .clone()
+        .with_inspection_correction(editor.correction().map().cloned());
+    editor
+        .preview_paint(&proxy, layout, &corrected_capture, false, &context, &cx)
+        .unwrap();
+    let corrected = editor.active_canvas().preview.rendered().unwrap().clone();
+    assert!(!Arc::ptr_eq(&original, &corrected));
+    let corrected_pixels = crate::preview_readback::frame_pixels(&device, &queue, &corrected);
+    assert_eq!(original_pixels.len(), corrected_pixels.len());
+    assert!(
+        original_pixels
+            .iter()
+            .zip(&corrected_pixels)
+            .any(|(a, b)| (0..3).any(|channel| (a[channel] - b[channel]).abs() > 1e-4)),
+        "a correction edit must refresh pixels even when proxy, inspection transform and geometry stay the same"
+    );
+    assert_eq!(
+        original_pixels,
+        crate::preview_readback::frame_pixels(&device, &queue, &original),
+        "the prior rendered value remains valid for its held consumer"
+    );
+    editor
+        .preview_paint(&proxy, layout, &corrected_capture, false, &context, &cx)
+        .unwrap();
+    assert!(Arc::ptr_eq(
+        &corrected,
+        editor.active_canvas().preview.rendered().unwrap()
+    ));
+
+    *editor
+        .document
+        .state
+        .project
+        .input
+        .flat_field_mut()
+        .unwrap() = None;
+    editor.document.correction = None.into();
+    editor
+        .preview_paint(&proxy, layout, &capture, false, &context, &cx)
+        .unwrap();
+    let cleared = editor.active_canvas().preview.rendered().unwrap().clone();
+    assert_eq!(
+        original_pixels,
+        crate::preview_readback::frame_pixels(&device, &queue, &cleared)
+    );
+    assert!(
+        proxy.same_source(
+            editor
+                .document
+                .visit
+                .canvas
+                .developed_proxy
+                .as_ref()
+                .unwrap()
+        )
+    );
 }

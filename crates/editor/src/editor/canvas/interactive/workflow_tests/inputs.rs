@@ -22,10 +22,32 @@ fn changed_pixels(a: &[[f32; 4]], b: &[[f32; 4]]) -> bool {
 }
 
 #[test]
+fn an_uncorrected_view_never_starts_the_documents_pending_correction() {
+    let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+    let pixels = editor.source_context().unwrap().source;
+    let correction = pending_correction(&mut editor, &pixels);
+    let composition =
+        Composition::new(pixels.area(), Default::default(), Default::default()).unwrap();
+    let mut frame = FrameRaster::full(composition).unwrap();
+    frame.output = [64, 48];
+    with_application(editor, |app| {
+        app.enter(|editor, cx| {
+            editor
+                .working_view(frame, &inspection(0.), &egui::Context::default(), cx)
+                .unwrap();
+        });
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.visit.working_view.support_ready()
+        });
+        assert!(correction.pending(), "the capture requests no correction");
+    });
+}
+
+#[test]
 fn working_request_awaits_its_captured_correction_without_an_inspector_observer() {
     let (mut editor, clean) = fixture();
     let mut wanted = clean.clone();
-    let correction = pending_correction(&mut editor, &mut wanted.pixels);
+    let correction = pending_correction(&mut editor, &wanted.pixels);
     wanted.capture = wanted
         .capture
         .with_inspection_correction(correction.map().cloned());
@@ -47,12 +69,10 @@ fn working_request_awaits_its_captured_correction_without_an_inspector_observer(
                 .as_ref()
                 .unwrap()
                 .request
-                .pixels
-                .correction
-                .gpu()
-                .unwrap()
+                .capture
+                .correction_map()
                 .unwrap();
-            assert!(Arc::ptr_eq(&bound, &prepared.gpu));
+            assert!(Arc::ptr_eq(bound, prepared.field()));
             show(editor, &wanted)
         });
         let corrected_pixels = pixels(&services, &corrected);
@@ -73,7 +93,10 @@ fn working_request_awaits_its_captured_correction_without_an_inspector_observer(
 fn replacing_a_working_request_does_not_dispatch_its_unpolled_correction() {
     let (mut editor, clean) = fixture();
     let mut old = clean.clone();
-    let correction = pending_correction(&mut editor, &mut old.pixels);
+    let correction = pending_correction(&mut editor, &old.pixels);
+    old.capture = old
+        .capture
+        .with_inspection_correction(correction.map().cloned());
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(old, cx));
         app.enter(|editor, cx| {
@@ -88,7 +111,7 @@ fn replacing_a_working_request_does_not_dispatch_its_unpolled_correction() {
             assert!(working.error.is_none());
             let frame = working.frame.as_ref().unwrap();
             assert!(frame.satisfies(&clean));
-            assert!(frame.request.pixels.correction.map().is_none());
+            assert!(frame.request.capture.correction_map().is_none());
             frame.clone()
         });
         assert!(

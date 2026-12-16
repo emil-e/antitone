@@ -86,6 +86,7 @@ impl Editor {
             })
     }
 
+    #[cfg(test)]
     pub(super) fn source_context(&self) -> Option<Context> {
         let ready = self.document.visit.canvas.ready.as_ref()?;
         let correction = self.correction();
@@ -98,14 +99,6 @@ impl Editor {
                 correction
             },
         })
-    }
-}
-
-impl PartialEq for Context {
-    fn eq(&self, other: &Self) -> bool {
-        self.source.identity() == other.source.identity()
-            && self.reference == other.reference
-            && self.correction.map() == other.correction.map()
     }
 }
 

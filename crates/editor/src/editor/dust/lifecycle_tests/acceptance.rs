@@ -607,13 +607,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     );
     let settings = crate::flat_field::FlatFieldSettings::new(record.path.clone(), field);
     *e.document.project.input.flat_field_mut().unwrap() = Some(settings);
-    e.document.correction = crate::editor::Correction::prepare(
-        &e.source_services.as_ref().unwrap().device,
-        e.document.project.input.flat_field(),
-        None,
-    )
-    .unwrap()
-    .into();
+    pollster::block_on(e.correction().wait_until_ready()).unwrap();
     for origin in [[50, 50], [100, 80]] {
         e.dust_repairs_mut(source)
             .insert(
@@ -705,17 +699,17 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
                     .task
                     .is_none()
             );
-            assert!(
-                e.document
+            assert!(Arc::ptr_eq(
+                &e.document
                     .flat_edit()
                     .unwrap()
                     .view
-                    .source()
+                    .ready
+                    .as_ref()
                     .unwrap()
-                    .correction
-                    .map()
-                    .is_none()
-            );
+                    .source,
+                &reference_scan
+            ));
             completed.clone()
         });
         // The completed photo's AP1 basis must survive even while the reference is active.

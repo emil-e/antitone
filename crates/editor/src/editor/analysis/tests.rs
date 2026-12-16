@@ -397,11 +397,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         target,
         view,
         composition,
-        source: source::Context {
-            source: super::super::tests::developed_fixture(),
-            reference: None,
-            correction: Default::default(),
-        },
+        source: super::super::tests::developed_fixture(),
     };
     editor
         .document

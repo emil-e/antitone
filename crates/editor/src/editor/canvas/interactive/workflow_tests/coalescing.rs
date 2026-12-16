@@ -48,7 +48,7 @@ fn fresh_pixels(
     let work = pollster::block_on(ViewWork::new(
         &renderer,
         kernels.clone(),
-        &wanted.pixels.source,
+        &wanted.pixels,
         &wanted.capture,
         wanted.frame,
         targets.get(wanted.target),
@@ -147,7 +147,7 @@ fn suspended_support_refresh_resumes_without_another_paint_and_keeps_previous_pi
         app.read(|editor| {
             let working = &editor.document.visit.working_view;
             assert!(Arc::ptr_eq(working.regional().unwrap(), &before));
-            assert!(working.preview_preparation().is_none());
+            assert!(!working.needs_preparation());
         });
     });
 }

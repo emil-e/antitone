@@ -51,7 +51,7 @@ fn retiring_a_view_wakes_waiters_and_a_new_view_can_publish() {
 fn source_and_visit_replacement_retire_old_publication_without_pinning_the_source() {
     for replace_visit in [false, true] {
         let (editor, base) = fixture();
-        let old_source = Arc::downgrade(&base.pixels.source);
+        let old_source = Arc::downgrade(&base.pixels);
         let authored = crate::dng_fixture::Fixture {
             side: 128,
             ramp: true,
@@ -68,15 +68,7 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
             [64, 48],
         )
         .unwrap();
-        let next = demand(
-            frame,
-            source::Context {
-                reference: None,
-                source: scan,
-                correction: Default::default(),
-            },
-            inspection(0.),
-        );
+        let next = demand(frame, scan, inspection(0.));
         assert!(!base.same_source(&next));
         let services = editor.source_services.as_ref().unwrap().clone();
         services.evaluation.set_retention_limit(0);
@@ -147,7 +139,7 @@ fn preparation_survives_view_change(retire_view: bool) {
             });
             app.read(|editor| {
                 let working = &editor.document.visit.working_view;
-                assert!(working.task.is_none() && working.preview_preparation().is_none());
+                assert!(working.task.is_none() && !working.needs_preparation());
             });
         }
         app.enter(|editor, cx| editor.request_working(latest.clone(), cx));

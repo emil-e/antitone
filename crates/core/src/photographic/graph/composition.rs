@@ -5,6 +5,8 @@
 //! Inspection branches before inversion; request routing and operation mathematics have separate owners.
 
 use super::*;
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+pub(crate) mod preview;
 use crate::photographic::stages::healing::operation as healing;
 use crate::photographic::stages::interpretation::InputTransform;
 use crate::photographic::stages::interpretation::operation::{Native, Working};
@@ -189,11 +191,10 @@ pub fn measured_grade(
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-fn native_arguments(
-    corrections: &crate::photographic::stages::flat_field::resources::Cache,
+fn native_source(
     developed: &Arc<crate::scan::DevelopedSource>,
     recipe: &ImageRecipe,
-) -> Result<(Value, Option<Arc<GpuFlatField>>), Error> {
+) -> Result<Value, Error> {
     recipe.neutral.require_source(developed)?;
     if recipe.composition.area() != developed.area() {
         return Err(Error::InvalidParameter(
@@ -201,9 +202,7 @@ fn native_arguments(
         ));
     }
 
-    let source = crate::photographic::camera::camera_source(developed)?;
-    let field = corrections.gpu(recipe.neutral.correction.as_ref())?;
-    Ok((source, field))
+    crate::photographic::camera::camera_source(developed)
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
@@ -213,7 +212,8 @@ pub(crate) fn native_originals(
     developed: &Arc<crate::scan::DevelopedSource>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    let (source, field) = native_arguments(corrections, developed, recipe)?;
+    let source = native_source(developed, recipe)?;
+    let field = corrections.gpu(recipe.neutral.correction.as_ref())?;
     processed_originals(&device.limits(), source, field, recipe)
 }
 
@@ -364,12 +364,12 @@ fn physical_view(
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn preview(
     limits: &wgpu::Limits,
-    corrections: &crate::photographic::stages::flat_field::resources::Cache,
+    field: Option<Arc<GpuFlatField>>,
     developed: &Arc<crate::scan::DevelopedSource>,
     recipe: &ImageRecipe,
     request: (FrameRaster, PreviewQuality),
 ) -> Result<Value, Error> {
-    let (source, field) = native_arguments(corrections, developed, recipe)?;
+    let source = native_source(developed, recipe)?;
     if request.0.composition.area() != crate::geometry::source_region(source.domain().finite()?)? {
         return Err(Error::InvalidParameter(
             "frame belongs to a different source grid",

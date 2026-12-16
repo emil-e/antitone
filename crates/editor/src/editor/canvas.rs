@@ -584,7 +584,7 @@ impl Editor {
         };
         let target = self.preview_target();
         let demand = if image.is_sample() {
-            self.source_context().map(|source| {
+            self.document.visit.canvas.ready.as_ref().map(|photo| {
                 let area = geometry.visible_area();
                 let frame =
                     (!composition.is_exact()).then(|| geometry.frame_raster(pixels_per_point));
@@ -601,7 +601,7 @@ impl Editor {
                         frame,
                     },
                     composition,
-                    source,
+                    source: photo.developed.clone(),
                 }
             })
         } else {
@@ -761,10 +761,6 @@ impl Editor {
         context: &egui::Context,
         cx: &UiContext<'_, Self>,
     ) -> Option<ImagePaint> {
-        if capture.correction_map().is_some() && self.correction().pending() {
-            self.active_canvas_mut().preview.clear();
-            return None;
-        }
         let working = &self.document.visit.working_view;
         let queue = working.queue()?.clone();
         let kernels = working
@@ -923,13 +919,6 @@ pub(super) struct SourceView {
 }
 
 impl SourceView {
-    pub fn source(&self) -> Option<source::Context> {
-        Some(source::Context {
-            source: self.ready.as_ref()?.source.clone(),
-            reference: None,
-            correction: Default::default(),
-        })
-    }
     #[cfg(test)]
     pub fn test_original(&self) -> &original_view::OriginalView {
         &self.original
@@ -976,12 +965,16 @@ impl SourceView {
             target: editor.preview_target(),
             view,
             composition,
-            source: self.source().expect("prepared source"),
+            source: source.clone(),
         });
         let services = editor.source_services.as_ref();
         if let Some(services) = services {
-            self.original
-                .request_with(Some(services), &mut editor.status, canvas.ui.ctx(), cx);
+            self.original.request_with(
+                Some(&services.display),
+                &mut editor.status,
+                canvas.ui.ctx(),
+                cx,
+            );
         }
         let original = self.original.rendered();
         let draw = layout.image.intersect(layout.canvas);

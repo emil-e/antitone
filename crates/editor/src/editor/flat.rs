@@ -1,7 +1,6 @@
 use super::*;
 use crate::{
     flat_field::{FlatFieldSettings, reference as reference_field},
-    scan::DevelopedSource,
     source::{
         DevelopmentRequest, DevelopmentWhiteBalance, InspectionRequest, Priority, SourceProvider,
     },
@@ -12,8 +11,7 @@ use std::{cell::RefCell, rc::Rc};
 
 struct Change {
     edit: editing::DocumentEdit,
-    device: wgpu::Device,
-    previous: Option<Arc<Correction>>,
+    corrections: Arc<correction::Cache>,
     activity: Activity,
 }
 
@@ -336,16 +334,27 @@ impl tool::Tool for FlatTool {
                         return;
                     }
                 };
-                let input = CorrectionInput {
-                    region,
-                    document: change.edit.initial().as_ref().clone(),
-                    source: reference.source.clone(),
-                    reference: reference.path.clone(),
-                };
+                let source = reference.source.clone();
+                let path = reference.path.clone();
                 editor.end_tool();
                 editor.document.flat_correction = cx.spawn(move |cx| async move {
                     let result = async {
-                        let document = input.estimate().await?;
+                        let map = crate::background::run(move |stop| {
+                            if stop.is_cancelled() {
+                                return Err(Error::Cancelled);
+                            }
+                            reference_field::estimate(&source, region)
+                        })
+                        .await
+                        .map_err(|_| "Reference estimation worker panicked".to_owned())?
+                        .map_err(|error| error.to_string())?;
+                        let mut document = change.edit.initial().as_ref().clone();
+                        let flat_field = document
+                            .project
+                            .input
+                            .flat_field_mut()
+                            .ok_or("flat-field correction requires Film input")?;
+                        *flat_field = Some(FlatFieldSettings::new(path, Arc::new(map)));
                         change.prepare(document).await
                     }
                     .await;
@@ -364,17 +373,11 @@ impl tool::Tool for FlatTool {
 impl Change {
     fn begin(editor: &mut Editor) -> Result<Self, Error> {
         let edit = editor.edit_document("Correction")?;
-        let device = editor
-            .document
-            .visit
-            .working_view
-            .device()
-            .expect("correction requires the editor GPU")
-            .clone();
         Ok(Self {
             edit,
-            device,
-            previous: editor.correction().prepared().cloned(),
+            corrections: editor
+                .correction_cache()
+                .expect("correction requires the editor GPU"),
             activity: editor
                 .activities
                 .start(ActivityOptions::new("Applying correction…").modal()),
@@ -384,28 +387,21 @@ impl Change {
     async fn prepare(
         &self,
         document: Document,
-    ) -> Result<(Document, Option<Arc<Correction>>), String> {
-        let device = self.device.clone();
-        let previous = self.previous.clone();
-        crate::background::run(move |cancelled| {
-            if cancelled.is_cancelled() {
-                return Err(Error::Cancelled);
-            }
-            let correction = Correction::prepare(
-                &device,
-                document.project.input.flat_field(),
-                previous.as_ref(),
-            )?;
-            Ok((document, correction))
-        })
-        .await
-        .map_err(|_| "Correction preparation worker panicked".to_owned())?
-        .map_err(|error: Error| error.to_string())
+    ) -> Result<(Document, correction::Resources), String> {
+        let resources = self.corrections.prepare(
+            document
+                .project
+                .input
+                .flat_field()
+                .map(|settings| &settings.map),
+        );
+        resources.clone().wait_until_ready().await?;
+        Ok((document, resources))
     }
 
     fn publish(
         mut self,
-        result: Result<(Document, Option<Arc<Correction>>), String>,
+        result: Result<(Document, correction::Resources), String>,
         cx: &UiContext<'_, Editor>,
     ) {
         drop(self.activity);
@@ -437,37 +433,6 @@ fn fail(cx: &UiContext<'_, Editor>, error: String) {
         editor.status = error.clone();
         editor.reference_failed(error);
     });
-}
-
-struct CorrectionInput {
-    region: Rect,
-    document: Document,
-    source: Arc<DevelopedSource>,
-    reference: PathBuf,
-}
-
-impl CorrectionInput {
-    async fn estimate(mut self) -> Result<Document, String> {
-        crate::background::run(move |cancelled| {
-            if cancelled.is_cancelled() {
-                return Err(Error::UnusableSample("correction retired"));
-            }
-            let flat_field =
-                self.document
-                    .project
-                    .input
-                    .flat_field_mut()
-                    .ok_or(Error::InvalidParameter(
-                        "flat-field correction requires Film input",
-                    ))?;
-            let map = Arc::new(reference_field::estimate(&self.source, self.region)?);
-            *flat_field = Some(FlatFieldSettings::new(self.reference, map));
-            Ok(self.document)
-        })
-        .await
-        .map_err(|_| "Reference estimation worker panicked".to_owned())?
-        .map_err(|error: Error| error.to_string())
-    }
 }
 
 async fn preview(

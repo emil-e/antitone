@@ -1,16 +1,17 @@
 //! Shared preparation and immutable flat-field GPU inputs.
 use super::GpuFlatField;
-use crate::{Error, flat_field::FlatFieldSettings};
+use crate::{Error, flat_field::FlatField};
 use futures_util::{
     FutureExt,
-    future::{BoxFuture, Shared},
+    future::{BoxFuture, Shared, WeakShared},
 };
 use std::sync::{Arc, Mutex, Weak};
 
 /// Device-local reuse; active corrections and authored bindings own their own leases.
-pub(crate) struct Cache {
+pub struct Cache {
     device: wgpu::Device,
     fields: Mutex<Vec<Weak<GpuFlatField>>>,
+    preparations: Mutex<Vec<(Weak<FlatField>, WeakShared<Upload>)>>,
 }
 
 impl Cache {
@@ -18,21 +19,67 @@ impl Cache {
         Self {
             device: device.clone(),
             fields: Mutex::default(),
+            preparations: Mutex::default(),
         }
+    }
+
+    /// Independent consumers can drive the same upload without retaining idle fields.
+    /// Keep this lookup off the lock held during GPU allocation.
+    pub fn prepare(self: &Arc<Self>, map: Option<&Arc<FlatField>>) -> Resources {
+        let Some(map) = map else {
+            return Resources::default();
+        };
+        let mut jobs = self.preparations.lock().unwrap();
+        jobs.retain(|(_, job)| job.upgrade().is_some());
+        if let Some(preparation) = jobs.iter().find_map(|(key, job)| {
+            let key = key.upgrade()?;
+            (Arc::ptr_eq(&key, map) || &key == map)
+                .then(|| job.upgrade())
+                .flatten()
+        }) {
+            return Resources {
+                map: Some(map.clone()),
+                preparation: Preparation::Pending(preparation),
+            };
+        }
+        // A graph can still hold the GPU lease after the last preparation handle drops.
+        if let Ok(fields) = self.fields.try_lock()
+            && let Some(field) = Self::find(&fields, map)
+        {
+            return Some(field).into();
+        }
+        let cache = self.clone();
+        let field = map.clone();
+        let job = async move {
+            crate::background::run(move |_| cache.gpu(Some(&field)))
+                .await
+                .map_err(|_| "Correction preparation worker panicked".to_owned())?
+                .map_err(|error| error.to_string())
+        }
+        .boxed()
+        .shared();
+        jobs.push((Arc::downgrade(map), job.downgrade().unwrap()));
+        Resources {
+            map: Some(map.clone()),
+            preparation: Preparation::Pending(job),
+        }
+    }
+
+    fn find(fields: &[Weak<GpuFlatField>], map: &Arc<FlatField>) -> Option<Arc<GpuFlatField>> {
+        fields
+            .iter()
+            .filter_map(Weak::upgrade)
+            .find(|field| Arc::ptr_eq(field.field(), map) || field.field() == map)
     }
 
     pub(crate) fn gpu(
         &self,
-        map: Option<&Arc<crate::flat_field::FlatField>>,
+        map: Option<&Arc<FlatField>>,
     ) -> Result<Option<Arc<GpuFlatField>>, Error> {
         let Some(map) = map else { return Ok(None) };
         let mut entries = self.fields.lock().unwrap();
         entries.retain(|entry| entry.strong_count() != 0);
-        if let Some(field) = entries
-            .iter()
-            .filter_map(Weak::upgrade)
-            .find(|field| Arc::ptr_eq(field.field(), map) || field.field() == map)
-        {
+        if let Some(field) = Self::find(&entries, map) {
             return Ok(Some(field));
         }
         let field = Arc::new(GpuFlatField::new(&self.device, map.clone())?);
@@ -41,12 +88,13 @@ impl Cache {
     }
 }
 
-type PreparedCorrection = Result<Option<Arc<Correction>>, String>;
+type PreparedCorrection = Result<Option<Arc<GpuFlatField>>, String>;
+type Upload = BoxFuture<'static, PreparedCorrection>;
 
 #[derive(Clone)]
 enum Preparation {
     Ready(PreparedCorrection),
-    Pending(Shared<BoxFuture<'static, PreparedCorrection>>),
+    Pending(Shared<Upload>),
 }
 
 /// The requested map remains known before its shared GPU preparation finishes.
@@ -65,47 +113,23 @@ impl Default for Resources {
     }
 }
 
-impl From<Option<Arc<Correction>>> for Resources {
-    fn from(correction: Option<Arc<Correction>>) -> Self {
+impl From<Option<Arc<GpuFlatField>>> for Resources {
+    fn from(correction: Option<Arc<GpuFlatField>>) -> Self {
         Self {
-            map: correction.as_ref().map(|value| value.gpu.field().clone()),
+            map: correction.as_ref().map(|value| value.field().clone()),
             preparation: Preparation::Ready(Ok(correction)),
         }
     }
 }
 
 impl Resources {
-    pub fn prepare(settings: Option<FlatFieldSettings>, device: Option<wgpu::Device>) -> Self {
-        Self::for_map(
-            settings.map(|settings| settings.map),
-            device.map(|device| Arc::new(Cache::new(&device))),
-        )
-    }
-
-    pub(crate) fn for_map(
-        map: Option<Arc<crate::flat_field::FlatField>>,
-        cache: Option<Arc<Cache>>,
-    ) -> Self {
-        let Some(map) = map else {
-            return Self::default();
-        };
+    pub fn unavailable(map: Arc<FlatField>) -> Self {
         Self {
-            map: Some(map.clone()),
+            map: Some(map),
             preparation: Preparation::Pending(
-                async move {
-                    let cache =
-                        cache.ok_or_else(|| "Correction resources unavailable".to_owned())?;
-                    crate::background::run(move |_| {
-                        cache
-                            .gpu(Some(&map))
-                            .map(|field| field.map(|gpu| Arc::new(Correction { gpu })))
-                    })
-                    .await
-                    .map_err(|_| "Correction preparation worker panicked".to_owned())?
-                    .map_err(|error| error.to_string())
-                }
-                .boxed()
-                .shared(),
+                async { Err("Correction resources unavailable".to_owned()) }
+                    .boxed()
+                    .shared(),
             ),
         }
     }
@@ -139,7 +163,7 @@ impl Resources {
         }
     }
 
-    pub fn prepared(&self) -> Option<&Arc<Correction>> {
+    pub fn prepared(&self) -> Option<&Arc<GpuFlatField>> {
         self.result()?.as_ref().ok()?.as_ref()
     }
 
@@ -153,7 +177,7 @@ impl Resources {
 
     pub fn gpu(&self) -> Result<Option<Arc<GpuFlatField>>, Error> {
         match self.result() {
-            Some(Ok(correction)) => Ok(correction.as_ref().map(|value| value.gpu.clone())),
+            Some(Ok(correction)) => Ok(correction.clone()),
             Some(Err(error)) => Err(Error::Gpu(error.clone())),
             None => Err(Error::Gpu("Correction resources are preparing".into())),
         }
@@ -172,31 +196,32 @@ impl Resources {
     }
 }
 
-pub struct Correction {
-    pub gpu: Arc<GpuFlatField>,
-}
-
-impl Correction {
-    pub fn prepare(
-        device: &wgpu::Device,
-        settings: Option<&FlatFieldSettings>,
-        previous: Option<&Arc<Self>>,
-    ) -> Result<Option<Arc<Self>>, Error> {
-        let Some(settings) = settings else {
-            return Ok(None);
-        };
-        if let Some(previous) = previous.filter(|previous| previous.gpu.field() == &settings.map) {
-            return Ok(Some(previous.clone()));
-        }
-        Ok(Some(Arc::new(Self {
-            gpu: Arc::new(GpuFlatField::new(device, settings.map.clone())?),
-        })))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separate_requests_join_the_upload_and_reuse_only_live_fields() {
+        let (device, _) = crate::gpu::test_device();
+        let cache = Arc::new(Cache::new(&device));
+        let map = Arc::new(
+            FlatField::from_nodes([0, 0, 16, 16], [2, 2], vec![glam::DVec3::ONE; 4]).unwrap(),
+        );
+        let observer = cache.prepare(Some(&map));
+        let field = pollster::block_on(cache.prepare(Some(&map)).acquire())
+            .unwrap()
+            .unwrap();
+        assert!(Arc::ptr_eq(&field, observer.prepared().unwrap()));
+        drop(observer);
+        assert!(Arc::ptr_eq(
+            &field,
+            cache.prepare(Some(&map)).prepared().unwrap()
+        ));
+        let lease = Arc::downgrade(&field);
+        drop(field);
+        assert!(lease.upgrade().is_none());
+        assert!(cache.prepare(Some(&map)).pending());
+    }
 
     #[test]
     fn retiring_one_polled_correction_wait_does_not_cancel_an_independent_waiter() {
@@ -209,10 +234,10 @@ mod tests {
             )
             .unwrap(),
         );
-        let settings = FlatFieldSettings::new("reference.dng", map.clone());
+        let cache = Arc::new(Cache::new(&device));
         let (started, observed) = futures_channel::oneshot::channel();
         let (release, resume) = futures_channel::oneshot::channel();
-        let resources = Resources::prepare(Some(settings), Some(device)).after(async move {
+        let resources = cache.prepare(Some(&map)).after(async move {
             started.send(()).unwrap();
             resume.await.expect("release correction preparation");
         });
@@ -232,7 +257,7 @@ mod tests {
 
             release.send(()).unwrap();
             let completed = kept.await.unwrap().expect("prepared correction");
-            assert!(Arc::ptr_eq(completed.gpu.field(), &map));
+            assert!(Arc::ptr_eq(completed.field(), &map));
             assert!(Arc::ptr_eq(&completed, resources.prepared().unwrap()));
         });
     }

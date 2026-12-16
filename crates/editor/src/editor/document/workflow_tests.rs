@@ -299,9 +299,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 e,
                 e.document.visit.canvas.ready.as_ref().unwrap(),
                 e.document.visit.canvas.developed_proxy.as_ref().unwrap(),
-                e.correction()
-                    .prepared()
-                    .map(|correction| correction.gpu.clone()),
+                e.correction().prepared().cloned(),
             )
         });
         assert!(
@@ -346,9 +344,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 e,
                 e.document.visit.canvas.ready.as_ref().unwrap(),
                 e.document.visit.canvas.developed_proxy.as_ref().unwrap(),
-                e.correction()
-                    .prepared()
-                    .map(|correction| correction.gpu.clone()),
+                e.correction().prepared().cloned(),
             );
             assert_eq!(actual.len(), expected_pixels.len());
             for (a, b) in actual.iter().zip(&expected_pixels) {

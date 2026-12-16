@@ -390,7 +390,7 @@ fn original_view_worker_renders_the_captured_source() {
             ProcessingParameters::source(),
         )
         .unwrap();
-        let source = editor.source_context().unwrap();
+        let source = editor.source_context().unwrap().source;
         let composition =
             Composition::new(view.area, Default::default(), Default::default()).unwrap();
         editor
@@ -408,11 +408,13 @@ fn original_view_worker_renders_the_captured_source() {
         editor.document.visit.canvas.original.last_edit =
             std::time::Instant::now() - Duration::from_secs(1);
         let request = editor.document.visit.canvas.original.request().unwrap();
-        let frame = request
-            .prepare(editor.source_services.clone().unwrap())
-            .await
-            .unwrap()
-            .expect("completed reconstruction");
+        let frame = original_view::OriginalView::prepare(
+            request,
+            editor.source_services.as_ref().unwrap().display.clone(),
+        )
+        .await
+        .unwrap()
+        .expect("completed reconstruction");
         assert!(frame.matches_photograph(&capture));
         assert_eq!(frame.frame().output, view.output);
         let pixels = crate::preview_readback::frame_pixels(&device, &queue, &frame);

@@ -11,6 +11,7 @@ use crate::Error;
 use crate::grade::GradingSnapshot;
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::graph::request::PhotographRequest;
+#[cfg(test)]
 use crate::photographic::stages::flat_field::GpuFlatField;
 #[cfg(all(
     test,
@@ -382,11 +383,14 @@ impl DisplayFrame {
             .fixture_display
             .as_ref()
             .expect("authored view fixture");
-        let endpoint = pollster::block_on(capture.display(
-            product.definition.clone(),
-            looks,
-            targets.get(target),
-        ))?;
+        let endpoint = pollster::block_on(
+            crate::photographic::graph::composition::preview::preview_display(
+                &capture,
+                product.definition.clone(),
+                looks,
+                targets.get(target),
+            ),
+        )?;
         Self::from_value(device, product, capture, target, endpoint)
     }
 

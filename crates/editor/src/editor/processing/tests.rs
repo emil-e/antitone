@@ -305,10 +305,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
         );
         let field = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
         *editor.document.project.input.flat_field_mut().unwrap() = Some(field);
-        editor.document.correction =
-            Correction::prepare(&device, editor.document.project.input.flat_field(), None)
-                .unwrap()
-                .into();
+        pollster::block_on(editor.correction().wait_until_ready()).unwrap();
         editor.document.visit.current_source = Some(second);
         let recipe = editor.document.state.image_recipe(second).unwrap();
         assert_eq!(recipe.neutral.input.calibration(), Some(calibration));
@@ -318,7 +315,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
 #[test]
 fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() {
     pollster::block_on(async {
-        let (mut editor, device, _) = fixture().await;
+        let (mut editor, _, _) = fixture().await;
         let first = positive(&editor);
         let id = editor.document.visit.current_source.unwrap();
         let source = editor.document.project.source(id).unwrap().clone();
@@ -333,10 +330,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
         let settings =
             crate::flat_field::FlatFieldSettings::new(source.path.clone(), field.clone());
         *editor.document.project.input.flat_field_mut().unwrap() = Some(settings);
-        editor.document.correction =
-            Correction::prepare(&device, editor.document.project.input.flat_field(), None)
-                .unwrap()
-                .into();
+        pollster::block_on(editor.correction().wait_until_ready()).unwrap();
         let accepted_input = editor.input();
         let mut corrected = positive(&editor);
         assert_eq!(corrected.neutral.correction.take(), Some(field.clone()));
@@ -492,15 +486,15 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
                     frame: Some(raster),
                 },
                 composition: layout.composition,
-                source: editor.source_context().unwrap(),
+                source: editor.source_context().unwrap().source,
             };
             editor.document.visit.canvas.original.observe(demand);
             editor.document.visit.canvas.original.last_edit =
                 Instant::now() - Duration::from_secs(1);
             editor.document.visit.canvas.original.request().unwrap()
         });
-        let captured = request.demand.capture.clone();
-        assert_eq!(request.demand.target, before.target());
+        let captured = request.capture.clone();
+        assert_eq!(request.target, before.target());
         assert_eq!(captured.recipe(), before.capture().recipe());
 
         app.update(|editor| {
@@ -532,9 +526,12 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
         assert!(new_pixels.iter().any(|pixel| pixel[3] == 1.));
         assert_ne!(old_pixels, new_pixels);
 
-        let late = pollster::block_on(request.prepare(services))
-            .unwrap()
-            .expect("captured original view renders independently of its retired visit");
+        let late = pollster::block_on(original_view::OriginalView::prepare(
+            request,
+            services.display,
+        ))
+        .unwrap()
+        .expect("captured original view renders independently of its retired visit");
         assert_eq!(late.capture().recipe(), accepted.recipe());
         app.update(|editor| {
             assert!(editor.document.visit.canvas.original.settled().is_none());
@@ -579,7 +576,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
                 .positive_recipe(editor.input(), editor.photo_settings())
                 .unwrap();
             let target = editor.document.target();
-            let source = editor.source_context().unwrap();
+            let source = editor.source_context().unwrap().source;
             editor
                 .document
                 .visit
@@ -599,8 +596,8 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
             editor.document.visit.canvas.original.last_edit =
                 Instant::now() - Duration::from_secs(1);
         };
-        let track_recipe = |request: &original_view::Request| -> Weak<ImageRecipe> {
-            match &request.demand.capture {
+        let track_recipe = |request: &original_view::Demand| -> Weak<ImageRecipe> {
+            match &request.capture {
                 PhotographRequest::Recipe(recipe) => Arc::downgrade(recipe),
                 _ => panic!("original demand must capture photographic intent"),
             }
@@ -627,7 +624,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
             assert_eq!(*latest_recipe.upgrade().unwrap(), expected);
             requested.push(latest_recipe.clone());
             assert!(held_recipe.upgrade().is_some());
-            assert!(published.capture() != &latest.demand.capture);
+            assert!(published.capture() != &latest.capture);
             drop(latest);
             assert!(
                 latest_recipe.upgrade().is_some(),
@@ -640,7 +637,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
             );
         }
         let newest = editor.document.visit.canvas.original.request().unwrap();
-        assert!(!Arc::ptr_eq(&newest.demand, &held.demand));
+        assert!(!Arc::ptr_eq(&newest, &held));
         assert!(editor.document.visit.canvas.original.settled().is_none());
         drop(held);
         assert!(held_recipe.upgrade().is_none());

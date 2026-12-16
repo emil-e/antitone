@@ -15,14 +15,10 @@ fn inspection(ev: f64) -> PhotographRequest {
 }
 
 fn demand_input(ev: f64) -> (Demand, std::sync::Weak<crate::scan::DevelopedSource>) {
-    let source = source::Context {
-        reference: None,
-        source: crate::editor::tests::developed_fixture(),
-        correction: Default::default(),
-    };
-    let resource = Arc::downgrade(&source.source);
+    let source = crate::editor::tests::developed_fixture();
+    let resource = Arc::downgrade(&source);
     let view = ViewRequest {
-        area: source.source.area(),
+        area: source.area(),
         output: [16, 12],
         frame: None,
     };
@@ -69,7 +65,7 @@ fn reference_demand(
     original.observe(wanted);
     original.last_edit = Instant::now() - Duration::from_secs(1);
     original.request_with(
-        Some(e.source_services.as_ref().unwrap()),
+        Some(&e.source_services.as_ref().unwrap().display),
         &mut e.status,
         &egui::Context::default(),
         cx,
@@ -81,7 +77,7 @@ fn reference_demand(
 fn original_request_awaits_its_captured_correction_without_an_inspector_observer() {
     let mut editor = editor();
     let (mut wanted, _) = demand_input(0.);
-    let resources = pending_correction(&mut editor, &mut wanted.source);
+    let resources = pending_correction(&mut editor, &wanted.source);
     wanted.capture = wanted
         .capture
         .with_inspection_correction(resources.map().cloned());
@@ -110,22 +106,20 @@ fn original_request_awaits_its_captured_correction_without_an_inspector_observer
             let original = &editor.document.visit.canvas.original;
             assert!(!original.failed() && !original.refining());
             assert!(Arc::ptr_eq(
-                &original
+                original
                     .wanted
                     .as_ref()
                     .unwrap()
-                    .source
-                    .correction
-                    .gpu()
-                    .unwrap()
+                    .capture
+                    .correction_map()
                     .unwrap(),
-                &correction.gpu,
+                correction.field()
             ));
             original.settled().unwrap().1
         });
         let corrected =
             crate::preview_readback::frame_pixels(&services.device, &services.queue, &corrected);
-        wanted.source.correction = Default::default();
+
         wanted.capture = wanted.capture.with_inspection_correction(None);
         app.enter(|editor, cx| {
             editor.observe_original(Some(wanted.clone()));
@@ -161,7 +155,7 @@ fn original_request_awaits_its_captured_correction_without_an_inspector_observer
 fn replacing_an_original_request_does_not_dispatch_its_unpolled_correction() {
     let mut editor = editor();
     let (mut wanted, _) = demand_input(0.);
-    let resources = pending_correction(&mut editor, &mut wanted.source);
+    let resources = pending_correction(&mut editor, &wanted.source);
     wanted.capture = wanted
         .capture
         .with_inspection_correction(resources.map().cloned());
@@ -192,9 +186,8 @@ fn replacing_an_original_request_does_not_dispatch_its_unpolled_correction() {
                     .wanted
                     .as_ref()
                     .unwrap()
-                    .source
-                    .correction
-                    .map()
+                    .capture
+                    .correction_map()
                     .is_none()
             );
             original.settled().unwrap().1

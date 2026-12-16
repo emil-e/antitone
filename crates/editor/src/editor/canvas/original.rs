@@ -1,7 +1,7 @@
 //! Original-sample tool reconstruction, independent of normal working-view acceptance.
 use crate::application::Task;
 use crate::editor::*;
-use crate::rendering::preview::{DisplayFrame, PhotographRequest};
+use crate::rendering::preview::{DisplayFrame, PhotographRequest, PreviewRenderer};
 
 #[cfg(test)]
 mod tests;
@@ -12,37 +12,22 @@ const DEBOUNCE: Duration = Duration::from_millis(250);
 
 type Outcome = Result<Option<Arc<DisplayFrame>>, String>;
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub(in crate::editor) struct Demand {
     pub capture: PhotographRequest,
     pub target: OutputTarget,
     pub view: ViewRequest,
     pub composition: Composition,
-    pub source: source::Context,
+    pub source: Arc<DevelopedSource>,
 }
 
-pub(in crate::editor) struct Request {
-    pub demand: Arc<Demand>,
-}
-
-impl Request {
-    pub async fn prepare(self, services: source::Services) -> Outcome {
-        let demand = self.demand;
-        demand.source.correction.clone().acquire().await?;
-        let reconstruct = services
-            .display
-            .original_view(
-                &demand.source.source,
-                &demand.capture,
-                demand.target,
-                demand.view,
-            )
-            .await
-            .map_err(|error| error.to_string())?;
-        crate::background::run(reconstruct)
-            .await
-            .map_err(|_| "Original reconstruction worker panicked".to_owned())?
-            .map_err(|error| error.to_string())
+impl PartialEq for Demand {
+    fn eq(&self, other: &Self) -> bool {
+        self.source.identity() == other.source.identity()
+            && self.view == other.view
+            && self.composition == other.composition
+            && self.target == other.target
+            && self.capture == other.capture
     }
 }
 
@@ -99,26 +84,24 @@ impl OriginalView {
         self.outcome().is_some_and(Result::is_err)
     }
 
-    pub fn request(&self) -> Option<Request> {
+    pub fn request(&self) -> Option<Arc<Demand>> {
         let demand = self.wanted.as_ref()?;
         let can_start = self.task.is_none() || matches!(self.outcome(), Some(Ok(None)));
         if !can_start || self.last_edit.elapsed() < DEBOUNCE {
             return None;
         }
-        Some(Request {
-            demand: demand.clone(),
-        })
+        Some(demand.clone())
     }
 
     pub fn request_with(
         &mut self,
-        services: Option<&source::Services>,
+        renderer: Option<&Arc<PreviewRenderer>>,
         status: &mut String,
         context: &egui::Context,
         cx: &UiContext<'_, Editor>,
     ) {
-        if let Some(request) = self.request() {
-            self.task = Some(Self::start(request, services, cx).unwrap_or_else(|error| {
+        if let Some(demand) = self.request() {
+            self.task = Some(Self::start(demand, renderer, cx).unwrap_or_else(|error| {
                 *status = format!("Original view failed: {error}");
                 Task::completed(Err(error))
             }));
@@ -128,16 +111,30 @@ impl OriginalView {
         }
     }
 
+    pub(in crate::editor) async fn prepare(
+        demand: Arc<Demand>,
+        renderer: Arc<PreviewRenderer>,
+    ) -> Outcome {
+        let reconstruct = renderer
+            .original_view(&demand.source, &demand.capture, demand.target, demand.view)
+            .await
+            .map_err(|error| error.to_string())?;
+        crate::background::run(reconstruct)
+            .await
+            .map_err(|_| "Original reconstruction worker panicked".to_owned())?
+            .map_err(|error| error.to_string())
+    }
+
     fn start(
-        request: Request,
-        services: Option<&source::Services>,
+        demand: Arc<Demand>,
+        renderer: Option<&Arc<PreviewRenderer>>,
         cx: &UiContext<'_, Editor>,
     ) -> Result<Task<Outcome>, String> {
-        let services = services
+        let renderer = renderer
             .cloned()
             .ok_or_else(|| "Original reconstruction services unavailable".to_owned())?;
         cx.spawn(move |cx| async move {
-            let outcome = request.prepare(services).await;
+            let outcome = Self::prepare(demand, renderer).await;
             // Retirement drops the task. Reaching this UI-thread tail means the
             // owner still wants the result; there is no await before publication.
             if let Err(error) = &outcome {
@@ -165,7 +162,9 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         self.document.visit.canvas.original.request_with(
-            self.source_services.as_ref(),
+            self.source_services
+                .as_ref()
+                .map(|services| &services.display),
             &mut self.status,
             context,
             cx,

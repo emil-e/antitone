@@ -515,7 +515,8 @@ fn project_correction_changes_preserve_pending_camera_samples() {
     pollster::block_on(async {
         let (device, queue) = gpu().await;
         let directory = tempfile::tempdir().unwrap();
-        let editor = super::super::tests::fixture();
+        let mut editor = super::super::tests::fixture();
+        editor.initialize_viewer(&device, &queue);
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
                 editor.document.thumbnails = (Thumbnails::with_disk(
@@ -545,10 +546,7 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                         .unwrap(),
                     ),
                 ));
-                editor.document.correction =
-                    Correction::prepare(&device, editor.document.project.input.flat_field(), None)
-                        .unwrap()
-                        .into();
+                pollster::block_on(editor.correction().wait_until_ready()).unwrap();
                 let before = editor.document.state.project.clone();
                 editor.browse_photo(id, cx);
                 assert_eq!(editor.document.state.project, before);

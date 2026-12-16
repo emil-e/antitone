@@ -2,14 +2,6 @@ use super::*;
 use crate::editor::tests::UiFixture;
 use crate::photographic::parameters::ProcessingParameters;
 
-fn source_input() -> source::Context {
-    source::Context {
-        reference: None,
-        source: crate::editor::tests::developed_fixture(),
-        correction: Default::default(),
-    }
-}
-
 fn request(ev: f64) -> Demand {
     let capture =
         PhotographRequest::inspection(ProcessingParameters::source_inspection(ev).unwrap())
@@ -30,7 +22,7 @@ fn request(ev: f64) -> Demand {
         target: OutputTarget::Srgb,
         view,
         composition: Composition::new(area, Default::default(), Default::default()).unwrap(),
-        source: source_input(),
+        source: crate::editor::tests::developed_fixture(),
     }
 }
 
@@ -44,7 +36,7 @@ fn original_request_captures_debounced_demand_without_starting_work() {
     owner.observe(signature.clone());
 
     let captured = owner.request().unwrap();
-    assert!(captured.demand.as_ref() == &signature);
+    assert!(captured.as_ref() == &signature);
     assert!(owner.task.is_none(), "capturing input does not stage work");
 
     owner.observe(request(0.5));

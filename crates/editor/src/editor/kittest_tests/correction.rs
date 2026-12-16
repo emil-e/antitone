@@ -178,6 +178,16 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
         wait_settled(&mut harness);
         harness.read(|editor| {
             assert!(editor.preview_bypasses_flat_field());
+            let working = &editor.document.visit.working_view;
+            assert!(
+                working.error.is_none(),
+                "bypassed correction: {:?}",
+                working.error
+            );
+            assert!(
+                working.support_ready(),
+                "bypass must reach working resolution"
+            );
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap();
             assert!(!displayed.view().capture().is_inspection());
             assert!(displayed.view().capture().correction_map().is_none());
@@ -1251,7 +1261,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.read(|editor| assert_eq!(editor.document.state.project, saved));
         harness.read(|editor| {
             assert_eq!(
-                editor.correction().prepared().unwrap().gpu.field().clone(),
+                editor.correction().prepared().unwrap().field().clone(),
                 settings.map
             )
         });

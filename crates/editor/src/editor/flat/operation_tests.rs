@@ -54,7 +54,7 @@ fn flat_reuses_unity_pixels_without_initializing_a_registered_photo() {
             wait(app);
             app.read(|e| {
                 let edit = e.document.flat_edit().expect("drawable reference");
-                edit.view.source().unwrap().source
+                edit.view.ready.as_ref().unwrap().source.clone()
             })
         };
         let bare = open(app);
@@ -230,17 +230,7 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
         app.read(|e| {
             assert_eq!(e.document.state.project, before);
             assert!(e.test_pick_region().is_some());
-            assert!(
-                e.document
-                    .flat_edit()
-                    .unwrap()
-                    .view
-                    .source()
-                    .unwrap()
-                    .correction
-                    .map()
-                    .is_none()
-            );
+            assert!(e.document.flat_edit().unwrap().view.ready.is_some());
             assert!(visit.upgrade().is_some());
         });
         apply(app);
@@ -670,7 +660,7 @@ fn switching_an_empty_corrected_document_clears_the_map_and_undo_restores_it_wit
         app.read(|e| {
             assert_eq!(e.document.project, corrected);
             assert_eq!(
-                e.correction().prepared().unwrap().gpu.field().clone(),
+                e.correction().prepared().unwrap().field().clone(),
                 corrected.input.flat_field().unwrap().map
             );
             assert!(e.document.project.sources.is_empty());

@@ -1,5 +1,5 @@
 //! Capture a roll's inputs and coordinate shared Film fit and prediction work.
-use super::correction::Correction;
+use super::correction::GpuFlatField;
 use crate::{
     Error, background,
     cancellation::Cancellation,
@@ -165,7 +165,7 @@ pub(super) struct CapturedRoll {
     evaluation: evaluation::Context,
     queue: crate::gpu::submission::Queue,
     request: Arc<Request>,
-    correction: Option<Arc<Correction>>,
+    correction: Option<Arc<GpuFlatField>>,
     frames: Vec<FitFrame>,
 }
 
@@ -206,7 +206,7 @@ impl CapturedRoll {
             return Err(Error::UnusableSample("no roll photos"));
         }
         if project.input.flat_field().map(|settings| &settings.map)
-            != correction.as_ref().map(|correction| correction.gpu.field())
+            != correction.as_ref().map(|correction| correction.field())
         {
             return Err(Error::UnusableSample(
                 "analysis correction snapshot changed",
@@ -285,15 +285,13 @@ impl CapturedRoll {
                 field: self
                     .correction
                     .as_ref()
-                    .map(|correction| correction.gpu.field().clone()),
+                    .map(|correction| correction.field().clone()),
             };
             let Some(result) = cache.get_or_compute(id, basis, || {
                 let prediction = predict_photo(
                     &self.evaluation,
                     &self.queue,
-                    self.correction
-                        .as_ref()
-                        .map(|correction| correction.gpu.clone()),
+                    self.correction.clone(),
                     PhotoEvidence {
                         grid: &frame.photo_grid,
                         camera_to_ap1: frame.camera_to_ap1,
@@ -400,12 +398,8 @@ impl Fit {
         }
         let evaluation = self.capture.evaluation.clone();
         let queue = self.capture.queue.clone();
-        let sampler = CameraSampler::captured(
-            &evaluation,
-            &queue,
-            input,
-            self.capture.correction.as_ref().map(|c| c.gpu.clone()),
-        )?;
+        let sampler =
+            CameraSampler::captured(&evaluation, &queue, input, self.capture.correction.clone())?;
         let frame = &self.capture.frames[index];
         let Some(measured) = fit::sample_frame(
             &sampler,
@@ -468,7 +462,7 @@ impl Fit {
             .capture
             .correction
             .as_ref()
-            .map(|correction| correction.gpu.field().as_ref());
+            .map(|correction| correction.field().as_ref());
         let Some((negative, base_source)) = fit::fit_inversion(
             &frames,
             self.capture.request.document.project.input.interpretation(),
@@ -489,9 +483,7 @@ impl Fit {
         let baseline = BaselineEvidence::new(
             self.capture.evaluation,
             self.capture.queue,
-            self.capture
-                .correction
-                .map(|correction| correction.gpu.clone()),
+            self.capture.correction,
             self.capture
                 .request
                 .document
@@ -521,10 +513,7 @@ impl Fit {
         verify(&self.capture.request)?;
         fit::check_proposal(
             &self.capture.evaluation,
-            self.capture
-                .correction
-                .as_ref()
-                .map(|correction| correction.gpu.as_ref()),
+            self.capture.correction.as_deref(),
             self.capture.frames.iter().map(FitFrame::domain),
             proposal,
             cancelled,

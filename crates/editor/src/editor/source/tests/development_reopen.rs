@@ -1,6 +1,5 @@
 use super::*;
 use crate::{
-    editor::Correction,
     exposure_reference::{ReferenceExposure, StartingExposure},
     flat_field::FlatFieldSettings,
     processing::{Calibration, InputSettings},
@@ -336,16 +335,22 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
                 digital.then(|| baseline.ev())
             );
             let opened: DocumentScope = opened.into();
-            let correction =
-                Correction::prepare(&device, opened.project.input.flat_field(), None).unwrap();
-            assert_eq!(correction.is_some(), !digital);
+            let correction = Arc::new(crate::editor::correction::Cache::new(&device)).prepare(
+                opened
+                    .project
+                    .input
+                    .flat_field()
+                    .map(|settings| &settings.map),
+            );
+            pollster::block_on(correction.clone().wait_until_ready()).unwrap();
+            assert_eq!(correction.prepared().is_some(), !digital);
             let loader = source_loading::SourceLoader::new();
             let ready =
                 crate::editor::prepare_source(&opened, id, &loader, Some(opened.cache.clone()));
             let context = Context {
                 source: ready.developed.clone(),
                 reference: ready.reference.clone(),
-                correction: correction.clone().into(),
+                correction,
             };
             assert_eq!(
                 context.source.layout().unwrap().active_area,

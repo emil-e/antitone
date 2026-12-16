@@ -46,13 +46,17 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         renderer.evaluation().set_retention_limit(0);
         let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
         let camera = UploadedCameraProxy::upload(&device, &proxy, area).unwrap();
-        let definition = pollster::block_on(camera.definition(
-            &device,
-            &crate::photographic::stages::flat_field::resources::Cache::new(&device),
-            &recipe,
-            renderer.looks(),
-            renderer.drt(OutputTarget::Srgb),
-        ))
+        let definition = pollster::block_on(
+            crate::photographic::graph::composition::preview::Preview {
+                limits: &device.limits(),
+                corrections: &Arc::new(
+                    crate::photographic::stages::flat_field::resources::Cache::new(&device),
+                ),
+                looks: renderer.looks(),
+                target: renderer.drt(OutputTarget::Srgb),
+            }
+            .thumbnail(&recipe, &camera.source, &camera.spec),
+        )
         .unwrap();
         let capture = PhotographRequest::Recipe(recipe.clone());
         let context = renderer.evaluation();

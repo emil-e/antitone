@@ -14,12 +14,7 @@ use crate::{
 ))]
 mod tests;
 
-pub(crate) struct Intent<'a> {
-    pub capture: &'a PhotographRequest,
-    pub frame: FrameRaster,
-    pub looks: &'a crate::photographic::stages::look::Looks,
-    pub transform: &'a crate::photographic::stages::display_rendering::Target,
-}
+use crate::photographic::graph::composition::preview::Preview;
 
 #[derive(Clone)]
 pub(crate) struct ImageRequest {
@@ -78,7 +73,7 @@ pub(crate) struct Request {
 }
 
 impl Request {
-    fn new(
+    pub(crate) fn new(
         context: Context,
         kernels: Arc<ViewKernels>,
         requests: Vec<ImageRequest>,
@@ -107,61 +102,26 @@ impl Request {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn camera_proxy(
-        context: Context,
-        looks: &crate::photographic::stages::look::Looks,
-        transform: &crate::photographic::stages::display_rendering::Target,
-        kernels: Arc<ViewKernels>,
-        source: &Arc<ProcessingSource>,
-        field: Option<Arc<GpuFlatField>>,
-        capture: &PhotographRequest,
-        spec: SourceRequest,
-    ) -> Result<Self, Error> {
-        let definition = capture
-            .proxy_output(
-                &context.device().limits(),
-                source,
-                field,
-                &spec,
-                looks,
-                transform,
-            )
-            .await?;
-        Self::new(context, kernels, vec![ImageRequest::new(definition, spec)?])
-    }
-
     pub(crate) async fn photograph(
         context: Context,
         kernels: Arc<ViewKernels>,
         developed: &Arc<crate::scan::DevelopedSource>,
-        corrections: &crate::photographic::stages::flat_field::resources::Cache,
-        intent: Intent<'_>,
+        preview: Preview<'_>,
+        capture: &PhotographRequest,
+        frame: FrameRaster,
         previous: Option<&SourceRequest>,
     ) -> Result<Self, Error> {
-        let Intent {
-            capture,
-            frame,
-            looks,
-            transform,
-        } = intent;
         let spec = SourceRequest::for_frame(frame)?;
         let spec = spec.with_identity(crate::photographic::camera::identity::Identity::camera(
             developed.identity(),
         ));
-        let device = context.device();
         let request_view = async |spec: SourceRequest, quality: PreviewQuality| {
-            let image = photograph(
-                device,
-                corrections,
-                developed,
-                capture,
-                (spec, quality),
-                looks,
-                transform,
+            let definition = preview.working(capture, developed, &spec, quality).await?;
+            Self::new(
+                context.clone(),
+                kernels.clone(),
+                vec![ImageRequest::new(definition, spec)?],
             )
-            .await?;
-            Self::new(context.clone(), kernels.clone(), vec![image])
         };
         let mut request = request_view(spec.clone(), PreviewQuality::Detail).await?;
         if request.pending.get_mut().unwrap().is_some()
@@ -241,27 +201,4 @@ impl Request {
         *self.ready.lock().unwrap() = Some(images);
         Ok(self.ready())
     }
-}
-
-pub(crate) async fn photograph(
-    device: &wgpu::Device,
-    corrections: &crate::photographic::stages::flat_field::resources::Cache,
-    developed: &Arc<crate::scan::DevelopedSource>,
-    capture: &PhotographRequest,
-    request: (SourceRequest, PreviewQuality),
-    looks: &crate::photographic::stages::look::Looks,
-    transform: &crate::photographic::stages::display_rendering::Target,
-) -> Result<ImageRequest, Error> {
-    let (spec, quality) = request;
-    let definition = capture
-        .preview_output(
-            device,
-            corrections,
-            developed,
-            (&spec, quality),
-            looks,
-            transform,
-        )
-        .await?;
-    ImageRequest::new(definition, spec)
 }

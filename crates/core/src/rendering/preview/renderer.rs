@@ -4,11 +4,7 @@ use crate::{
     Error,
     evaluation::Context,
     gpu::submission::Queue,
-    photographic::stages::{
-        display_rendering::Targets,
-        flat_field::resources::{Cache, Resources},
-        look::Looks,
-    },
+    photographic::stages::{display_rendering::Targets, flat_field::resources::Cache, look::Looks},
 };
 use std::sync::{Arc, OnceLock};
 
@@ -34,8 +30,8 @@ impl PreviewRenderer {
         })
     }
 
-    pub fn correction(&self, map: Option<Arc<crate::flat_field::FlatField>>) -> Resources {
-        Resources::for_map(map, Some(self.corrections.clone()))
+    pub fn corrections(&self) -> &Arc<Cache> {
+        &self.corrections
     }
 
     /// Compose the captured tool view and return its blocking reconstruction job.
@@ -54,15 +50,14 @@ impl PreviewRenderer {
     > {
         let targets = self.targets()?;
         let device = self.evaluation.device();
-        let original = capture
-            .original(
-                device,
-                &self.corrections,
-                source,
-                &self.looks,
-                targets.get(target),
-            )
-            .await?;
+        let original = crate::photographic::graph::composition::preview::Preview {
+            limits: &device.limits(),
+            corrections: &self.corrections,
+            looks: &self.looks,
+            target: targets.get(target),
+        }
+        .original(capture, source)
+        .await?;
         let renderer = self.clone();
         let capture = capture.clone();
         let identity = crate::photographic::camera::identity::Identity::camera(source.identity());
