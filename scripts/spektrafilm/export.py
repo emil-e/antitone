@@ -19,6 +19,7 @@ import zlib
 
 from build import LOCK, REVISION, verify_environment
 from characteristic import PARAMETERS
+from source_materials import load_materials, trace_files
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -74,6 +75,9 @@ def export(args, scratch):
     spectral = importlib.import_module("spektrafilm.utils.spectral_upsampling")
     gamut = importlib.import_module("spektrafilm.utils.gamut_compression")
     couplers = importlib.import_module("spektrafilm.model.couplers")
+    develop_simple = importlib.import_module("spektrafilm.model.develop").develop_simple
+    density_to_light = importlib.import_module("spektrafilm.utils.conversions").density_to_light
+    color_enlarger = importlib.import_module("spektrafilm.model.color_filters").color_enlarger
     standard_illuminant = importlib.import_module(
         "spektrafilm.model.illuminants"
     ).standard_illuminant
@@ -142,8 +146,20 @@ def export(args, scratch):
         algorithm="cam16ucs", knee=(0.0, 1.0, 6.0), lightness_compression=None
     )
 
+    local_materials, local_validation = load_materials()
+
     def params(film, paper):
-        p = api.init_params(film, paper)
+        p = api.init_params(
+            "kodak_portra_400" if film in local_materials else film,
+            "kodak_portra_endura" if paper in local_materials else paper,
+        )
+        if film in local_materials:
+            p.film = local_materials[film]
+            p.settings.apply_hanatos2025_adaptation_window = False
+        if paper in local_materials:
+            p.print = local_materials[paper]
+        if film in local_materials or paper in local_materials:
+            p.settings.neutral_print_filters_from_database = False
         p.io.input_color_space = "ACEScg"
         p.io.input_cctf_decoding = False
         p.io.output_color_space = reference_space
@@ -152,8 +168,20 @@ def export(args, scratch):
         p.debug.lut_mode = True
         return api.digest_params(p)
 
+    def print_density(p, pipeline, exposure):
+        if p.print.info.stock in local_materials:
+            # Use the sampled reconstruction, not upstream's print-curve morph.
+            d = p.print.data
+            return develop_simple(exposure, d.log_exposure, d.density_curves)
+        return pipeline._printing_stage.develop(exposure)
+
     paths = sorted((upstream / "src/spektrafilm/data/profiles").glob("*.json"))
     infos = {p.stem: json.loads(p.read_text())["info"] for p in paths}
+    for id, profile in local_materials.items():
+        if id in infos:
+            raise ValueError(f"local material shadows a pinned profile: {id}")
+        infos[id] = dataclasses.asdict(profile.info)
+    infos = dict(sorted(infos.items()))
     negative_ids = [
         k for k, v in infos.items() if v["stage"] == "filming" and v["type"] == "negative"
     ]
@@ -194,12 +222,14 @@ def export(args, scratch):
             else curve
         )
         sensitivity = np.nan_to_num(10**d.log_sensitivity)
-        window = spectral.eval_spectral_bandpass_window(d.hanatos2025_adaptation_window_params)
-        light = standard_illuminant(p.film.info.reference_illuminant)
-        normalization = np.sum(sensitivity * light[:, None] * window, axis=0) / np.sum(
-            sensitivity * light[:, None], axis=0
-        )
-        effective = sensitivity * window / normalization
+        effective = sensitivity
+        if p.settings.apply_hanatos2025_adaptation_window:
+            window = spectral.eval_spectral_bandpass_window(d.hanatos2025_adaptation_window_params)
+            light = standard_illuminant(p.film.info.reference_illuminant)
+            normalization = np.sum(sensitivity * light[:, None] * window, axis=0) / np.sum(
+                sensitivity * light[:, None], axis=0
+            )
+            effective = sensitivity * window / normalization
         xy = spectral._illuminant_to_xy(p.film.info.reference_illuminant)
         matrix = colour.RGB_to_XYZ(
             np.eye(3),
@@ -249,16 +279,19 @@ def export(args, scratch):
     )
     fixtures = {"revision": REVISION, "cases": []}
     output_validation = {}
+    local_pairs = {}
     for name in paper_ids:
         p = params("kodak_portra_400", name)
         pipe = Pipeline(p)
         stage = pipe._printing_stage
         scanner = pipe._scanning_stage
         axis = np.asarray(p.print.data.log_exposure)
-        curves = stage.develop(np.repeat(axis[:, None], 3, axis=1).reshape(1, -1, 3)).reshape(-1, 3)
+        curves = print_density(p, pipe, np.repeat(axis[:, None], 3, axis=1).reshape(1, -1, 3))
+        curves = curves.reshape(-1, 3)
 
-        def read_h(h, stage=stage, scanner=scanner):
-            return scanner.scan(stage.develop(np.array(h).reshape(1, -1, 3))).reshape(-1, 3)
+        def read_h(h):
+            density = print_density(p, pipe, np.array(h).reshape(1, -1, 3))
+            return scanner.scan(density).reshape(-1, 3)
 
         initial = stage.expose(
             pipe._filming_stage.develop(pipe._filming_stage.expose(np.full((1, 1, 3), 0.18)))
@@ -314,14 +347,36 @@ def export(args, scratch):
             stage = pipe._printing_stage
             scanner = pipe._scanning_stage
             neutral = filming.develop(filming.expose(np.full((1, 1, 3), 0.18)))
+            local_pair = film in local_materials or name in local_materials
+            if local_pair:
+                d = p.film.data
+                dye_density = d.base_density + d.channel_density @ neutral.reshape(3)
+                cc = balance_print(
+                    np.nan_to_num(10**p.print.data.log_sensitivity),
+                    standard_illuminant(p.enlarger.illuminant),
+                    density_to_light(dye_density, 1.0),
+                    result.x,
+                    color_enlarger,
+                )
+                (
+                    p.enlarger.c_filter_neutral,
+                    p.enlarger.m_filter_neutral,
+                    p.enlarger.y_filter_neutral,
+                ) = cc
+                pipe.soft_update(
+                    c_filter_neutral=cc[0], m_filter_neutral=cc[1], y_filter_neutral=cc[2]
+                )
             pre_h = stage._film_cmy_to_print_log_raw(neutral)
+            aim_y = float(gray_target @ reference_xyz[1]) if local_pair else 0.1
 
             def gray_at(logtime):
                 h = np.log10(10**pre_h * 10**logtime + 1e-10)
-                out = scanner.scan(stage.develop(h)).reshape(3)
-                return float(out @ reference_xyz[1]) - 0.1
+                out = scanner.scan(print_density(p, pipe, h)).reshape(3)
+                return float(out @ reference_xyz[1]) - aim_y
 
             logtime = optimize.brentq(gray_at, -4, 4, xtol=1e-13)
+            if local_pair:
+                local_pairs[f"{film}/{name}"] = {"filter_cc": cc.tolist(), "log_time": logtime}
             p.enlarger.print_exposure = 10**logtime
             pipe = Pipeline(p)
             filming = pipe._filming_stage
@@ -346,8 +401,12 @@ def export(args, scratch):
             h = filming.expose(probes.reshape(1, -1, 3))
             d = filming.develop(h)
             ph = stage.expose(d)
-            pd = stage.develop(ph)
+            pd = print_density(p, pipe, ph)
             out = scanner.scan(pd).reshape(-1, 3)
+            if local_pair:
+                np.testing.assert_allclose(
+                    out[0], gray_target, atol=1e-7, rtol=0, err_msg=f"{film}/{name}"
+                )
             fixtures["cases"].append(
                 {
                     "negative": film,
@@ -369,7 +428,18 @@ def export(args, scratch):
     selection = {
         "revision": REVISION,
         **{
-            key: [{"id": v["id"], "name": v["name"]} for v in catalog[key]]
+            key: [
+                {
+                    "id": v["id"],
+                    "name": v["name"],
+                    **(
+                        {"source": local_materials[v["id"]].metadata.datasource}
+                        if v["id"] in local_materials
+                        else {}
+                    ),
+                }
+                for v in catalog[key]
+            ]
             for key in ["negative", "paper"]
         },
     }
@@ -406,6 +476,14 @@ def export(args, scratch):
         "characteristic_sha256": sha(Path(__file__).with_name("characteristic.py")),
         "characteristic_definition_sha256": sha(ROOT / "assets/looks/reference-negative.json"),
         "paper_output_validation": output_validation,
+        "local_materials": {
+            "producer_sha256": sha(Path(__file__).with_name("source_materials.py")),
+            "source_sha256": {
+                path.relative_to(ROOT).as_posix(): sha(path) for path in trace_files()
+            },
+            "reconstruction": local_validation,
+            "pair_calibration": local_pairs,
+        },
         "output_finishing": {
             "reference_parameters": reference,
             **dataclasses.asdict(finishing),
@@ -421,6 +499,39 @@ def export(args, scratch):
     }
     (output / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
     print("Runtime asset bytes", sum(p.stat().st_size for p in output.glob("*.z")))
+
+
+def balance_print(sensitivity, illuminant, neutral_transmission, target, color_enlarger):
+    """Use lamp filtration and time to hit the calibrated three-record neutral."""
+    import numpy as np
+    from scipy.optimize import least_squares
+
+    def exposure(cc):
+        light = color_enlarger(illuminant, cc) * neutral_transmission
+        h = np.log10(light @ sensitivity)
+        return h - h.mean()
+
+    # One filter can remain open. Try each choice and keep the least filtration.
+    candidates = []
+    for open_channel in range(3):
+        other = np.arange(3) != open_channel
+
+        def filters(values):
+            cc = np.zeros(3)
+            cc[other] = values
+            return cc
+
+        fit = least_squares(
+            lambda values: exposure(filters(values)) - (target - target.mean()),
+            [40.0, 40.0],
+            bounds=(0, 300),
+            gtol=1e-13,
+        )
+        if fit.success and np.max(np.abs(fit.fun)) < 1e-8:
+            candidates.append(filters(fit.x))
+    if not candidates:
+        raise ValueError("could not balance derived print pair with the shared enlarger")
+    return min(candidates, key=np.sum)
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@
 /scripts/spektrafilm/direct-paper-requirements.txt text eol=lf
 /scripts/spektrafilm/*.cpp text eol=lf
 /assets/spektrafilm/*.json text eol=lf
+/assets/spektrafilm/sources/*.json text eol=lf
 /assets/spektrafilm/index.rs text eol=lf
 /assets/spektrafilm/*.z -text
 /assets/looks/*.json text eol=lf

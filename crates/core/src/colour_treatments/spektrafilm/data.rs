@@ -20,6 +20,7 @@ include!("../../../../../assets/spektrafilm/index.rs");
 pub(super) struct Entry {
     pub id: String,
     pub name: String,
+    pub source: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

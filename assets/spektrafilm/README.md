@@ -1,20 +1,34 @@
 # Spektrafilm-backed colour treatment
 
-This catalogue supplies camera-negative and print-media processing for Antitone's native colour-treatment baker. It uses spektrafilm by Andrea Volpato, pinned at `3bb2c2d2801ff68b92019cf1dbcbb133d60832bc`, retaining the upstream stock/media names. [Provenance](provenance.json), [modifications](CHANGELOG.txt), the [GPLv3 code license](LICENSE-code.txt) and [CC BY-SA data license](LICENSE-data.txt) accompany it. Antitone's top-level MIT license does not relicense these components.
+This catalogue supplies camera-negative and print-media processing for Antitone's native colour-treatment baker. It uses spektrafilm by Andrea Volpato, pinned at `3bb2c2d2801ff68b92019cf1dbcbb133d60832bc`, retaining the upstream stock/media names alongside independently reconstructed materials. [Provenance](provenance.json), [modifications](CHANGELOG.txt), the [GPLv3 code license](LICENSE-code.txt) and [CC BY-SA data license](LICENSE-data.txt) accompany it. Antitone's top-level MIT license does not relicense these components.
 
 ## Data and execution
 
-The generator evaluates the upstream deterministic, nonspatial model. It exports characteristic curves and their DIR pre-correction, the donor/receiver matrix, windowed sensitivities, dye/base spectra, input-gamut remapping coordinates and enlarger calibration. Hanatos's spectral family is shared across stocks. The stock-specific optimized window is enabled; the chromaticity correction surface and additional camera UV/IR filters are disabled.
+The generator evaluates the upstream deterministic, nonspatial model. It exports characteristic curves and their DIR pre-correction, the donor/receiver matrix, windowed sensitivities, dye/base spectra, input-gamut remapping coordinates and enlarger calibration. Hanatos's spectral family is shared across stocks. Upstream profiles use their stock-specific optimized windows; the chromaticity correction surface and additional camera UV/IR filters are disabled.
 
 The Rust [consumer](../../crates/core/src/colour_treatments/spektrafilm.rs) uses [paper-independent stock formation](../../crates/core/src/colour_treatments/spektrafilm/negative.rs), shared with Frontier, and constructs pair-specific spectral printing lookups on demand before sampling a final ACEScct/AP1 LUT. Installed data does not contain final LUTs for every combination. The current on-demand spectral printing grid is 33³; its cubic interpolation is an implementation choice checked against source evaluations.
 
 Each print medium has a sampled density-to-readout component combined with the pinned inverse authoring DRT. All media compress gamut directly in the same wide authoring reference, without a separate lightness rolloff. Neutral exposure calibration and final readout use this common finish. The component is not a measured scanner-device profile. The component stores ACEScct/AP1 coordinates; ordinary selected-output ACES still follows the accepted final LUT. End users need neither Python, an OCIO installation nor a compiler.
 
-The camera-negative entry contains upstream negative-film profiles; printing media include papers and printing-film profiles. With a selected negative, the driver uses that stock's formation and spectral projection, with print time calibrated to viewed Y=0.1 through the common finish. With **Simulated negative: None**, the driver uses direct paper exposure.
+The camera-negative entry contains colour-negative profiles; printing media include papers and printing-film profiles. With a selected negative, the driver uses that stock's formation and spectral projection with a pair-specific neutral print calibration. With **Simulated negative: None**, the driver uses direct paper exposure.
 
 Only final numeric LUTs execute on photographic pixels. Treatments use the shared 65³ float32 authoring grid; explicit bake dimensions remain available for diagnostics.
 
 Source interpretation, photographic grading and existing grain remain upstream of this treatment. The [output guide](../../docs/colour-and-output.md) owns selection and viewing, and [project storage](../../docs/projects.md#save-colour-treatment-choices) owns saved material selections.
+
+## Independently reconstructed colour materials
+
+| Material | Source readings |
+| --- | --- |
+| Kodak EXR 50D 5245 · ECN-2 | [Kodak H-1-5245t, May 2003, pp. 3–4](sources/kodak_exr_50d_5245.json) |
+| Fujifilm Fujiflex Crystal Archive · RA-4RT | [Fujifilm AF3-0172U6, October 2019, p. 4](sources/fujifilm_fujiflex.json) |
+| Kodak Professional Pro Image II · RA-4 | [Kodak E-4002, June 2008, pp. 3–4](sources/kodak_pro_image_ii.json) |
+
+[Reconstruction](../../scripts/spektrafilm/source_materials.py) recovers dye amounts from **net** Status M/A characteristic density by integrating transmission through the [densitometer spectral products](sources/densitometry.json). EXR 50D uses Kodak's separate minimum-density spectrum; both papers infer their base spectra from the sensitometric toes. Dye and base spectra extend constantly outside the plotted wavelengths; unplotted sensitivity contributes zero.
+
+Each fitted curve sums three normal cumulative distributions per dye, as in Spektrafilm. Kodak's EXR 50D chart ends before the shoulder, so the fit uses Vision3 50D to constrain layer proportions and guide layer spacing and width. Its highlight tail is modeled, not measured. Grey under the reference illuminant meets the chart's zero camera stop. EXR 50D uses Spektrafilm's shared DIR coefficients with curve pre-correction, without an optimized spectral window.
+
+The paper charts include shoulders, so their fits can vary each layer independently. Fujiflex uses laser-exposure sensitometry as an approximation for optical printing; Pro Image II uses the sheet's 0.5-second RA-4 Status A traces. Both use D50 viewing and model colour, not surface gloss or texture. Pairs involving a reconstruction fit neutral lamp filtration and print time with the shared enlarger. The provenance records fit residuals and pair calibrations.
 
 ## Direct-paper calibration target
 
@@ -56,12 +70,12 @@ python3 scripts/spektrafilm/build.py generate --output .cache/spektrafilm-candid
 python3 scripts/spektrafilm/build.py check
 ```
 
-Generation requires a clean pinned upstream checkout and writes only a fresh candidate. The checker validates its producer and component identities before anything is copied into maintained assets. The existing packed components retain the original producer manifest and are checked against its published digests. `--upstream` and `--python` allow reuse of an existing verified checkout or environment.
+Generation requires a clean pinned upstream checkout and writes only a fresh candidate. The checker validates its producer and component digests before anything is copied into maintained assets. `--upstream` and `--python` allow reuse of an existing verified checkout or environment.
 
 Inspect the candidate and stage runtime `*.z`, `index.rs`, `selection.json` and `provenance.json` here, with `conformance.json` in [test fixtures](../../tests/fixtures/spektrafilm/). Then run the native/component GPU conformance tests before committing the components and fixtures together:
 
 ```sh
-cargo test --locked --release -p antitone --features gpu,project,ocio-reference --lib colour_treatments::spektrafilm
+cargo test --locked --release -p antitone --features gpu,raw,project,export,ocio-reference --lib colour_treatments::spektrafilm
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 

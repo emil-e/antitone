@@ -11,31 +11,34 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets/spektrafilm"
-# The checked-in components retain the identity of their original producer.
-# Fresh candidates must use the current generator and cannot use this exception.
-PUBLISHED_MANIFEST = "f06529245d962dc683f15013f50a6e6526b49dab6caf561d0e0839d3f2dd05b2"
 
 
 def validate(folder, files=None):
-    manifest = (folder / "provenance.json").read_bytes()
-    provenance = json.loads(manifest)
-    published = folder.resolve() == ASSETS.resolve() and (
-        hashlib.sha256(manifest).hexdigest() == PUBLISHED_MANIFEST
-    )
-    if not published:
-        if provenance.get("schema") != 2:
-            raise ValueError("unsupported generator provenance")
-        for field, path in [
-            ("generator_sha256", ROOT / "scripts/spektrafilm/export.py"),
-            ("characteristic_sha256", ROOT / "scripts/spektrafilm/characteristic.py"),
-            ("characteristic_definition_sha256", ROOT / "assets/looks/reference-negative.json"),
-            ("reference_helper_sha256", ROOT / "scripts/spektrafilm/reference.cpp"),
-            ("environment_lock_sha256", ROOT / "scripts/spektrafilm/requirements.lock"),
-            ("build_tool_sha256", ROOT / "scripts/spektrafilm/build.py"),
-            ("authoring_reference_sha256", ROOT / "assets/ocio/authoring-reference.json"),
-        ]:
-            if hashlib.sha256(path.read_bytes()).hexdigest() != provenance[field]:
-                raise ValueError("producer identity changed: " + field)
+    provenance = json.loads((folder / "provenance.json").read_bytes())
+    if provenance.get("schema") != 2:
+        raise ValueError("unsupported generator provenance")
+    for field, path in [
+        ("generator_sha256", ROOT / "scripts/spektrafilm/export.py"),
+        ("characteristic_sha256", ROOT / "scripts/spektrafilm/characteristic.py"),
+        ("characteristic_definition_sha256", ROOT / "assets/looks/reference-negative.json"),
+        ("reference_helper_sha256", ROOT / "scripts/spektrafilm/reference.cpp"),
+        ("environment_lock_sha256", ROOT / "scripts/spektrafilm/requirements.lock"),
+        ("build_tool_sha256", ROOT / "scripts/spektrafilm/build.py"),
+        ("authoring_reference_sha256", ROOT / "assets/ocio/authoring-reference.json"),
+    ]:
+        if hashlib.sha256(path.read_bytes()).hexdigest() != provenance[field]:
+            raise ValueError("producer identity changed: " + field)
+
+    local = provenance["local_materials"]
+    producer = ROOT / "scripts/spektrafilm/source_materials.py"
+    if hashlib.sha256(producer.read_bytes()).hexdigest() != local["producer_sha256"]:
+        raise ValueError("colour material reconstruction producer changed")
+    current = {
+        path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted((ASSETS / "sources").glob("*.json"))
+    }
+    if current != local["source_sha256"]:
+        raise ValueError("colour material source identity changed")
     if files is None:
         files = {
             name: (folder / name).read_bytes()
@@ -60,9 +63,14 @@ def validate(folder, files=None):
     labels = json.loads(files["selection.json"])
     if catalog["revision"] != provenance["revision"] or labels["revision"] != catalog["revision"]:
         raise ValueError("source pin mismatch")
+    sources = {}
     for kind in ["negative", "paper"]:
-        if labels[kind] != [{"id": v["id"], "name": v["name"]} for v in catalog[kind]]:
+        entries = [{"id": v["id"], "name": v["name"]} for v in labels[kind]]
+        if entries != [{"id": v["id"], "name": v["name"]} for v in catalog[kind]]:
             raise ValueError("label/data mismatch")
+        sources.update({v["id"]: v["source"] for v in labels[kind] if "source" in v})
+    if set(sources) != set(local["reconstruction"]):
+        raise ValueError("local material attribution mismatch")
     negative = {v["id"] for v in catalog["negative"]}
     paper = {v["id"] for v in catalog["paper"]}
     if {(v["negative"], v["paper"]) for v in catalog["pairs"]} != {
