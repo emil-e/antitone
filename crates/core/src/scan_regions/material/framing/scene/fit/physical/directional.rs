@@ -75,30 +75,23 @@ fn cell(
     tangent: [f64; 2],
     inward: bool,
 ) -> Option<Cell> {
-    if inward && !in_hypothesis(p, frame, Some(side)) {
-        return None;
-    }
     let (role, rgb) = role_at(capture, roles, p)?;
     if !matches!(role, Role::BaseCompatible | Role::AttenuatedCompatible) {
         return None;
     }
-    logs(rgb)?;
-    let mut values = vec![];
+    let mut values = [0.; 3];
     let mut resolution = 0_f64;
-    for distance in [-1., 0., 1.] {
+    for (value, distance) in values.iter_mut().zip([-1., 0., 1.]) {
         let q = std::array::from_fn(|axis| p[axis] + distance * tangent[axis]);
         if inward && !in_hypothesis(q, frame, Some(side)) {
-            continue;
+            return None;
         }
         let (r, v) = role_at(capture, roles, q)?;
         if !matches!(r, Role::BaseCompatible | Role::AttenuatedCompatible) {
             return None;
         }
-        values.push(logs(v)?.iter().sum::<f64>() / 3.);
+        *value = logs(v)?.iter().sum::<f64>() / 3.;
         resolution = resolution.max(log_resolution(v));
-    }
-    if values.len() != 3 {
-        return None;
     }
     Some(Cell {
         value: values.iter().sum::<f64>() / 3.,
@@ -110,28 +103,25 @@ fn cell(
     })
 }
 
-fn value(profile: &[Option<Cell>; 12], distance: f64) -> Option<Cell> {
-    let index = (distance + 5.5).round() as i32;
-    (0..12)
-        .contains(&index)
-        .then(|| profile[index as usize])
-        .flatten()
+// Each half is a contiguous run, nearest sample first on the outside.
+// The boundary lies between profile indices 5 and 6.
+fn average(samples: &[Option<Cell>]) -> Option<f64> {
+    let mut sum = 0.;
+    let mut count = 0;
+    for cell in samples.iter().flatten() {
+        sum += cell.value;
+        count += 1;
+    }
+    (count != 0).then(|| sum / f64::from(count))
 }
 
-fn average(profile: &[Option<Cell>; 12], positions: &[f64]) -> Option<f64> {
-    let values: Vec<_> = positions
-        .iter()
-        .filter_map(|&distance| value(profile, distance).map(|v| v.value))
-        .collect();
-    (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+fn gradient(profile: &[Option<Cell>; 12], split: usize) -> Option<f64> {
+    Some(average(&profile[split..split + 2])? - average(&profile[split - 2..split])?)
 }
 
-fn gradient(profile: &[Option<Cell>; 12], offset: f64) -> Option<f64> {
-    Some(
-        average(profile, &[offset + 0.5, offset + 1.5])?
-            - average(profile, &[offset - 0.5, offset - 1.5])?,
-    )
-}
+// The opposite boundary only affects an edge if it can clip the inward
+// profile. The shorter perimeter samples also fit within this depth.
+pub(super) const PROFILE_DEPTH: usize = 6;
 
 fn profile(
     capture: &Capture,
@@ -144,13 +134,18 @@ fn profile(
     let tangent = [-normal[1], normal[0]];
     let mut profile = [None; 12];
     for sign in [-1., 1.] {
-        for step in 0..6 {
+        for step in 0..PROFILE_DEPTH {
             let distance = sign * (step as f64 + 0.5);
             let q = std::array::from_fn(|axis| p[axis] - distance * normal[axis]);
             let Some(sample) = cell(capture, roles, frame, side, q, tangent, distance < 0.) else {
                 break;
             };
-            profile[(distance + 5.5).round() as usize] = Some(sample);
+            let index = if sign < 0. {
+                PROFILE_DEPTH - 1 - step
+            } else {
+                PROFILE_DEPTH + step
+            };
+            profile[index] = Some(sample);
         }
     }
     profile
@@ -179,31 +174,29 @@ fn station(
     role_at(capture, roles, p)?;
     let normal = perimeter::normal(frame.angle, side);
     let profile = profile(capture, roles, frame, side, p, normal);
-    value(&profile, -0.5)?;
-    value(&profile, 0.5)?;
-    let cells: Vec<_> = profile.iter().flatten().collect();
-    let noise = 1.4826 * median(cells.iter().map(|v| v.curvature.abs()));
-    let resolution = cells.iter().map(|v| v.resolution).fold(0., f64::max);
-    let tangent = median(cells.iter().map(|v| v.tangent.abs()));
-    let contrast = gradient(&profile, 0.)?;
-    let controls: Vec<_> = [-3., 3.]
-        .into_iter()
-        .filter_map(|offset| gradient(&profile, offset))
-        .collect();
-    if controls.is_empty() {
-        return None;
-    }
-    let background = median(controls.into_iter());
+    profile[5]?;
+    profile[6]?;
+    let responses = [3, 4, 5, 6, 7, 8, 9].map(|split| gradient(&profile, split));
+    let contrast = responses[3]?;
+    let background = match (responses[0], responses[6]) {
+        (Some(a), Some(b)) => (a + b) * 0.5,
+        (Some(v), None) | (None, Some(v)) => v,
+        (None, None) => return None,
+    };
+    let cells = profile.iter().flatten();
+    let noise = 1.4826 * median(cells.clone().map(|v| v.curvature.abs()));
+    let resolution = cells.clone().map(|v| v.resolution).fold(0., f64::max);
+    let tangent = median(cells.map(|v| v.tangent.abs()));
     let signal = if contrast > 0. {
         contrast.min((contrast - background).max(0.))
     } else {
         -(-contrast).min((background - contrast).max(0.))
     };
-    let responses: Vec<_> = (-3..=3)
-        .filter_map(|offset| gradient(&profile, f64::from(offset)).map(|g| (offset, g)))
-        .collect();
-    let best_offset: i32 = responses.iter().max_by(|a, b| a.1.total_cmp(&b.1))?.0;
-    let reversed_offset: i32 = responses.iter().min_by(|a, b| a.1.total_cmp(&b.1))?.0;
+    let responses = (-3_i32..=3)
+        .zip(responses)
+        .filter_map(|(offset, g)| Some((offset, g?)));
+    let best_offset = responses.clone().max_by(|a, b| a.1.total_cmp(&b.1))?.0;
+    let reversed_offset = responses.min_by(|a, b| a.1.total_cmp(&b.1))?.0;
     // Contrast and its control are each differences of averages: their combined
     // rounding error is at most four sample bounds. Repetition cannot resolve that bias.
     let mut z = if signal.abs() <= 4. * resolution {
@@ -214,21 +207,15 @@ fn station(
     if (z > 0. && best_offset.abs() > 1) || (z < 0. && reversed_offset.abs() > 1) {
         z = 0.;
     }
-    let outside: Vec<_> = [0.5, 1.5, 2.5]
-        .into_iter()
-        .filter_map(|d| value(&profile, d))
-        .collect();
-    let far: Vec<_> = [3.5, 4.5, 5.5]
-        .into_iter()
-        .filter_map(|d| value(&profile, d))
-        .collect();
-    let broad_base = outside.iter().any(|v| v.role == Role::BaseCompatible);
-    let base_prefix = outside.windows(2).any(|pair| {
+    let outside = profile[6..9].iter().flatten();
+    let mut far = profile[9..].iter().flatten();
+    let broad_base = outside.clone().any(|v| v.role == Role::BaseCompatible);
+    let base_prefix = profile[6..9].windows(2).any(|pair| {
         pair.iter()
-            .all(|value| exterior.classify(value.rgb) == Material::Base)
+            .all(|cell| cell.is_some_and(|v| exterior.classify(v.rgb) == Material::Base))
     });
     let attenuated = outside
-        .iter()
+        .clone()
         .filter(|v| {
             v.role == Role::AttenuatedCompatible && exterior.classify(v.rgb) == Material::Photo
         })
@@ -241,14 +228,14 @@ fn station(
         });
     // Point-raster station spacing alternates pixel steps. A smooth local gradient
     // therefore bounds phase-induced curvature; it is not photographic texture.
-    let exterior_phase = if far.is_empty() {
+    let exterior_phase = if profile[9].is_none() {
         0.
     } else {
-        median(far.iter().map(|v| v.tangent.abs()))
-            .hypot(gradient(&profile, 4.).unwrap_or(0.) * 0.5)
+        median(far.clone().map(|v| v.tangent.abs()))
+            .hypot(gradient(&profile, 10).unwrap_or(0.) * 0.5)
     };
     let exterior_noise =
-        (1.4826 * median(outside.iter().map(|v| v.curvature.abs()))).hypot(exterior_phase);
+        (1.4826 * median(outside.map(|v| v.curvature.abs()))).hypot(exterior_phase);
     Some(Station {
         index,
         along: p[usize::from(side < 2)],
@@ -263,12 +250,10 @@ fn station(
             && attenuated
             && z < 1.
             && contrast.abs() <= 2. * noise.hypot(tangent),
-        exterior: (!far.is_empty()).then(|| median(far.iter().map(|v| v.value))),
-        interior: average(&profile, &[-3.5, -4.5, -5.5]),
+        exterior: profile[9].map(|_| median(far.clone().map(|v| v.value))),
+        interior: average(&[profile[2], profile[1], profile[0]]),
         exterior_noise,
-        attenuated_exterior: far
-            .iter()
-            .any(|v| exterior.classify(v.rgb) == Material::Photo),
+        attenuated_exterior: far.any(|v| exterior.classify(v.rgb) == Material::Photo),
         separated,
         base_prefix,
     })

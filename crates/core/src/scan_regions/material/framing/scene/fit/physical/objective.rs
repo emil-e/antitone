@@ -12,10 +12,53 @@ pub(in super::super) struct Scored {
     pub score: f64,
 }
 
+#[derive(Clone, Copy)]
+struct EdgeScore {
+    measured: bool,
+    objective: f64,
+}
+
+/// Per-photo evidence for one proposed base, shared across nominal sizes.
+/// A size prior affects rectangle ranking, never the measured edge response.
+pub(in super::super) struct Edges<'a> {
+    capture: &'a Capture,
+    roles: &'a [Role],
+    exterior: Exterior,
+    scores: BTreeMap<(usize, u64, [u64; 4]), EdgeScore>,
+}
+
+impl<'a> Edges<'a> {
+    pub(in super::super) fn new(base: &Base, capture: &'a Capture, roles: &'a [Role]) -> Self {
+        Self {
+            capture,
+            roles,
+            exterior: Exterior::from(base),
+            scores: BTreeMap::new(),
+        }
+    }
+
+    fn score(&mut self, frame: &PictureGeometry, side: usize) -> EdgeScore {
+        let mut bounds = frame.sides.map(Option::unwrap);
+        // Keep the exact projected position and endpoints. Once the opposite
+        // edge is beyond the profile, its position cannot affect these samples.
+        let low = side & !1;
+        if bounds[low + 1] - bounds[low] >= directional::PROFILE_DEPTH as f64 {
+            bounds[side ^ 1] = f64::INFINITY;
+        }
+        let key = (side, frame.angle.to_bits(), bounds.map(f64::to_bits));
+        *self.scores.entry(key).or_insert_with(|| {
+            let evidence =
+                directional::measure(self.capture, self.roles, frame, side, Some(self.exterior));
+            EdgeScore {
+                measured: evidence.measured(),
+                objective: evidence.directional.unwrap().objective,
+            }
+        })
+    }
+}
+
 fn evaluate(
-    base: &Base,
-    capture: &Capture,
-    roles: &[Role],
+    edges: &mut Edges<'_>,
     extent: Option<[f64; 2]>,
     frame: PictureGeometry,
     eligible: [bool; 4],
@@ -25,21 +68,17 @@ fn evaluate(
     if dimensions.iter().any(|&n| n <= 0.) {
         return None;
     }
-    let exterior = Some(Exterior::from(base));
-    let sides = std::array::from_fn::<_, 4, _>(|side| {
-        directional::measure(capture, roles, &frame, side, exterior)
-    });
-    let measured = sides.each_ref().map(Side::measured);
+    let sides = std::array::from_fn::<_, 4, _>(|side| edges.score(&frame, side));
+    let measured = sides.map(|side| side.measured);
     let evidence = sides
         .iter()
         .enumerate()
         .filter(|(side, _)| eligible[*side])
         .map(|(side, evidence)| {
-            let report = evidence.directional.as_ref().unwrap();
             let along = usize::from(side < 2);
             // Integrate over physical span, in units of the camera raster, so
             // shortening the side cannot amplify the remaining supported sites.
-            report.objective * dimensions[along] / f64::from(capture.size[along])
+            evidence.objective * dimensions[along] / f64::from(edges.capture.size[along])
         })
         .sum::<f64>();
     let size_cost = extent.map_or(0., |extent| {
@@ -67,9 +106,7 @@ pub(in super::super) fn partial_score(
     observed: &PictureGeometry,
 ) -> f64 {
     evaluate(
-        base,
-        capture,
-        roles,
+        &mut Edges::new(base, capture, roles),
         None,
         camera_envelope(observed),
         observed.sides.map(|side| side.is_some()),
@@ -112,14 +149,13 @@ fn projected_probe(size: [u32; 2], side: usize, position: f64, angle: f64) -> f6
 // Rank possible anchors at a trial angle, against a nominal companion span.
 // This limits the pair search without treating an isolated edge score as a measurement.
 fn guided_positions(
-    base: &Base,
-    capture: &Capture,
-    roles: &[Role],
+    edges: &mut Edges<'_>,
     cues: &[Vec<&Line>; 4],
     placement: Placement,
     extent: [f64; 2],
     checkpoint: &impl Fn() -> Result<(), String>,
 ) -> Result<[Vec<f64>; 4], String> {
+    let capture = edges.capture;
     let angle = placement.angle;
     let mut bands = placement.bands;
     for (side, band) in bands.iter_mut().enumerate() {
@@ -141,7 +177,6 @@ fn guided_positions(
             Some(center[axis] + if side % 2 == 0 { -0.5 } else { 0.5 } * extent[axis])
         }),
     };
-    let exterior = Some(Exterior::from(base));
     let mut result = std::array::from_fn(|_| Vec::new());
     for side in 0..4 {
         let axis = side / 2;
@@ -171,8 +206,7 @@ fn guided_positions(
                         -extent[axis]
                     },
             );
-            let side_score = directional::measure(capture, roles, &probe, side, exterior);
-            ranked.push((side_score.directional.unwrap().objective, position));
+            ranked.push((edges.score(&probe, side).objective, position));
         }
         ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
         result[side].extend(ranked.into_iter().take(3).map(|(_, p)| p));
@@ -229,9 +263,7 @@ fn refinement_seeds(trials: Vec<Scored>) -> Vec<Scored> {
 }
 
 pub(in super::super) fn fit(
-    base: &Base,
-    capture: &Capture,
-    roles: &[Role],
+    edges: &mut Edges<'_>,
     Cues {
         observed,
         lines,
@@ -241,6 +273,7 @@ pub(in super::super) fn fit(
     source_size: [f64; 2],
     checkpoint: &impl Fn() -> Result<(), String>,
 ) -> Result<Option<Scored>, String> {
+    let capture = edges.capture;
     let scale = capture.pitch();
     let extent = |angle| {
         let axes = model::axis_scales(angle, scale);
@@ -268,24 +301,9 @@ pub(in super::super) fn fit(
     };
     let mut trials = vec![];
     let mut admitted = BTreeSet::new();
-    let mut scores = BTreeMap::new();
-    let mut test = |frame: PictureGeometry| -> Result<Option<Scored>, String> {
+    let test = |edges: &mut Edges<'_>, frame: PictureGeometry| -> Result<Option<Scored>, String> {
         checkpoint()?;
-        // Reuse the rectangle score, not the evidence of the pair that nominated
-        // it. Another pair can anchor the same rectangle even if the first cannot.
-        Ok(scores
-            .entry(key(&frame))
-            .or_insert_with(|| {
-                evaluate(
-                    base,
-                    capture,
-                    roles,
-                    Some(extent(frame.angle)),
-                    frame,
-                    [true; 4],
-                )
-            })
-            .clone())
+        Ok(evaluate(edges, Some(extent(frame.angle)), frame, [true; 4]))
     };
     for angle in poses {
         let prior = extent(angle);
@@ -321,7 +339,7 @@ pub(in super::super) fn fit(
                     angle,
                     sides: [left, right, top, bottom].map(Some),
                 };
-                if let Some(result) = test(frame)?
+                if let Some(result) = test(edges, frame)?
                     && admitted.insert(key(&result.frame))
                 {
                     trials.push(result);
@@ -349,27 +367,31 @@ pub(in super::super) fn fit(
     let mut placed = trials
         .iter()
         .any(|trial| visible_crop(capture.area, &trial.frame).is_some());
-    let mut adjacent_trial = |angle, [vertical, horizontal]: [usize; 2], [x, y]: [f64; 2]| {
-        let [width, height] = extent(angle);
-        let left = if vertical == 0 { x } else { x - width };
-        let top = if horizontal == 2 { y } else { y - height };
-        let frame = PictureGeometry {
-            size: capture.size,
-            angle,
-            sides: [left, left + width, top, top + height].map(Some),
-        };
-        if let Some(result) = test(frame)?
-            && result.measured[vertical]
-            && result.measured[horizontal]
-            && visible_crop(capture.area, &result.frame).is_some()
-        {
-            if admitted.insert(key(&result.frame)) {
-                trials.push(result);
+    let mut adjacent_trial =
+        |edges: &mut Edges<'_>, angle, [vertical, horizontal]: [usize; 2], [x, y]: [f64; 2]| {
+            let [width, height] = extent(angle);
+            let left = if vertical == 0 { x } else { x - width };
+            let top = if horizontal == 2 { y } else { y - height };
+            let frame = PictureGeometry {
+                size: capture.size,
+                angle,
+                sides: [left, left + width, top, top + height].map(Some),
+            };
+            // Only this pair must anchor the rectangle. Another pair may still
+            // qualify it, so memoize individual edges rather than rejected poses.
+            checkpoint()?;
+            if edges.score(&frame, vertical).measured
+                && edges.score(&frame, horizontal).measured
+                && let Some(result) = evaluate(edges, Some(extent(angle)), frame, [true; 4])
+                && visible_crop(capture.area, &result.frame).is_some()
+            {
+                if admitted.insert(key(&result.frame)) {
+                    trials.push(result);
+                }
+                return Ok::<bool, String>(true);
             }
-            return Ok::<bool, String>(true);
-        }
-        Ok(false)
-    };
+            Ok(false)
+        };
     for vertical in 0..2 {
         for horizontal in 2..4 {
             for v in &cues[vertical] {
@@ -379,7 +401,7 @@ pub(in super::super) fn fit(
                         native_bound(v, vertical, capture.size, angle),
                         native_bound(h, horizontal, capture.size, angle),
                     ) {
-                        placed |= adjacent_trial(angle, [vertical, horizontal], [x, y])?;
+                        placed |= adjacent_trial(edges, angle, [vertical, horizontal], [x, y])?;
                     }
                 }
             }
@@ -392,9 +414,7 @@ pub(in super::super) fn fit(
     if needs_placement && placement.bands.iter().any(Option::is_some) {
         let mut guide = |angle| {
             let positions = guided_positions(
-                base,
-                capture,
-                roles,
+                edges,
                 &cues,
                 Placement { angle, ..placement },
                 extent(angle),
@@ -405,7 +425,7 @@ pub(in super::super) fn fit(
                 for horizontal in 2..4 {
                     for &x in &positions[vertical] {
                         for &y in &positions[horizontal] {
-                            placed |= adjacent_trial(angle, [vertical, horizontal], [x, y])?;
+                            placed |= adjacent_trial(edges, angle, [vertical, horizontal], [x, y])?;
                         }
                     }
                 }
@@ -442,7 +462,7 @@ pub(in super::super) fn fit(
                 for offset in [-step, step] {
                     let mut frame = result.frame.clone();
                     frame.sides[side] = Some(centre + offset);
-                    if let Some(candidate) = test(frame)?
+                    if let Some(candidate) = test(edges, frame)?
                         && candidate.score > result.score
                         && visible_crop(capture.area, &candidate.frame).is_some()
                     {

@@ -52,6 +52,33 @@ fn fine_tuning_keeps_a_distinct_placement_after_near_duplicate_leaders() {
 }
 
 #[test]
+fn edge_reuse_preserves_clipped_profiles_and_recomputes_size_costs() {
+    let bounds = [30., 350., 10., 230.];
+    let (capture, _, scene) = fixture([384, 256], bounds, None, true);
+    let roles = scene.roles(&capture);
+    let mut edges = Edges::new(scene.base.as_ref().unwrap(), &capture, &roles);
+    let frame = PictureGeometry {
+        size: capture.size,
+        angle: 0.,
+        sides: bounds.map(Some),
+    };
+    let score = |edges: &mut Edges<'_>, width| {
+        evaluate(edges, Some([width, 220.]), frame.clone(), [true; 4]).unwrap()
+    };
+    let nominal = score(&mut edges, 320.);
+    let shorter = score(&mut edges, 310.);
+    assert_eq!(nominal.measured, [true; 4]);
+    assert_eq!(shorter.measured, nominal.measured);
+    assert!(shorter.score < nominal.score);
+
+    // The left edge hasn't moved, but its inward half now samples no picture.
+    let mut narrow = frame.clone();
+    narrow.sides[1] = Some(30.25);
+    assert!(!edges.score(&narrow, 0).measured);
+    assert!(edges.score(&frame, 0).measured);
+}
+
+#[test]
 fn a_weak_line_can_place_a_rectangle_even_when_stronger_cues_compete() {
     let (capture, mut evidence, scene) = fixture([384, 256], [30., 350., 10., 230.], None, true);
     let roles = scene.roles(&capture);
@@ -68,9 +95,7 @@ fn a_weak_line_can_place_a_rectangle_even_when_stronger_cues_compete() {
     }
     let fit_with = |evidence: &Evidence| {
         fit(
-            scene.base.as_ref().unwrap(),
-            &capture,
-            &roles,
+            &mut Edges::new(scene.base.as_ref().unwrap(), &capture, &roles),
             Cues {
                 observed: None,
                 lines: &[const { None }; 4],
@@ -106,9 +131,7 @@ fn an_unqualified_pair_does_not_hide_the_same_pose_from_qualified_anchors() {
         sides: [45., 350., 20., 230.].map(Some),
     };
     let scored = evaluate(
-        scene.base.as_ref().unwrap(),
-        &capture,
-        &roles,
+        &mut Edges::new(scene.base.as_ref().unwrap(), &capture, &roles),
         Some([305., 210.]),
         nominal,
         [true; 4],
@@ -116,9 +139,7 @@ fn an_unqualified_pair_does_not_hide_the_same_pose_from_qualified_anchors() {
     .unwrap();
     assert_eq!(scored.measured, [false, true, false, true]);
     let best = fit(
-        scene.base.as_ref().unwrap(),
-        &capture,
-        &roles,
+        &mut Edges::new(scene.base.as_ref().unwrap(), &capture, &roles),
         Cues {
             observed: None,
             lines: &[const { None }; 4],
@@ -142,9 +163,7 @@ fn roll_placement_probes_find_a_missing_line_but_need_pixel_support() {
     }
     let place = |bottom: f64| {
         fit(
-            scene.base.as_ref().unwrap(),
-            &capture,
-            &roles,
+            &mut Edges::new(scene.base.as_ref().unwrap(), &capture, &roles),
             Cues {
                 observed: None,
                 lines: &[const { None }; 4],
@@ -189,9 +208,7 @@ fn one_search_keeps_the_inferred_crop_when_cut_and_refines_it_when_the_rebate_is
             sides: [Some(45.), None, Some(20.), Some(230.)],
         };
         let choice = fit(
-            scene.base.as_ref().unwrap(),
-            &capture,
-            &roles,
+            &mut Edges::new(scene.base.as_ref().unwrap(), &capture, &roles),
             Cues {
                 observed: Some(&observed),
                 lines: &[const { None }; 4],

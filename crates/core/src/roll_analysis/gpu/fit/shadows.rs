@@ -207,6 +207,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn matched_flat_field_keeps_a_brightly_scanned_shadow_from_moving_black() {
+        use super::super::{FrameMeasurements, InversionFrame, guard_shadows};
         use crate::{coverage::Coverage, scan::DevelopedSource, scan_regions::Areas};
 
         let fixture = |name| {
@@ -245,6 +246,43 @@ mod tests {
             "the uncorrected picture must need the guard"
         );
         assert_eq!(scale(Some(&field)), 1.);
+
+        // A roll uses the strongest individual guard, not a running adjustment
+        // to the inversion used for subsequent photos.
+        let measurements = FrameMeasurements {
+            camera_to_ap1: matrix,
+            rebate: vec![],
+            picture: vec![],
+        };
+        let frame = |areas| InversionFrame {
+            grid: &input,
+            measurements: &measurements,
+            areas,
+            regions: None,
+        };
+        let empty = Areas::default();
+        let mut too_small = Areas::default();
+        too_small.edit_picture(Coverage::rectangle([28, 284, 2, 2].into()));
+        let frames = [
+            frame(&empty),
+            frame(&areas),
+            frame(&areas),
+            frame(&too_small),
+        ];
+        for field in [None, Some(&field)] {
+            let guarded = guard_shadows(&frames, field, negative, &|| false)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                guarded.calibration.dmin,
+                negative.calibration.dmin * scale(field)
+            );
+        }
+        assert!(
+            guard_shadows(&frames, None, negative, &|| true)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

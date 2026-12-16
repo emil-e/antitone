@@ -455,7 +455,7 @@ impl Fit {
     fn finish(
         self,
         cache: &PhotoCache,
-        cancelled: impl Fn() -> bool,
+        cancelled: impl Fn() -> bool + Sync,
     ) -> Result<Option<Estimate>, Error> {
         if cancelled() {
             return Ok(None);
