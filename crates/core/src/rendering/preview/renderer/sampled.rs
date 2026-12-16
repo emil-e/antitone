@@ -3,7 +3,7 @@ use crate::{
     Error,
     color::OutputTarget,
     image_recipe::ImageRecipe,
-    photographic::graph::request::PhotographRequest,
+    photographic::{SharedAllocation, graph::request::PhotographRequest},
     rendering::preview::{
         CameraCalculation,
         view::{DisplayFrame, PreparedRaster, UploadedCameraProxy, ViewKernels},
@@ -20,7 +20,30 @@ pub struct ThumbnailCalculation {
     target: OutputTarget,
 }
 
+impl ThumbnailCalculation {
+    /// Conservative processing cost beyond the base camera and output rasters.
+    pub fn estimated_bytes(recipe: &ImageRecipe, image_bytes: u64) -> Option<u64> {
+        let mut bytes = recipe.luts.estimated_gpu_bytes(image_bytes)?;
+        if recipe.grain.enabled {
+            bytes = bytes.checked_add(image_bytes)?;
+        }
+        let grade = crate::photographic::stages::grading::Grading::byte_len_for(&recipe.grade)
+            + recipe.grade.retained_bytes() as u64;
+        bytes.checked_add(2 * grade)
+    }
+}
+
 impl PreviewRenderer {
+    /// Already resident allocations included in the estimate. Never start preparation.
+    pub fn reusable_allocations(
+        &self,
+        recipe: &ImageRecipe,
+    ) -> impl Iterator<Item = SharedAllocation> + use<> {
+        self.looks
+            .reusable(&recipe.luts)
+            .map(|lut| lut.allocation())
+    }
+
     pub async fn camera_thumbnail(
         &self,
         proxy: &CameraPixels,

@@ -146,6 +146,12 @@ impl ImageRecipe {
         self.denoise.filter(|_| self.neutral.input.is_negative())
     }
 
+    pub fn shared_allocations(
+        &self,
+    ) -> impl Iterator<Item = crate::photographic::SharedAllocation> {
+        self.luts.shared_allocations()
+    }
+
     /// Conservative cache charge including referenced correction payload, without deduplicating Arcs.
     pub fn retained_bytes(&self) -> usize {
         std::mem::size_of::<Self>()

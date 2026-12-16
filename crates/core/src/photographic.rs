@@ -20,3 +20,21 @@ pub(crate) mod test_inputs;
 pub(crate) mod test_support;
 
 pub use stages::grading::Grade;
+
+/// A charge included in a snapshot's byte count that other live owners can share.
+/// Identity is local to one accounting pass; this does not keep the allocation alive.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SharedAllocation {
+    address: *const (),
+    pub bytes: usize,
+}
+
+impl SharedAllocation {
+    #[cfg(feature = "project")]
+    pub(crate) fn new<T: ?Sized>(allocation: &T, bytes: usize) -> Self {
+        Self {
+            address: std::ptr::from_ref(allocation).cast(),
+            bytes,
+        }
+    }
+}

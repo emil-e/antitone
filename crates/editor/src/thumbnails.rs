@@ -1,8 +1,11 @@
 //! Processed thumbnails: image retention, preparation and worker execution.
 use crate::{
+    photographic::SharedAllocation,
     project::SourceId,
     rendering::OutputTarget,
-    rendering::preview::{CameraCalculation, DisplayFrame, DisplayTexture, PreviewRenderer},
+    rendering::preview::{
+        CameraCalculation, DisplayFrame, DisplayTexture, PreviewRenderer, ThumbnailCalculation,
+    },
     source::{self as source_loading, FileKey, SourceKey as NativeKey},
 };
 use std::{path::PathBuf, sync::Arc};
@@ -53,20 +56,16 @@ impl Processed {
     pub(crate) fn new(budget: usize) -> Self {
         Self {
             cache: Cache::new(budget, |key: &ImageKey, value: &CachedProduct| {
-                key.retained_bytes() - key.imported_lut().map_or(0, |asset| asset.numeric_bytes())
-                    + match value {
-                        Ok(product) => {
-                            product.byte_len()
-                                - product
-                                    .look_resources()
-                                    .iter()
-                                    .map(|lut| lut.byte_len() as usize)
-                                    .sum::<usize>()
-                        }
-                        Err(reason) => 1024 + reason.capacity(),
-                    }
+                let product = match value {
+                    Ok(product) => product.byte_len(),
+                    Err(reason) => 1024 + reason.capacity(),
+                };
+                let shared = shared_allocations(key, value)
+                    .map(|a| a.bytes)
+                    .sum::<usize>();
+                key.retained_bytes() + product - shared
             })
-            .with_shared_weight(shared_look_bytes),
+            .with_shared_weight(shared_bytes),
             attempted_sources: Vec::new(),
             gpu: None,
             services: None,
@@ -218,25 +217,16 @@ impl Processed {
         let Some(mut extra) = key.estimated_product_bytes() else {
             return false;
         };
-        if let Some(look) = key.imported_lut()
-            && self.cache.entries.iter().any(|(old, _)| {
-                old.imported_lut()
-                    .is_some_and(|old| old.allocation() == look.allocation())
-            })
-        {
-            extra -= look.numeric_bytes();
-        }
-        if let (Some(renderer), Some(recipe)) = (&self.gpu, key.version.recipe()) {
-            for id in renderer.known_look_ids(&recipe.luts) {
-                if let Some(shared) = self.cache.entries.iter().find_map(|(_, product)| {
-                    product
-                        .as_ref()
-                        .ok()?
-                        .look_resources()
-                        .into_iter()
-                        .find(|old| old.id() == id)
+        if let Some(recipe) = key.version.recipe() {
+            let device = self
+                .gpu
+                .iter()
+                .flat_map(|gpu| gpu.reusable_allocations(recipe));
+            for allocation in recipe.shared_allocations().chain(device) {
+                if self.cache.entries.iter().any(|(key, value)| {
+                    shared_allocations(key, value).any(|held| held == allocation)
                 }) {
-                    extra -= shared.byte_len() as usize;
+                    extra -= allocation.bytes;
                 }
             }
         }
@@ -450,10 +440,10 @@ impl Product {
             }
     }
 
-    pub(crate) fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
+    fn shared_allocations(&self) -> Vec<SharedAllocation> {
         match self {
-            Self::Camera(image) => image.look_resources(),
-            Self::Graded(frame) => frame.look_resources(),
+            Self::Camera(image) => image.shared_allocations(),
+            Self::Graded(frame) => frame.shared_allocations(),
         }
     }
 
@@ -475,10 +465,6 @@ impl ImageKey {
     #[cfg(test)]
     pub(crate) fn field(&self) -> Option<&Arc<crate::flat_field::FlatField>> {
         self.version.recipe()?.neutral.correction.as_ref()
-    }
-
-    fn imported_lut(&self) -> Option<&Arc<crate::colour_treatments::LutAsset>> {
-        self.version.recipe()?.luts.lut.as_ref()
     }
 
     pub(crate) fn retained_bytes(&self) -> usize {
@@ -510,14 +496,10 @@ impl ImageKey {
         let mut bytes =
             256_u64 * 256 * if positive { 64 } else { 48 } + Product::overhead(positive) as u64;
         if let Some(recipe) = recipe {
-            if recipe.grain.enabled {
-                bytes = bytes.checked_add(256 * 256 * 16)?;
-            }
-            bytes = bytes.checked_add(recipe.luts.estimated_gpu_bytes(256 * 256 * 16)?)?;
-            bytes = bytes.checked_add(
-                2 * (crate::photographic::stages::grading::Grading::byte_len_for(&recipe.grade)
-                    + recipe.grade.retained_bytes() as u64),
-            )?;
+            bytes = bytes.checked_add(ThumbnailCalculation::estimated_bytes(
+                recipe,
+                256 * 256 * 16,
+            )?)?;
         }
         usize::try_from(bytes)
             .ok()?
@@ -529,27 +511,31 @@ pub(crate) use crate::scan::CameraPixels as Proxy;
 
 pub(crate) type CachedProduct = Result<Arc<Product>, String>;
 
-pub(crate) fn shared_look_bytes(
+fn shared_allocations<'a>(
+    key: &'a ImageKey,
+    product: &'a CachedProduct,
+) -> impl Iterator<Item = SharedAllocation> + 'a {
+    let intent = key
+        .version
+        .recipe()
+        .into_iter()
+        .flat_map(|recipe| recipe.shared_allocations());
+    let rendered = product
+        .iter()
+        .flat_map(|product| product.shared_allocations());
+    intent.chain(rendered)
+}
+
+pub(crate) fn shared_bytes(
     entries: &std::collections::VecDeque<(ImageKey, CachedProduct)>,
 ) -> usize {
-    let mut cpu = std::collections::HashSet::new();
-    let mut gpu = std::collections::HashSet::new();
-    let mut bytes = 0;
-    for (key, product) in entries {
-        if let Some(asset) = key.imported_lut()
-            && cpu.insert(asset.allocation())
-        {
-            bytes += asset.numeric_bytes();
-        }
-        if let Ok(product) = product {
-            for lut in product.look_resources() {
-                if gpu.insert(Arc::as_ptr(&lut)) {
-                    bytes += lut.byte_len() as usize;
-                }
-            }
-        }
-    }
-    bytes
+    let mut seen = std::collections::HashSet::new();
+    entries
+        .iter()
+        .flat_map(|(key, product)| shared_allocations(key, product))
+        .filter(|allocation| seen.insert(*allocation))
+        .map(|allocation| allocation.bytes)
+        .sum()
 }
 
 /// One GPU demand. Superseding it wakes graph waiters without cancelling

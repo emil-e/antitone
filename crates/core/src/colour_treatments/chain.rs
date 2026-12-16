@@ -22,6 +22,15 @@ impl PartialEq for Treatments {
 
 #[cfg(feature = "project")]
 impl Treatments {
+    pub(crate) fn shared_allocations(
+        &self,
+    ) -> impl Iterator<Item = crate::photographic::SharedAllocation> {
+        self.lut.iter().map(|asset| {
+            let lut = asset.lut();
+            crate::photographic::SharedAllocation::new(lut.nodes(), lut.byte_len())
+        })
+    }
+
     pub fn retained_bytes(&self) -> usize {
         self.reproduction
             .as_ref()

@@ -88,7 +88,7 @@ impl<K: PartialEq, V> Cache<K, V> {
     }
 
     fn trim(&mut self) {
-        // Retained images may acquire or release downstream look resources after insertion.
+        // Retained images can acquire or release shared allocations after insertion.
         self.bytes = self.measured_bytes();
         while self.bytes > self.budget {
             let Some(index) = self

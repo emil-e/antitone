@@ -159,13 +159,16 @@ impl CameraCalculation {
     }
 
     #[cfg(all(feature = "raw", feature = "project"))]
-    pub fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
+    pub fn shared_allocations(&self) -> Vec<crate::photographic::SharedAllocation> {
         self.recording
             .lock()
             .unwrap()
             .as_ref()
             .map_or_else(Vec::new, |binding| {
                 crate::photographic::stages::look::applied_luts(binding.endpoint())
+                    .iter()
+                    .map(|lut| lut.allocation())
+                    .collect()
             })
     }
 

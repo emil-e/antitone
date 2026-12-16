@@ -126,14 +126,6 @@ impl PreviewRenderer {
         Self::display_issue(Some(self), &frame.capture().recipe()?.luts)
     }
 
-    /// Numeric identities available for shared-storage estimates without starting a bake.
-    pub fn known_look_ids(
-        &self,
-        treatments: &crate::colour_treatments::Treatments,
-    ) -> impl Iterator<Item = crate::colour_treatments::LutId> + use<> {
-        self.looks.known_ids(treatments)
-    }
-
     pub async fn display_output(
         &self,
         image: crate::evaluation::Value,

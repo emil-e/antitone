@@ -191,7 +191,7 @@ impl LutAsset {
     pub fn retained_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.name.capacity()
-            + self.numeric_bytes()
+            + self.lut.byte_len()
             + std::mem::size_of::<Lut3D>()
     }
 
@@ -208,18 +208,6 @@ impl LutAsset {
     }
     pub fn id(&self) -> LutId {
         self.lut.id()
-    }
-    pub fn numeric_bytes(&self) -> usize {
-        self.lut.byte_len()
-    }
-    #[cfg(all(
-        feature = "gpu",
-        feature = "render",
-        feature = "raw",
-        feature = "project"
-    ))]
-    pub fn allocation(&self) -> *const () {
-        self.lut.nodes().as_ptr().cast()
     }
     #[cfg(feature = "gpu")]
     pub fn gpu_bytes(&self) -> u64 {

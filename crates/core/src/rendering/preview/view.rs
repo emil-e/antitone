@@ -277,6 +277,13 @@ impl DisplayFrame {
         })
     }
 
+    pub fn shared_allocations(&self) -> Vec<crate::photographic::SharedAllocation> {
+        self.look_resources()
+            .iter()
+            .map(|lut| lut.allocation())
+            .collect()
+    }
+
     /// Thumbnail payload beyond the target texture, including its shareable LUTs.
     pub fn photographic_bytes(&self) -> u64 {
         self.recording

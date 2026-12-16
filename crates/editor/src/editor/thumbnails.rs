@@ -10,7 +10,7 @@ use crate::thumbnails::{
     ImageKey, Outcome, Processed, Product, Services, SourceKey, Version, Worker, disk,
 };
 #[cfg(test)]
-use crate::thumbnails::{Job, Stopped, Submission, lru::Cache, shared_look_bytes};
+use crate::thumbnails::{Job, Stopped, Submission, lru::Cache, shared_bytes};
 const REFRESH_QUIET_PERIOD: Duration = Duration::from_millis(150);
 
 mod embedded;

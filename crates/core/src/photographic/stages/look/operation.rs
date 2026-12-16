@@ -48,16 +48,18 @@ impl Looks {
     }
 
     #[cfg(feature = "project")]
-    pub(crate) fn known_ids(
+    pub(crate) fn reusable(
         &self,
         treatments: &crate::colour_treatments::Treatments,
-    ) -> impl Iterator<Item = crate::colour_treatments::LutId> + use<> {
-        let imported = treatments.lut.as_ref().map(|lut| lut.id());
-        let process = treatments.reproduction.as_ref().and_then(|record| {
-            self.cached_reproduction(record.resolve().ok()?)?
-                .ok()
-                .map(|lut| lut.id())
+    ) -> impl Iterator<Item = Arc<Lut>> + use<> {
+        let imported = treatments.lut.as_ref().and_then(|asset| {
+            // An optional estimate must not wait behind a device upload.
+            self.cache.try_lock().ok()?.cached(asset.id())
         });
+        let process = treatments
+            .reproduction
+            .as_ref()
+            .and_then(|record| self.cached_reproduction(record.resolve().ok()?)?.ok());
         imported.into_iter().chain(process)
     }
 
@@ -259,6 +261,11 @@ impl Lut {
     }
     pub fn id(&self) -> LutId {
         self.id
+    }
+
+    #[cfg(all(feature = "project", feature = "render"))]
+    pub(crate) fn allocation(&self) -> crate::photographic::SharedAllocation {
+        crate::photographic::SharedAllocation::new(self, self.byte_len() as usize)
     }
 
     pub fn byte_len(&self) -> u64 {

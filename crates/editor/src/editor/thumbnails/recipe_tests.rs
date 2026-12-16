@@ -358,7 +358,7 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
     thumbnails.composing = first.composing;
     let queued = thumbnails.composing[0].graph.clone();
     let worker = complete(&mut thumbnails, &document, key.clone()).unwrap();
-    let resources = worker.look_resources();
+    let resources = worker.positive().unwrap().look_resources();
     assert_eq!(resources.len(), 1);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("second.dng");
@@ -719,14 +719,14 @@ fn cpu_look_charges_follow_node_allocations_not_equal_contents_or_wrapper_identi
         .map(|id| (tests::key(&document, id), Err("failed card".into())))
         .collect();
     let node_bytes = 8 * std::mem::size_of::<[f32; 3]>();
-    assert_eq!(shared_look_bytes(&entries), node_bytes);
+    assert_eq!(shared_bytes(&entries), node_bytes);
     document.project.rendering.lut = Some(asset(Arc::new((*lut).clone())));
     entries.push_back((
         tests::key(&document, document.project.sources[2].id),
         Err("failed card".into()),
     ));
     assert_eq!(
-        shared_look_bytes(&entries),
+        shared_bytes(&entries),
         node_bytes,
         "cloned LUT wrappers share their Arc-backed nodes"
     );
@@ -738,10 +738,49 @@ fn cpu_look_charges_follow_node_allocations_not_equal_contents_or_wrapper_identi
         Err("failed card".into()),
     ));
     assert_eq!(
-        shared_look_bytes(&entries),
+        shared_bytes(&entries),
         2 * node_bytes,
         "equal LUT values in distinct node allocations both consume storage"
     );
+}
+
+#[test]
+fn admission_discounts_shared_device_storage_but_not_separate_copies_of_equal_samples() {
+    use crate::colour_treatments::{Lut3D, LutAsset};
+
+    let (device, queue) = gpu();
+    let mut thumbnails = Thumbnails::with_disk(
+        device.clone(),
+        queue,
+        Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
+        None,
+    );
+    let mut document = document();
+    let id = document.project.sources[0].id;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("second.dng");
+    std::fs::copy(document.source_path(id).unwrap(), &path).unwrap();
+    document.import(&[path]).unwrap();
+    let second = document.project.sources[1].id;
+    let samples = || Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap();
+    let asset = |lut| Arc::new(LutAsset::new("Roll".into(), Arc::new(lut)));
+    let lut = samples();
+    document.project.rendering.lut = Some(asset(lut.clone()));
+    let first = tests::key(&document, id);
+    complete(&mut thumbnails, &document, first).unwrap();
+    let cache = &mut thumbnails.processed;
+    let retained = cache.cache.measured_bytes();
+    for (numbers, shared_cpu_bytes) in [(lut, 8 * 12), (samples(), 0)] {
+        document.project.rendering.lut = Some(asset(numbers));
+        let next = tests::key(&document, second);
+        // Both cards use the same eight float4 device nodes. Only the clone
+        // also shares the eight float3 host nodes retained by the first card.
+        let budget = retained + next.estimated_product_bytes().unwrap() - 8 * 16 - shared_cpu_bytes;
+        cache.set_budget(budget - 1);
+        assert!(!cache.can_retain(&next));
+        cache.set_budget(budget);
+        assert!(cache.can_retain(&next));
+    }
 }
 
 #[test]
