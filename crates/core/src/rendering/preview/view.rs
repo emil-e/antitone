@@ -74,24 +74,7 @@ pub use work::{PreparedView, ViewImages, ViewProduction, ViewWork};
 use crate::photographic::graph::view_source::SourceRequest;
 use storage::uniform;
 
-pub struct ViewKernels {
-    compose: wgpu::RenderPipeline,
-}
-
-impl ViewKernels {
-    pub async fn new(device: &wgpu::Device) -> Result<Arc<Self>, Error> {
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let compose = composite::pipeline(
-            device,
-            "coherent navigation coverage",
-            include_str!("view/composite.wgsl"),
-        );
-        if let Some(error) = scope.pop().await {
-            return Err(Error::Gpu(error.to_string()));
-        }
-        Ok(Arc::new(Self { compose }))
-    }
-}
+pub use composite::ViewCompositor;
 
 fn underlay_frame(detail: FrameRaster) -> Result<FrameRaster, Error> {
     let mut frame = FrameRaster::full(detail.composition)?;

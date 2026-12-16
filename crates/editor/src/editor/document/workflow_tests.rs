@@ -28,14 +28,16 @@ fn editor(scheduler: source_loading::SourceLoader) -> Editor {
             .await
             .unwrap()
     });
-    editor.document.visit.working_view =
-        crate::editor::working_view::WorkingView::new(device.clone(), queue.clone());
+
     editor.source_services = Some(source::Services::fixture(
         scheduler,
         &device,
         &queue,
         &crate::editor::display::DisplayFixture::for_device(&device),
     ));
+    editor.document.visit.working_view = crate::editor::working_view::WorkingView::new(
+        editor.source_services.as_ref().unwrap().display.clone(),
+    );
     editor
 }
 
@@ -410,7 +412,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         proxy: &crate::rendering::preview::GpuProxy,
         field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
     ) -> Vec<[f32; 4]> {
-        use crate::rendering::preview::{PhotographRequest, ViewKernels};
+        use crate::rendering::preview::PhotographRequest;
 
         let services = e.source_services.as_ref().unwrap();
         let (device, queue) = (&services.device, &services.queue);
@@ -447,18 +449,14 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             )
             .unwrap();
         recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());
-        let work = pollster::block_on(proxy.request_frame(
-            pollster::block_on(ViewKernels::new(device)).unwrap(),
+        let view = pollster::block_on(services.display.request_frame(
+            proxy,
             frame,
             PhotographRequest::Recipe(Arc::new(recipe)),
             e.document.target(),
         ))
+        .unwrap()
         .unwrap();
-        let view = pollster::block_on(work.produce(queue))
-            .unwrap()
-            .unwrap()
-            .display()
-            .unwrap();
         crate::preview_readback::frame_pixels(device, queue, &view)
     }
 }

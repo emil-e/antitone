@@ -64,15 +64,15 @@ fn acquisition_execution_resources() {
                 .parse::<u64>()
                 .map_err(|e| e.to_string())?;
         }
-        let ((renderer, kernels), work) = diagnostics::record(|| {
+        let ((renderer, _compositor), work) = diagnostics::record(|| {
             let renderer = pollster::block_on(crate::render_fixture::RenderFixture::new_with_cache_policy(
                 device,
                 queue,
                 policy,
             ))
             .unwrap();
-            let kernels = pollster::block_on(ViewKernels::new(device)).unwrap();
-            (renderer, kernels)
+            let compositor = pollster::block_on(ViewCompositor::new(device)).unwrap();
+            (renderer, compositor)
         });
         checkpoint("setup", start, work);
 
@@ -106,7 +106,7 @@ fn acquisition_execution_resources() {
                 device,
                 queue,
                 renderer.clone(),
-                kernels.clone(),
+
                 &scan,
                 None,
                 vec![spec.clone(), spec.underlay().unwrap().with_margin(16)],
@@ -241,7 +241,7 @@ fn neutral_image_retention_resources() {
         let frame=FrameRaster::new(composition,FramePoint([256.,256.]),FramePoint([1216.,976.]),[640,480]).unwrap();
         let policy=crate::evaluation::CachePolicy{generated_bytes:std::env::var("ANTITONE_GENERATED_CACHE_BYTES").ok().map(|v|v.parse::<u64>().unwrap()).unwrap_or(crate::evaluation::CachePolicy::default().generated_bytes)};
         let renderer=pollster::block_on(crate::render_fixture::RenderFixture::new_with_cache_policy(device,queue,policy)).unwrap();
-        let kernels=pollster::block_on(ViewKernels::new(device)).unwrap();
+
         let spec=SourceRequest::new(frame,InputSettings::Digital {},InputSettings::Digital {}.positive_matrix(scan.camera_to_ap1(), None).unwrap(),None).unwrap().with_identity(crate::photographic::camera::identity::Identity::camera(scan.identity()));
         let gate=queue.clone();
         let peak=Arc::new(AtomicU64::new(0));let observed=peak.clone();let observed_device=device.clone();
@@ -253,14 +253,14 @@ fn neutral_image_retention_resources() {
             let start=Instant::now();
             let ((hit,source), work) = diagnostics::record(|| {
                 let cached = PreparedRaster::cached_neutral(
-                    renderer.clone(), kernels.clone(), &spec, &scan, None,
+                    renderer.clone(), &spec, &scan, None,
                 );
                 let hit = cached.is_some();
                 let source = if let Some(source) = cached {
                     source
                 } else {
                     pollster::block_on(PreparedRaster::original_prefixes(
-                        device, queue, renderer.clone(), kernels.clone(), &scan, None,
+                        device, queue, renderer.clone(), &scan, None,
                         vec![spec.clone()], || monitor.check().is_err(),
                     ))
                     .unwrap()

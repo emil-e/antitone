@@ -57,7 +57,7 @@ pub(crate) struct PreparedRaster {
         feature = "render"
     ))]
     pub(crate) fixture_display: Option<super::fixtures::FixtureDisplay>,
-    pub(super) kernels: Arc<ViewKernels>,
+
     pub definition: Value,
     pub region: e::CellRegion,
     pub(super) image: RecordedImage,
@@ -72,10 +72,6 @@ pub(crate) struct PreparedRaster {
 }
 
 impl PreparedRaster {
-    pub(crate) fn kernels(&self) -> &Arc<ViewKernels> {
-        &self.kernels
-    }
-
     pub(crate) fn evaluation(context: &e::Context, root: Value) -> Result<e::Evaluation, Error> {
         let domain = root.domain();
         let bounds = domain.finite()?;
@@ -94,17 +90,15 @@ impl PreparedRaster {
     }
 
     pub(crate) fn from_recorded(
-        kernels: Arc<ViewKernels>,
         spec: SourceRequest,
         definition: Value,
         region: e::CellRegion,
         image: RecordedImage,
     ) -> Result<Arc<Self>, Error> {
-        Self::recorded(kernels, spec, definition, region, image).map(Arc::new)
+        Self::recorded(spec, definition, region, image).map(Arc::new)
     }
 
     fn recorded(
-        kernels: Arc<ViewKernels>,
         spec: SourceRequest,
         definition: Value,
         region: e::CellRegion,
@@ -119,7 +113,7 @@ impl PreparedRaster {
                 feature = "render"
             ))]
             fixture_display: None,
-            kernels,
+
             spec,
             thumbnail_proxy: None,
             definition,
@@ -147,7 +141,6 @@ impl PreparedRaster {
     /// Existing workers can fulfil missing production without queueing another worker.
     pub(crate) fn thumbnail_on_worker(
         context: &e::Context,
-        kernels: Arc<ViewKernels>,
         proxy: Arc<UploadedCameraProxy>,
         definition: Value,
         gpu: &crate::gpu::submission::Queue,
@@ -158,11 +151,10 @@ impl PreparedRaster {
             gpu,
             cancelled,
         )?;
-        Self::recorded_thumbnail(kernels, proxy, definition, image)
+        Self::recorded_thumbnail(proxy, definition, image)
     }
 
     pub(super) fn recorded_thumbnail(
-        kernels: Arc<ViewKernels>,
         proxy: Arc<UploadedCameraProxy>,
         definition: Value,
         image: RecordedImage,
@@ -171,7 +163,7 @@ impl PreparedRaster {
         let spec = proxy.spec.clone();
         Ok(Arc::new(Self {
             thumbnail_proxy: Some(proxy),
-            ..Self::recorded(kernels, spec, definition, region, image)?
+            ..Self::recorded(spec, definition, region, image)?
         }))
     }
 

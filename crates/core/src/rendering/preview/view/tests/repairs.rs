@@ -43,7 +43,7 @@ fn repaired(
 #[test]
 fn batched_fixture_demands_keep_their_own_captured_neutral_arguments() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let (replacements, _) = repaired(&scan);
         let plain =
@@ -55,7 +55,6 @@ fn batched_fixture_demands_keep_their_own_captured_neutral_arguments() {
             &device,
             &queue,
             renderer,
-            kernels,
             &scan,
             None,
             vec![plain, changed],
@@ -83,7 +82,7 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
             atomic::{AtomicBool, Ordering},
             mpsc,
         };
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let (repairs, _) = repaired(&scan);
         let spec =
@@ -94,7 +93,6 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
             &device,
             &queue,
             renderer.clone(),
-            kernels,
             &scan,
             None,
             vec![spec],
@@ -122,7 +120,6 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
             &device,
             &queue,
             renderer.clone(),
-            base.kernels.clone(),
             &scan,
             None,
             vec![repaired_spec.clone()],
@@ -138,7 +135,6 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
             &device,
             &queue,
             renderer.clone(),
-            base.kernels.clone(),
             &scan,
             None,
             vec![repaired_spec.clone()],
@@ -148,7 +144,6 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
             &device,
             &queue,
             renderer.clone(),
-            base.kernels.clone(),
             &scan,
             None,
             vec![repaired_spec.clone()],
@@ -198,7 +193,6 @@ fn render_repaired(
         device,
         queue,
         renderer.clone(),
-        base.kernels.clone(),
         scan,
         None,
         vec![spec],
@@ -277,7 +271,6 @@ fn filter_authored_repairs(
             .fixture_display
             .clone()
             .expect("authored view fixture"),
-        source.kernels().clone(),
         spec,
         root,
         bounds,
@@ -289,7 +282,7 @@ fn filter_authored_repairs(
 #[test]
 fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let area = crate::geometry::SourceRegion {
             x: 11,
             y: 17,
@@ -325,8 +318,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
             .unwrap(),
         );
         let patches = fixtures::replacements(std::slice::from_ref(&evaluated)).unwrap();
-        let original_source =
-            colour::authored_source(&device, renderer.clone(), kernels, &values, frame);
+        let original_source = colour::authored_source(&device, renderer.clone(), &values, frame);
         let source =
             filter_authored_repairs(&device, &queue, original_source.clone(), frame, &patches);
         let mut reduced = frame;
@@ -339,13 +331,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
             alternative[((p[1] - area.y) * area.width + p[0] - area.x) as usize] =
                 [-1e20, 1e-20, 1e20, 11.];
         }
-        let alternative = colour::authored_source(
-            &device,
-            renderer,
-            original_source.kernels.clone(),
-            &alternative,
-            frame,
-        );
+        let alternative = colour::authored_source(&device, renderer, &alternative, frame);
         let alternative = filter_authored_repairs(&device, &queue, alternative, reduced, &patches);
         assert_eq!(
             reduced_values
@@ -427,7 +413,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
 #[test]
 fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_content() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) =
+        let (device, queue, renderer) =
             context_with_cache_policy(crate::evaluation::CachePolicy { generated_bytes: 0 }).await;
         let scan = scan();
         let (patches, evaluated) = repaired(&scan);
@@ -459,7 +445,6 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 &scan,
                 None,
                 vec![spec],
@@ -630,7 +615,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
 #[test]
 fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs_immutable() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let (first, _) = repaired(&scan);
         let first = Repair {
@@ -657,7 +642,6 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 &scan,
                 None,
                 vec![SourceRequest::for_processing(frame, &input).unwrap()],
@@ -804,7 +788,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
 #[test]
 fn original_reference_repairs_are_pre_grade_and_leave_other_rendered_pixels_bit_exact() {
     pollster::block_on(async {
-        let (device, queue, renderer, _) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let (patches, evaluated) = repaired(&scan);
         let roll = FilmBaseline {

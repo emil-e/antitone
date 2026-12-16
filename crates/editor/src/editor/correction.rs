@@ -76,16 +76,17 @@ impl State {
 
 impl Editor {
     pub(super) fn correction_cache(&self) -> Option<Arc<Cache>> {
-        self.source_services
+        self.document
+            .visit
+            .working_view
+            .renderer
             .as_ref()
-            .map(|services| services.display.corrections().clone())
             .or_else(|| {
-                self.document
-                    .visit
-                    .working_view
-                    .device()
-                    .map(|device| Arc::new(Cache::new(device)))
+                self.source_services
+                    .as_ref()
+                    .map(|services| &services.display)
             })
+            .map(|renderer| renderer.corrections().clone())
     }
 
     pub(super) fn correction(&self) -> Resources {

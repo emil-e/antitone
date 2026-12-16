@@ -44,7 +44,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
     for produce in [false, true] {
         let (device, queue, renderer) = crate::photographic::test_support::render_context();
         renderer.evaluation().set_retention_limit(0);
-        let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
+
         let camera = UploadedCameraProxy::upload(&device, &proxy, area).unwrap();
         let definition = pollster::block_on(
             crate::photographic::graph::composition::preview::Preview {
@@ -94,8 +94,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
                 "control: recording owns GPU dependencies"
             );
         }
-        let image =
-            PreparedRaster::recorded_thumbnail(kernels, camera, definition, recorded).unwrap();
+        let image = PreparedRaster::recorded_thumbnail(camera, definition, recorded).unwrap();
         if produce {
             assert_eq!(image.byte_len(), final_bytes);
         } else {

@@ -52,7 +52,7 @@ fn source_identity_is_independent_of_the_requested_footprint() {
 #[test]
 fn complete_grades_reuse_the_input_image_and_replace_all_layer_values() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let cal = calibration();
         let frame = frame(&scan);
@@ -60,7 +60,6 @@ fn complete_grades_reuse_the_input_image_and_replace_all_layer_values() {
             &device,
             &queue,
             renderer,
-            kernels,
             &scan,
             None,
             SourceRequest::new(frame, cal, scan.camera_to_ap1(), None).unwrap(),
@@ -142,14 +141,13 @@ fn complete_grades_reuse_the_input_image_and_replace_all_layer_values() {
 #[test]
 fn spatial_grades_require_the_input_coordinate_extent_but_global_grades_do_not() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let cal = calibration();
         let source = PreparedRaster::prefix(
             &device,
             &queue,
             renderer,
-            kernels,
             &scan,
             None,
             SourceRequest::new(frame(&scan), cal, scan.camera_to_ap1(), None).unwrap(),

@@ -75,14 +75,13 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
-        let kernels = ViewKernels::new(&device).await.unwrap();
+
         let scan = scan();
         let frame = frame(&scan);
         let source = PreparedRaster::prefix(
             &device,
             &queue,
             renderer.clone(),
-            kernels.clone(),
             &scan,
             None,
             SourceRequest::new(frame, calibration(), scan.camera_to_ap1(), None).unwrap(),
@@ -94,7 +93,6 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
             &device,
             &queue,
             renderer.clone(),
-            kernels,
             &scan,
             None,
             SourceRequest::inspection_fixture(frame, scan.camera_to_ap1(), None).unwrap(),
@@ -125,14 +123,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
                 .unwrap();
             let spec = source.spec.clone();
             let region = endpoint.domain().finite().unwrap();
-            let image = PreparedRaster::from_recorded(
-                source.kernels().clone(),
-                spec,
-                endpoint,
-                region,
-                recorded,
-            )
-            .unwrap();
+            let image = PreparedRaster::from_recorded(spec, endpoint, region, recorded).unwrap();
             DisplayFrame::from_image(&device, image, capture, target).unwrap()
         };
         for photo in [

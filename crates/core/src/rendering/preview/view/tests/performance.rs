@@ -23,7 +23,8 @@ fn cost_and_retirement(with_underlay: bool) {
             Ok("5k") => [5120, 2880],
             _ => [1920, 1080],
         };
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
+        let compositor = ViewCompositor::new(&device).await.unwrap();
         let (scan, cal) = if std::env::var_os("ANTITONE_SCREEN_RAW").is_some() {
             crate::raw_test_support::train_raw::load()
         } else {
@@ -79,18 +80,10 @@ fn cost_and_retirement(with_underlay: bool) {
         } else {
             vec![spec]
         };
-        let mut sources = PreparedRaster::prefixes(
-            &device,
-            &queue,
-            renderer,
-            kernels,
-            &scan,
-            gpu_field,
-            specs,
-            || false,
-        )
-        .unwrap()
-        .unwrap();
+        let mut sources =
+            PreparedRaster::prefixes(&device, &queue, renderer, &scan, gpu_field, specs, || false)
+                .unwrap()
+                .unwrap();
         let source = sources.remove(0);
         let underlay = sources.pop();
         eprintln!(
@@ -178,14 +171,14 @@ fn cost_and_retirement(with_underlay: bool) {
                 let visible = background.as_ref().map_or_else(
                     || next.clone(),
                     |b| {
-                        DisplayFrame::composite(
-                            &device,
-                            next.clone(),
-                            b.clone(),
-                            requested,
-                            previous_displayed.as_ref(),
-                        )
-                        .unwrap()
+                        compositor
+                            .composite(
+                                next.clone(),
+                                b.clone(),
+                                requested,
+                                previous_displayed.as_ref(),
+                            )
+                            .unwrap()
                     },
                 );
                 if case == "target-only" {

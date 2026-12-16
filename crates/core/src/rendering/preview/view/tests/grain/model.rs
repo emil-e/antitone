@@ -81,7 +81,7 @@ fn spectral_bands(energy: &[(f64, f64)]) -> [f64; 5] {
 #[test]
 fn grain_gpu_psd_and_autocorrelation_track_the_covariance_model() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         // These source/view footprints exercise both native sampling and reduction. The
         // independent target includes the same declared Gaussian pixel-integration convention.
         for footprint_per_scale in [0.5, 1., 2.] {
@@ -116,7 +116,6 @@ fn grain_gpu_psd_and_autocorrelation_track_the_covariance_model() {
                     &device,
                     &queue,
                     &renderer,
-                    &kernels,
                     [
                         2. / crate::photographic::stages::grain::GRAIN_SCALE,
                         2. * footprint_per_scale,
@@ -167,7 +166,7 @@ fn grain_gpu_psd_and_autocorrelation_track_the_covariance_model() {
 #[test]
 fn grain_gpu_grain_matches_at_fixed_frame_sampling_across_source_resolutions() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         // Match frame-relative sample centres and grain size, not native pixel coordinates.
         let render = |native| {
             let config = ProbeConfig {
@@ -179,7 +178,7 @@ fn grain_gpu_grain_matches_at_fixed_frame_sampling_across_source_resolutions() {
                 colour: 0.5,
                 ..Default::default()
             };
-            let view = configured_probe(&device, &renderer, &kernels, config, 17);
+            let view = configured_probe(&device, &renderer, config, 17);
             view.ensure_submitted(&device, &queue, &|| {});
             let pixels = read(&device, &queue, view.product.as_ref().unwrap().pixels());
             assert_eq!(pixels.len(), config.side * config.side);
@@ -214,7 +213,7 @@ fn grain_gpu_grain_matches_at_fixed_frame_sampling_across_source_resolutions() {
 #[test]
 fn grain_gpu_amount_is_preintegration_rms_with_sampling_loss() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         // Independent Gaussian-spectrum/aperture integrals, normalized at zero aperture.
         for (scale, expected_rms) in [
             (0.3, 0.022598097992742462),
@@ -228,7 +227,6 @@ fn grain_gpu_amount_is_preintegration_rms_with_sampling_loss() {
                 let view = configured_probe(
                     &device,
                     &renderer,
-                    &kernels,
                     ProbeConfig {
                         side: 512,
                         frame_extent: 4096,

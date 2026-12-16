@@ -15,7 +15,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .await
         .unwrap();
     let mut editor = super::super::tests::fixture();
-    editor.initialize_viewer(&device, &queue);
+
     let development = Development {
         mode: crate::source::DevelopmentWhiteBalance::Unity,
         white_balance: [1.; 4],
@@ -54,8 +54,12 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         )
         .unwrap(),
     );
-    let proxy = display
-        .renderer(&queue)
+    let renderer = display.renderer(&queue);
+    renderer.targets().unwrap();
+    editor.initialize_viewer(renderer.clone());
+    // The local-layer samples below exist only on the synthetic proxy grid.
+    editor.document.visit.working_view.proxy_only = true;
+    let proxy = renderer
         .camera_proxy(&pixels, key.development().layout.active_area)
         .unwrap();
     editor.document.visit.canvas.ready = Some(NativePhoto {

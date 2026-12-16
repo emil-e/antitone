@@ -140,19 +140,6 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
     assert_eq!(capture(&e), accepted);
 }
 
-fn gpu_editor() -> Editor {
-    let mut e = editor();
-    let instance = crate::gpu::instance();
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-    let (device, queue) = pollster::block_on(crate::gpu::submission::request_device(
-        &adapter,
-        &Default::default(),
-    ))
-    .unwrap();
-    e.document.visit.working_view = WorkingView::new(device, queue);
-    e
-}
-
 #[test]
 fn held_dust_stroke_keeps_painting_past_512_source_pixels_until_primary_release() {
     let e = editor();
@@ -495,7 +482,7 @@ fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
 
 #[test]
 fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
-    let e = gpu_editor();
+    let e = editor();
     crate::application::test_support::with_application(e, |app| {
         app.enter(|e, _cx| {
             let source = e.document.visit.current_source.unwrap();
@@ -542,7 +529,7 @@ fn photo_widget_accepts_exposure_edits_without_discarding_authored_repairs() {
         crate::processing::DEFAULT_GAMMA,
         crate::processing::MIN_GAMMA,
     ] {
-        let e = gpu_editor();
+        let e = editor();
         crate::application::test_support::with_application(e, |app| {
             app.enter(|e, cx| {
                 e.set_gamma(gamma);

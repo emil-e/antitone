@@ -194,7 +194,7 @@ fn workload(
     });
     editor.set_dmin(Some(DVec3::new(0.28, 0.20, 0.14)));
 
-    editor.initialize_viewer(device, queue);
+    editor.initialize_viewer(renderers.renderer(queue));
     let services = source::Services::fixture_with_provider(backend, device, queue, &renderers);
     editor.output_services = Some(output::Services::new(services.clone()));
     editor.source_services = Some(services);

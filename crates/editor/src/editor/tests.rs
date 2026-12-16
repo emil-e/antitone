@@ -629,9 +629,18 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         .unwrap()
     };
     if !editor.document.visit.working_view.enabled() {
-        editor.initialize_viewer(&device, &queue);
+        let renderer = editor
+            .source_services
+            .as_ref()
+            .map(|services| services.display.clone())
+            .unwrap_or_else(|| display::DisplayFixture::for_device(&device).renderer(&queue));
+        editor.initialize_viewer(renderer);
     }
-    let renderers = display::DisplayFixture::for_device(&device);
+    // Controller tests supply a synthetic proxy, not a matching native RAW.
+    let working = &mut editor.document.visit.working_view;
+    working.proxy_only = editor.source_services.is_none();
+    let renderer = working.renderer.as_ref().unwrap();
+    renderer.targets().unwrap();
     let pixels = Arc::new(
         crate::scan::CameraPixels::from_cached(
             [1, 1],
@@ -640,10 +649,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         )
         .unwrap(),
     );
-    let proxy = renderers
-        .renderer(&queue)
-        .camera_proxy(&pixels, [12, 7, 864, 576])
-        .unwrap();
+    let proxy = renderer.camera_proxy(&pixels, [12, 7, 864, 576]).unwrap();
     let development = crate::source::Development {
         mode: crate::source::DevelopmentWhiteBalance::Unity,
         white_balance: [1.; 4],

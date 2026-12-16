@@ -1,10 +1,8 @@
 //! Selected image demand, latest-request coalescing, and coherent presentation.
 use crate::editor::*;
-use crate::evaluation;
 use crate::frame_raster::FrameRaster;
-use crate::photographic::stages::display_rendering as drt;
 use crate::rendering::preview::{
-    DisplayFrame, PhotographRequest, PreparedView, PreviewRenderer, ViewImages, ViewKernels,
+    DisplayFrame, PhotographRequest, PreparedView, PreviewRenderer, ViewCompositor, ViewImages,
     ViewWork,
 };
 
@@ -74,9 +72,6 @@ pub(in crate::editor) struct Frame {
     pub source: PreparedView,
     pub underlay: Option<PreparedView>,
     pub request: Arc<Demand>,
-    // Support refresh can reauthor from an already warm frame without joining GPU startup.
-    renderer: Arc<PreviewRenderer>,
-    targets: Arc<drt::Targets>,
 }
 impl Frame {
     #[cfg(test)]
@@ -84,20 +79,12 @@ impl Frame {
         std::iter::once(&self.source).chain(self.underlay.iter())
     }
 
-    fn from_images(
-        request: Arc<Demand>,
-        sequence: u64,
-        images: ViewImages,
-        renderer: Arc<PreviewRenderer>,
-        targets: Arc<drt::Targets>,
-    ) -> Self {
+    fn from_images(request: Arc<Demand>, sequence: u64, images: ViewImages) -> Self {
         Self {
             sequence,
             request,
             source: images.detail,
             underlay: images.underlay,
-            renderer,
-            targets,
         }
     }
 
@@ -131,13 +118,13 @@ pub(in crate::editor) struct Completion {
 #[derive(Default)]
 pub(in crate::editor) struct WorkingView {
     pub(in crate::editor) task: Option<crate::application::Task<()>>,
-    gpu: Option<(wgpu::Device, crate::gpu::submission::Queue)>,
+    pub(in crate::editor) renderer: Option<Arc<PreviewRenderer>>,
     intent: Option<(FrameRaster, PhotographRequest, OutputTarget)>,
     revision: u64,
     #[cfg(test)]
     changed_at: Option<std::time::Instant>,
     mailbox: Arc<Mailbox>,
-    pub(in crate::editor) kernels: Arc<OnceLock<Arc<ViewKernels>>>,
+    pub(in crate::editor) compositor: Option<Arc<ViewCompositor>>,
     frame: Option<Arc<Frame>>,
     underlay_rendered: Option<Arc<DisplayFrame>>,
     wanted: Option<Arc<Demand>>,
@@ -148,24 +135,38 @@ pub(in crate::editor) struct WorkingView {
     pub updating: bool,
     pub error: Option<Error>,
     #[cfg(test)]
+    pub(in crate::editor) proxy_only: bool,
+    #[cfg(test)]
     pub(in crate::editor) fail_next: Option<Error>,
 }
 
 impl WorkingView {
-    pub(in crate::editor) fn new(
-        device: wgpu::Device,
-        queue: crate::gpu::submission::Queue,
-    ) -> Self {
+    pub(in crate::editor) fn new(renderer: Arc<PreviewRenderer>) -> Self {
         let mut state = Self::default();
-        state.gpu = Some((device, queue));
+        // Keep navigation shader compilation out of the first paint.
+        state.compositor = match pollster::block_on(ViewCompositor::new(
+            renderer.evaluation().device(),
+        )) {
+            Ok(compositor) => Some(compositor),
+            Err(error) => {
+                // Navigation can still show the covering image without blending in detail.
+                log::warn!(error = error.to_string().as_str(); "navigation_compositor_unavailable");
+                None
+            }
+        };
+        state.renderer = Some(renderer);
         state
     }
 
     pub(in crate::editor) fn for_visit(&self) -> Self {
         let mut next = Self::default();
-        next.gpu = self.gpu.clone();
-        next.kernels = self.kernels.clone();
+        next.renderer = self.renderer.clone();
+        next.compositor = self.compositor.clone();
         next.revision = self.revision;
+        #[cfg(test)]
+        {
+            next.proxy_only = self.proxy_only;
+        }
         next
     }
 
@@ -219,15 +220,17 @@ impl WorkingView {
     }
 
     pub(in crate::editor) fn enabled(&self) -> bool {
-        self.gpu.is_some()
+        self.renderer.is_some()
     }
 
     pub(in crate::editor) fn device(&self) -> Option<&wgpu::Device> {
-        self.gpu.as_ref().map(|(device, _)| device)
+        self.renderer
+            .as_ref()
+            .map(|renderer| renderer.evaluation().device())
     }
 
     pub(in crate::editor) fn queue(&self) -> Option<&crate::gpu::submission::Queue> {
-        self.gpu.as_ref().map(|(_, queue)| queue)
+        self.renderer.as_ref().map(|renderer| renderer.queue())
     }
 
     pub(in crate::editor) fn hold(&mut self, target: OutputTarget) -> Option<Arc<DisplayFrame>> {
@@ -481,13 +484,17 @@ impl WorkingView {
             (frame.clone(), wanted.clone(), state.sequence)
         };
 
+        let renderer = self
+            .renderer
+            .as_ref()
+            .expect("a completed view has a renderer");
         let rendering = wanted.rendering(|| {
-            frame.source.refresh(
-                &frame.renderer,
+            renderer.working_view(
                 &wanted.pixels,
                 &wanted.capture,
                 wanted.frame,
-                frame.targets.get(wanted.target),
+                wanted.target,
+                Some(&frame.source),
             )
         });
         let Some(rendering) = rendering.now_or_never() else {
@@ -496,13 +503,7 @@ impl WorkingView {
         match rendering {
             Ok(rendering) => {
                 self.frame = Some(match rendering.ready() {
-                    Some(images) => Arc::new(Frame::from_images(
-                        wanted,
-                        sequence,
-                        images,
-                        frame.renderer.clone(),
-                        frame.targets.clone(),
-                    )),
+                    Some(images) => Arc::new(Frame::from_images(wanted, sequence, images)),
                     None => frame,
                 });
             }
@@ -629,7 +630,7 @@ impl WorkingView {
 
         self.navigation
             .present(
-                &self.gpu.as_ref().unwrap().0,
+                self.compositor.as_deref(),
                 detail,
                 self.underlay_rendered.as_ref(),
                 frame,
@@ -653,12 +654,9 @@ impl Drop for WorkingView {
 // Physical acquisition follows the latest captured demand while retaining one admission.
 pub(in crate::editor) async fn prepare_images(
     mailbox: &Arc<Mailbox>,
-    context: &evaluation::Context,
     renderer: &Arc<PreviewRenderer>,
-    targets: &Arc<drt::Targets>,
-    kernels: &Arc<ViewKernels>,
-    queue: &crate::gpu::submission::Queue,
 ) -> Option<Completion> {
+    let context = renderer.evaluation();
     loop {
         let (demand, sequence) = {
             let state = mailbox.0.lock().unwrap();
@@ -704,13 +702,11 @@ pub(in crate::editor) async fn prepare_images(
                 .completed
                 .as_ref()
                 .map(|frame| frame.source.clone());
-            ViewWork::new(
-                renderer,
-                kernels.clone(),
+            renderer.working_view(
                 &demand.pixels,
                 &demand.capture,
                 demand.frame,
-                targets.get(demand.target),
+                demand.target,
                 previous.as_ref(),
             )
         });
@@ -745,18 +741,11 @@ pub(in crate::editor) async fn prepare_images(
                 }
             }
             let fill = rendering.fill();
-            let Some(images) = fill.produce(queue, &cancelled).await? else {
+            let Some(images) = fill.produce(&cancelled).await? else {
                 return Ok(None);
             };
-            let make_frame = |images| {
-                Arc::new(Frame::from_images(
-                    demand.clone(),
-                    sequence,
-                    images,
-                    renderer.clone(),
-                    targets.clone(),
-                ))
-            };
+            let make_frame =
+                |images| Arc::new(Frame::from_images(demand.clone(), sequence, images));
             trace("detail_ready");
             if !rendering.underlay_pending() {
                 trace("processed_ready");
@@ -798,7 +787,7 @@ pub(in crate::editor) async fn prepare_images(
                     .is_none_or(|latest| !demand.same_calculation(latest))
             };
             if !obsolete()
-                && let Err(error) = fill.produce_underlay(queue, obsolete).await
+                && let Err(error) = fill.produce_underlay(obsolete).await
             {
                 log::warn!(error = error.to_string().as_str(); "working_underlay_unavailable");
             }
@@ -949,41 +938,6 @@ impl Editor {
     }
 }
 
-impl WorkingView {
-    fn prepare(
-        &self,
-        services: &source::Services,
-    ) -> impl Future<Output = Result<Option<Completion>, Error>> + use<> {
-        let mailbox = self.mailbox.clone();
-        let kernels = self.kernels.clone();
-        let renderer = services.display.clone();
-        let evaluation = services.evaluation.clone();
-        let queue = services.queue.clone();
-        async move {
-            let device = evaluation.device().clone();
-            let prepared = crate::background::run(move |stop| {
-                if stop.is_cancelled() {
-                    return Ok(None);
-                }
-                let targets = renderer.targets()?;
-                let pipelines = if let Some(pipelines) = kernels.get() {
-                    pipelines.clone()
-                } else {
-                    let prepared = pollster::block_on(ViewKernels::new(&device))?;
-                    kernels.get_or_init(|| prepared).clone()
-                };
-                Ok::<_, crate::Error>(Some((renderer, targets, pipelines)))
-            })
-            .await
-            .map_err(|_| Error::Gpu("Working-source preparation worker panicked".into()))??;
-            let Some((renderer, targets, kernels)) = prepared else {
-                return Ok(None);
-            };
-            Ok(prepare_images(&mailbox, &evaluation, &renderer, &targets, &kernels, &queue).await)
-        }
-    }
-}
-
 impl Editor {
     pub(in crate::editor) fn request_working(
         &mut self,
@@ -1005,11 +959,15 @@ impl Editor {
         if working.task.is_some() || !working.needs_preparation() {
             return;
         }
-        let Some(services) = self.source_services.as_ref() else {
+        #[cfg(test)]
+        if working.proxy_only {
+            return;
+        }
+        let Some(renderer) = working.renderer.clone() else {
             working.preparation_failed(Error::Gpu("Working-source services unavailable".into()));
             return;
         };
-        let preparation = working.prepare(services);
+
         let owner = Arc::downgrade(&working.mailbox);
         let mailbox = working.mailbox.clone();
         let Some(task) = cx.spawn(move |cx| async move {
@@ -1024,20 +982,21 @@ impl Editor {
                     changed.await;
                 }
             };
-            let result = futures_lite::future::or(preparation, support).await;
+            #[cfg(test)]
+            crate::background::await_dispatch().await;
+            let completion =
+                futures_lite::future::or(prepare_images(&mailbox, &renderer), support).await;
             cx.update(|editor| {
                 if !editor.document.visit.working_view.owns(&owner) {
                     return;
                 }
                 editor.document.visit.working_view.task = None;
-                match result {
-                    Ok(Some(completion)) => editor
+                if let Some(completion) = completion {
+                    editor
                         .document
                         .visit
                         .working_view
-                        .complete_preparation(completion),
-                    Ok(None) => {}
-                    Err(error) => editor.document.visit.working_view.preparation_failed(error),
+                        .complete_preparation(completion);
                 }
                 editor.start_working_preview(&cx);
             });

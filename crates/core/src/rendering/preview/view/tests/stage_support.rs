@@ -6,7 +6,7 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 #[test]
 fn viewport_and_accepted_crop_edges_do_not_become_filter_boundaries() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let area = [100, 80, 6000, 6000].into();
         let full = Composition::new(area, Default::default(), Default::default()).unwrap();
         let cropped = Composition::with_crop(
@@ -72,7 +72,6 @@ fn viewport_and_accepted_crop_edges_do_not_become_filter_boundaries() {
             let source = Arc::new(PreparedRaster::from_neutral_samples(
                 spec,
                 renderer.clone(),
-                kernels.clone(),
                 device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: None,
                     contents: bytemuck::cast_slice(&values),
@@ -180,7 +179,7 @@ fn rotated_rasters_preserve_declared_pitch_and_finite_dependencies_through_paddi
 #[test]
 fn rotated_unit_pitch_gaussian_obeys_declared_radius_at_the_acquisition_boundary() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let frame = rotated_frame([1., 1.]);
         let input = AuthoredPhotograph::from(Arc::new(
             AuthoredPhotograph::new(
@@ -220,7 +219,6 @@ fn rotated_unit_pitch_gaussian_obeys_declared_radius_at_the_acquisition_boundary
         let source = Arc::new(PreparedRaster::from_neutral_samples(
             spec,
             renderer,
-            kernels,
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("rotated finite-dependency oracle"),
                 contents: bytemuck::cast_slice(&values),
@@ -246,7 +244,7 @@ fn rotated_unit_pitch_gaussian_obeys_declared_radius_at_the_acquisition_boundary
 
 #[test]
 fn independent_halation_acquires_real_neighbours_beyond_a_rotated_physical_view() {
-    let (device, queue, renderer, kernels) = pollster::block_on(context());
+    let (device, queue, renderer) = pollster::block_on(context());
     let area = [100, 80, 6000, 4000].into();
     let composition = Composition::with_crop(
         area,
@@ -331,7 +329,6 @@ fn independent_halation_acquires_real_neighbours_beyond_a_rotated_physical_view(
     let source = Arc::new(PreparedRaster::from_neutral_samples(
         spec,
         renderer,
-        kernels,
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("padded halation physical input"),
             contents: bytemuck::cast_slice(&values),
@@ -380,7 +377,7 @@ fn independent_halation_acquires_real_neighbours_beyond_a_rotated_physical_view(
 #[test]
 fn a_tighter_crop_reduces_the_source_gaussian_instead_of_magnifying_uncropped_blur() {
     pollster::block_on(async {
-        let (device, queue, _, _) = context().await;
+        let (device, queue, _) = context().await;
         let settings = crate::photographic::stages::grain::GrainSettings {
             enabled: true,
             amount: 0.,

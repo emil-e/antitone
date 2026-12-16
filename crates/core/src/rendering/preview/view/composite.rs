@@ -1,6 +1,13 @@
 use super::*;
 
+/// Combines detail with coarse coverage while navigating a working view.
+pub struct ViewCompositor {
+    device: wgpu::Device,
+    pipeline: wgpu::RenderPipeline,
+}
+
 pub(super) struct Composite {
+    pipeline: wgpu::RenderPipeline,
     detail: Arc<DisplayFrame>,
     underlay: Arc<DisplayFrame>,
     group: wgpu::BindGroup,
@@ -10,14 +17,32 @@ impl DisplayFrame {
     pub fn is_composite(&self) -> bool {
         self.composite.is_some()
     }
+}
+
+impl ViewCompositor {
+    pub async fn new(device: &wgpu::Device) -> Result<Arc<Self>, Error> {
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let pipeline = pipeline(
+            device,
+            "coherent navigation coverage",
+            include_str!("composite.wgsl"),
+        );
+        if let Some(error) = scope.pop().await {
+            return Err(Error::Gpu(error.to_string()));
+        }
+        Ok(Arc::new(Self {
+            device: device.clone(),
+            pipeline,
+        }))
+    }
 
     pub fn composite(
-        device: &wgpu::Device,
-        detail: Arc<Self>,
-        underlay: Arc<Self>,
+        &self,
+        detail: Arc<DisplayFrame>,
+        underlay: Arc<DisplayFrame>,
         frame: FrameRaster,
-        previous: Option<&Arc<Self>>,
-    ) -> Result<Arc<Self>, Error> {
+        previous: Option<&Arc<DisplayFrame>>,
+    ) -> Result<Arc<DisplayFrame>, Error> {
         // Never recursively reconstruct an old composite, mix revisions, or repaint a reference
         // as though it were neutral working support. Only immutable matching colour parents.
         if detail.composite.is_some()
@@ -54,7 +79,7 @@ impl DisplayFrame {
         }) {
             return Ok(old.clone());
         }
-        let source = detail.product.as_ref().unwrap();
+        let device = &self.device;
         let image = Arc::new(pollster::block_on(DisplayTexture::new(
             device,
             frame.output[0],
@@ -83,7 +108,7 @@ impl DisplayFrame {
             [&detail, &underlay].map(|p| p.image.linear.create_view(&Default::default()));
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("coherent detail and coarse-coverage composition"),
-            layout: &source.kernels.compose.get_bind_group_layout(0),
+            layout: &self.pipeline.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -100,7 +125,7 @@ impl DisplayFrame {
             ],
         });
         let spec = SourceRequest::for_frame(frame)?.with_identity(detail.spec.identity.clone());
-        Ok(Arc::new(Self {
+        Ok(Arc::new(DisplayFrame {
             image,
             spec,
             capture: detail.capture.clone(),
@@ -108,6 +133,7 @@ impl DisplayFrame {
             product: None,
             recording: None,
             composite: Some(Composite {
+                pipeline: self.pipeline.clone(),
                 detail,
                 underlay,
                 group,
@@ -144,13 +170,13 @@ impl Composite {
             })],
             ..Default::default()
         });
-        pass.set_pipeline(&self.detail.product.as_ref().unwrap().kernels().compose);
+        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.draw(0..3, 0..1);
     }
 }
 
-pub(super) fn pipeline(
+fn pipeline(
     device: &wgpu::Device,
     label: &'static str,
     shader: &'static str,

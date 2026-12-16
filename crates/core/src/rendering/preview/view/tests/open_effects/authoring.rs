@@ -3,7 +3,7 @@ use crate::photographic::camera::SourceGeometry;
 use crate::{
     authored_operations::{SignedCurve, TentConvolution},
     frame_raster::FrameRaster,
-    rendering::preview::view::{DisplayFrame, PreparedRaster, SourceRequest, ViewKernels},
+    rendering::preview::view::{DisplayFrame, PreparedRaster, SourceRequest},
 };
 
 #[test]
@@ -98,12 +98,11 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
     let frame =
         FrameRaster::full(Composition::new(area, Default::default(), Default::default()).unwrap())
             .unwrap();
-    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
+
     let physical = PreparedRaster::prefixes(
         &device,
         &queue,
         renderer.clone(),
-        kernels,
         &scan,
         None,
         vec![

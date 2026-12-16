@@ -1,4 +1,5 @@
 use super::*;
+
 use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::parameters::ProcessingParameters;
@@ -11,6 +12,93 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 ))]
 use crate::render_fixture::RenderFixture;
 
+fn uploaded(
+    queue: &crate::gpu::submission::Queue,
+    size: [u32; 2],
+    source: ProcessingSource,
+) -> GpuProxy {
+    let source = Arc::new(source);
+    GpuProxy {
+        device: queue.device_id(),
+        identity: Identity::Resident(Arc::downgrade(&source)),
+        source,
+        size,
+    }
+}
+
+#[cfg(feature = "render")]
+#[test]
+fn uploaded_samples_outlive_their_renderer_and_only_the_frame_needs_display_targets() {
+    use futures_util::FutureExt;
+    let (device, queue) = crate::gpu::test_device();
+    let renderer = || {
+        PreviewRenderer::new(
+            crate::evaluation::Context::new(&device, Default::default()),
+            queue.clone(),
+            Arc::new(crate::photographic::stages::look::Looks::new(&device)),
+        )
+    };
+    let area = [0, 0, 8, 8];
+    let pixels = Arc::new(
+        crate::scan::CameraPixels::from_cached(
+            [8, 8],
+            vec![[1100., 900., 750., 0.]; 64],
+            DMat3::IDENTITY,
+        )
+        .unwrap(),
+    );
+    let uploader = renderer();
+    let corrections = Arc::downgrade(uploader.corrections());
+    let proxy = uploader.camera_proxy(&pixels, area).unwrap();
+    assert!(!uploader.targets_initialized());
+    drop(uploader);
+    assert!(
+        corrections.upgrade().is_none(),
+        "camera samples do not retain the upload service's cache"
+    );
+
+    let display = renderer();
+    let frame = FrameRaster::full(
+        crate::geometry::Composition::new(area.into(), Default::default(), Default::default())
+            .unwrap(),
+    )
+    .unwrap();
+    let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
+    let (other_device, other_queue) = crate::gpu::test_device();
+    let other = PreviewRenderer::new(
+        crate::evaluation::Context::new(&other_device, Default::default()),
+        other_queue,
+        Arc::new(crate::photographic::stages::look::Looks::new(&other_device)),
+    );
+    let wrong_device = other.request_frame(&proxy, frame, capture.clone(), OutputTarget::Srgb);
+    assert!(
+        matches!(
+            wrong_device.now_or_never(),
+            Some(Err(Error::InvalidParameter(_)))
+        ),
+        "reject a foreign upload before requesting display resources or submitting commands"
+    );
+
+    let draw = || display.request_frame(&proxy, frame, capture.clone(), OutputTarget::Srgb);
+    let hold = crate::background::testing::pause();
+    let mut cold = Box::pin(draw());
+    assert!(cold.as_mut().now_or_never().is_none());
+    assert!(!display.targets_initialized());
+    drop(hold);
+    let first = pollster::block_on(cold).unwrap().unwrap();
+    assert!(display.targets_initialized());
+    let _hold = crate::background::testing::pause();
+    let warm = draw()
+        .now_or_never()
+        .expect("ready inputs stay in the current paint")
+        .unwrap()
+        .unwrap();
+    for image in [first, warm] {
+        assert!(image.matches_photograph(&capture));
+        assert!(display.finish_frame(&image, &|| false).unwrap());
+    }
+}
+
 #[cfg(all(
     feature = "gpu",
     feature = "raw",
@@ -22,31 +110,35 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
     use crate::photographic::graph::{
         authoring::shares_resident_camera, request::PhotographRequest,
     };
-    use crate::rendering::preview::view::{DisplayFrame, ViewKernels};
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
-    let size = [32, 16];
-    let proxy = GpuProxy::new(
+    let display = PreviewRenderer::new(
         renderer.evaluation().clone(),
+        queue.clone(),
         renderer.looks().clone(),
-        renderer.drt.clone(),
+    );
+    display.targets().unwrap();
+    let size = [32, 16];
+    let proxy = uploaded(
+        &queue,
         size,
-        &vec![[1000, 1200, 5000, 0]; (size[0] * size[1]) as usize],
-        DMat3::IDENTITY,
-        SourceGeometry::new([12, 7, 864, 576], size).unwrap(),
-    )
-    .unwrap();
+        ProcessingSource::new(
+            &device,
+            &vec![[1000, 1200, 5000, 0]; (size[0] * size[1]) as usize],
+            DMat3::IDENTITY,
+            Some(SourceGeometry::new([12, 7, 864, 576], size).unwrap()),
+        )
+        .unwrap(),
+    );
     let source_bytes = u64::from(size[0] * size[1]) * 8;
     assert_eq!(proxy.byte_len(), source_bytes);
     assert!(
         !proxy
-            .0
             .source
             .input
             .usage()
             .contains(wgpu::BufferUsages::COPY_DST)
     );
-    let source = Arc::downgrade(&proxy.0.source);
+    let source = Arc::downgrade(&proxy.source);
     let composition = crate::geometry::Composition::new(
         [12, 7, 864, 576].into(),
         Default::default(),
@@ -59,7 +151,7 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
     let make = |target, parameters| {
         let capture = PhotographRequest::Fixture(AuthoredPhotograph::from(parameters));
         let request =
-            pollster::block_on(proxy.preview(kernels.clone(), &capture, spec.clone(), target))
+            pollster::block_on(display.proxy_request(&proxy, &capture, spec.clone(), target))
                 .unwrap();
         let image = request.ready().expect("small resident proxy").remove(0);
         DisplayFrame::from_image(&device, image, capture, target).unwrap()
@@ -120,19 +212,25 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
     use glam::DVec3;
 
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
+    let display = PreviewRenderer::new(
+        renderer.evaluation().clone(),
+        queue.clone(),
+        renderer.looks().clone(),
+    );
+    display.targets().unwrap();
     let size = [7, 5];
     let area = [120, 73, 23, 19];
-    let proxy = GpuProxy::new_continuous(
-        renderer.evaluation().clone(),
-        renderer.looks().clone(),
-        renderer.drt.clone(),
+    let proxy = uploaded(
+        &queue,
         size,
-        &[[32000., 22000., 16000., 0.]; 35],
-        DMat3::IDENTITY,
-        SourceGeometry::new(area, size).unwrap(),
-    )
-    .unwrap();
+        ProcessingSource::new_continuous(
+            &device,
+            &[[32000., 22000., 16000., 0.]; 35],
+            DMat3::IDENTITY,
+            Some(SourceGeometry::new(area, size).unwrap()),
+        )
+        .unwrap(),
+    );
     let composition =
         Composition::new(area.into(), Default::default(), Default::default()).unwrap();
     let mut frame = FrameRaster::full(composition).unwrap();
@@ -142,21 +240,16 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
     let mut products = Vec::new();
     for gain in [DVec3::new(0.8, 1.1, 1.2), DVec3::new(1.2, 0.9, 1.1)] {
         let map = Arc::new(FlatField::from_nodes(area, [2, 2], vec![gain; 4]).unwrap());
-        let field = proxy.0.corrections.gpu(Some(&map)).unwrap().unwrap();
+        let field = display.corrections().gpu(Some(&map)).unwrap().unwrap();
         let lifetime = Arc::downgrade(&field);
-        let work = pollster::block_on(proxy.request_frame(
-            kernels.clone(),
+        let product = pollster::block_on(display.request_frame(
+            &proxy,
             frame,
             capture.clone().with_inspection_correction(Some(map)),
             OutputTarget::Srgb,
         ))
+        .unwrap()
         .unwrap();
-        let product = pollster::block_on(work.produce(&queue))
-            .unwrap()
-            .unwrap()
-            .display()
-            .unwrap();
-        drop(work);
         assert!(
             lifetime.upgrade().is_some(),
             "the display frame retains its correction"
@@ -247,18 +340,23 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
 fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let kernels =
-        pollster::block_on(crate::rendering::preview::view::ViewKernels::new(&device)).unwrap();
-    let proxy = GpuProxy::new(
+    let display = PreviewRenderer::new(
         renderer.evaluation().clone(),
+        queue.clone(),
         renderer.looks().clone(),
-        renderer.drt.clone(),
+    );
+    display.targets().unwrap();
+    let proxy = uploaded(
+        &queue,
         [2, 2],
-        &[[32000, 22000, 16000, 0]; 4],
-        DMat3::IDENTITY,
-        SourceGeometry::new([0, 0, 2, 2], [2, 2]).unwrap(),
-    )
-    .unwrap();
+        ProcessingSource::new(
+            &device,
+            &[[32000, 22000, 16000, 0]; 4],
+            DMat3::IDENTITY,
+            Some(SourceGeometry::new([0, 0, 2, 2], [2, 2]).unwrap()),
+        )
+        .unwrap(),
+    );
     let composition = crate::geometry::Composition::new(
         [0, 0, 2, 2].into(),
         Default::default(),
@@ -276,8 +374,8 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
     let invalid =
         AuthoredPhotograph::from(ProcessingParameters::source_preview(0., DMat3::ZERO).unwrap());
     assert!(
-        pollster::block_on(proxy.preview(
-            kernels.clone(),
+        pollster::block_on(display.proxy_request(
+            &proxy,
             &crate::photographic::graph::request::PhotographRequest::Fixture(invalid),
             spec.clone(),
             OutputTarget::Srgb,
@@ -290,8 +388,8 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
         "a late downstream error must not leave native work submitted"
     );
     let valid = AuthoredPhotograph::from(ProcessingParameters::source());
-    let request = pollster::block_on(proxy.preview(
-        kernels,
+    let request = pollster::block_on(display.proxy_request(
+        &proxy,
         &crate::photographic::graph::request::PhotographRequest::Fixture(valid.clone()),
         spec,
         OutputTarget::Srgb,
@@ -338,20 +436,19 @@ fn proxy_view_source_accepts_a_cropped_frame_output() {
             .await
             .unwrap();
         let renderer = RenderFixture::new(&device, &queue).await.unwrap();
-        let kernels = crate::rendering::preview::view::ViewKernels::new(&device)
-            .await
-            .unwrap();
+
         let size = [32, 16];
-        let proxy = GpuProxy::new_continuous(
-            renderer.evaluation().clone(),
-            renderer.looks().clone(),
-            renderer.drt.clone(),
+        let proxy = uploaded(
+            &queue,
             size,
-            &vec![[4000., 5000., 6000., 0.]; (size[0] * size[1]) as usize],
-            DMat3::IDENTITY,
-            SourceGeometry::new([0, 0, size[0], size[1]], size).unwrap(),
-        )
-        .unwrap();
+            ProcessingSource::new_continuous(
+                &device,
+                &vec![[4000., 5000., 6000., 0.]; (size[0] * size[1]) as usize],
+                DMat3::IDENTITY,
+                Some(SourceGeometry::new([0, 0, size[0], size[1]], size).unwrap()),
+            )
+            .unwrap(),
+        );
         let area = crate::geometry::SourceRegion {
             x: 0,
             y: 0,
@@ -378,9 +475,15 @@ fn proxy_view_source_accepts_a_cropped_frame_output() {
             None,
         )
         .unwrap();
-        let source = proxy
-            .view_source(&queue, kernels, &spec.processing_fixture(), spec)
-            .unwrap();
+        let source = crate::rendering::preview::view::PreparedRaster::from_processing(
+            &device,
+            &queue,
+            renderer,
+            proxy.source.clone(),
+            &spec.processing_fixture(),
+            spec,
+        )
+        .unwrap();
         assert_eq!(source.spec.frame().output, [16, 8]);
     });
 }

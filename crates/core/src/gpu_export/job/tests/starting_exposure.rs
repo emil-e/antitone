@@ -7,7 +7,7 @@ use crate::exposure_fixture;
 fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_project_grade() {
     use crate::{
         frame_raster::FrameRaster,
-        rendering::preview::{PhotographRequest, ViewKernels, ViewWork, readback::image_pixels},
+        rendering::preview::{PhotographRequest, readback::image_pixels},
         scan::CameraPixels,
     };
 
@@ -34,22 +34,20 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
     let (device, queue, resources) = super::super::super::tests::context();
     let renderer = graph_renderer(&queue, &resources);
     let target = OutputTarget::Srgb;
-    let targets = renderer.targets().unwrap();
+
     let frame = FrameRaster {
         output: [16, 16],
         ..FrameRaster::full(recipe.composition).unwrap()
     };
-    let view = pollster::block_on(ViewWork::new(
-        &renderer,
-        pollster::block_on(ViewKernels::new(&device)).unwrap(),
+    let view = pollster::block_on(renderer.working_view(
         &source,
         &PhotographRequest::Recipe(recipe.clone()),
         frame,
-        targets.get(target),
+        target,
         None,
     ))
     .unwrap();
-    let detail = pollster::block_on(view.fill().produce(&queue, || false))
+    let detail = pollster::block_on(view.fill().produce(|| false))
         .unwrap()
         .unwrap()
         .detail

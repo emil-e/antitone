@@ -242,7 +242,7 @@ impl Editor {
         let queue = queue.clone();
         let mut editor = Self::state();
 
-        editor.initialize_viewer(&device, &queue);
+        editor.initialize_viewer(display.clone());
         editor.gpu = Some(GpuHandles {
             evaluation: evaluation.clone(),
             queue: queue.clone(),
@@ -301,15 +301,9 @@ impl Editor {
         self.document.external_edit.session = Some(Arc::new(opened.session));
     }
 
-    fn initialize_viewer(&mut self, device: &wgpu::Device, queue: &crate::gpu::submission::Queue) {
-        self.presentation = pollster::block_on(Presentation::new(device));
-        self.document.visit.working_view = WorkingView::new(device.clone(), queue.clone());
-        // Preview, thumbnail and viewport rendering share one lazy kernel set; initialising it
-        // here avoids a shader-compilation pause when the first provisional view is selected.
-        if let Ok(kernels) = pollster::block_on(crate::rendering::preview::ViewKernels::new(device))
-        {
-            let _ = self.document.visit.working_view.kernels.set(kernels);
-        }
+    fn initialize_viewer(&mut self, renderer: Arc<crate::rendering::preview::PreviewRenderer>) {
+        self.presentation = pollster::block_on(Presentation::new(renderer.evaluation().device()));
+        self.document.visit.working_view = WorkingView::new(renderer);
     }
 
     pub fn open_initial(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {

@@ -33,14 +33,16 @@ fn editor_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
             .await
             .unwrap()
     });
-    e.document.visit.working_view =
-        crate::editor::working_view::WorkingView::new(device.clone(), queue.clone());
+
     e.source_services = Some(source::Services::fixture_with_provider(
         provider,
         &device,
         &queue,
         &crate::editor::display::DisplayFixture::for_device(&device),
     ));
+    e.document.visit.working_view = crate::editor::working_view::WorkingView::new(
+        e.source_services.as_ref().unwrap().display.clone(),
+    );
     e
 }
 

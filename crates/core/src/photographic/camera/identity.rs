@@ -1,13 +1,15 @@
 //! Captured sample provenance; neither visit epochs nor publication tickets are content.
 
+#[cfg(test)]
 use super::ProcessingSource;
 use crate::{scan::CameraIdentity, source::ProxyStorageIdentity};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub(crate) enum Identity {
     Camera(Arc<CameraIdentity>),
-    Resident(Weak<ProcessingSource>),
+    #[cfg(test)]
+    Resident(std::sync::Weak<ProcessingSource>),
     Proxy(ProxyStorageIdentity),
     Unbound(Arc<()>),
 }
@@ -16,6 +18,7 @@ impl PartialEq for Identity {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Camera(a), Self::Camera(b)) => a == b,
+            #[cfg(test)]
             (Self::Resident(a), Self::Resident(b)) => a.ptr_eq(b),
             (Self::Proxy(a), Self::Proxy(b)) => a == b,
             (Self::Unbound(a), Self::Unbound(b)) => Arc::ptr_eq(a, b),

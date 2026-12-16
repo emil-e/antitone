@@ -8,7 +8,7 @@ use crate::photographic::camera::SourceGeometry;
 #[test]
 fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_dimensions() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let area: SourceRegion = [8, 12, 6000, 4000].into();
         let size = [31, 21];
         let codes: Vec<[u16; 4]> = (0..651)
@@ -50,7 +50,6 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 source.clone(),
                 &spec.processing_fixture(),
                 spec,
@@ -72,7 +71,7 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
 #[test]
 fn digital_source_marks_neutral_coverage() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let matrix = DMat3::from_cols(
             DVec3::new(0.6062, 0.0161, -0.0031),
             DVec3::new(0.3802, 1.1927, -0.1490),
@@ -100,7 +99,6 @@ fn digital_source_marks_neutral_coverage() {
             &device,
             &queue,
             renderer,
-            kernels,
             Arc::new(source),
             &spec.processing_fixture(),
             spec,
@@ -114,7 +112,7 @@ fn digital_source_marks_neutral_coverage() {
 #[test]
 fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let area = SourceRegion {
             x: 12,
             y: 7,
@@ -147,7 +145,6 @@ fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() 
             let source = Arc::new(PreparedRaster::from_neutral_samples(
                 SourceRequest::new(frame, &settings, matrix, None).unwrap(),
                 renderer.clone(),
-                kernels.clone(),
                 device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("scalar ungraded working positives"),
                     contents: bytemuck::cast_slice(&pixels),
@@ -233,7 +230,7 @@ fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() 
 #[test]
 fn straightening_preserves_coverage_with_rounded_proxy_dimensions() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let area = SourceRegion {
             x: 8,
             y: 12,
@@ -265,7 +262,6 @@ fn straightening_preserves_coverage_with_rounded_proxy_dimensions() {
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 source.clone(),
                 &spec.processing_fixture(),
                 spec,
@@ -287,7 +283,7 @@ fn straightening_preserves_coverage_with_rounded_proxy_dimensions() {
 #[test]
 fn crops_sample_both_source_halves_with_a_nonzero_active_origin() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let width = 8;
         let height = 4;
         let mut pixels = Vec::new();
@@ -334,7 +330,6 @@ fn crops_sample_both_source_halves_with_a_nonzero_active_origin() {
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 source.clone(),
                 &spec.processing_fixture(),
                 spec,
@@ -355,7 +350,7 @@ fn crops_sample_both_source_halves_with_a_nonzero_active_origin() {
 #[test]
 fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_headroom() {
     pollster::block_on(async {
-        let (device, queue, renderer, _) = context().await;
+        let (device, queue, renderer) = context().await;
         for (rgb, ev) in [
             ([2949, 11796, 5898], 0.),
             ([64000; 3], 0.),

@@ -762,10 +762,9 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) -> Option<ImagePaint> {
         let working = &self.document.visit.working_view;
-        let queue = working.queue()?.clone();
-        let kernels = working
-            .kernels
-            .get()
+        let renderer = working
+            .renderer
+            .as_ref()
             .filter(|_| !matches!(&working.error, Some(Error::GpuOutOfMemory(_))))
             .cloned();
         let frame = preview_frame(geometry.composition, proxy.size(), source_outside_frame).ok()?;
@@ -778,7 +777,7 @@ impl Editor {
         let rendered = self
             .active_canvas_mut()
             .preview
-            .request_frame(demand, kernels, &queue, cx)?;
+            .request_frame(demand, renderer, cx)?;
         let mapping = if source_outside_frame {
             let area = frame.composition.area();
             let draw = geometry.screen_region(area).intersect(geometry.canvas);
@@ -1005,18 +1004,9 @@ impl SourceView {
                 capture,
                 target: editor.preview_target(),
             };
-            let queue = services
-                .map(|services| &services.queue)
-                .or_else(|| working.queue());
-            queue.and_then(|queue| {
-                let rendered = self.preview.request_frame(
-                    demand,
-                    working.kernels.get().cloned(),
-                    queue,
-                    cx,
-                )?;
-                Some((rendered, preview_mapping(layout.image, draw)))
-            })
+            self.preview
+                .request_frame(demand, working.renderer.clone(), cx)
+                .map(|rendered| (rendered, preview_mapping(layout.image, draw)))
         };
         let paint = visible.and_then(|(rendered, mapping)| {
             ImagePaint::display_frame(

@@ -48,9 +48,9 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
         .document
         .roll_selection
         .reconcile(&editor.document.state.project, Some(selected));
-    editor.document.visit.working_view = WorkingView::new(device.clone(), queue.clone());
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
     let sources = source::Services::fixture_with_provider(loader, &device, &queue, &renderers);
+    editor.document.visit.working_view = WorkingView::new(sources.display.clone());
     editor.source_services = Some(sources.clone());
     editor.output_services = Some(Services::new(sources));
     (editor, reads)

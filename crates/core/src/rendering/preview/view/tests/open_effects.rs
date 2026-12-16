@@ -268,9 +268,7 @@ fn the_same_effect_uses_affine_source_coordinates_and_declared_support_in_physic
     use crate::photographic::graph::view_source::SourceRequest;
     use crate::rendering::preview::view::DisplayFrame;
     use crate::rendering::preview::view::PreparedRaster;
-    use crate::rendering::preview::view::ViewKernels;
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
     let area = [100, 80, 6000, 4000].into();
     let composition = Composition::with_crop(
         area,
@@ -322,7 +320,6 @@ fn the_same_effect_uses_affine_source_coordinates_and_declared_support_in_physic
     let source = Arc::new(PreparedRaster::from_neutral_samples(
         spec,
         renderer,
-        kernels,
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("independent affine neutral field"),
             contents: bytemuck::cast_slice(&values),

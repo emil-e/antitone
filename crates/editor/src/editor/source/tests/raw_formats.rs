@@ -7,10 +7,7 @@ use crate::{
     geometry::{Composition, FramePoint},
     gpu_export::PreparedExport,
     processing::{Calibration, InputSettings},
-    rendering::{
-        OutputTarget,
-        preview::{PhotographRequest, ViewKernels},
-    },
+    rendering::{OutputTarget, preview::PhotographRequest},
     source::SourceProvider,
 };
 use glam::DVec3;
@@ -120,7 +117,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
     let (device, queue) = gpu();
     let display = crate::editor::display::DisplayFixture::for_device(&device);
     let renderer = display.renderer(&queue);
-    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
+
     let directory = tempfile::tempdir_in(
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(".cache"),
     )
@@ -211,18 +208,14 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let photograph =
                 PhotographRequest::Recipe(Arc::new(document.image_recipe(id).unwrap()));
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-                let work = pollster::block_on(proxy.request_frame(
-                    kernels.clone(),
+                let view = pollster::block_on(renderer.request_frame(
+                    &proxy,
                     frame,
                     photograph.clone(),
                     target,
                 ))
+                .unwrap()
                 .unwrap();
-                let view = pollster::block_on(work.produce(&queue))
-                    .unwrap()
-                    .unwrap()
-                    .display()
-                    .unwrap();
                 assert_eq!(view.target(), target);
                 assert!(view.matches_photograph(&photograph));
                 let pixels = crate::preview_readback::frame_pixels(&device, &queue, &view);

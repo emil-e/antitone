@@ -52,7 +52,7 @@ fn render(
 #[test]
 fn small_source_composed_processing_accepts_and_executes_finite_grain() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let fixture = crate::dng_fixture::Fixture::default().write();
         let scan = DevelopedSource::open(fixture.path(), None).unwrap();
         assert!(
@@ -85,18 +85,9 @@ fn small_source_composed_processing_accepts_and_executes_finite_grain() {
         )
         .unwrap()
         .with_margin(8);
-        let source = PreparedRaster::prefix(
-            &device,
-            &queue,
-            renderer,
-            kernels,
-            &scan,
-            None,
-            spec,
-            || false,
-        )
-        .unwrap()
-        .unwrap();
+        let source = PreparedRaster::prefix(&device, &queue, renderer, &scan, None, spec, || false)
+            .unwrap()
+            .unwrap();
         let clean = render(
             &device,
             &queue,
@@ -126,7 +117,7 @@ fn small_source_composed_processing_accepts_and_executes_finite_grain() {
 #[test]
 fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_stay_constant() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         for ramp in [true, false] {
             let fixture = crate::dng_fixture::Fixture {
                 side: 1024,
@@ -183,7 +174,6 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 &scan,
                 None,
                 spec,
@@ -265,7 +255,7 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
 #[test]
 fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let fixture = crate::dng_fixture::Fixture {
             side: 1024,
             ramp: true,
@@ -346,16 +336,9 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
             .unwrap()
             .with_margin(8);
             let acquire = |spec| {
-                PreparedRaster::prefix(
-                    &device,
-                    &queue,
-                    renderer.clone(),
-                    kernels.clone(),
-                    &scan,
-                    None,
-                    spec,
-                    || false,
-                )
+                PreparedRaster::prefix(&device, &queue, renderer.clone(), &scan, None, spec, || {
+                    false
+                })
                 .unwrap()
                 .unwrap()
             };

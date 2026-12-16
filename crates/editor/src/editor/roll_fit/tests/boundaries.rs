@@ -213,14 +213,16 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         let mut editor = Editor::new(&device, &queue);
         editor.document = Document::open(&path).unwrap().into();
         editor.document.visit.current_source = Some(editor.document.project.sources[0].id);
-        editor.document.visit.working_view =
-            crate::editor::working_view::WorkingView::new(device.clone(), queue.clone());
+
         editor.source_services = Some(source::Services::fixture_with_provider(
             loader.provider(),
             &device,
             &queue,
             &crate::editor::display::DisplayFixture::for_device(&device),
         ));
+        editor.document.visit.working_view = crate::editor::working_view::WorkingView::new(
+            editor.source_services.as_ref().unwrap().display.clone(),
+        );
         if warm {
             for id in editor.document.project.source_ids().collect::<Vec<_>>() {
                 assert!(

@@ -4,34 +4,69 @@ use crate::{
     Error,
     evaluation::Context,
     gpu::submission::Queue,
-    photographic::stages::{display_rendering::Targets, flat_field::resources::Cache, look::Looks},
+    photographic::{
+        graph::composition::preview::Preview,
+        stages::{
+            display_rendering::{Target, Targets},
+            flat_field::resources::Cache,
+            look::Looks,
+        },
+    },
 };
 use std::sync::{Arc, OnceLock};
 
 pub struct PreviewRenderer {
     pub(crate) evaluation: Context,
+    limits: wgpu::Limits,
     pub(crate) queue: Queue,
     pub(crate) looks: Arc<Looks>,
     pub(crate) corrections: Arc<Cache>,
     targets: OnceLock<Result<Arc<Targets>, Error>>,
-    proxy_kernels: OnceLock<Result<Arc<super::view::ViewKernels>, Error>>,
 }
 
 impl PreviewRenderer {
     pub fn new(evaluation: Context, queue: Queue, looks: Arc<Looks>) -> Arc<Self> {
         let corrections = Arc::new(Cache::new(evaluation.device()));
         Arc::new(Self {
+            limits: evaluation.device().limits(),
             evaluation,
             queue,
             looks,
             corrections,
             targets: OnceLock::new(),
-            proxy_kernels: OnceLock::new(),
         })
+    }
+
+    pub fn evaluation(&self) -> &Context {
+        &self.evaluation
+    }
+
+    pub fn queue(&self) -> &Queue {
+        &self.queue
     }
 
     pub fn corrections(&self) -> &Arc<Cache> {
         &self.corrections
+    }
+
+    pub(super) fn preview<'a>(&'a self, target: &'a Target) -> Preview<'a> {
+        Preview {
+            limits: &self.limits,
+            corrections: &self.corrections,
+            looks: &self.looks,
+            target,
+        }
+    }
+
+    // Startup may still be preparing the transforms when the first paint asks for them.
+    pub(super) async fn preview_targets(self: &Arc<Self>) -> Result<Arc<Targets>, Error> {
+        if let Some(targets) = self.targets.get() {
+            return targets.clone();
+        }
+        let renderer = self.clone();
+        crate::background::run(move |_| renderer.targets())
+            .await
+            .map_err(|_| Error::Gpu("Display preparation worker panicked".into()))?
     }
 
     /// Compose the captured tool view and return its blocking reconstruction job.
@@ -48,16 +83,11 @@ impl PreviewRenderer {
         + use<>,
         Error,
     > {
-        let targets = self.targets()?;
-        let device = self.evaluation.device();
-        let original = crate::photographic::graph::composition::preview::Preview {
-            limits: &device.limits(),
-            corrections: &self.corrections,
-            looks: &self.looks,
-            target: targets.get(target),
-        }
-        .original(capture, source)
-        .await?;
+        let targets = self.preview_targets().await?;
+        let original = self
+            .preview(targets.get(target))
+            .original(capture, source)
+            .await?;
         let renderer = self.clone();
         let capture = capture.clone();
         let identity = crate::photographic::camera::identity::Identity::camera(source.identity());
@@ -145,21 +175,12 @@ impl PreviewRenderer {
         let (width, height, samples) = source.preview_source(maximum_edge)?;
         let area = source.area();
         let size = [width, height];
-        super::GpuProxy::new_continuous(
-            self.evaluation.clone(),
-            self.looks.clone(),
-            self.targets()?,
+        self.upload_proxy(
             size,
             &samples,
             source.camera_to_ap1(),
-            crate::photographic::camera::SourceGeometry::new(
-                [area.x, area.y, area.width, area.height],
-                size,
-            )?,
-        )?
-        .with_source(
+            [area.x, area.y, area.width, area.height],
             crate::photographic::camera::identity::Identity::camera(source.identity()),
-            self.corrections.clone(),
         )
     }
 
@@ -168,20 +189,12 @@ impl PreviewRenderer {
         pixels: &Arc<crate::scan::CameraPixels>,
         source_area: [u32; 4],
     ) -> Result<super::GpuProxy, Error> {
-        let targets = self.targets()?;
-        let size = pixels.dimensions();
-        super::GpuProxy::new_continuous(
-            self.evaluation.clone(),
-            self.looks.clone(),
-            targets,
-            size,
+        self.upload_proxy(
+            pixels.dimensions(),
             pixels.pixels(),
             pixels.camera_to_ap1(),
-            crate::photographic::camera::SourceGeometry::new(source_area, size)?,
-        )?
-        .with_source(
+            source_area,
             crate::photographic::camera::identity::Identity::proxy(pixels),
-            self.corrections.clone(),
         )
     }
 

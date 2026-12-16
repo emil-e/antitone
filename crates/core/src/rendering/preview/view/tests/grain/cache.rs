@@ -42,11 +42,10 @@ fn field(view: &DisplayFrame) -> crate::evaluation::Image<crate::evaluation::Ima
 #[test]
 fn halation_strength_refreshes_pixels_but_reuses_completed_grain_at_fixed_support() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let base = configured_probe(
             &device,
             &renderer,
-            &kernels,
             ProbeConfig {
                 impulse: true,
                 ..Default::default()
@@ -122,8 +121,8 @@ fn halation_strength_refreshes_pixels_but_reuses_completed_grain_at_fixed_suppor
 #[test]
 fn grain_gpu_encoded_field_survives_owner_retirement_before_submission() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
-        let view = probe_view(&device, &queue, &renderer, &kernels, [2., 1.], true, 17);
+        let (device, queue, renderer) = context().await;
+        let view = probe_view(&device, &queue, &renderer, [2., 1.], true, 17);
         let weak_view = Arc::downgrade(&view);
         let weak_field = Arc::downgrade(&field(&view).image);
         let output = device.create_buffer(&wgpu::BufferDescriptor {
@@ -174,13 +173,12 @@ fn grain_gpu_encoded_field_survives_owner_retirement_before_submission() {
 #[test]
 fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         // Keep acquisition layout fixed while changing Size, so the field-key assertion
         // cannot pass merely because insufficient support forced a different raster.
         let base = configured_probe(
             &device,
             &renderer,
-            &kernels,
             ProbeConfig {
                 impulse: true,
                 ..Default::default()
@@ -296,7 +294,6 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
         let cold_source = Arc::new(PreparedRaster::from_neutral_samples(
             source.spec.clone(),
             cold_renderer,
-            kernels.clone(),
             source.pixels().clone(),
         ));
         let cold = candidate(
@@ -375,7 +372,6 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
         let shifted_source = Arc::new(PreparedRaster::from_neutral_samples(
             shifted_spec,
             renderer,
-            kernels,
             source.pixels().clone(),
         ));
         let shifted = candidate(
@@ -402,8 +398,8 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
 #[test]
 fn grain_retention_limits_and_budget_reduction_preserve_rendered_pixels() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
-        let baseline = configured_probe(&device, &renderer, &kernels, ProbeConfig::default(), 17);
+        let (device, queue, renderer) = context().await;
+        let baseline = configured_probe(&device, &renderer, ProbeConfig::default(), 17);
         let baseline_field = field(&baseline);
         baseline.ensure_submitted(&device, &queue, &|| {});
         let expected = read(&device, &queue, baseline.product.as_ref().unwrap().pixels());
@@ -411,7 +407,6 @@ fn grain_retention_limits_and_budget_reduction_preserve_rendered_pixels() {
         let no_grain = configured_probe(
             &device,
             &renderer,
-            &kernels,
             ProbeConfig {
                 amount: 0.,
                 ..Default::default()
@@ -429,7 +424,7 @@ fn grain_retention_limits_and_budget_reduction_preserve_rendered_pixels() {
         );
         renderer.evaluation().set_retention_limit(0);
         assert_eq!(renderer.evaluation().retained_bytes(), 0);
-        let refreshed = configured_probe(&device, &renderer, &kernels, ProbeConfig::default(), 17);
+        let refreshed = configured_probe(&device, &renderer, ProbeConfig::default(), 17);
         refreshed.ensure_submitted(&device, &queue, &|| {});
         assert_eq!(
             read(
@@ -452,13 +447,8 @@ fn grain_retention_limits_and_budget_reduction_preserve_rendered_pixels() {
             .await
             .unwrap();
             for _ in 0..2 {
-                let view = configured_probe(
-                    &device,
-                    &uncached_renderer,
-                    &kernels,
-                    ProbeConfig::default(),
-                    17,
-                );
+                let view =
+                    configured_probe(&device, &uncached_renderer, ProbeConfig::default(), 17);
                 assert!(
                     cached_field(&view).is_some(),
                     "a live recording owns its required field independently of optional retention"

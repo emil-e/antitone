@@ -98,7 +98,11 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
-        let kernels = ViewKernels::new(&device).await.unwrap();
+        let display = PreviewRenderer::new(
+            renderer.evaluation().clone(),
+            queue.clone(),
+            renderer.looks().clone(),
+        );
 
         let scan = DevelopedSource::open(
             &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -139,23 +143,10 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
         ];
 
         for (retirement, replacement) in replacements {
-            let mut working = WorkingView::new(device.clone(), queue.clone());
+            let mut working = WorkingView::new(display.clone());
             let mailbox = working.mailbox.clone();
             working.request(first.clone());
-            let complete = prepare_images(
-                &mailbox,
-                renderer.evaluation(),
-                &PreviewRenderer::new(
-                    renderer.evaluation().clone(),
-                    queue.clone(),
-                    renderer.looks().clone(),
-                ),
-                &renderer.drt,
-                &kernels,
-                &queue,
-            )
-            .await
-            .unwrap();
+            let complete = prepare_images(&mailbox, &display).await.unwrap();
             working.complete_preparation(complete);
             let acquired = Arc::downgrade(mailbox.0.lock().unwrap().completed.as_ref().unwrap());
             assert!(working.support_ready());

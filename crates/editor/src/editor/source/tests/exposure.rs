@@ -184,7 +184,9 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
             .await
             .unwrap()
     });
-    editor.initialize_viewer(&device, &queue);
+    editor.initialize_viewer(
+        crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue),
+    );
     let mut locals = crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
         exposure: 16.,
         ..Default::default()

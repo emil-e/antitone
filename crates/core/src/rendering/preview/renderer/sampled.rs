@@ -6,7 +6,7 @@ use crate::{
     photographic::{SharedAllocation, graph::request::PhotographRequest},
     rendering::preview::{
         CameraCalculation,
-        view::{DisplayFrame, PreparedRaster, UploadedCameraProxy, ViewKernels},
+        view::{DisplayFrame, PreparedRaster, UploadedCameraProxy},
     },
     scan::CameraPixels,
 };
@@ -45,7 +45,7 @@ impl PreviewRenderer {
     }
 
     pub async fn camera_thumbnail(
-        &self,
+        self: &Arc<Self>,
         proxy: &CameraPixels,
         recipe: Arc<ImageRecipe>,
         target: OutputTarget,
@@ -63,7 +63,7 @@ impl PreviewRenderer {
     }
 
     pub async fn retained_thumbnail(
-        &self,
+        self: &Arc<Self>,
         frame: &DisplayFrame,
         recipe: Arc<ImageRecipe>,
         target: OutputTarget,
@@ -121,22 +121,16 @@ impl PreviewRenderer {
     }
 
     async fn thumbnail(
-        &self,
+        self: &Arc<Self>,
         camera: Arc<UploadedCameraProxy>,
         recipe: Arc<ImageRecipe>,
         target: OutputTarget,
     ) -> Result<ThumbnailCalculation, Error> {
-        let device = self.evaluation.device();
-        let targets = self.targets()?;
-        let transform = targets.get(target);
-        let definition = crate::photographic::graph::composition::preview::Preview {
-            limits: &device.limits(),
-            corrections: &self.corrections,
-            looks: &self.looks,
-            target: transform,
-        }
-        .thumbnail(&recipe, &camera.source, &camera.spec)
-        .await?;
+        let targets = self.preview_targets().await?;
+        let definition = self
+            .preview(targets.get(target))
+            .thumbnail(&recipe, &camera.source, &camera.spec)
+            .await?;
         Ok(ThumbnailCalculation {
             camera,
             definition,
@@ -157,13 +151,8 @@ impl PreviewRenderer {
             target,
         } = calculation;
         let device = self.evaluation.device();
-        let kernels = self
-            .proxy_kernels
-            .get_or_init(|| pollster::block_on(ViewKernels::new(device)))
-            .clone()?;
         let prepared = PreparedRaster::thumbnail_on_worker(
             &self.evaluation,
-            kernels,
             camera,
             definition,
             &self.queue,

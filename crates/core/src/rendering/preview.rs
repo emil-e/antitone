@@ -24,11 +24,11 @@ pub use crate::photographic::graph::request::PhotographRequest;
 pub use calculation::CameraCalculation;
 pub use presentation::{Draw, Presentation};
 #[cfg(all(feature = "raw", feature = "project"))]
-pub use proxy::{GpuProxy, PreparedProxyFrame, ProxyFrameWork};
+pub use proxy::GpuProxy;
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use view::{
-    DisplayFrame, FrameDraw, PaintedFrame, PreparedView, ViewImages, ViewKernels, ViewProduction,
-    ViewWork,
+    DisplayFrame, FrameDraw, PaintedFrame, PreparedView, ViewCompositor, ViewImages,
+    ViewProduction, ViewWork,
 };
 #[cfg(all(
     test,

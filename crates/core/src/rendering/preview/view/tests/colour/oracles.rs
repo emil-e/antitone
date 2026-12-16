@@ -43,7 +43,7 @@ fn close(expected: DVec3, actual: [f32; 4]) {
 #[test]
 fn physical_view_colour_matches_scalar_continuous_source_masks() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let area = SourceRegion {
             x: 11,
             y: 17,
@@ -72,7 +72,7 @@ fn physical_view_colour_matches_scalar_continuous_source_masks() {
                 ]
             })
             .collect::<Vec<_>>();
-        let source = authored_source(&device, renderer, kernels, &values, frame);
+        let source = authored_source(&device, renderer, &values, frame);
         let snapshot = GradingSnapshot::new(
             std::iter::once(crate::adjustment_layers::AdjustmentLayer::global(
                 GradeSettings::default(),
@@ -125,7 +125,7 @@ fn field(area: SourceRegion) -> Arc<crate::flat_field::FlatField> {
 #[test]
 fn physical_view_original_footprints_match_scalar_correction_base_clipping_and_hdr() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let area = scan.area();
         let correction = field(area);
@@ -151,7 +151,6 @@ fn physical_view_original_footprints_match_scalar_correction_base_clipping_and_h
             &device,
             &queue,
             renderer,
-            kernels,
             &scan,
             Some(Arc::new(GpuFlatField::new(&device, correction).unwrap())),
             spec,
@@ -203,7 +202,7 @@ fn physical_view_original_footprints_match_scalar_correction_base_clipping_and_h
 #[test]
 fn physical_view_encoded_versions_survive_owner_release_and_abandoned_encoders_do_not_initialize() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let values = vec![[0.25, 0.5, 1., 8.]; 512 * 256];
         let area = SourceRegion {
             x: 11,
@@ -219,7 +218,7 @@ fn physical_view_encoded_versions_survive_owner_release_and_abandoned_encoders_d
             [512, 256],
         )
         .unwrap();
-        let source = authored_source(&device, renderer, kernels, &values, frame);
+        let source = authored_source(&device, renderer, &values, frame);
         let photo = GradeSettings {
             exposure: 1.,
             ..Default::default()

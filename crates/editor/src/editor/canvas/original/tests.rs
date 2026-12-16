@@ -48,23 +48,28 @@ fn original_request_captures_debounced_demand_without_starting_work() {
 
 #[test]
 fn ordinary_views_never_become_original_tool_requests() {
-    let mut editor = crate::editor::tests::fixture();
-    crate::editor::tests::add_ready_fixture(&mut editor);
+    let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let context = egui::Context::default();
-    assert!(editor.document.visit.working_view.enabled());
-    for source in [false, true] {
-        editor.document.source = source;
-        for _ in 0..3 {
-            editor.document.visit.canvas.original.last_edit =
-                std::time::Instant::now() - Duration::from_secs(1);
-            crate::editor::tests::app_frame(&mut editor, &context, vec![]);
+    crate::application::test_support::with_application(editor, |app| {
+        for source in [false, true] {
+            app.update(|editor| editor.document.source = source);
+            for _ in 0..3 {
+                app.update(|editor| {
+                    editor.document.visit.canvas.original.last_edit =
+                        std::time::Instant::now() - Duration::from_secs(1)
+                });
+                crate::editor::tests::app_frame(app, &context, vec![]);
+            }
+            app.read(|editor| {
+                let visit = &editor.document.visit;
+                assert!(visit.working_view.capture().is_some());
+                assert!(
+                    visit.canvas.original.wanted.is_none() && !visit.canvas.original.refining()
+                );
+                assert!(visit.canvas.original.task.is_none());
+            });
         }
-        assert!(
-            editor.document.visit.canvas.original.wanted.is_none()
-                && !editor.document.visit.canvas.original.refining()
-        );
-        assert!(editor.document.visit.canvas.original.task.is_none());
-    }
+    });
 }
 
 #[test]

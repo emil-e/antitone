@@ -599,7 +599,9 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
         &Default::default(),
     ))
     .unwrap();
-    editor.initialize_viewer(&device, &queue);
+    editor.initialize_viewer(
+        crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue),
+    );
     let id = editor.document.state.project.sources[0].id;
     let other = editor.document.state.project.sources[1].id;
     editor.document.visit.current_source = Some(id);
@@ -890,7 +892,9 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
     });
     for (path, uses_sdk) in [(path, true), (native.path().to_owned(), false)] {
         let mut editor = Editor::state();
-        editor.initialize_viewer(&device, &queue);
+        editor.initialize_viewer(
+            crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue),
+        );
         editor.document.state.project.input = InputSettings::Digital {};
         editor.document.import(&[path]).unwrap();
         editor.document.project.input = InputSettings::Digital {};
@@ -2076,13 +2080,12 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
 #[test]
 fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_data() {
     pollster::block_on(async {
-        let (mut editor, device, queue) = crate::editor::processing::tests::fixture().await;
+        let (mut editor, _, _) = crate::editor::processing::tests::fixture().await;
         let id = editor.document.visit.current_source.unwrap();
         let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
         let pixels = Proxy::from_source(&ready.developed).unwrap();
-        let display = crate::editor::display::DisplayFixture::for_device(&device);
-        let image = display
-            .renderer(&queue)
+        let renderer = editor.document.visit.working_view.renderer.clone().unwrap();
+        let image = renderer
             .resident_proxy(
                 &pixels,
                 ready.key.development().layout.active_area,
@@ -2103,7 +2106,7 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
             "the fixture must actually retain an image"
         );
         let cache = Arc::downgrade(&editor.document.cache);
-        let kernels = editor.document.visit.working_view.kernels.clone();
+
         let captured = editor.document.capture();
         let accepted = captured.project.clone();
         editor.document = editor.document.replacement(captured);
@@ -2130,8 +2133,14 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
                 .is_empty()
         );
         assert!(Arc::ptr_eq(
-            &kernels,
-            &editor.document.visit.working_view.kernels
+            &renderer,
+            editor
+                .document
+                .visit
+                .working_view
+                .renderer
+                .as_ref()
+                .unwrap()
         ));
         assert!(Arc::ptr_eq(
             &editor.document.cache,

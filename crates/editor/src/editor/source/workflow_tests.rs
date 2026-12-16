@@ -252,9 +252,9 @@ fn editor(provider: Arc<dyn SourceProvider>) -> Editor {
             .await
             .unwrap()
     });
-    editor.document.visit.working_view =
-        crate::editor::working_view::WorkingView::new(device.clone(), queue.clone());
     let renderers = crate::editor::display::DisplayFixture::for_device(&device);
+    editor.document.visit.working_view =
+        crate::editor::working_view::WorkingView::new(renderers.renderer(&queue));
     editor.gpu = Some(crate::editor::GpuHandles {
         evaluation: renderers.evaluation().clone(),
         queue: queue.clone(),

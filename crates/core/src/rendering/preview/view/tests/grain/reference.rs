@@ -4,11 +4,11 @@ fn render_configured(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
     renderer: &Arc<crate::render_fixture::RenderFixture>,
-    kernels: &Arc<ViewKernels>,
+
     config: ProbeConfig,
     seed: u64,
 ) -> Vec<[f32; 4]> {
-    let view = configured_probe(device, renderer, kernels, config, seed);
+    let view = configured_probe(device, renderer, config, seed);
     view.ensure_submitted(device, queue, &|| {});
     read(device, queue, view.product.as_ref().unwrap().pixels())
 }
@@ -23,7 +23,7 @@ fn centred(values: &[f64]) -> (Vec<f64>, f64) {
 #[test]
 fn grain_gpu_matches_the_scan_cohorts_spatial_and_rgb_direction() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let side = 256;
         let mut metrics = [0.; 5];
         for seed in [17, 77, 1234] {
@@ -31,7 +31,6 @@ fn grain_gpu_matches_the_scan_cohorts_spatial_and_rgb_direction() {
                 &device,
                 &queue,
                 &renderer,
-                &kernels,
                 ProbeConfig {
                     side,
                     // This envelope describes a1.8px field, not the profile's Size value.
@@ -122,7 +121,7 @@ fn grain_gpu_matches_the_scan_cohorts_spatial_and_rgb_direction() {
 #[test]
 fn grain_gpu_rgb_covariance_matches_the_cpu_gain_compensation() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let config = ProbeConfig {
             side: 256,
             scale: 1.8,
@@ -136,7 +135,6 @@ fn grain_gpu_rgb_covariance_matches_the_cpu_gain_compensation() {
                     &device,
                     &queue,
                     &renderer,
-                    &kernels,
                     ProbeConfig {
                         footprint,
                         ..config
@@ -193,7 +191,7 @@ fn grain_gpu_rgb_covariance_matches_the_cpu_gain_compensation() {
 #[test]
 fn grain_gpu_preserves_ensemble_rgb_means_at_maximum_amount_and_colour() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         for colour in [0., 0.5, 1.] {
             let mut means = [0.; 3];
             for seed in [17, 77, 1234] {
@@ -201,7 +199,6 @@ fn grain_gpu_preserves_ensemble_rgb_means_at_maximum_amount_and_colour() {
                     &device,
                     &queue,
                     &renderer,
-                    &kernels,
                     ProbeConfig {
                         side: 512,
                         amount: 0.2,

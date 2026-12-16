@@ -758,12 +758,12 @@ fn wait_for_with_timeout(
         harness.read(|editor| {
             assert!(
                 Instant::now() < deadline,
-                "Editor wait timed out at {caller}: {}; working updating={} error={:?}, evaluations={:?}, original pending={:?}, active photo={:?}, crop layout={}, kernels={}, preview={}, source view={}",
+                "Editor wait timed out at {caller}: {}; working updating={} error={:?}, evaluations={:?}, original pending={:?}, active photo={:?}, crop layout={}, compositor={}, preview={}, source view={}",
                 editor.status, editor.document.visit.working_view.updating, editor.document.visit.working_view.error,
                 editor.dust_signature().map(|_| editor.dust_images().len()), editor.document.visit.canvas.original.refining(),
                 editor.document.visit.current_source,
                 editor.document.crop_edit().is_some_and(|edit| edit.layout.is_some()),
-                editor.document.visit.working_view.kernels.get().is_some(), editor.active_canvas().preview.rendered().is_some(), editor.document.source
+                editor.document.visit.working_view.compositor.is_some(), editor.active_canvas().preview.rendered().is_some(), editor.document.source
             )
         });
         if harness.read(&done) {

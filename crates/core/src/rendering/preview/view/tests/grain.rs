@@ -85,7 +85,6 @@ fn probe_view(
     device: &wgpu::Device,
     _queue: &crate::gpu::submission::Queue,
     renderer: &Arc<crate::render_fixture::RenderFixture>,
-    kernels: &Arc<ViewKernels>,
     [scale, footprint]: [f64; 2],
     enabled: bool,
     seed: u64,
@@ -93,7 +92,6 @@ fn probe_view(
     configured_probe(
         device,
         renderer,
-        kernels,
         ProbeConfig {
             scale,
             footprint,
@@ -108,7 +106,6 @@ fn probe_view(
 fn configured_probe(
     device: &wgpu::Device,
     renderer: &Arc<crate::render_fixture::RenderFixture>,
-    kernels: &Arc<ViewKernels>,
     config: ProbeConfig,
     seed: u64,
 ) -> Arc<DisplayFrame> {
@@ -170,7 +167,6 @@ fn configured_probe(
     let source = Arc::new(PreparedRaster::from_neutral_samples(
         spec,
         renderer.clone(),
-        kernels.clone(),
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("flat field and impulse"),
             contents: bytemuck::cast_slice(&values),
@@ -205,20 +201,11 @@ fn render_probe(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
     renderer: &Arc<crate::render_fixture::RenderFixture>,
-    kernels: &Arc<ViewKernels>,
     scale_and_footprint: [f64; 2],
     enabled: bool,
     seed: u64,
 ) -> Vec<[f32; 4]> {
-    let rendered = probe_view(
-        device,
-        queue,
-        renderer,
-        kernels,
-        scale_and_footprint,
-        enabled,
-        seed,
-    );
+    let rendered = probe_view(device, queue, renderer, scale_and_footprint, enabled, seed);
     rendered.ensure_submitted(device, queue, &|| {});
     read(device, queue, rendered.product.as_ref().unwrap().pixels())
 }
@@ -226,7 +213,7 @@ fn render_probe(
 #[test]
 fn grain_amount_and_colour_render_at_endpoints_with_image_mtf_retained() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let base = ProbeConfig {
             side: 24,
             impulse: true,
@@ -236,7 +223,6 @@ fn grain_amount_and_colour_render_at_endpoints_with_image_mtf_retained() {
             let view = configured_probe(
                 &device,
                 &renderer,
-                &kernels,
                 ProbeConfig {
                     enabled,
                     amount,
@@ -386,7 +372,7 @@ fn reconstructed_impulse(view: &DisplayFrame, sigma: f64) -> Vec<f64> {
 #[test]
 fn grain_gpu_bandwidth_and_zoom_scaling() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         for scale in [1., 2., 3.5] {
             let mut previous_variance = f64::INFINITY;
             // Hold the original-cell pitch at one for the two reduced outputs.
@@ -394,7 +380,6 @@ fn grain_gpu_bandwidth_and_zoom_scaling() {
                 let view = configured_probe(
                     &device,
                     &renderer,
-                    &kernels,
                     ProbeConfig {
                         scale,
                         footprint,
@@ -498,7 +483,7 @@ fn grain_gpu_bandwidth_and_zoom_scaling() {
                 previous_variance = variance;
             }
         }
-        let clean = render_probe(&device, &queue, &renderer, &kernels, [2., 1.], false, 17);
+        let clean = render_probe(&device, &queue, &renderer, [2., 1.], false, 17);
         assert!(clean.iter().enumerate().all(|(i, p)| {
             let green = if i == (N / 2) * N + N / 2 { 0.36 } else { 0.18 };
             (p[0] - 0.18).abs() < 1e-6 && (p[1] - green).abs() < 1e-6
@@ -509,8 +494,8 @@ fn grain_gpu_bandwidth_and_zoom_scaling() {
 #[test]
 fn complete_ordered_grade_precedes_image_mtf_and_unblurred_grain() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
-        let base = probe_view(&device, &queue, &renderer, &kernels, [1.8, 1.], true, 17);
+        let (device, queue, renderer) = context().await;
+        let base = probe_view(&device, &queue, &renderer, [1.8, 1.], true, 17);
         let source = base.product.as_ref().unwrap().fixture_input();
         let layers = vec![
             AdjustmentLayer::global(GradeSettings {
