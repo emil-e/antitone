@@ -139,7 +139,15 @@ impl Headers {
             }
         };
 
-        let result = flight.clone().await;
+        // Check the backend's identity before rebinding the locator for each waiter.
+        let result = flight.clone().await.and_then(|header| {
+            if header.key.file() != &file.key || header.key.development().mode != development.mode {
+                return Err(Error::Acquisition(
+                    "header differs from requested source".into(),
+                ));
+            }
+            Ok(header)
+        });
         let mut headers = self.0.lock().unwrap();
         if let Some(file_headers) = headers.get_mut(&file.key)
             && let Some(index) = file_headers
@@ -298,43 +306,92 @@ mod tests {
     }
 
     #[test]
-    fn joined_header_waiter_survives_departure_and_keeps_its_own_locator() {
+    fn cached_inspection_joins_the_backend_read_and_preserves_each_waiters_locator() {
+        use std::sync::Arc;
+
+        struct Backend(Mutex<Option<futures_channel::oneshot::Receiver<()>>>);
+
+        impl SourceProvider for Backend {
+            fn inspect(
+                &self,
+                request: InspectionRequest,
+            ) -> BoxFuture<'_, Result<InspectedHeader, Error>> {
+                let resume = self
+                    .0
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .expect("only one backend read");
+                Box::pin(async move {
+                    resume.await.unwrap();
+                    let mut header = read(request).await?;
+                    header.capture_flip = Err(Error::Unavailable("backend withheld pose"));
+                    Ok(header)
+                })
+            }
+
+            fn load_source(&self, _: SourceKey, _: Priority) -> crate::SourceFuture<'_> {
+                panic!("inspection must not load pixels");
+            }
+        }
+
         block_on(async {
             let raw = crate::raw::fixture::bayer_dng();
             let file = FileKey::new(raw.path());
             let alias = raw.path().with_file_name("another-locator.dng");
             let unity = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
-            let headers = Headers::default();
-            let (entered, started) = futures_channel::oneshot::channel();
             let (release, resume) = futures_channel::oneshot::channel();
-            let mut first = Box::pin(headers.inspect(
-                InspectionRequest::new(raw.path().to_owned(), file.clone(), unity),
-                |request| {
-                    Box::pin(async move {
-                        entered.send(()).unwrap();
-                        resume.await.unwrap();
-                        read(request).await
-                    })
-                },
-            ));
+            let backend = Arc::new(Backend(Mutex::new(Some(resume))));
+            let scope = Arc::new(crate::SourceCache::new(0));
+            let viewer = scope.provider(backend.clone());
+            let export = scope.provider_without_pixel_retention(backend.clone());
+            let original = InspectionRequest::new(raw.path().to_owned(), file.clone(), unity);
+            let mut first = viewer.inspect(original.clone());
             assert!(poll_once(&mut first).await.is_none());
-            started.await.unwrap();
-            let alias_request = InspectionRequest::new(alias.clone(), file.clone(), unity);
-            let mut second = Box::pin(headers.inspect(alias_request.clone(), |_| {
-                panic!("the alias must join the running header read")
-            }));
+            assert!(
+                backend.0.lock().unwrap().is_none(),
+                "must inspect through the backend"
+            );
+
+            let mut second =
+                export.inspect(InspectionRequest::new(alias.clone(), file.clone(), unity));
             assert!(poll_once(&mut second).await.is_none());
             drop(first);
+            drop(viewer);
             release.send(()).unwrap();
             let header = second.await.unwrap();
             assert_eq!(header.key().file(), &file);
             assert_eq!(header.key().path(), alias);
-            let hit = headers
-                .inspect(alias_request, |_| panic!("expected a completed header hit"))
-                .await
-                .unwrap();
-            assert_eq!(hit.key().path(), alias);
+            assert!(matches!(
+                header.capture_flip,
+                Err(Error::Unavailable("backend withheld pose"))
+            ));
+
+            let hit = export.inspect(original).await.unwrap();
+            assert_eq!(hit.key().path(), raw.path());
+            assert!(hit.capture_flip.is_err());
         });
+    }
+
+    #[test]
+    fn another_files_header_is_neither_relabelled_nor_retained() {
+        let raw = crate::raw::fixture::bayer_dng();
+        let other = crate::raw::fixture::bayer_dng();
+        let request = |path: &std::path::Path| {
+            InspectionRequest::new(
+                path.to_owned(),
+                FileKey::new(path),
+                DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
+            )
+        };
+        let headers = Headers::default();
+        let wrong = block_on(headers.inspect(request(raw.path()), |_| {
+            Box::pin(read(request(other.path())))
+        }));
+        assert!(matches!(wrong, Err(Error::Acquisition(_))));
+        let correct =
+            block_on(headers.inspect(request(raw.path()), |r| Box::pin(read(r)))).unwrap();
+        assert_eq!(correct.key().file(), &FileKey::new(raw.path()));
     }
 
     #[test]
