@@ -197,7 +197,6 @@ fn diagnose_sample_rolls() {
                         .and_then(|corners| Areas::coverage(corners).ok())
                         .and_then(|coverage| coverage.bounds(active).ok());
                 }
-
             }
             let installed = editor.status.starts_with("Analyzed ");
             if installed {

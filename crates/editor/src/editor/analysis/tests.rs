@@ -130,10 +130,15 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             .unwrap()
             .path
             .clone();
-        editor.document.project.source_mut(unvisited).unwrap().path = "unavailable.dng".into();
+        // The review needs real geometry. Lose the file only after review, before fitting.
+        let missing = directory.path().join("unavailable.dng");
+        std::fs::copy(root.join("roll-1.dng"), &missing).unwrap();
+        editor.document.project.source_mut(unvisited).unwrap().path = missing.clone();
+        let reviewed = capture_request(&editor);
+        std::fs::remove_file(missing).unwrap();
         let incompatible = editor.document.state.project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |e, cx| {
-            e.begin_analysis(cx);
+            e.start_reviewed_fit(reviewed, cx);
             assert!(e.interaction_blocked() && e.analysis_fitting());
         });
         assert!(editor.status.contains("failed"), "{}", editor.status);
@@ -850,7 +855,6 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             hold_correction: None,
             sources: editor.source_provider().unwrap(),
             sampling_inputs: editor.document.sampling_inputs.access(),
-
         };
         let gpu = editor.gpu.as_ref().unwrap();
         let captured = fit::Fit::acquire(

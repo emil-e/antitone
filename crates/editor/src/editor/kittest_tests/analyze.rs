@@ -186,7 +186,6 @@ fn visit_photo(harness: &mut Harness<'_, Editor>, id: SourceId) {
     harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(id)));
 }
 
-
 fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
     let mut project = harness.read(|editor| editor.document.state.project.clone());
     stage(harness, "Rendering");
@@ -739,7 +738,6 @@ fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitti
             assert!(editor.document.analysis_operation().is_none());
             assert_eq!(editor.document.project, before);
         });
-
     });
 }
 
