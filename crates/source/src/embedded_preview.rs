@@ -18,7 +18,7 @@ enum ColorSpace {
 }
 
 impl ColorSpace {
-    fn from_libraw(value: i32) -> Option<Self> {
+    fn from_exif(value: i32) -> Option<Self> {
         match value {
             1 => Some(Self::Srgb),
             2 => Some(Self::AdobeRgb),
@@ -130,42 +130,79 @@ pub fn read(
     Ok(preview.map(std::sync::Arc::new))
 }
 
-pub fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<Preview>, String> {
-    let declared = ColorSpace::from_libraw(thumbnail.color_space);
-    let (mut image, profile, orientation) = if let Some([width, height]) = thumbnail.rgb_dimensions
+fn check_rgb_length([width, height]: [u32; 2], bytes: usize, depth: u64) -> Result<(), String> {
+    let pixels = u64::from(width) * u64::from(height);
+    if !matches!(width, 1..=8192)
+        || !matches!(height, 1..=8192)
+        || pixels * 3 * depth > 96 * 1024 * 1024
     {
-        if !matches!(width, 1..=8192)
-            || !matches!(height, 1..=8192)
-            || u64::from(width) * u64::from(height) * 3 > 96 * 1024 * 1024
-        {
-            return Err("embedded RGB preview dimensions exceed limits".into());
+        return Err("embedded RGB preview dimensions exceed limits".into());
+    }
+    if pixels * 3 * depth != bytes as u64 {
+        return Err("embedded RGB preview length mismatch".into());
+    }
+    Ok(())
+}
+
+pub fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<Preview>, String> {
+    use crate::raw::ThumbnailFormat;
+    let declared = ColorSpace::from_exif(thumbnail.color_space);
+    let (mut image, profile, orientation) = match thumbnail.format {
+        ThumbnailFormat::Rgb8([width, height]) => {
+            check_rgb_length([width, height], thumbnail.data.len(), 1)?;
+            let rgb = image::RgbImage::from_raw(width, height, thumbnail.data)
+                .ok_or("embedded RGB8 preview length mismatch")?;
+            (image::DynamicImage::ImageRgb8(rgb), thumbnail.icc, None)
         }
-        let rgb = image::RgbImage::from_raw(width, height, thumbnail.data)
-            .ok_or("embedded RGB preview length mismatch")?;
-        (image::DynamicImage::ImageRgb8(rgb), None, None)
-    } else {
-        let mut decoder =
-            image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(thumbnail.data))
-                .map_err(|e| e.to_string())?;
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(8192);
-        limits.max_image_height = Some(8192);
-        limits.max_alloc = Some(96 * 1024 * 1024);
-        decoder.set_limits(limits).map_err(|e| e.to_string())?;
-        let profile = decoder.icc_profile().map_err(|e| e.to_string())?;
-        if profile.is_none() && declared.is_none() {
-            return Ok(None);
+        ThumbnailFormat::Rgb16 {
+            dimensions: [width, height],
+            big_endian,
+        } => {
+            check_rgb_length([width, height], thumbnail.data.len(), 2)?;
+            let read = if big_endian {
+                u16::from_be_bytes
+            } else {
+                u16::from_le_bytes
+            };
+            let samples = thumbnail
+                .data
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .copied()
+                .map(read)
+                .collect::<Vec<_>>();
+            let rgb = image::ImageBuffer::from_raw(width, height, samples)
+                .ok_or("embedded RGB16 preview length mismatch")?;
+            (image::DynamicImage::ImageRgb16(rgb), thumbnail.icc, None)
         }
-        let orientation = decoder
-            .exif_metadata()
-            .map_err(|e| e.to_string())?
-            .as_deref()
-            .and_then(Orientation::from_exif_chunk);
-        (
-            image::DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?,
-            profile,
-            orientation,
-        )
+        ThumbnailFormat::Jpeg => {
+            let mut decoder =
+                image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(thumbnail.data))
+                    .map_err(|e| e.to_string())?;
+            let mut limits = image::Limits::default();
+            limits.max_image_width = Some(8192);
+            limits.max_image_height = Some(8192);
+            limits.max_alloc = Some(96 * 1024 * 1024);
+            decoder.set_limits(limits).map_err(|e| e.to_string())?;
+            let profile = decoder
+                .icc_profile()
+                .map_err(|e| e.to_string())?
+                .or(thumbnail.icc);
+            if profile.is_none() && declared.is_none() {
+                return Ok(None);
+            }
+            let orientation = decoder
+                .exif_metadata()
+                .map_err(|e| e.to_string())?
+                .as_deref()
+                .and_then(Orientation::from_exif_chunk);
+            (
+                image::DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?,
+                profile,
+                orientation,
+            )
+        }
     };
     if profile.is_none() && declared.is_none() {
         return Ok(None);
@@ -178,13 +215,21 @@ pub fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<Preview
     if image.width() > edge || image.height() > edge {
         image = image.thumbnail(edge, edge);
     }
-    let mut rgb = image.into_rgb8();
-    let color_space = if let Some(profile) = profile {
+    let (rgb, color_space) = if let Some(profile) = profile {
         let input = lcms2::Profile::new_icc(&profile).map_err(|e| e.to_string())?;
-        to_srgb(&mut rgb, &input)?;
-        ColorSpace::Srgb
+        let rgb = if let image::DynamicImage::ImageRgb16(rgb) = image {
+            rgb16_to_srgb(&rgb, &input)?
+        } else {
+            let mut rgb = image.into_rgb8();
+            to_srgb(&mut rgb, &input)?;
+            rgb
+        };
+        (rgb, ColorSpace::Srgb)
     } else {
-        declared.expect("unlabelled previews without ICC were excluded")
+        (
+            image.into_rgb8(),
+            declared.expect("unlabelled previews without ICC were excluded"),
+        )
     };
     Ok(Some(Preview {
         rgb,
@@ -196,6 +241,28 @@ pub fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<Preview
 fn libraw_orientation(flip: i32) -> Option<Orientation> {
     let exif = *[1, 2, 4, 3, 5, 8, 6, 7].get(flip as usize)?;
     Orientation::from_exif(exif)
+}
+
+// Keep scanner samples at their stored precision through profile conversion.
+fn rgb16_to_srgb(
+    rgb: &image::ImageBuffer<image::Rgb<u16>, Vec<u16>>,
+    input: &lcms2::Profile,
+) -> Result<image::RgbImage, String> {
+    let output = lcms2::Profile::new_srgb();
+    let transform = lcms2::Transform::<[u16; 3], [u8; 3]>::new(
+        input,
+        lcms2::PixelFormat::RGB_16,
+        &output,
+        lcms2::PixelFormat::RGB_8,
+        lcms2::Intent::RelativeColorimetric,
+    )
+    .map_err(|e| e.to_string())?;
+    let mut out = image::RgbImage::new(rgb.width(), rgb.height());
+    transform.transform_pixels(
+        rgb.as_raw().as_chunks::<3>().0,
+        out.as_mut().as_chunks_mut::<3>().0,
+    );
+    Ok(out)
 }
 
 fn to_srgb(rgb: &mut image::RgbImage, input: &lcms2::Profile) -> Result<(), String> {

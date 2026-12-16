@@ -180,7 +180,8 @@ fn control(desired: f64, adobe: bool) -> (CameraPixels, Preview) {
         .collect();
     let preview = crate::embedded_preview::decode(crate::raw::EmbeddedThumbnail {
         data,
-        rgb_dimensions: Some([96, 64]),
+        format: crate::raw::ThumbnailFormat::Rgb8([96, 64]),
+        icc: None,
         flip: 0,
         color_space: if adobe { 2 } else { 1 },
     })

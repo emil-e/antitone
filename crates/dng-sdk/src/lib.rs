@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use antitone_native_logging as _;
 use glam::DMat3;
 
+mod identify;
+pub use identify::declares_dng;
+
 /// SDK build and stage/WB/precision interpretation, not a source-file revision.
 pub const INTERPRETATION: &str = "adobe-dng-1.7.1.2768-float-bilinear-blend-highlights-v4";
 
@@ -45,9 +48,25 @@ pub struct Options {
     pub white_balance: Option<[f64; 3]>,
 }
 
+/// Declared sensor metadata before SDK linearization.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Capture {
+    pub make: [c_char; 64],
+    /// Camera model or UniqueCameraModel, NUL-terminated within the fixed buffer.
+    pub model: [c_char; 64],
+    pub capture_time: [u8; 20],
+    pub bits_per_sample: u32,
+    /// Row-major 2×2 RGB indices, or all zero for LinearRaw.
+    pub cfa: [u8; 4],
+    pub black: f64,
+    pub white: f64,
+}
+
 /// Header/opcode-derived interpretation; inspecting it does not decode sensor pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Header {
+    pub capture: Capture,
     pub dimensions: [u32; 2],
     pub original_dimensions: [u32; 2],
     pub active_origin: [u32; 2],
@@ -63,12 +82,13 @@ pub struct Header {
 impl Header {
     pub fn read(path: &Path, options: Options, cancel: &Cancellation) -> Result<Self, Error> {
         let (path, options) = native_request(path, options, cancel, 1)?;
-        let result = NativeAllocation::call(&path, &options, antitone_dng_inspect)?;
+        let result = NativeAllocation::call(&path, &options, Operation::Inspect)?;
         Ok(Self::from_view(&result.view))
     }
 
     fn from_view(v: &NativeView) -> Self {
         Self {
+            capture: v.capture,
             dimensions: [v.width, v.height],
             original_dimensions: [v.raw_width, v.raw_height],
             active_origin: [v.active_left, v.active_top],
@@ -98,6 +118,7 @@ pub struct Timings {
 struct NativeOptions {
     max_pixels: u64,
     threads: u32,
+    preview_edge: u32,
     wb: [f64; 3],
     cancelled: extern "C" fn(*const c_void) -> c_int,
     cancel_context: *const c_void,
@@ -125,29 +146,38 @@ struct NativeView {
     camera_to_xyz_d50: [f64; 9],
     daylight_to_xyz_d50: [f64; 9],
     as_shot_to_xyz_d50: [f64; 9],
+    capture: Capture,
+    preview: NativePreview,
     retained_bytes: u64,
     timings: Timings,
 }
 
-type NativeCall = unsafe extern "C" fn(
-    *const c_char,
-    *const NativeOptions,
-    *mut *mut c_void,
-    *mut NativeView,
-    *mut c_char,
-    usize,
-) -> c_int;
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct NativePreview {
+    data: *const u8,
+    icc: *const u8,
+    bytes: u32,
+    icc_bytes: u32,
+    width: u32,
+    height: u32,
+    orientation: u32,
+    color_space: u32,
+    bits: u32,
+    big_endian: u32,
+}
+
+#[repr(u32)]
+enum Operation {
+    Inspect,
+    Develop,
+    CaptureTime,
+    Preview,
+}
 
 unsafe extern "C" {
-    fn antitone_dng_develop(
-        path: *const c_char,
-        options: *const NativeOptions,
-        owner: *mut *mut c_void,
-        view: *mut NativeView,
-        error: *mut c_char,
-        size: usize,
-    ) -> c_int;
-    fn antitone_dng_inspect(
+    fn antitone_dng_read(
+        operation: Operation,
         path: *const c_char,
         options: *const NativeOptions,
         owner: *mut *mut c_void,
@@ -164,14 +194,25 @@ struct NativeAllocation {
 }
 
 impl NativeAllocation {
-    fn call(path: &CStr, options: &NativeOptions, operation: NativeCall) -> Result<Self, Error> {
+    fn metadata(path: &Path, operation: Operation, preview_edge: u32) -> Result<Self, Error> {
+        let cancel = Cancellation::default();
+        let options = Options {
+            max_pixels: u32::MAX,
+            white_balance: None,
+        };
+        let (path, mut options) = native_request(path, options, &cancel, 1)?;
+        options.preview_edge = preview_edge;
+        Self::call(&path, &options, operation)
+    }
+
+    fn call(path: &CStr, options: &NativeOptions, operation: Operation) -> Result<Self, Error> {
         let mut owner = std::ptr::null_mut();
         let mut view = std::mem::MaybeUninit::<NativeView>::uninit();
         let mut error = [0 as c_char; 512];
-        // Both entry points publish an owner only on complete success. Header inspection
-        // has no sensor or RGB allocation.
+        // The bridge publishes an owner only on complete success.
         let status = unsafe {
-            operation(
+            antitone_dng_read(
+                operation,
                 path.as_ptr(),
                 options,
                 &mut owner,
@@ -205,6 +246,52 @@ impl Drop for NativeAllocation {
     fn drop(&mut self) {
         // The completed owner contains no live SDK state.
         unsafe { antitone_dng_close(self.owner.as_ptr()) };
+    }
+}
+
+/// Reads the original camera-local EXIF field without admitting development.
+pub fn read_capture_time(path: &Path) -> Result<[u8; 19], Error> {
+    let capture = NativeAllocation::metadata(path, Operation::CaptureTime, 0)?
+        .view
+        .capture;
+    Ok(*capture
+        .capture_time
+        .first_chunk()
+        .expect("fixed EXIF field"))
+}
+
+/// A rendered IFD payload, independent of the RAW camera planes and their profile.
+pub struct Preview {
+    pub data: Vec<u8>,
+    pub icc: Option<Vec<u8>>,
+    pub dimensions: [u32; 2],
+    pub orientation: Option<u32>,
+    pub color_space: u32,
+    /// Zero for encoded JPEG, otherwise the component depth of interleaved RGB.
+    pub bits: u32,
+    pub big_endian: bool,
+}
+
+impl Preview {
+    pub fn read(path: &Path, preferred_edge: u32) -> Result<Option<Self>, Error> {
+        let owner = NativeAllocation::metadata(path, Operation::Preview, preferred_edge)?;
+        let p = owner.view.preview;
+        if p.bytes == 0 {
+            return Ok(None);
+        }
+        // The completed owner lends these bounded, immutable vectors until drop.
+        let data = unsafe { std::slice::from_raw_parts(p.data, p.bytes as usize) }.to_vec();
+        let icc = (p.icc_bytes != 0)
+            .then(|| unsafe { std::slice::from_raw_parts(p.icc, p.icc_bytes as usize) }.to_vec());
+        Ok(Some(Self {
+            data,
+            icc,
+            dimensions: [p.width, p.height],
+            orientation: (p.orientation != 0).then_some(p.orientation),
+            color_space: p.color_space,
+            bits: p.bits,
+            big_endian: p.big_endian != 0,
+        }))
     }
 }
 
@@ -254,6 +341,7 @@ fn native_request(
         NativeOptions {
             max_pixels: u64::from(options.max_pixels),
             threads,
+            preview_edge: 0,
             wb: options.white_balance.unwrap_or([0.; 3]),
             cancelled,
             cancel_context: Arc::as_ptr(&cancel.0).cast(),
@@ -279,7 +367,7 @@ impl Source {
     }
 
     fn call_native(path: &CStr, options: &NativeOptions) -> Result<Self, Error> {
-        let allocation = NativeAllocation::call(path, options, antitone_dng_develop)?;
+        let allocation = NativeAllocation::call(path, options, Operation::Develop)?;
         let v = &allocation.view;
         if v.width == 0 || v.height == 0 || v.raw_width == 0 || v.raw_height == 0 || v.rgb.is_null()
         {

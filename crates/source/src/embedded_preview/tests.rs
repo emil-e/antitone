@@ -14,7 +14,8 @@ fn grey_jpeg(width: u32, height: u32, flip: i32) -> crate::raw::EmbeddedThumbnai
         .unwrap();
     crate::raw::EmbeddedThumbnail {
         data: bytes,
-        rgb_dimensions: None,
+        format: crate::raw::ThumbnailFormat::Jpeg,
+        icc: None,
         flip,
         color_space: 1,
     }
@@ -61,7 +62,8 @@ fn jpeg_decode_is_bounded_oriented_and_display_referred_without_upscaling() {
     assert!(
         decode(crate::raw::EmbeddedThumbnail {
             data: vec![1, 2, 3],
-            rgb_dimensions: None,
+            format: crate::raw::ThumbnailFormat::Jpeg,
+            icc: None,
             flip: 0,
             color_space: 1
         })
@@ -95,7 +97,8 @@ fn cached_camera_pixels_undo_capture_orientation_without_changing_the_decoded_re
 fn adobe_rgb_camera_placeholder_is_converted_for_display_instead_of_relabelled() {
     let image = decode(crate::raw::EmbeddedThumbnail {
         data: vec![64, 128, 192],
-        rgb_dimensions: Some([1, 1]),
+        format: crate::raw::ThumbnailFormat::Rgb8([1, 1]),
+        icc: None,
         flip: 0,
         color_space: 2,
     })
@@ -125,7 +128,8 @@ fn embedded_icc_and_exif_are_honoured_without_camera_inversion() {
         .unwrap();
     let image = decode(crate::raw::EmbeddedThumbnail {
         data: bytes,
-        rgb_dimensions: None,
+        format: crate::raw::ThumbnailFormat::Jpeg,
+        icc: None,
         flip: 6,
         color_space: 65535,
     })
@@ -138,7 +142,8 @@ fn embedded_icc_and_exif_are_honoured_without_camera_inversion() {
 fn native_rgb(pixels: &[[u8; 3]], color_space: i32) -> Preview {
     decode(crate::raw::EmbeddedThumbnail {
         data: pixels.iter().flatten().copied().collect(),
-        rgb_dimensions: Some([pixels.len() as u32, 1]),
+        format: crate::raw::ThumbnailFormat::Rgb8([pixels.len() as u32, 1]),
+        icc: None,
         flip: 0,
         color_space,
     })
@@ -226,7 +231,14 @@ fn adobe_preview_ifd_overrides_global_srgb_for_jpeg_and_rgb8() {
         let mut raw = crate::raw::RawFile::open(fixture.path()).unwrap();
         let thumbnail = raw.embedded_thumbnail().unwrap().unwrap();
         assert_eq!(thumbnail.color_space, 2);
-        assert_eq!(thumbnail.rgb_dimensions, rgb.then_some([32, 24]));
+        assert_eq!(
+            thumbnail.format,
+            if rgb {
+                crate::raw::ThumbnailFormat::Rgb8([32, 24])
+            } else {
+                crate::raw::ThumbnailFormat::Jpeg
+            }
+        );
         let preview = decode(thumbnail).unwrap().unwrap();
         assert!(preview.rgb.pixels().all(|p| p.0 == [89; 3]));
         assert!((preview.luminance([89; 3]) - 0.0987703894612559).abs() < 1e-12);
@@ -275,9 +287,7 @@ fn missing_preview_orientation_inherits_capture_without_overriding_explicit_top_
     }
 }
 
-#[test]
-fn embedded_icc_overrides_declared_space_and_still_controls_preview_luminance() {
-    use image::ImageEncoder;
+fn linear_srgb_icc() -> Vec<u8> {
     let xy = |x, y| lcms2::CIExyY { x, y, Y: 1. };
     let primaries = lcms2::CIExyYTRIPLE {
         Red: xy(0.64, 0.33),
@@ -288,16 +298,23 @@ fn embedded_icc_overrides_declared_space_and_still_controls_preview_luminance() 
     let profile =
         lcms2::Profile::new_rgb(&xy(0.3127, 0.3290), &primaries, &[&curve, &curve, &curve])
             .unwrap();
+    profile.icc().unwrap()
+}
+
+#[test]
+fn embedded_icc_overrides_declared_space_and_still_controls_preview_luminance() {
+    use image::ImageEncoder;
     let mut data = Vec::new();
     let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, 100);
-    encoder.set_icc_profile(profile.icc().unwrap()).unwrap();
+    encoder.set_icc_profile(linear_srgb_icc()).unwrap();
     encoder
         .encode(&[128; 8 * 4 * 3], 8, 4, image::ExtendedColorType::Rgb8)
         .unwrap();
     for color_space in [2, 65535] {
         let preview = decode(crate::raw::EmbeddedThumbnail {
             data: data.clone(),
-            rgb_dimensions: None,
+            format: crate::raw::ThumbnailFormat::Jpeg,
+            icc: None,
             flip: 0,
             color_space,
         })
@@ -330,14 +347,14 @@ fn matching_preview_ifd_colour_overrides_unknown_global_exif_for_jpeg_and_rgb8()
     let base = crate::raw::fixture::bayer_dng();
     let size = [32, 24];
     let encoded = jpeg(size, 89);
-    let unlabelled = fixture::append(base.path(), size, &encoded, false, None);
-    let mut raw = crate::raw::RawFile::open(unlabelled.path()).unwrap();
-    let unknown = raw.embedded_thumbnail().unwrap().unwrap();
-    assert_ne!(
-        unknown.color_space, 1,
-        "control must lack a global sRGB label"
-    );
-    assert!(decode(unknown).unwrap().is_none());
+    #[cfg(not(feature = "dng-sdk"))]
+    {
+        let unlabelled = fixture::append(base.path(), size, &encoded, false, None);
+        let mut raw = crate::raw::RawFile::open(unlabelled.path()).unwrap();
+        let unknown = raw.embedded_thumbnail().unwrap().unwrap();
+        assert_ne!(unknown.color_space, 1);
+        assert!(decode(unknown).unwrap().is_none());
+    }
     for rgb in [false, true] {
         let data = if rgb {
             vec![89; (size[0] * size[1] * 3) as usize]
@@ -348,7 +365,14 @@ fn matching_preview_ifd_colour_overrides_unknown_global_exif_for_jpeg_and_rgb8()
         let mut raw = crate::raw::RawFile::open(path.path()).unwrap();
         let thumbnail = raw.embedded_thumbnail().unwrap().unwrap();
         assert_eq!(thumbnail.color_space, 1);
-        assert_eq!(thumbnail.rgb_dimensions, rgb.then_some(size));
+        assert_eq!(
+            thumbnail.format,
+            if rgb {
+                crate::raw::ThumbnailFormat::Rgb8(size)
+            } else {
+                crate::raw::ThumbnailFormat::Jpeg
+            }
+        );
         let decoded = decode(thumbnail).unwrap().unwrap();
         assert_eq!(decoded.rgb.dimensions(), (32, 24));
         assert!(
@@ -362,20 +386,23 @@ fn matching_preview_ifd_colour_overrides_unknown_global_exif_for_jpeg_and_rgb8()
             "rendered preview extraction must not develop the sensor"
         );
     }
-    let unlabeled_rgb = fixture::append(
-        base.path(),
-        size,
-        &vec![89; (size[0] * size[1] * 3) as usize],
-        true,
-        None,
-    );
-    assert!(
-        crate::raw::RawFile::open(unlabeled_rgb.path())
-            .unwrap()
-            .embedded_thumbnail()
-            .unwrap()
-            .is_none()
-    );
+    #[cfg(not(feature = "dng-sdk"))]
+    {
+        let unlabeled_rgb = fixture::append(
+            base.path(),
+            size,
+            &vec![89; (size[0] * size[1] * 3) as usize],
+            true,
+            None,
+        );
+        assert!(
+            crate::raw::RawFile::open(unlabeled_rgb.path())
+                .unwrap()
+                .embedded_thumbnail()
+                .unwrap()
+                .is_none()
+        );
+    }
     let global_srgb = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/raw/preview.dng");
     let global_control = fixture::append(&global_srgb, size, &encoded, false, None);
@@ -395,11 +422,145 @@ fn matching_preview_ifd_colour_overrides_unknown_global_exif_for_jpeg_and_rgb8()
     assert!(decode(thumbnail).unwrap().is_none());
 }
 
+#[cfg(feature = "dng-sdk")]
+#[test]
+fn dng_colour_previews_default_to_srgb_only_when_the_declaration_is_absent() {
+    let base = crate::dng_fixture::Fixture::default().write();
+    let global_srgb = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/raw/preview.dng");
+    for rgb in [true, false] {
+        let size = [16, 8];
+        let data = if rgb {
+            vec![100; 16 * 8 * 3]
+        } else {
+            jpeg(size, 100)
+        };
+        let file = fixture::append(base.path(), size, &data, rgb, None);
+        let mut raw = crate::raw::RawFile::open(file.path()).unwrap();
+        let thumbnail = raw.embedded_thumbnail().unwrap().unwrap();
+        assert_eq!(thumbnail.color_space, 1);
+        let preview = decode(thumbnail).unwrap().unwrap();
+        assert!((preview.luminance([100; 3]) - 0.12743768).abs() < 1e-7);
+
+        // Explicit Unknown must not inherit either global EXIF or the DNG default.
+        let file = fixture::append(&global_srgb, size, &data, rgb, Some(0));
+        let mut raw = crate::raw::RawFile::open(file.path()).unwrap();
+        if let Some(thumbnail) = raw.embedded_thumbnail().unwrap() {
+            assert!(decode(thumbnail).unwrap().is_none());
+        }
+    }
+}
+
+#[cfg(feature = "dng-sdk")]
+#[test]
+fn scanner_rgb16_uses_disjoint_strips_and_the_preview_icc_before_quantization() {
+    use crate::raw::{RawFile, ThumbnailFormat};
+    let base = crate::dng_fixture::Fixture {
+        linear_rgb: true,
+        unique_model_only: Some("Authored scanner"),
+        omit_neutral: true,
+        ..Default::default()
+    }
+    .write();
+    let mut bytes = std::fs::read(base.path()).unwrap();
+    let link = 10 + usize::from(u16::from_le_bytes([bytes[8], bytes[9]])) * 12;
+    let profile = linear_srgb_icc();
+    let icc = bytes.len() as u32;
+    bytes.extend(&profile);
+    let strips = bytes.len() as u32;
+    // More rows than the SDK's inline table. Each is one pixel with a gap;
+    // the final row is brighter to distinguish byte order and strip order.
+    let rows = 37u32;
+    for row in 0..rows {
+        for code in [100u16, 32768, if row + 1 == rows { 65535 } else { 0 }] {
+            bytes.extend(code.to_le_bytes());
+        }
+        bytes.extend([0xaa, 0xbb]);
+    }
+    let offsets = bytes.len() as u32;
+    for row in 0..rows {
+        bytes.extend((strips + row * 8).to_le_bytes());
+    }
+    let counts = bytes.len() as u32;
+    bytes.extend(6_u32.to_le_bytes().repeat(rows as usize));
+    let bits = bytes.len() as u32;
+    bytes.extend(16_u16.to_le_bytes().repeat(3));
+    let entries = [
+        (254u16, 4u16, 1u32, 1u32),
+        (256, 4, 1, 1),
+        (257, 4, 1, rows),
+        (258, 3, 3, bits),
+        (259, 3, 1, 1),
+        (262, 3, 1, 2),
+        (273, 4, rows, offsets),
+        (277, 3, 1, 3),
+        (278, 4, 1, 1),
+        (279, 4, rows, counts),
+        (34675, 7, profile.len() as u32, icc),
+    ];
+    let start = bytes.len() as u32;
+    bytes[link..link + 4].copy_from_slice(&start.to_le_bytes());
+    bytes.extend((entries.len() as u16).to_le_bytes());
+    for (tag, kind, count, value) in entries {
+        bytes.extend(tag.to_le_bytes());
+        bytes.extend(kind.to_le_bytes());
+        bytes.extend(count.to_le_bytes());
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend([0; 4]);
+    let open = |path: &std::path::Path| RawFile::open_with_wb(path, Some([1.; 4])).unwrap();
+    let file = crate::fixture_path::FixturePath::write("rgb16.dng", &bytes);
+    let mut raw = open(file.path());
+    for big_endian in [false, true] {
+        let mut thumb = raw.embedded_thumbnail().unwrap().unwrap();
+        assert_eq!(thumb.icc.as_deref(), Some(profile.as_slice()));
+        assert_eq!(
+            thumb.format,
+            ThumbnailFormat::Rgb16 {
+                dimensions: [1, rows],
+                big_endian: false
+            }
+        );
+        if big_endian {
+            thumb.format = ThumbnailFormat::Rgb16 {
+                dimensions: [1, rows],
+                big_endian,
+            };
+            for sample in thumb.data.as_chunks_mut::<2>().0 {
+                sample.reverse();
+            }
+        }
+        let preview = decode(thumb).unwrap().unwrap();
+        for (row, pixel) in preview.rgb.pixels().enumerate() {
+            let expected = [5, 188, if row + 1 == rows as usize { 255 } else { 0 }];
+            assert!(
+                pixel
+                    .0
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| a.abs_diff(b) <= 1),
+                "{pixel:?}"
+            );
+        }
+    }
+    assert!(raw.camera_image().is_err());
+
+    for position in [offsets, counts] {
+        let mut bad = bytes.clone();
+        bad[position as usize..][..4].copy_from_slice(&u32::MAX.to_le_bytes());
+        let file = crate::fixture_path::FixturePath::write("bad-strip.dng", &bad);
+        let mut raw = open(file.path());
+        assert!(raw.embedded_thumbnail().is_err());
+        assert!(raw.camera_image().is_err());
+    }
+}
+
 #[test]
 fn bounded_rgb8_decode_requires_exact_channels_dimensions_and_a_known_colour_space() {
     let data = |dimensions, bytes, colour| crate::raw::EmbeddedThumbnail {
         data: bytes,
-        rgb_dimensions: Some(dimensions),
+        format: crate::raw::ThumbnailFormat::Rgb8(dimensions),
+        icc: None,
         flip: 0,
         color_space: colour,
     };

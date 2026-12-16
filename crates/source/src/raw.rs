@@ -3,7 +3,6 @@ use crate::{Error, FileKey, camera_basis};
 use glam::DMat3;
 use std::path::Path;
 
-pub use antitone_raw::EmbeddedThumbnail;
 pub(crate) use antitone_raw::FrozenRaw;
 pub use antitone_raw::Rect;
 #[cfg(feature = "gpu")]
@@ -12,6 +11,7 @@ pub use antitone_raw::{
     DemosaicBackend, Developed, DevelopmentPriority, NativeMetadata, SonyLensData,
     SonyLensDataStatus, version,
 };
+pub use antitone_raw::{EmbeddedThumbnail, ThumbnailFormat};
 
 #[cfg(test)]
 pub(crate) use crate::{panasonic_fixture, raw_fixture as fixture, sony_fixture};
@@ -86,7 +86,10 @@ impl RawFile {
     }
 
     pub(crate) fn embedded_thumbnail(&mut self) -> Result<Option<EmbeddedThumbnail>, Error> {
-        Ok(self.native.embedded_thumbnail()?)
+        // Match the metering proxy rather than preferring tiny thumbnails with uncertain framing.
+        Ok(self
+            .native
+            .embedded_thumbnail(crate::CameraPixels::MAX_EDGE)?)
     }
 
     pub(crate) fn source_layout(&self) -> Result<([u32; 2], Rect), Error> {

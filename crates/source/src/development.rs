@@ -235,6 +235,60 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "dng-sdk")]
+    #[test]
+    fn scanner_dng_without_libraw_identification_develops_only_with_fixed_balance() {
+        use crate::dng_fixture::Fixture;
+        let file = Fixture {
+            linear_rgb: true,
+            unique_model_only: Some("  Authored RGB scanner"),
+            date_time_original: Some(*b"2025:01:02 09:00:00\0"),
+            omit_neutral: true,
+            orientation: 6,
+            ..Default::default()
+        }
+        .write();
+        // Exercise content identification even when the locator has no extension.
+        let path = file.path().with_file_name("scan");
+        std::fs::rename(file.path(), &path).unwrap();
+        assert!(RawFile::open_uncorrected(&path).is_err());
+        let request = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
+        let (mut raw, header) = Development::read_header(&path, request).unwrap();
+        let metadata = raw.metadata();
+        assert!(metadata.uses_sdk());
+        assert_eq!(metadata.camera_model(), "Authored RGB scanner");
+        assert_eq!(metadata.capture_flip().unwrap(), 6);
+        assert_eq!(
+            (metadata.raw_bps, metadata.colors, metadata.filters),
+            (16, 3, 0)
+        );
+        assert_eq!((metadata.black, metadata.maximum), (64, 4160));
+        assert_eq!(
+            metadata.capture_time(),
+            Some(20250102090000.try_into().unwrap())
+        );
+        assert_eq!(
+            antitone_raw::read_capture_time(&path).unwrap(),
+            *metadata.capture_time_bytes()
+        );
+        assert_eq!(header.layout.active_area, [3, 5, 48, 46]);
+        assert_eq!(header.white_balance, UNITY_WB);
+        assert!(raw.embedded_thumbnail().unwrap().is_none());
+        assert!(raw.camera_image().is_err());
+
+        let scan = DevelopedSource::from_raw(raw, Some(UNITY_WB)).unwrap();
+        header.require_decoded(&scan).unwrap();
+        assert_eq!(scan.demosaic_backend(), crate::raw::DemosaicBackend::DngSdk);
+        assert_eq!(scan.pixel(20, 20).unwrap().to_array(), [0.25, 0.375, 0.5]);
+        assert!(scan.retained_bytes().unwrap() >= 56 * 56 * 12);
+
+        let automatic = DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot);
+        let Err(error) = Development::read_header(&path, automatic) else {
+            panic!("scanner without AsShotNeutral must not invent a capture balance");
+        };
+        assert!(error.to_string().contains("AsShotNeutral"), "{error}");
+    }
+
     #[test]
     fn corrected_rw2_header_predicts_the_frozen_raster_not_the_sensor_extent() {
         let file = crate::raw::panasonic_fixture::source(
