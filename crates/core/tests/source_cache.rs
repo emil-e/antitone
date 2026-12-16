@@ -172,8 +172,9 @@ fn zero_limits_preserve_protected_proxies_but_never_exempt_full_native_ownership
     let scan = DevelopedSource::open(input.file.path(), Some(WB)).unwrap();
     let source = scan.clone();
     let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
-    let n = source.retained_bytes().unwrap();
     let p = proxy.retained_bytes();
+    // The tiny fixture's actual native allocation can be smaller than its float proxy.
+    let n = p + 1;
     let store = SourceCache::new(p);
     store
         .publish_proxy(input.key.clone(), proxy.clone())
@@ -181,7 +182,7 @@ fn zero_limits_preserve_protected_proxies_but_never_exempt_full_native_ownership
         .unwrap();
     // The oversized native by-product does not displace the useful proxy.
     store
-        .publish_source(input.key.clone(), source.clone())
+        .publish(input.key.clone(), source.clone(), n)
         .unwrap()
         .unwrap();
     assert_eq!(
