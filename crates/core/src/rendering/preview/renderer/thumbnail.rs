@@ -1,3 +1,4 @@
+//! Resident camera images and graded thumbnail calculations.
 use super::PreviewRenderer;
 use crate::{
     Error,
@@ -6,7 +7,7 @@ use crate::{
     photographic::{SharedAllocation, graph::request::PhotographRequest},
     rendering::preview::{
         CameraCalculation,
-        view::{DisplayFrame, PreparedRaster, UploadedCameraProxy},
+        view::{DisplayFrame, PreparedRaster, ThumbnailSource},
     },
     scan::CameraPixels,
 };
@@ -14,7 +15,7 @@ use std::sync::Arc;
 
 /// A complete graded thumbnail calculation and the source retained for later edits.
 pub struct ThumbnailCalculation {
-    camera: Arc<UploadedCameraProxy>,
+    camera: Arc<ThumbnailSource>,
     definition: crate::evaluation::Value,
     recipe: Arc<ImageRecipe>,
     target: OutputTarget,
@@ -58,7 +59,7 @@ impl PreviewRenderer {
             .layout
             .active_area
             .into();
-        let camera = UploadedCameraProxy::upload(self.evaluation.device(), proxy, area)?;
+        let camera = ThumbnailSource::upload(self.evaluation.device(), proxy, area)?;
         self.thumbnail(camera, recipe, target).await
     }
 
@@ -73,25 +74,6 @@ impl PreviewRenderer {
             .and_then(|raster| raster.thumbnail_proxy.clone())
             .ok_or(Error::InvalidParameter("no retained camera preview"))?;
         self.thumbnail(camera, recipe, target).await
-    }
-
-    /// Complete a background product without involving a desktop paint pass.
-    pub fn finish_frame(
-        &self,
-        frame: &Arc<DisplayFrame>,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<bool, Error> {
-        let device = self.evaluation.device();
-        frame.ensure_submitted(device, &self.queue, &|| {});
-        while frame.in_flight() {
-            device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .map_err(|error| Error::Gpu(error.to_string()))?;
-            if cancelled() {
-                return Ok(false);
-            }
-        }
-        Ok(!cancelled())
     }
 
     pub fn resident_proxy(
@@ -122,7 +104,7 @@ impl PreviewRenderer {
 
     async fn thumbnail(
         self: &Arc<Self>,
-        camera: Arc<UploadedCameraProxy>,
+        camera: Arc<ThumbnailSource>,
         recipe: Arc<ImageRecipe>,
         target: OutputTarget,
     ) -> Result<ThumbnailCalculation, Error> {

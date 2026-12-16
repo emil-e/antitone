@@ -562,7 +562,7 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
                 .iter()
                 .all(|layer| layer.grade.exposure == 0.)
         );
-        let reference = crate::photo_preparation::digital_reference(&scan);
+        let reference = crate::photo_acquisition::digital_reference(&scan);
         let recipe = project
             .image_recipe_for_native(id, &scan, Some(reference))
             .unwrap();

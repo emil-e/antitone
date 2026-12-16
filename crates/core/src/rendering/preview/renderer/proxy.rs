@@ -1,6 +1,7 @@
 //! Immutable camera samples and their use in a provisional display frame.
-use super::{
-    DisplayFrame, PhotographRequest, PreviewRenderer,
+use super::PreviewRenderer;
+use crate::rendering::preview::{
+    DisplayFrame, PhotographRequest,
     view::rendering::{ImageRequest, Request},
 };
 use crate::{
@@ -19,6 +20,7 @@ use std::sync::Arc;
 #[cfg(test)]
 mod tests;
 
+/// Uploaded samples with no frame or display target chosen yet.
 #[derive(Clone)]
 pub struct GpuProxy {
     device: crate::gpu::submission::DeviceId,
@@ -28,7 +30,38 @@ pub struct GpuProxy {
 }
 
 impl PreviewRenderer {
-    pub(super) fn upload_proxy(
+    pub fn developed_proxy(
+        &self,
+        source: &crate::scan::DevelopedSource,
+        maximum_edge: u32,
+    ) -> Result<GpuProxy, Error> {
+        let (width, height, samples) = source.preview_source(maximum_edge)?;
+        let area = source.area();
+        let size = [width, height];
+        self.upload_proxy(
+            size,
+            &samples,
+            source.camera_to_ap1(),
+            [area.x, area.y, area.width, area.height],
+            Identity::camera(source.identity()),
+        )
+    }
+
+    pub fn camera_proxy(
+        &self,
+        pixels: &Arc<crate::scan::CameraPixels>,
+        source_area: [u32; 4],
+    ) -> Result<GpuProxy, Error> {
+        self.upload_proxy(
+            pixels.dimensions(),
+            pixels.pixels(),
+            pixels.camera_to_ap1(),
+            source_area,
+            Identity::proxy(pixels),
+        )
+    }
+
+    fn upload_proxy(
         &self,
         size: [u32; 2],
         pixels: &[[f32; 4]],

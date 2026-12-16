@@ -45,7 +45,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         let (device, queue, renderer) = crate::photographic::test_support::render_context();
         renderer.evaluation().set_retention_limit(0);
 
-        let camera = UploadedCameraProxy::upload(&device, &proxy, area).unwrap();
+        let camera = ThumbnailSource::upload(&device, &proxy, area).unwrap();
         let definition = pollster::block_on(
             crate::photographic::graph::composition::preview::Preview {
                 limits: &device.limits(),

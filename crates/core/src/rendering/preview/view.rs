@@ -66,10 +66,8 @@ mod composite;
 ))]
 mod fixtures;
 mod raster;
-pub(crate) mod rendering;
+pub(super) mod rendering;
 mod storage;
-mod work;
-pub use work::{PreparedView, ViewImages, ViewProduction, ViewWork};
 
 use crate::photographic::graph::view_source::SourceRequest;
 use storage::uniform;
@@ -84,7 +82,7 @@ fn underlay_frame(detail: FrameRaster) -> Result<FrameRaster, Error> {
     Ok(frame)
 }
 
-pub(crate) use raster::{PreparedRaster, UploadedCameraProxy};
+pub(crate) use raster::{PreparedRaster, ThumbnailSource};
 
 /// Target-linear output for one captured request; writes may still need submitting.
 pub struct DisplayFrame {
@@ -250,7 +248,7 @@ impl DisplayFrame {
 
     pub fn allocation_overhead() -> usize {
         std::mem::size_of::<PreparedRaster>()
-            + std::mem::size_of::<UploadedCameraProxy>()
+            + std::mem::size_of::<ThumbnailSource>()
             + std::mem::size_of::<Self>()
             + 2 * std::mem::size_of::<PhotographRequest>()
     }

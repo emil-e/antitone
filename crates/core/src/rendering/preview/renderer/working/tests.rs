@@ -423,8 +423,6 @@ fn cancelled_view_keeps_native_lease_until_in_flight_submission_can_finish() {
 
 #[test]
 fn a_busy_navigation_composite_holds_its_raster_until_completion() {
-    use std::sync::atomic::Ordering;
-
     let (device, queue) = crate::gpu::test_device();
     let (developed, project, id, initial) = photo();
     let capture = PhotographRequest::Recipe(Arc::new(
@@ -449,7 +447,7 @@ fn a_busy_navigation_composite_holds_its_raster_until_completion() {
         .composite(detail.clone(), coarse.clone(), pane(10.), None)
         .unwrap();
     assert!(first.is_composite());
-    *first.submitted.lock().unwrap() = true;
+    let complete = first.simulate_submission();
     assert!(first.in_flight());
     let latest = pane(27.);
     let busy = compositor
@@ -459,7 +457,7 @@ fn a_busy_navigation_composite_holds_its_raster_until_completion() {
     assert_eq!(busy.frame(), pane(10.));
     assert!(busy.frame().max.0[0] < latest.max.0[0]);
 
-    first.complete.store(true, Ordering::Release);
+    complete();
     let refreshed = compositor
         .composite(detail, coarse, latest, Some(&first))
         .unwrap();
@@ -606,7 +604,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
-    let reference = crate::photo_preparation::digital_reference(&scan);
+    let reference = crate::photo_acquisition::digital_reference(&scan);
     let recipe = Arc::new(
         project
             .image_recipe_for_native(id, &scan, Some(reference))

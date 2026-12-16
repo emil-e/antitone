@@ -5,13 +5,13 @@ use crate::evaluation::{self as e, RecordedImage, Value};
 use crate::geometry::Composition;
 use crate::photographic::camera::SourceGeometry;
 
-/// The uploaded input of a graded thumbnail, independent of any grade.
-pub(crate) struct UploadedCameraProxy {
+/// Retain the camera samples and their fixed grid so a later grade can reuse both.
+pub(crate) struct ThumbnailSource {
     pub(crate) spec: SourceRequest,
     pub(crate) source: ProcessingSource,
 }
 
-impl UploadedCameraProxy {
+impl ThumbnailSource {
     pub(crate) fn upload(
         device: &wgpu::Device,
         proxy: &crate::scan::CameraPixels,
@@ -48,7 +48,7 @@ impl UploadedCameraProxy {
 
 pub(crate) struct PreparedRaster {
     pub spec: SourceRequest,
-    pub(crate) thumbnail_proxy: Option<Arc<UploadedCameraProxy>>,
+    pub(crate) thumbnail_proxy: Option<Arc<ThumbnailSource>>,
     #[cfg(all(
         test,
         feature = "gpu",
@@ -141,7 +141,7 @@ impl PreparedRaster {
     /// Existing workers can fulfil missing production without queueing another worker.
     pub(crate) fn thumbnail_on_worker(
         context: &e::Context,
-        proxy: Arc<UploadedCameraProxy>,
+        proxy: Arc<ThumbnailSource>,
         definition: Value,
         gpu: &crate::gpu::submission::Queue,
         cancelled: &dyn Fn() -> bool,
@@ -155,7 +155,7 @@ impl PreparedRaster {
     }
 
     pub(super) fn recorded_thumbnail(
-        proxy: Arc<UploadedCameraProxy>,
+        proxy: Arc<ThumbnailSource>,
         definition: Value,
         image: RecordedImage,
     ) -> Result<Arc<Self>, Error> {

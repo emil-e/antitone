@@ -131,8 +131,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     frame.output = proxy.dimensions();
     let thumbnail_camera =
-        crate::rendering::preview::view::UploadedCameraProxy::upload(&device, &proxy, scan.area())
-            .unwrap();
+        crate::rendering::preview::ThumbnailSource::upload(&device, &proxy, scan.area()).unwrap();
     let mut view = frame;
     view.output = [32, 24];
     let spatial = SourceRequest::for_frame(view).unwrap();

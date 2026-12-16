@@ -15,12 +15,20 @@ use crate::{
 };
 use std::sync::{Arc, OnceLock};
 
+mod proxy;
+mod thumbnail;
+mod working;
+
+pub use proxy::GpuProxy;
+pub use thumbnail::ThumbnailCalculation;
+pub use working::{PreparedView, ViewImages, ViewProduction, ViewWork};
+
 pub struct PreviewRenderer {
-    pub(crate) evaluation: Context,
+    evaluation: Context,
     limits: wgpu::Limits,
-    pub(crate) queue: Queue,
-    pub(crate) looks: Arc<Looks>,
-    pub(crate) corrections: Arc<Cache>,
+    queue: Queue,
+    looks: Arc<Looks>,
+    corrections: Arc<Cache>,
     targets: OnceLock<Result<Arc<Targets>, Error>>,
 }
 
@@ -49,7 +57,7 @@ impl PreviewRenderer {
         &self.corrections
     }
 
-    pub(super) fn preview<'a>(&'a self, target: &'a Target) -> Preview<'a> {
+    fn preview<'a>(&'a self, target: &'a Target) -> Preview<'a> {
         Preview {
             limits: &self.limits,
             corrections: &self.corrections,
@@ -59,7 +67,7 @@ impl PreviewRenderer {
     }
 
     // Startup may still be preparing the transforms when the first paint asks for them.
-    pub(super) async fn preview_targets(self: &Arc<Self>) -> Result<Arc<Targets>, Error> {
+    async fn preview_targets(self: &Arc<Self>) -> Result<Arc<Targets>, Error> {
         if let Some(targets) = self.targets.get() {
             return targets.clone();
         }
@@ -167,35 +175,28 @@ impl PreviewRenderer {
         .await
     }
 
-    pub fn developed_proxy(
+    /// Complete a background product without involving a desktop paint pass.
+    pub fn finish_frame(
         &self,
-        source: &crate::scan::DevelopedSource,
-        maximum_edge: u32,
-    ) -> Result<super::GpuProxy, Error> {
-        let (width, height, samples) = source.preview_source(maximum_edge)?;
-        let area = source.area();
-        let size = [width, height];
-        self.upload_proxy(
-            size,
-            &samples,
-            source.camera_to_ap1(),
-            [area.x, area.y, area.width, area.height],
-            crate::photographic::camera::identity::Identity::camera(source.identity()),
-        )
+        frame: &Arc<super::DisplayFrame>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<bool, Error> {
+        let device = self.evaluation.device();
+        frame.ensure_submitted(device, &self.queue, &|| {});
+        while frame.in_flight() {
+            device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(|error| Error::Gpu(error.to_string()))?;
+            if cancelled() {
+                return Ok(false);
+            }
+        }
+        Ok(!cancelled())
     }
 
-    pub fn camera_proxy(
-        &self,
-        pixels: &Arc<crate::scan::CameraPixels>,
-        source_area: [u32; 4],
-    ) -> Result<super::GpuProxy, Error> {
-        self.upload_proxy(
-            pixels.dimensions(),
-            pixels.pixels(),
-            pixels.camera_to_ap1(),
-            source_area,
-            crate::photographic::camera::identity::Identity::proxy(pixels),
-        )
+    #[cfg(feature = "export")]
+    pub(crate) fn display_resources(&self) -> Result<(&Looks, Arc<Targets>), Error> {
+        Ok((&self.looks, self.targets()?))
     }
 
     pub fn targets(&self) -> Result<Arc<Targets>, Error> {
@@ -242,9 +243,6 @@ impl PreviewRenderer {
         renderer
     }
 }
-
-mod sampled;
-pub use sampled::ThumbnailCalculation;
 
 #[cfg(test)]
 mod tests {

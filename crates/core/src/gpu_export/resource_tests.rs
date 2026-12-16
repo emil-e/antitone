@@ -10,9 +10,7 @@ use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::rendering::preview::view::DisplayFrame;
-use crate::rendering::preview::view::PreparedRaster;
-use crate::rendering::preview::view::ViewCompositor;
+use crate::rendering::preview::{DisplayFrame, PreparedRaster, ViewCompositor};
 use std::time::{Duration, Instant};
 
 #[test]

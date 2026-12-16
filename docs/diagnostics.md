@@ -271,7 +271,7 @@ Use supplied read-only RAWs to inspect [camera-reference initialization](process
 ANTITONE_EXPOSURE_SOURCES="/absolute/photo.ARW:/absolute/photo.dng" \
 ANTITONE_EXPOSURE_OUTPUT="$PWD/.cache/digital-start-FRESH" \
   cargo test --locked --offline --release --features raw,dng-sdk,project,ocio-reference \
-  --lib photo_preparation::photographic:: -- --ignored --nocapture
+  --lib photo_acquisition::starting_exposure::photographic:: -- --ignored --nocapture
 ```
 
 The source list uses the platform path separator (`:` on macOS, `;` on Windows). Reports separate header, preview, development, preparation and repeated-preparation costs. Optional small PNG panels show camera reference, normalized zero EV and initialized output through the CPU ACES reference. Inspect framing, brightness and retained colour differences together; the estimator matches a scalar, not the camera's rendering style. Unusable references report an explicit unavailable reason, so a successful diagnostic exit alone does not establish a brightness match.

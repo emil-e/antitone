@@ -6,42 +6,39 @@ use crate::gpu::allocation::DeviceAllocationExt;
 use crate::rendering::OutputTarget;
 
 mod calculation;
+mod presentation;
 #[cfg(all(feature = "raw", feature = "project"))]
 mod renderer;
 #[cfg(all(feature = "raw", feature = "project"))]
-pub use crate::photographic::graph::composition::DisplayIssue;
+mod view;
+
 #[cfg(all(feature = "raw", feature = "project"))]
-pub use crate::refinement::ViewRequest as OriginalViewRequest;
-#[cfg(all(feature = "raw", feature = "project"))]
-pub use renderer::{PreviewRenderer, ThumbnailCalculation};
-mod presentation;
-#[cfg(all(feature = "raw", feature = "project"))]
-mod proxy;
-#[cfg(all(feature = "raw", feature = "project"))]
-pub(crate) mod view;
-#[cfg(all(feature = "raw", feature = "project"))]
-pub use crate::photographic::graph::request::PhotographRequest;
+pub use crate::{
+    photographic::graph::{composition::DisplayIssue, request::PhotographRequest},
+    refinement::ViewRequest as OriginalViewRequest,
+};
 pub use calculation::CameraCalculation;
 pub use presentation::{Draw, Presentation};
 #[cfg(all(feature = "raw", feature = "project"))]
-pub use proxy::GpuProxy;
-#[cfg(all(feature = "raw", feature = "project"))]
-pub use view::{
-    DisplayFrame, FrameDraw, PaintedFrame, PreparedView, ViewCompositor, ViewImages,
-    ViewProduction, ViewWork,
+pub use renderer::{
+    GpuProxy, PreparedView, PreviewRenderer, ThumbnailCalculation, ViewImages, ViewProduction,
+    ViewWork,
 };
+#[cfg(all(feature = "raw", feature = "project"))]
+pub use view::{DisplayFrame, FrameDraw, PaintedFrame, ViewCompositor};
+
 #[cfg(all(
     test,
-    any(
-        all(
-            feature = "gpu",
-            feature = "raw",
-            feature = "project",
-            feature = "render"
-        ),
-        all(feature = "raw", feature = "project")
-    )
+    feature = "raw",
+    feature = "project",
+    feature = "export",
+    target_os = "macos"
 ))]
+pub(crate) use view::PreparedRaster;
+#[cfg(all(test, feature = "raw", feature = "project", feature = "render"))]
+pub(crate) use view::ThumbnailSource;
+
+#[cfg(all(test, feature = "raw", feature = "project"))]
 mod film_tests;
 #[cfg(test)]
 pub(crate) mod readback;

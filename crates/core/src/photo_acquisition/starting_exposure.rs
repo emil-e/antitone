@@ -1,5 +1,4 @@
-//! Worker-side source preparation. Acquisition resolves Digital exposure once;
-//! AP1 production uses the completed normalization without IO or re-metering accepted edits.
+//! Digital starting exposure from the embedded preview and matching camera samples.
 #[cfg(all(
     test,
     any(all(feature = "gpu", feature = "render"), feature = "ocio-reference")
@@ -18,13 +17,13 @@ use crate::{
 use std::sync::{Arc, OnceLock};
 
 #[cfg(feature = "gpu")]
-impl crate::photo_acquisition::Photos {
+impl super::Photos {
     /// Use the same Digital baseline for native and proxy consumers. Only a
     /// usable preview needs camera samples; warm hits require no worker dispatch.
     pub async fn starting_exposure(
         &self,
         key: &crate::source::SourceKey,
-        facts: Arc<crate::photo_acquisition::PhotoFacts>,
+        facts: Arc<super::PhotoFacts>,
         mut proxy: Option<Arc<CameraPixels>>,
         priority: crate::source::Priority,
     ) -> Result<(ReferenceExposure, Option<Arc<CameraPixels>>), Error> {

@@ -22,7 +22,7 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
     project.grade.exposure = -1.;
 
     let unresolved = project.image_recipe_for_native(id, &source, None).unwrap();
-    let reference = crate::photo_preparation::digital_reference(&source);
+    let reference = crate::photo_acquisition::digital_reference(&source);
     let recipe = Arc::new(
         project
             .image_recipe_for_native(id, &source, Some(reference))
@@ -207,7 +207,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             let camera = scan.pixel(point[0], point[1]).unwrap();
             let starting_exposure = known
                 .clone()
-                .unwrap_or_else(|| crate::photo_preparation::digital_reference(&scan));
+                .unwrap_or_else(|| crate::photo_acquisition::digital_reference(&scan));
             let recipe = project
                 .image_recipe_for_native(id, &scan, Some(starting_exposure))
                 .unwrap();

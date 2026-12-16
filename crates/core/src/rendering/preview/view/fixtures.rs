@@ -16,6 +16,17 @@ pub(super) struct FixtureArgument {
     pub(super) supplied: e::SuppliedImage,
 }
 
+impl DisplayFrame {
+    pub(in crate::rendering::preview) fn simulate_submission(&self) -> impl FnOnce() + use<> {
+        assert!(!std::mem::replace(
+            &mut *self.submitted.lock().unwrap(),
+            true
+        ));
+        let complete = self.complete.clone();
+        move || complete.store(true, Ordering::Release)
+    }
+}
+
 impl SourceRequest {
     pub fn underlay(&self) -> Result<Self, Error> {
         self.clone().with_frame(underlay_frame(self.frame())?)

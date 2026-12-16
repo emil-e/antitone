@@ -69,7 +69,7 @@ mod tests {
             scan.pixel(16, 16).unwrap().max_element() < samples.min_element() * 0.1,
             "fixture must contain an actual sensor defect, not merely a mask"
         );
-        let reference = crate::photo_preparation::digital_reference(&scan);
+        let reference = crate::photo_acquisition::digital_reference(&scan);
         assert!(
             matches!(
                 reference,

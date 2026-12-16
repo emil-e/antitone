@@ -1,11 +1,12 @@
-use super::{DisplayFrame, PhotographRequest, PreparedRaster, rendering};
+//! Detail and navigation work for a native photograph.
+use super::PreviewRenderer;
+use crate::rendering::preview::{
+    DisplayFrame, PhotographRequest,
+    view::{PreparedRaster, rendering},
+};
 use crate::{
-    Error,
-    evaluation::EvaluationRun,
-    frame_raster::FrameRaster,
-    gpu::submission::Queue,
-    rendering::{OutputTarget, preview::PreviewRenderer},
-    scan::DevelopedSource,
+    Error, evaluation::EvaluationRun, frame_raster::FrameRaster, gpu::submission::Queue,
+    rendering::OutputTarget, scan::DevelopedSource,
 };
 use std::sync::Arc;
 
@@ -17,14 +18,14 @@ pub struct ViewWork {
     request: rendering::Request,
     queue: Queue,
     capture: PhotographRequest,
-    target: crate::rendering::OutputTarget,
+    target: OutputTarget,
 }
 
 #[derive(Clone)]
 pub struct PreparedView {
     raster: Arc<PreparedRaster>,
     capture: PhotographRequest,
-    target: crate::rendering::OutputTarget,
+    target: OutputTarget,
 }
 
 pub struct ViewImages {
