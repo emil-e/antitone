@@ -6,6 +6,9 @@ use antitone_native_logging as _;
 #[cfg(feature = "dng-sdk")]
 pub use antitone_dng_sdk as dng;
 
+/// Increment when RAW development changes camera samples or their framing.
+pub const DEVELOPMENT_REVISION: u32 = 8;
+
 pub mod lens;
 mod region;
 pub use region::Rect;

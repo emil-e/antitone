@@ -219,7 +219,13 @@ impl CameraPixels {
         self.matrix
     }
 
+    /// Increment when the sampling grid or filter changes.
     pub const SAMPLING_VERSION: u32 = 1;
+
+    /// The raster produced by `from_source`, without loading the RAW.
+    pub fn dimensions_for(area: Rect) -> Result<[u32; 2]> {
+        preview_dimensions(area, Self::MAX_EDGE).map(Into::into)
+    }
 
     /// Restore camera samples from a disposable cache that already verified the capture identity.
     pub fn from_cached(

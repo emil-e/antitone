@@ -1,5 +1,5 @@
-use super::{FileKey, Proxy, SOURCE_SIZE, SourceKey};
-use crate::source::Development;
+use super::{FileKey, Proxy, SourceKey};
+use crate::source::{Development, raw::DEVELOPMENT_REVISION};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -9,8 +9,8 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"ANTTHM06";
-// Bump when RAW development changes cached camera pixels or their framing.
-const REVISION: u32 = 8;
+// Keep the existing key encoding for compatible .camera32 files.
+const FORMAT_REVISION: u32 = 1;
 const LIMIT: u64 = 128 << 20;
 
 #[derive(Serialize, Deserialize)]
@@ -73,15 +73,15 @@ impl DiskCache {
     }
 
     fn path(&self, key: &SourceKey) -> io::Result<PathBuf> {
-        self.path_at_revision(key, REVISION)
+        self.path_at_revision(key, DEVELOPMENT_REVISION)
     }
 
-    fn path_at_revision(&self, key: &SourceKey, revision: u32) -> io::Result<PathBuf> {
+    fn path_at_revision(&self, key: &SourceKey, raw_revision: u32) -> io::Result<PathBuf> {
         let source = cached_development(key)?;
         let identity = serde_json::to_vec(&(
-            revision,
-            crate::exposure_reference::CACHE_REVISION,
-            SOURCE_SIZE,
+            raw_revision,
+            FORMAT_REVISION,
+            Proxy::MAX_EDGE,
             Proxy::SAMPLING_VERSION,
             &key.facts.file,
             source,
@@ -111,16 +111,11 @@ impl DiskCache {
         file.read_exact(&mut bytes)?;
         let header: Header = serde_json::from_slice(&bytes)?;
         let source = cached_development(key)?;
-        let [_, _, width, height] = source.active_area;
-        let scale = (SOURCE_SIZE as f64 / width.max(height) as f64).min(1.);
-        let dimensions = [
-            (width as f64 * scale).round().max(1.) as u32,
-            (height as f64 * scale).round().max(1.) as u32,
-        ];
+        let dimensions = Proxy::dimensions_for(source.active_area.into())
+            .map_err(|error| invalid(&error.to_string()))?;
         if header.file != key.facts.file
             || header.source != source
             || [header.width, header.height] != dimensions
-            || dimensions.iter().any(|n| *n == 0 || *n > SOURCE_SIZE)
         {
             return Err(invalid("thumbnail cache identity/dimensions"));
         }
@@ -262,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn exact_pixels_survive_restart_and_source_ids_do_not_affect_disk_identity() {
+    fn equal_pixels_survive_restart_across_source_ids_wb_policies_and_starting_exposures() {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache {
             root: directory.path().into(),
@@ -271,6 +266,13 @@ mod tests {
         let (mut key, proxy) = fixture();
         cache.store(&key, &proxy).unwrap();
         key.id = crate::project::SourceId(999);
+        let mut same_pixels = key.development().unwrap().clone();
+        same_pixels.mode = crate::source::DevelopmentWhiteBalance::AsShot;
+        key.set_test_development(same_pixels);
+        key.facts
+            .reference
+            .set(crate::exposure_reference::ReferenceExposure::Recorded(1.75))
+            .unwrap();
         let cache = DiskCache {
             root: directory.path().into(),
             budget: LIMIT,
@@ -290,7 +292,9 @@ mod tests {
         cache.store(&key, &proxy).unwrap();
         assert_eq!(cache.load(&key).unwrap().unwrap().pixels(), proxy.pixels());
 
-        let old_path = cache.path_at_revision(&key, REVISION - 1).unwrap();
+        let old_path = cache
+            .path_at_revision(&key, DEVELOPMENT_REVISION - 1)
+            .unwrap();
         fs::rename(cache.path(&key).unwrap(), &old_path).unwrap();
         assert!(old_path.is_file());
         assert!(cache.load(&key).unwrap().is_none());
@@ -304,7 +308,7 @@ mod tests {
         cache.store(&key, &proxy).unwrap();
         // The preceding derivation identity had no camera-proxy sampling revision.
         let source = cached_development(&key).unwrap();
-        let legacy = serde_json::to_vec(&(3, SOURCE_SIZE, &key.facts.file, source)).unwrap();
+        let legacy = serde_json::to_vec(&(3, Proxy::MAX_EDGE, &key.facts.file, source)).unwrap();
         let legacy_path = directory
             .path()
             .join(format!("{}.camera32", blake3::hash(&legacy).to_hex()));

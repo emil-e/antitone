@@ -17,7 +17,6 @@ pub(crate) use worker::Worker;
 pub(crate) use worker::{Job, Outcome, Services, Stopped};
 #[cfg(test)]
 pub(crate) use worker::{Submission, prepare_proxy};
-const SOURCE_SIZE: u32 = Proxy::MAX_EDGE;
 
 pub(crate) struct Thumbnail {
     pub product: Arc<Product>,
