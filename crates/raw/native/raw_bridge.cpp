@@ -94,7 +94,8 @@ public:
     void convert_to_rgb_loop(float matrix[3][4]) override {
         // For raw camera output LibRaw 0.22 only fills its writer histogram here.
         // We borrow the pixels directly and never ask LibRaw to encode them.
-        if (imgdata.params.output_color != 0 || !libraw_internal_data.internal_output_params.raw_color)
+        if (imgdata.params.output_color != 0 ||
+            !libraw_internal_data.internal_output_params.raw_color)
             LibRaw::convert_to_rgb_loop(matrix);
     }
 
