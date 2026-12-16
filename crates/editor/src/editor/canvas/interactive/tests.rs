@@ -418,7 +418,8 @@ fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
     working.request(demand(spec(0.), pixels.clone(), inspection(0.)));
     let wanted = working.wanted.clone().unwrap();
     let error = Error::GpuOutOfMemory("injected allocation failure".into());
-    assert!(wanted.rendering.set(Err(error.clone())).is_ok());
+    let failed = wanted.rendering(|| std::future::ready(Err(error.clone())));
+    assert!(matches!(failed.now_or_never(), Some(Err(ref cached)) if *cached == error));
     working.preparation_failed(error.clone());
     assert!(working.preview_preparation().is_none());
 

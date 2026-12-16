@@ -142,14 +142,7 @@ fn unavailable_reproduction_blocks_display_but_not_scene_linear_export() {
         negative: None,
         paper: "retired_paper".into(),
     });
-    let issue = project
-        .rendering
-        .reproduction
-        .as_ref()
-        .unwrap()
-        .resolve()
-        .unwrap_err();
-    project.record_reproduction(Err(issue.to_string()));
+    let selection = project.rendering.reproduction.clone();
 
     let error = editor.capture_export(&options).err().unwrap().to_string();
     assert!(error.contains("retired_paper") && error.contains("reset"));
@@ -158,17 +151,14 @@ fn unavailable_reproduction_blocks_display_but_not_scene_linear_export() {
     options.kind = Kind::Exr;
     let scene = editor.capture_export(&options).unwrap();
     assert_eq!(scene.photos.len(), 2);
-    assert!(scene.photos.iter().all(|photo| {
-        photo
-            .recipe
-            .test_recipe()
-            .unwrap()
-            .luts
-            .reproduction
-            .is_none()
-    }));
+    assert!(
+        scene
+            .photos
+            .iter()
+            .all(|photo| { photo.recipe.test_recipe().unwrap().luts.reproduction == selection })
+    );
 
-    editor.document.state.project.set_reproduction(None);
+    editor.document.state.project.rendering.reproduction = None;
     options.kind = Kind::Tiff;
     assert_eq!(editor.capture_export(&options).unwrap().photos.len(), 2);
 }

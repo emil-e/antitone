@@ -84,7 +84,7 @@ impl ImageCalculations for CameraCalculation {
         encoder: &mut wgpu::CommandEncoder,
         calculation: &Calculation,
     ) -> Result<bool, Error> {
-        self.prepare_calculation(device, encoder, &calculation(self)?, &Default::default())
+        self.prepare_calculation(device, encoder, &calculation(self)?)
     }
     fn encode_authored(
         &self,
@@ -92,7 +92,7 @@ impl ImageCalculations for CameraCalculation {
         encoder: &mut wgpu::CommandEncoder,
         calculation: &Calculation,
     ) -> Result<(), Error> {
-        self.encode_calculation(device, encoder, &calculation(self)?, &Default::default())
+        self.encode_calculation(device, encoder, &calculation(self)?)
     }
 }
 
@@ -103,7 +103,7 @@ pub fn image_paint(
     uv: impl Into<TextureMapping>,
 ) -> Result<ImagePaint, Error> {
     let root = calculation(&image)?;
-    ImagePaint::camera_calculation(presentation, image, root, Default::default(), uv)
+    ImagePaint::camera_calculation(presentation, image, root, uv)
 }
 
 pub fn scope_paint(
@@ -115,14 +115,7 @@ pub fn scope_paint(
     context: egui::Context,
 ) -> Result<ScopePaint, Error> {
     let root = calculation(&image)?;
-    ScopePaint::with_calculation(
-        gpu,
-        image,
-        (root, Default::default()),
-        frame,
-        settings,
-        context,
-    )
+    ScopePaint::with_calculation(gpu, image, root, frame, settings, context)
 }
 
 pub trait ScopeCalculations {
@@ -143,11 +136,6 @@ impl ScopeCalculations for GpuScopes {
         frame: FrameRaster,
         settings: Settings,
     ) -> Option<Result<(), String>> {
-        self.status_calculation(
-            image,
-            (&calculation(image).ok()?, &Default::default()),
-            frame,
-            settings,
-        )
+        self.status_calculation(image, &calculation(image).ok()?, frame, settings)
     }
 }

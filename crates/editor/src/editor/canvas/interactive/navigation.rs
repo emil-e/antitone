@@ -126,6 +126,7 @@ mod tests {
                 targets.get(OutputTarget::Srgb),
                 None,
             )
+            .await
             .unwrap();
             let fill = request.fill();
             fill.produce(&queue, || false).await.unwrap().unwrap();

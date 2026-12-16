@@ -11,11 +11,15 @@ use crate::evaluation::{CellRegion, Domain, Operation, Read, RetainedKey, Tiling
 
 #[cfg(feature = "render")]
 mod cache;
+#[cfg(all(feature = "project", feature = "render"))]
+mod reproduction;
 
 #[cfg(feature = "render")]
 pub struct Looks {
     device: wgpu::Device,
-    cache: Mutex<cache::Cache>,
+    cache: Arc<Mutex<cache::Cache>>,
+    #[cfg(feature = "project")]
+    reproductions: Mutex<reproduction::Reproductions>,
     #[cfg(test)]
     uploads: std::sync::atomic::AtomicU64,
 }
@@ -25,7 +29,9 @@ impl Looks {
     pub fn new(device: &wgpu::Device) -> Self {
         Self {
             device: device.clone(),
-            cache: Mutex::default(),
+            cache: Arc::default(),
+            #[cfg(feature = "project")]
+            reproductions: Mutex::default(),
             #[cfg(test)]
             uploads: std::sync::atomic::AtomicU64::new(0),
         }
@@ -37,13 +43,12 @@ impl Looks {
         chain: &crate::colour_treatments::LutChain,
     ) -> Result<Value, Error> {
         chain.assets().try_fold(image, |image, asset| {
-            let look = self.resource(asset.lut())?;
-            Ok(Value::from_operation(
-                image.domain(),
-                Some(image),
-                LookOperation { look },
-            ))
+            Ok(Self::apply_lut(image, self.resource(asset.lut())?))
         })
+    }
+
+    pub(crate) fn apply_lut(image: Value, look: Arc<Lut>) -> Value {
+        Value::from_operation(image.domain(), Some(image), LookOperation { look })
     }
 
     #[cfg(test)]
@@ -181,7 +186,7 @@ pub struct Lut {
 }
 
 impl Lut {
-    /// Allocation-free admission for selection and candidate documents, before acceptance.
+    /// Validate buffer sizes before uploading an imported or generated LUT.
     pub fn require_limits(limits: &wgpu::Limits, look: &Lut3D) -> Result<(), Error> {
         let bytes = look.nodes().len() as u64 * 16;
         if bytes > limits.max_storage_buffer_binding_size || bytes > limits.max_buffer_size {

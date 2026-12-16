@@ -119,7 +119,7 @@ impl Editor {
             grain: project.rendering.grain,
             grain_seed: source.id.0,
             halation: project.rendering.halation,
-            luts: project.luts(),
+            luts: project.rendering.luts(),
             repairs,
         })
     }

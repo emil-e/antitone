@@ -187,15 +187,10 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
         let egui::ImageData::Color(actual) = image.expect("patch authored a texture upload");
 
         let render = |recipe: &crate::image_recipe::ImageRecipe| {
-            let image = patches::render(
-                vec![point],
-                &native,
-                recipe,
-                &services,
-                &Cancellation::default(),
-            )
-            .unwrap()
-            .remove(0);
+            let image =
+                pollster::block_on(patches::render(vec![point], &native, recipe, &services))
+                    .unwrap()
+                    .remove(0);
             egui::ColorImage::from_rgb(actual.size, &image)
         };
         let expected = render(&recipe);

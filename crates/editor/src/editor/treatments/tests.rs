@@ -44,7 +44,6 @@ pub(super) fn editor_with_limits(limits: wgpu::Limits) -> (Editor, source_loadin
         &queue,
         &renderers,
     ));
-    e.treatments.services = Some(Services::new(device.limits()));
     (e, scheduler)
 }
 
@@ -147,7 +146,7 @@ fn cancelling_a_prepared_value_retires_its_continuation_instead_of_accepting_it(
         let (release, resume) = std::sync::mpsc::channel();
         let (finished, done) = std::sync::mpsc::channel();
         let resume = Mutex::new(resume);
-        e.treatments.services.as_mut().unwrap().prepared = Some(Arc::new(move |valid, stop| {
+        e.treatments.prepared = Some(Arc::new(move |valid, stop| {
             prepared.send((valid, stop)).unwrap();
             resume
                 .lock()
@@ -486,66 +485,6 @@ fn owner_and_application_retirement_release_unpolled_and_queued_inputs() {
 }
 
 #[test]
-fn retired_running_preparation_keeps_its_owner_until_cleanup_without_blocking_a_new_choice() {
-    let (mut e, scheduler) = editor();
-    let cache = Arc::downgrade(&e.treatments.services.as_ref().unwrap().cache);
-    let directory = e
-        .treatments
-        .services
-        .as_ref()
-        .unwrap()
-        .cache
-        ._directory
-        .path()
-        .to_owned();
-    let (started, starts) = std::sync::mpsc::channel();
-    let (release, resume) = std::sync::mpsc::channel();
-    let resume = Mutex::new(resume);
-    e.treatments.services.as_mut().unwrap().prepared = Some(Arc::new(move |valid, _| {
-        assert!(valid);
-        started.send(()).unwrap();
-        resume
-            .lock()
-            .unwrap()
-            .recv_timeout(Duration::from_secs(20))
-            .unwrap();
-    }));
-    with_application(e, |app| {
-        app.enter(|e, cx| e.select_treatment(Source::Loaded(asset(0.3)), cx));
-        app.pump();
-        starts.recv_timeout(Duration::from_secs(15)).unwrap();
-        let selected = asset(0.6);
-        app.enter(|e, cx| {
-            e.document.lut.pending = None;
-            e.treatments.services = Some(Services::new(
-                e.source_services.as_ref().unwrap().device.limits(),
-            ));
-            e.select_treatment(Source::Loaded(selected.clone()), cx);
-        });
-        app.run_until(Duration::from_secs(20), |e| {
-            e.document.lut.pending.is_none()
-        });
-        assert!(cache.upgrade().is_some() && directory.exists());
-        app.read(|e| assert_eq!(e.document.project.rendering.lut, Some(selected.clone())));
-        release.send(()).unwrap();
-        let deadline = std::time::Instant::now() + Duration::from_secs(20);
-        while cache.upgrade().is_some() || directory.exists() {
-            app.pump();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "retired preparation kept its inputs"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        app.read(|e| {
-            assert_eq!(e.document.project.rendering.lut, Some(selected));
-            assert!(!e.dialogs.is_open());
-        });
-    });
-    scheduler.close();
-}
-
-#[test]
 fn unavailable_look_service_restores_idle_feedback_without_changing_the_project() {
     let e = fixture();
     let before = e.document.state.project.clone();
@@ -608,58 +547,49 @@ fn opening_retains_an_imported_lut_that_exceeds_device_limits() {
 }
 
 #[test]
-fn unavailable_materials_open_without_changing_the_saved_selection_or_imported_lut() {
-    let (e, scheduler) = editor_with_limits(wgpu::Limits {
-        max_storage_buffer_binding_size: 1024,
-        ..Default::default()
-    });
+fn open_keeps_catalogue_intent_and_only_warns_for_unavailable_records_before_rendering() {
     let directory = tempfile::tempdir().unwrap();
     let mut project = crate::project::Project::default();
     let imported = asset(0.35);
     project.rendering.lut = Some(imported.clone());
     let paper = crate::colour_treatments::monochrome::Paper::default();
-    let supported = ReproductionSelection::BlackAndWhitePrint(paper.into()).record();
+    let supported =
+        crate::colour_treatments::reproduction::Selection::BlackAndWhitePrint(paper.into())
+            .record();
     let unknown = crate::project::Reproduction::ColourPrint {
         negative: None,
         paper: "retired_paper".into(),
     };
-    for (record, reason) in [(unknown, "catalogue"), (supported, "limits")] {
-        project.rendering.reproduction = Some(record);
-        let path = directory.path().join(format!("{reason}.antitone"));
+    for (record, available) in [(unknown, false), (supported, true)] {
+        project.rendering.reproduction = Some(record.clone());
+        let path = directory.path().join(format!("{available}.antitone"));
         project.save(&path, crate::project::Save::New).unwrap();
-    }
-    with_application(e, |app| {
-        for reason in ["catalogue", "limits"] {
-            let path = directory.path().join(format!("{reason}.antitone"));
-            let expected = crate::project::Project::load(&path).unwrap();
+        with_application(fixture(), |app| {
             app.enter(|e, cx| e.open_project(path, cx));
             app.run_until(Duration::from_secs(30), |e| !e.document.files.opening());
             app.read(|e| {
-                assert_eq!(e.document.project, expected);
+                assert_eq!(e.document.project, project);
                 assert!(!e.document.dirty());
-                assert_eq!(e.document.project.luts().lut, Some(imported.clone()));
-                assert!(e.document.project.luts().reproduction.is_none());
-                assert!(
-                    e.document
-                        .project
-                        .unavailable_reproduction()
-                        .unwrap()
-                        .contains(reason)
-                );
-                assert_eq!(
-                    e.dialogs.message().unwrap().title,
-                    "Reproduction unavailable"
-                );
+                let captured = e.document.project.rendering.luts();
+                assert_eq!(captured.lut.as_ref(), Some(&imported));
+                assert_eq!(captured.reproduction.as_ref(), Some(&record));
+                if available {
+                    assert!(e.unavailable_reproduction().is_none());
+                    assert!(!e.dialogs.is_open());
+                } else {
+                    assert!(e.unavailable_reproduction().unwrap().contains("catalogue"));
+                    assert_eq!(
+                        e.dialogs.message().unwrap().title,
+                        "Reproduction unavailable"
+                    );
+                }
                 assert!(
                     e.history_label(crate::editor::history::Direction::Undo)
                         .is_none()
                 );
             });
-            app.update(|e| e.dialogs.answer_for_test("OK"));
-            app.pump();
-        }
-    });
-    scheduler.close();
+        });
+    }
 }
 
 #[test]
@@ -672,7 +602,7 @@ fn completing_preparation_preserves_a_notice_reported_while_it_was_running() {
     let (prepared, ready) = std::sync::mpsc::channel();
     let (release, resume) = std::sync::mpsc::channel();
     let resume = Mutex::new(resume);
-    editor.treatments.services.as_mut().unwrap().prepared = Some(Arc::new(move |valid, _stop| {
+    editor.treatments.prepared = Some(Arc::new(move |valid, _stop| {
         prepared.send(valid).unwrap();
         resume
             .lock()
@@ -722,33 +652,13 @@ fn completing_preparation_preserves_a_notice_reported_while_it_was_running() {
 }
 
 #[test]
-fn exact_cached_spec_and_loaded_assets_reuse_samples_without_a_gpu_baker() {
-    let directory = tempfile::tempdir().unwrap();
-    let cache = Cache::at(directory.path().into());
-    let selection = Selection {
-        negative: None,
-        paper: Default::default(),
-    };
+fn loaded_assets_reuse_samples_without_reimport() {
     let cancel = AtomicBool::new(false);
-    let other = cache.prepare(selection, 3, &cancel).unwrap();
-    let expected = cache.prepare(selection, DEFAULT_GRID, &cancel).unwrap();
-    assert_ne!(other.id(), expected.id());
-    let cached = prepare_asset(
-        Source::Reproduction(selection.into()),
-        &cancel,
-        &wgpu::Limits::default(),
-        Some(&cache),
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(*cached, expected);
-    assert_eq!(cache.prepare(selection, 3, &cancel).unwrap(), other);
     let selected = asset(0.7);
     let loaded = prepare_asset(
         Source::Loaded(selected.clone()),
         &cancel,
         &wgpu::Limits::default(),
-        None,
     )
     .unwrap()
     .unwrap();
@@ -819,5 +729,6 @@ fn positive_input_adopts_look_but_source_inspection_cannot() {
     assert_eq!(unlooked.grade, looked.grade);
 
     let inspection = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
-    assert!(inspection.luts().is_empty());
+    assert!(inspection.is_inspection());
+    assert!(inspection.recipe().is_none());
 }

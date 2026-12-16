@@ -192,7 +192,7 @@ impl AuthoredPhotograph {
                 .active_area
                 .into(),
         )?
-        .with_luts(recipe.luts.clone())
+        .with_luts(recipe.luts.lut.clone())
         .with_definition({
             let mut definition = crate::photographic::graph::authoring::Assembly::default();
             definition.resolve_source_scale(recipe)?;
@@ -460,7 +460,10 @@ mod tests {
         assert!((film.image_mtf_sigma - 0.08).abs() < 1e-12);
         assert!((film.grain_size - 0.11).abs() < 1e-12);
         assert_eq!(pipeline.seed, id.0);
-        assert_eq!(captured.luts().id(), recipe.luts.id());
+        assert_eq!(
+            captured.luts().id(),
+            recipe.luts.lut.as_ref().map(|asset| asset.id())
+        );
         let override_view = captured.clone().with_definition(Default::default());
         assert!(override_view.definition().is_empty());
         assert_eq!(

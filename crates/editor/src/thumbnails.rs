@@ -46,20 +46,14 @@ pub(crate) struct Processed {
     pub(crate) attempted_sources: Vec<SourceKey>,
     pub(crate) gpu: Option<Arc<PreviewRenderer>>,
     pub(crate) services: Option<Services>,
-    pub(crate) generation: Arc<std::sync::atomic::AtomicU64>,
-    pub(crate) pending: Option<(u64, ImageKey)>,
+    pub(crate) pending: Option<(Ticket, ImageKey)>,
 }
 
 impl Processed {
     pub(crate) fn new(budget: usize) -> Self {
         Self {
             cache: Cache::new(budget, |key: &ImageKey, value: &CachedProduct| {
-                key.retained_bytes()
-                    - key
-                        .luts()
-                        .assets()
-                        .map(|asset| asset.numeric_bytes())
-                        .sum::<usize>()
+                key.retained_bytes() - key.imported_lut().map_or(0, |asset| asset.numeric_bytes())
                     + match value {
                         Ok(product) => {
                             product.byte_len()
@@ -76,7 +70,7 @@ impl Processed {
             attempted_sources: Vec::new(),
             gpu: None,
             services: None,
-            generation: Arc::default(),
+
             pending: None,
         }
     }
@@ -107,8 +101,7 @@ impl Processed {
             self.mark_unavailable(std::slice::from_ref(&key));
             return None;
         };
-        let generation = self.generation.clone();
-        let ticket = generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let ticket = Ticket::default();
         let previous = render
             .then(|| {
                 self.source_product(&key)
@@ -118,20 +111,19 @@ impl Processed {
         let cancelled = crate::cancellation::Cancellation::default();
         let retire = cancelled.cancel_on_drop();
         let job = Job {
-            generation: generation.clone(),
             cancelled,
-            ticket,
+            ticket: ticket.clone(),
             key: key.clone(),
             locator,
             render,
             priority,
             previous,
         };
-        self.pending = Some((ticket, key.clone()));
+        self.pending = Some((ticket.clone(), key.clone()));
         Some((
             async move { services.process(job, sources).await },
             Dispatch {
-                id: Ticket { ticket, generation },
+                id: ticket,
                 key,
                 retire,
             },
@@ -205,11 +197,7 @@ impl Processed {
         {
             self.attempted_sources.push(outcome.key.source.clone());
         }
-        if !matching
-            || !source_current
-            || self.generation.load(std::sync::atomic::Ordering::Relaxed) != outcome.ticket
-            || !recipe_current(&outcome.key)
-        {
+        if !matching || !source_current || !recipe_current(&outcome.key) {
             return false;
         }
         match outcome.image {
@@ -230,24 +218,26 @@ impl Processed {
         let Some(mut extra) = key.estimated_product_bytes() else {
             return false;
         };
-        for look in key.luts().assets() {
-            if self.cache.entries.iter().any(|(old, _)| {
-                old.luts()
-                    .assets()
-                    .any(|old| old.allocation() == look.allocation())
-            }) {
-                extra -= look.numeric_bytes();
-            }
-            if self.cache.entries.iter().any(|(_, product)| {
-                product.as_ref().ok().is_some_and(|product| {
+        if let Some(look) = key.imported_lut()
+            && self.cache.entries.iter().any(|(old, _)| {
+                old.imported_lut()
+                    .is_some_and(|old| old.allocation() == look.allocation())
+            })
+        {
+            extra -= look.numeric_bytes();
+        }
+        if let (Some(renderer), Some(recipe)) = (&self.gpu, key.version.recipe()) {
+            for id in renderer.known_look_ids(&recipe.luts) {
+                if let Some(shared) = self.cache.entries.iter().find_map(|(_, product)| {
                     product
+                        .as_ref()
+                        .ok()?
                         .look_resources()
-                        .iter()
-                        .any(|old| old.id() == look.id())
-                })
-            }) {
-                // The renderer reuses a live immutable GPU LUT by content identity.
-                extra -= look.gpu_bytes() as usize;
+                        .into_iter()
+                        .find(|old| old.id() == id)
+                }) {
+                    extra -= shared.byte_len() as usize;
+                }
             }
         }
         self.cache.can_retain(extra)
@@ -297,12 +287,12 @@ impl Processed {
     }
 
     pub(crate) fn cancel(&mut self) {
-        self.pending = None;
-        self.generation
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let Some((ticket, _)) = self.pending.take() {
+            ticket.0.cancel();
+        }
     }
 
-    pub(crate) fn stopped(&mut self, ticket: u64, key: ImageKey) {
+    pub(crate) fn stopped(&mut self, ticket: Ticket, key: ImageKey) {
         self.services = None;
         if self
             .pending
@@ -487,10 +477,8 @@ impl ImageKey {
         self.version.recipe()?.neutral.correction.as_ref()
     }
 
-    pub(crate) fn luts(&self) -> crate::colour_treatments::LutChain {
-        self.version
-            .recipe()
-            .map_or_else(Default::default, |recipe| recipe.luts.clone())
+    fn imported_lut(&self) -> Option<&Arc<crate::colour_treatments::LutAsset>> {
+        self.version.recipe()?.luts.lut.as_ref()
     }
 
     pub(crate) fn retained_bytes(&self) -> usize {
@@ -525,11 +513,7 @@ impl ImageKey {
             if recipe.grain.enabled {
                 bytes = bytes.checked_add(256 * 256 * 16)?;
             }
-            for look in recipe.luts.assets() {
-                bytes = bytes
-                    .checked_add(256 * 256 * 16)?
-                    .checked_add(look.gpu_bytes())?;
-            }
+            bytes = bytes.checked_add(recipe.luts.estimated_gpu_bytes(256 * 256 * 16)?)?;
             bytes = bytes.checked_add(
                 2 * (crate::photographic::stages::grading::Grading::byte_len_for(&recipe.grade)
                     + recipe.grade.retained_bytes() as u64),
@@ -552,10 +536,10 @@ pub(crate) fn shared_look_bytes(
     let mut gpu = std::collections::HashSet::new();
     let mut bytes = 0;
     for (key, product) in entries {
-        for asset in key.luts().assets() {
-            if cpu.insert(asset.allocation()) {
-                bytes += asset.numeric_bytes();
-            }
+        if let Some(asset) = key.imported_lut()
+            && cpu.insert(asset.allocation())
+        {
+            bytes += asset.numeric_bytes();
         }
         if let Ok(product) = product {
             for lut in product.look_resources() {
@@ -568,15 +552,27 @@ pub(crate) fn shared_look_bytes(
     bytes
 }
 
-#[derive(Clone)]
-pub(crate) struct Ticket {
-    pub(crate) ticket: u64,
-    generation: Arc<std::sync::atomic::AtomicU64>,
+/// One GPU demand. Superseding it wakes graph waiters without cancelling
+/// useful document-owned camera acquisition and disk publication.
+#[derive(Clone, Default)]
+pub(crate) struct Ticket(Arc<crate::cancellation::Cancellation>);
+
+impl Ticket {
+    pub(crate) fn retired(&self) -> bool {
+        self.0.is_cancelled()
+    }
 }
 
 impl PartialEq for Ticket {
     fn eq(&self, other: &Self) -> bool {
-        self.ticket == other.ticket && Arc::ptr_eq(&self.generation, &other.generation)
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[cfg(test)]
+impl std::fmt::Debug for Ticket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Ticket({:p})", Arc::as_ptr(&self.0))
     }
 }
 

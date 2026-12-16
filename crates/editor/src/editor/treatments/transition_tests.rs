@@ -42,7 +42,7 @@ fn successful_new_or_open_retires_pending_publication_while_physical_inputs_surv
         let selected = tests::asset(0.7);
         let pixels = Arc::downgrade(selected.lut());
         with_application(editor, |app| {
-            let call = pending(app, Slot::Lut, Source::Loaded(selected));
+            let call = pending(app, Source::Loaded(selected));
             app.enter(|editor, cx| {
                 assert!(editor.application_menu_state().enabled(if open {
                     Action::Open
@@ -90,7 +90,7 @@ fn failed_open_preserves_the_pending_request_and_its_original_document() {
         .unwrap();
     let chosen = tests::asset(0.7);
     with_application(editor, |app| {
-        let call = pending(app, Slot::Lut, Source::Loaded(chosen.clone()));
+        let call = pending(app, Source::Loaded(chosen.clone()));
         let operation = app.read(|editor| {
             editor
                 .document
@@ -150,7 +150,7 @@ fn cancelling_a_dirty_transition_preserves_pending_or_newly_accepted_choice_unde
             .exposure = 0.5;
         let chosen = tests::asset(0.7);
         with_application(editor, |app| {
-            let call = pending(app, Slot::Lut, Source::Loaded(chosen.clone()));
+            let call = pending(app, Source::Loaded(chosen.clone()));
             app.enter(|editor, cx| {
                 editor.file_action(FileAction::New, &egui::Context::default(), cx)
             });
@@ -204,7 +204,7 @@ fn normal_close_is_admitted_and_application_retirement_withdraws_pending_publica
     let chosen = tests::asset(0.7);
     let pixels = Arc::downgrade(chosen.lut());
     with_application(editor, |app| {
-        let call = pending(app, Slot::Lut, Source::Loaded(chosen));
+        let call = pending(app, Source::Loaded(chosen));
         app.enter(|editor, cx| {
             for action in [Action::Close, Action::Quit] {
                 assert!(editor.application_menu_state().enabled(action));

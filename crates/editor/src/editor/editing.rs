@@ -12,97 +12,15 @@ mod authoring_tests;
 #[cfg(test)]
 mod tests;
 
-/// Accepted model and the prepared treatment captured by its readers and undo history.
-#[derive(Clone, Debug)]
+/// Copy-on-write project state shared by readers and undo history.
+#[derive(Clone, Debug, PartialEq)]
 pub(in crate::editor) struct ProjectVersion {
     project: Arc<Project>,
-    reproduction: Option<Arc<PreparedReproduction>>,
-}
-
-#[derive(Clone, Debug)]
-struct PreparedReproduction {
-    record: crate::project::Reproduction,
-    result: Result<Arc<crate::colour_treatments::LutAsset>, Arc<str>>,
-}
-
-impl PartialEq for ProjectVersion {
-    fn eq(&self, other: &Self) -> bool {
-        self.project == other.project
-    }
 }
 
 impl ProjectVersion {
     pub(in crate::editor) fn snapshot(&self) -> Arc<Project> {
         self.project.clone()
-    }
-
-    pub(super) fn with_edits(&self, project: Arc<Project>) -> Self {
-        Self {
-            project,
-            reproduction: self.reproduction.clone(),
-        }
-    }
-
-    pub(super) fn record_reproduction(
-        &mut self,
-        result: Result<Arc<crate::colour_treatments::LutAsset>, String>,
-    ) {
-        self.reproduction = self.rendering.reproduction.as_ref().map(|record| {
-            Arc::new(PreparedReproduction {
-                record: record.clone(),
-                result: result.map_err(Into::into),
-            })
-        });
-    }
-
-    pub(super) fn set_reproduction(
-        &mut self,
-        choice: Option<(
-            crate::project::Reproduction,
-            Arc<crate::colour_treatments::LutAsset>,
-        )>,
-    ) {
-        match choice {
-            Some((record, asset)) => {
-                self.rendering.reproduction = Some(record);
-                self.record_reproduction(Ok(asset));
-            }
-            None => {
-                self.rendering.reproduction = None;
-                self.reproduction = None;
-            }
-        }
-    }
-
-    fn prepared_reproduction(&self) -> Option<&PreparedReproduction> {
-        let record = self.rendering.reproduction.as_ref()?;
-        self.reproduction
-            .as_deref()
-            .filter(|prepared| &prepared.record == record)
-    }
-
-    pub(super) fn reproduction_asset(&self) -> Option<Arc<crate::colour_treatments::LutAsset>> {
-        self.prepared_reproduction()?.result.as_ref().ok().cloned()
-    }
-
-    #[cfg(test)]
-    pub(super) fn resolved_reproduction(
-        &self,
-    ) -> Option<crate::colour_treatments::reproduction::Selection> {
-        self.prepared_reproduction()?.result.as_ref().ok()?;
-        self.rendering.reproduction.as_ref()?.resolve().ok()
-    }
-
-    pub(super) fn luts(&self) -> crate::colour_treatments::LutChain {
-        self.rendering.luts(self.reproduction_asset())
-    }
-
-    pub(super) fn unavailable_reproduction(&self) -> Option<&str> {
-        self.rendering.reproduction.as_ref()?;
-        match self.prepared_reproduction() {
-            Some(prepared) => prepared.result.as_ref().err().map(AsRef::as_ref),
-            None => Some("The selected reproduction has not been prepared."),
-        }
     }
 }
 
@@ -127,10 +45,7 @@ impl From<Project> for ProjectVersion {
 
 impl From<Arc<Project>> for ProjectVersion {
     fn from(project: Arc<Project>) -> Self {
-        Self {
-            project,
-            reproduction: None,
-        }
+        Self { project }
     }
 }
 
@@ -338,7 +253,7 @@ impl Editor {
             return Ok(());
         }
         let (label, photo) = edit.description();
-        let project = self.document.state.project.with_edits(edit.into_snapshot());
+        let project = ProjectVersion::from(edit.into_snapshot());
         let before = std::mem::replace(&mut self.document.state.project, project);
         self.record_edit_in_group(before, label, photo, group);
         Ok(())

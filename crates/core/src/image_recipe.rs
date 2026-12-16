@@ -70,7 +70,7 @@ pub struct ImageRecipe {
     pub grain: crate::photographic::stages::grain::GrainSettings,
     pub grain_seed: u64,
     pub halation: crate::photographic::stages::halation::HalationSettings,
-    pub luts: crate::colour_treatments::LutChain,
+    pub luts: crate::colour_treatments::Treatments,
     pub repairs: Vec<Repair>,
 }
 
@@ -176,7 +176,7 @@ impl ImageRecipe {
 }
 
 impl Project {
-    /// Bind accepted edits to an explicitly supplied development, without Reproduction.
+    /// Bind accepted edits to an explicitly supplied development.
     pub fn image_recipe(&self, id: SourceId, binding: SourceBinding) -> Result<ImageRecipe, Error> {
         let source = self.source(id)?;
         self.image_recipe_with_reference(source, binding, None, source.orientation)
@@ -206,23 +206,6 @@ impl Project {
         source: &Source,
         binding: SourceBinding,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
-        orientation: Option<Orientation>,
-    ) -> Result<ImageRecipe, Error> {
-        if self.rendering.reproduction.is_some() {
-            return Err(Error::Rendering(
-                "Reproduction must be prepared before recipe capture".into(),
-            ));
-        }
-        self.image_recipe_in(source, binding, reference, None, orientation)
-    }
-
-    /// Bind accepted edits to acquired geometry and freeze any starting exposure.
-    pub fn image_recipe_in(
-        &self,
-        source: &Source,
-        binding: SourceBinding,
-        reference: Option<crate::exposure_reference::ReferenceExposure>,
-        reproduction: Option<Arc<crate::colour_treatments::LutAsset>>,
         orientation: Option<Orientation>,
     ) -> Result<ImageRecipe, Error> {
         let active_area = binding.development().layout.active_area.into();
@@ -256,7 +239,7 @@ impl Project {
             grain: self.rendering.grain,
             grain_seed: source.id.0,
             halation: self.rendering.halation,
-            luts: self.rendering.luts(reproduction),
+            luts: self.rendering.luts(),
             repairs: source.repairs.repairs().to_vec(),
         })
     }

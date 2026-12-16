@@ -255,7 +255,9 @@ impl DisplayFrame {
         feature = "ocio-reference"
     ))]
     pub fn look_id(&self) -> Option<crate::colour_treatments::LutId> {
-        self.capture.look_id()
+        crate::colour_treatments::LutChain::ordered_id(
+            self.look_resources().iter().map(|lut| lut.id()),
+        )
     }
 
     pub fn texture(&self) -> &Arc<DisplayTexture> {
@@ -373,7 +375,11 @@ impl DisplayFrame {
             .fixture_display
             .as_ref()
             .expect("authored view fixture");
-        let endpoint = capture.display(product.definition.clone(), looks, targets.get(target))?;
+        let endpoint = pollster::block_on(capture.display(
+            product.definition.clone(),
+            looks,
+            targets.get(target),
+        ))?;
         Self::from_value(device, product, capture, target, endpoint)
     }
 

@@ -296,18 +296,123 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
     let key = tests::key(&document, id);
     let looked = complete(&mut thumbnails, &document, key.clone()).unwrap();
     let view = looked.positive().unwrap();
-    assert_eq!(view.capture().luts().id(), Some(lut.id()));
+    assert_eq!(
+        view.look_resources().first().map(|lut| lut.id()),
+        Some(lut.id())
+    );
     assert_changed_pixels(&device, &queue, &plain, &looked);
     assert!(looked.byte_len() > plain.byte_len());
     assert!(key.estimated_product_bytes().unwrap() >= key.retained_bytes() + looked.byte_len());
     document.project.rendering.lut = None;
     assert!(!key.current_recipe(&document));
     let restored = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
-    assert_eq!(restored.positive().unwrap().capture().luts().id(), None);
+    assert_eq!(
+        restored
+            .positive()
+            .unwrap()
+            .look_resources()
+            .first()
+            .map(|lut| lut.id()),
+        None
+    );
     assert_eq!(
         crate::preview_readback::image_pixels(&device, &queue, restored.texture()),
         crate::preview_readback::image_pixels(&device, &queue, plain.texture())
     );
+}
+
+#[test]
+fn resident_and_worker_cards_share_the_display_calculation_resources_across_paints() {
+    use crate::colour_treatments::{monochrome, reproduction::Selection};
+    let (device, queue) = gpu();
+    let mut thumbnails = Thumbnails::with_disk(
+        device.clone(),
+        queue.clone(),
+        Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
+        None,
+    );
+    let mut document = document();
+    let id = document.project.sources[0].id;
+    let native = crate::scan::DevelopedSource::open(
+        &document.source_path(id).unwrap(),
+        document.project.acquisition_wb(),
+    )
+    .unwrap();
+    let proxy = Proxy::from_source(&native).unwrap();
+    let image = thumbnails
+        .processed
+        .gpu
+        .as_ref()
+        .unwrap()
+        .resident_proxy(&proxy, document.fixture_area(id), OutputTarget::DisplayP3)
+        .unwrap();
+    document.project.rendering.reproduction =
+        Some(Selection::BlackAndWhitePrint(monochrome::Paper::default().into()).record());
+    let key = tests::key(&document, id);
+    let request = PhotographRequest::Recipe(key.version.recipe().unwrap().clone());
+    let mut first = ThumbnailProvider::default();
+    let cold = first
+        .resident(&thumbnails, &image, request.clone())
+        .unwrap();
+    assert!(cold.is_none());
+    thumbnails.composing = first.composing;
+    let queued = thumbnails.composing[0].graph.clone();
+    let worker = complete(&mut thumbnails, &document, key.clone()).unwrap();
+    let resources = worker.look_resources();
+    assert_eq!(resources.len(), 1);
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("second.dng");
+    std::fs::copy(document.source_path(id).unwrap(), &path).unwrap();
+    document.import(&[path]).unwrap();
+    let second = tests::key(&document, document.project.sources[1].id);
+    let extra = second.estimated_product_bytes().unwrap() - resources[0].byte_len() as usize;
+    let budget = thumbnails.processed.cache.measured_bytes() + extra;
+    thumbnails.processed.set_budget(budget - 1);
+    assert!(!thumbnails.processed.can_retain(&second));
+    thumbnails.processed.set_budget(budget);
+    assert!(
+        thumbnails.processed.can_retain(&second),
+        "only new card storage needs admission"
+    );
+    assert!(key.estimated_product_bytes().unwrap() >= key.retained_bytes() + worker.byte_len());
+    let mut next = ThumbnailProvider::default();
+    let Some(ThumbnailPixels::Camera { root, .. }) =
+        next.resident(&thumbnails, &image, request.clone()).unwrap()
+    else {
+        panic!("the worker completed the shared bake");
+    };
+    assert!(
+        queued
+            .peek()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .same_definition(&root)
+    );
+    thumbnails.composing = next.composing;
+    assert!(thumbnails.composing.is_empty());
+    assert!(
+        ThumbnailProvider::default()
+            .resident(&thumbnails, &image, request)
+            .unwrap()
+            .is_some()
+    );
+
+    let lease = Arc::downgrade(&resources[0]);
+    drop((resources, worker, queued));
+    thumbnails.processed.protect_images(Vec::new());
+    assert_eq!(thumbnails.processed.set_budget(0), 0);
+    thumbnails
+        .test_evaluation
+        .as_ref()
+        .unwrap()
+        .set_retention_limit(0);
+    assert!(
+        lease.upgrade().is_some(),
+        "the drawable still owns its calculation"
+    );
+    drop((root, image));
+    assert!(lease.upgrade().is_none(), "no idle lease at zero retention");
 }
 
 #[test]

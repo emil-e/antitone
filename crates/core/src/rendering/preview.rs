@@ -11,7 +11,7 @@ mod renderer;
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use crate::refinement::ViewRequest as OriginalViewRequest;
 #[cfg(all(feature = "raw", feature = "project"))]
-pub use renderer::PreviewRenderer;
+pub use renderer::{PreviewRenderer, ThumbnailCalculation};
 mod presentation;
 #[cfg(all(feature = "raw", feature = "project"))]
 mod proxy;

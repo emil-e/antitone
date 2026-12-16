@@ -27,22 +27,21 @@ impl Gate {
     pub fn install(editor: &mut Editor) -> Self {
         let gate = Self::default();
         let waiting = gate.0.clone();
-        editor.treatments.services.as_mut().unwrap().prepared =
-            Some(Arc::new(move |valid, cancelled| {
-                let (release, receive) = std::sync::mpsc::channel();
-                waiting.calls.lock().unwrap().push_back(Call {
-                    valid,
-                    cancelled,
-                    release,
-                });
-                waiting.entered.notify(usize::MAX);
-                match receive.recv_timeout(Duration::from_secs(60)) {
-                    Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {}
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                        panic!("preparation gate was not released")
-                    }
+        editor.treatments.prepared = Some(Arc::new(move |valid, cancelled| {
+            let (release, receive) = std::sync::mpsc::channel();
+            waiting.calls.lock().unwrap().push_back(Call {
+                valid,
+                cancelled,
+                release,
+            });
+            waiting.entered.notify(usize::MAX);
+            match receive.recv_timeout(Duration::from_secs(60)) {
+                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    panic!("preparation gate was not released")
                 }
-            }));
+            }
+        }));
         gate
     }
 

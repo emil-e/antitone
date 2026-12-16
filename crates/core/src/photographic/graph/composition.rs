@@ -708,6 +708,39 @@ pub(crate) fn inspection_view(
     )
     .map_err(Into::into)
 }
+#[cfg(all(feature = "render", feature = "project"))]
+#[derive(Clone, Copy)]
+pub(crate) enum Output {
+    Preview,
+    #[cfg(any(test, feature = "export"))]
+    Export,
+}
+
+/// Assemble the display suffix only for calculations that actually use it.
+/// An unavailable process is a warned preview fallback, never an export fallback.
+#[cfg(all(feature = "render", feature = "project"))]
+pub(crate) async fn display(
+    mut image: Value,
+    treatments: &crate::colour_treatments::Treatments,
+    looks: &crate::photographic::stages::look::Looks,
+    target: &crate::photographic::stages::display_rendering::Target,
+    output: Output,
+) -> Result<Value, Error> {
+    use crate::photographic::stages::look::Looks;
+    if let Some(asset) = &treatments.lut {
+        image = Looks::apply_lut(image, looks.resource(asset.lut())?);
+    }
+    if let Some(record) = &treatments.reproduction {
+        match looks.reproduction(record).await {
+            Ok(lut) => image = Looks::apply_lut(image, lut),
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(_) if matches!(output, Output::Preview) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    target.apply(image)
+}
+
 #[cfg(feature = "render")]
 pub fn display_output(
     image: Value,

@@ -2,8 +2,15 @@ use super::*;
 
 impl Editor {
     pub(in crate::editor) fn clear_lut(&mut self) {
-        self.clear_slot(Slot::Lut);
+        if self.dialogs.is_open() {
+            return;
+        }
+        self.document.lut.pending = None;
+        if self.document.project.rendering.lut.is_some() {
+            self.set_lut(None);
+        }
     }
+
     pub(in crate::editor) fn remember_imported_lut(&mut self) {
         let Some(asset) = self.document.project.rendering.lut.as_ref() else {
             return;

@@ -108,6 +108,67 @@ fn prepared_export_needs_display_targets_only_for_display_output() {
 }
 
 #[test]
+fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_never_waits_for_it() {
+    use crate::colour_treatments::{monochrome, reproduction::Selection};
+    use crate::photographic::stages::look::applied_luts;
+    use futures_util::FutureExt;
+
+    let (_, queue, resources) = super::super::tests::context();
+    let renderer = graph_renderer(&queue, &resources);
+    let file = crate::raw::fixture::bayer_dng();
+    let source = DevelopedSource::open(file.path(), None).unwrap();
+    let (mut project, id) = fixture(&source);
+    let selection = Selection::BlackAndWhitePrint(monochrome::Paper::default().into());
+    project.rendering.reproduction = Some(selection.record());
+    let recipe = project.image_recipe_for_native(id, &source, None).unwrap();
+    let target = OutputTarget::Srgb;
+    let display = || PreparedExport::new(&renderer, Format::Tiff(target).plan()).unwrap();
+    let scene = PreparedExport::new(&renderer, Format::Exr(ExrPrecision::Full).plan()).unwrap();
+    let pause = crate::background::testing::pause();
+    let linear = scene
+        .calculation(&source, &recipe)
+        .now_or_never()
+        .unwrap()
+        .unwrap();
+    assert!(applied_luts(&linear.definition).is_empty());
+    let mut export = Box::pin(display().calculation(&source, &recipe));
+    assert!(export.as_mut().now_or_never().is_none());
+    project.rendering.reproduction = None;
+    let plain = project.image_recipe_for_native(id, &source, None).unwrap();
+    let unlooked = display()
+        .calculation(&source, &plain)
+        .now_or_never()
+        .unwrap()
+        .unwrap();
+    assert!(applied_luts(&unlooked.definition).is_empty());
+    drop(pause);
+    let rendered = pollster::block_on(export).unwrap();
+    let preview = renderer
+        .display_output(linear.definition, &recipe.luts, target)
+        .now_or_never()
+        .unwrap()
+        .unwrap();
+    let resources = applied_luts(&rendered.definition);
+    assert_eq!(resources.len(), 1);
+    assert!(Arc::ptr_eq(&resources[0], &applied_luts(&preview)[0]));
+    assert!(rendered.definition.same_definition(&preview));
+
+    project.rendering.reproduction = Some(crate::project::Reproduction::ColourPrint {
+        negative: None,
+        paper: "retired".into(),
+    });
+    let missing = project.image_recipe_for_native(id, &source, None).unwrap();
+    assert!(pollster::block_on(display().calculation(&source, &missing)).is_err());
+    let fallback = pollster::block_on(renderer.display_output(
+        renderer.processed_originals(&source, &missing).unwrap(),
+        &missing.luts,
+        target,
+    ))
+    .unwrap();
+    assert!(fallback.same_definition(&unlooked.definition));
+}
+
+#[test]
 fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
     let (device, queue, renderer) = super::super::tests::context();
     let file = crate::raw::fixture::bayer_dng();

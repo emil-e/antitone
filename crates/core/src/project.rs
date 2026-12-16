@@ -162,13 +162,10 @@ pub struct Rendering {
 }
 
 impl Rendering {
-    pub fn luts(
-        &self,
-        prepared_reproduction: Option<std::sync::Arc<crate::colour_treatments::LutAsset>>,
-    ) -> crate::colour_treatments::LutChain {
-        crate::colour_treatments::LutChain {
+    pub fn luts(&self) -> crate::colour_treatments::Treatments {
+        crate::colour_treatments::Treatments {
             lut: self.lut.clone(),
-            reproduction: prepared_reproduction,
+            reproduction: self.reproduction.clone(),
         }
     }
 

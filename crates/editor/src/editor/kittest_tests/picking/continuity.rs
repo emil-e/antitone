@@ -132,9 +132,9 @@ fn look_history_updates_the_normal_positive_view_without_ending_the_picker() {
                         .as_ref()
                         .unwrap()
                         .view()
-                        .capture()
-                        .luts()
-                        .id(),
+                        .look_resources()
+                        .first()
+                        .map(|lut| lut.id()),
                     expected
                 );
                 assert_eq!(editor.test_pick(), Some(PickerCase::Wb.display()));

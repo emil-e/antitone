@@ -108,7 +108,7 @@ impl Request {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn camera_proxy(
+    pub(crate) async fn camera_proxy(
         context: Context,
         looks: &crate::photographic::stages::look::Looks,
         transform: &crate::photographic::stages::display_rendering::Target,
@@ -118,18 +118,20 @@ impl Request {
         capture: &PhotographRequest,
         spec: SourceRequest,
     ) -> Result<Self, Error> {
-        let definition = capture.proxy_output(
-            &context.device().limits(),
-            source,
-            field,
-            &spec,
-            looks,
-            transform,
-        )?;
+        let definition = capture
+            .proxy_output(
+                &context.device().limits(),
+                source,
+                field,
+                &spec,
+                looks,
+                transform,
+            )
+            .await?;
         Self::new(context, kernels, vec![ImageRequest::new(definition, spec)?])
     }
 
-    pub(crate) fn photograph(
+    pub(crate) async fn photograph(
         context: Context,
         kernels: Arc<ViewKernels>,
         developed: &Arc<crate::scan::DevelopedSource>,
@@ -148,7 +150,7 @@ impl Request {
             developed.identity(),
         ));
         let device = context.device();
-        let request_view = |spec: SourceRequest, quality: PreviewQuality| {
+        let request_view = async |spec: SourceRequest, quality: PreviewQuality| {
             let image = photograph(
                 device,
                 corrections,
@@ -157,10 +159,11 @@ impl Request {
                 (spec, quality),
                 looks,
                 transform,
-            )?;
+            )
+            .await?;
             Self::new(context.clone(), kernels.clone(), vec![image])
         };
-        let mut request = request_view(spec.clone(), PreviewQuality::Detail)?;
+        let mut request = request_view(spec.clone(), PreviewQuality::Detail).await?;
         if request.pending.get_mut().unwrap().is_some()
             && let Some(previous) = previous.filter(|previous| {
                 previous.same_source(&spec)
@@ -169,18 +172,18 @@ impl Request {
             })
         {
             // A provisional view is useful only if it can draw without waiting.
-            let provisional = request_view(previous.clone(), PreviewQuality::Detail)?;
+            let provisional = request_view(previous.clone(), PreviewQuality::Detail).await?;
             request.ready = provisional.ready;
         }
-        let underlay = underlay_frame(spec.frame())
-            .and_then(SourceRequest::for_frame)
-            .and_then(|underlay| {
-                request_view(
-                    underlay.with_identity(spec.identity.clone()),
-                    PreviewQuality::Navigation,
-                )
-            });
-        match underlay {
+        let underlay = async {
+            let underlay = SourceRequest::for_frame(underlay_frame(spec.frame())?)?;
+            request_view(
+                underlay.with_identity(spec.identity.clone()),
+                PreviewQuality::Navigation,
+            )
+            .await
+        };
+        match underlay.await {
             Ok(underlay) => request.underlay = Some(Box::new(underlay)),
             Err(error) => {
                 log::warn!(error = error.to_string().as_str(); "working_underlay_unavailable")
@@ -240,7 +243,7 @@ impl Request {
     }
 }
 
-pub(crate) fn photograph(
+pub(crate) async fn photograph(
     device: &wgpu::Device,
     corrections: &crate::photographic::stages::flat_field::resources::Cache,
     developed: &Arc<crate::scan::DevelopedSource>,
@@ -250,13 +253,15 @@ pub(crate) fn photograph(
     transform: &crate::photographic::stages::display_rendering::Target,
 ) -> Result<ImageRequest, Error> {
     let (spec, quality) = request;
-    let definition = capture.preview_output(
-        device,
-        corrections,
-        developed,
-        (&spec, quality),
-        looks,
-        transform,
-    )?;
+    let definition = capture
+        .preview_output(
+            device,
+            corrections,
+            developed,
+            (&spec, quality),
+            looks,
+            transform,
+        )
+        .await?;
     ImageRequest::new(definition, spec)
 }

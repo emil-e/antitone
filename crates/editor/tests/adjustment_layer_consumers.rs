@@ -376,12 +376,7 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
         let second = self::image(&renderer, geometry, [7, 5], OutputTarget::Srgb).await;
         assert!(
             second
-                .prepare_calculation(
-                    &device,
-                    &mut encoder,
-                    &accepted_definition,
-                    &Default::default()
-                )
+                .prepare_calculation(&device, &mut encoder, &accepted_definition)
                 .unwrap(),
             "an immutable captured source can render into another compatible target"
         );

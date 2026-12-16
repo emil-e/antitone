@@ -6,12 +6,7 @@ use crate::{
     image_recipe::ImageRecipe,
     scan::DevelopedSource,
 };
-use std::{
-    collections::HashSet,
-    ops::ControlFlow,
-    path::Path,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::{collections::HashSet, ops::ControlFlow, path::Path};
 
 pub(super) struct PhotoRequest {
     pub source: Arc<DevelopedSource>,
@@ -250,7 +245,7 @@ impl Services {
                         recipe: photo.recipe.clone(),
                         overwrite: photo.overwrite,
                     },
-                    cancelled.flag(),
+                    cancelled.clone(),
                 )
                 .await;
             match result {
@@ -289,7 +284,7 @@ impl Services {
     pub async fn write(
         self,
         request: PhotoRequest,
-        cancelled: Arc<AtomicBool>,
+        cancelled: Cancellation,
     ) -> Result<PathBuf, String> {
         self.write_one(request, cancelled)
             .await
@@ -299,24 +294,40 @@ impl Services {
     async fn write_one(
         self,
         request: PhotoRequest,
-        cancelled: Arc<AtomicBool>,
+        cancelled: Cancellation,
     ) -> Result<PathBuf, WriteFailure> {
+        let plan = crate::gpu_export::PreparedExport::new(&self.display, request.plan)
+            .map_err(WriteFailure::Infrastructure)?;
+        let calculation = futures_lite::future::or(
+            async {
+                cancelled.wait().await;
+                Err(Error::Cancelled)
+            },
+            plan.calculation(&request.source, &request.recipe),
+        )
+        .await?;
         crate::background::run(move |_| {
-            if cancelled.load(Ordering::Relaxed) {
+            if cancelled.is_cancelled() {
                 return Err(WriteFailure::Photo(crate::Error::Cancelled));
             }
             #[cfg(test)]
             if let Some(before_write) = &self.before_write {
                 before_write(&request).map_err(WriteFailure::Infrastructure)?;
             }
-            crate::gpu_export::PreparedExport::new(&self.display, request.plan)
-                .map_err(WriteFailure::Infrastructure)?
-                .write(
-                    &request.source,
-                    &request.recipe,
-                    (&request.path, request.overwrite),
-                    &|| cancelled.load(Ordering::Relaxed),
-                )?;
+            crate::gpu_export::write_checked(
+                &self.sources.evaluation,
+                &self.sources.queue,
+                calculation,
+                &request.path,
+                request.overwrite,
+                || {
+                    if cancelled.is_cancelled() {
+                        Err(Error::Cancelled)
+                    } else {
+                        Ok(())
+                    }
+                },
+            )?;
             Ok::<_, WriteFailure>(request.path)
         })
         .await
@@ -384,7 +395,6 @@ pub(super) struct RecipeCapture {
     #[cfg(test)]
     known_development: Option<crate::source::Development>,
     reference: Option<crate::exposure_reference::ReferenceExposure>,
-    reproduction: Option<Arc<crate::colour_treatments::LutAsset>>,
 }
 
 impl RecipeCapture {
@@ -413,11 +423,10 @@ impl RecipeCapture {
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
         let basis = crate::image_recipe::SourceBinding::from_file(development, &self.file);
-        self.project.image_recipe_in(
+        self.project.image_recipe_with_reference(
             self.project.source(self.id)?,
             basis,
             self.reference.clone().or(reference),
-            self.reproduction.clone(),
             orientation,
         )
     }
@@ -643,7 +652,7 @@ impl Editor {
         if matches!(
             options.plan.target(),
             crate::export::RenderTarget::Display(_)
-        ) && let Some(reason) = self.document.project.unavailable_reproduction()
+        ) && let Some(reason) = self.unavailable_reproduction()
         {
             return Err(Error::Export(format!(
                 "{reason} Choose another reproduction process or reset the section before exporting."
@@ -742,7 +751,6 @@ impl Editor {
                     .document
                     .exposure_value(registered)
                     .or_else(|| ready.and_then(|ready| ready.reference.clone())),
-                reproduction: project.reproduction_asset(),
             },
             path,
         })

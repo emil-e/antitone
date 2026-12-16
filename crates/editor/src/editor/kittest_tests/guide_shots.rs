@@ -273,7 +273,6 @@ fn select_paper(harness: &mut Harness<'_, Editor>, paper: Paper) {
     frames(harness);
     harness.get_by_label("Colour print").click();
     frames(harness);
-    wait_for_with_timeout(harness, WAIT, |e| e.document.reproduction.pending.is_none());
     scroll_to_control(harness, role, "Paper");
     harness.get_by_role_and_label(role, "Paper").click();
     frames(harness);
@@ -281,7 +280,6 @@ fn select_paper(harness: &mut Harness<'_, Editor>, paper: Paper) {
     frames(harness);
     harness.get_by_label(paper.name()).click();
     frames(harness);
-    wait_for_with_timeout(harness, WAIT, |e| e.document.reproduction.pending.is_none());
     harness.read(|e| {
         let asset = e
             .document

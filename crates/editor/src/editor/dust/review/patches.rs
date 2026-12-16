@@ -16,37 +16,42 @@ pub(super) struct Capture {
     pub(super) recipe: Result<ImageRecipe, String>,
 }
 
-fn read(
+async fn read(
     services: &source::Services,
     image: &Value,
     bounds: CellRegion,
-    cancel: &Cancellation,
 ) -> Result<Vec<[f32; 4]>, Error> {
-    let query = services.evaluation.request(
-        image.clone(),
-        Region {
-            bounds,
-            grid: image.domain().grid,
-        },
-        Tiling { tile: [256, 256] },
-    )?;
-    let mut output = vec![[0.; 4]; bounds.width as usize * bounds.height as usize];
-    services
-        .evaluation
-        .read(
-            &services.queue,
-            &query,
-            || cancel.is_cancelled(),
-            |r, p| {
-                for (row, samples) in p.chunks_exact(r.width as usize).enumerate() {
-                    let start = bounds.index([r.x, r.y + row as i32]);
-                    output[start..start + samples.len()].copy_from_slice(samples);
-                }
-                Ok(())
+    let services = services.clone();
+    let image = image.clone();
+    crate::background::run(move |cancel| {
+        let query = services.evaluation.request(
+            image.clone(),
+            Region {
+                bounds,
+                grid: image.domain().grid,
             },
-        )?
-        .ok_or(Error::Cancelled)?;
-    Ok(output)
+            Tiling { tile: [256, 256] },
+        )?;
+        let mut output = vec![[0.; 4]; bounds.width as usize * bounds.height as usize];
+        services
+            .evaluation
+            .read(
+                &services.queue,
+                &query,
+                || cancel.is_cancelled(),
+                |r, p| {
+                    for (row, samples) in p.chunks_exact(r.width as usize).enumerate() {
+                        let start = bounds.index([r.x, r.y + row as i32]);
+                        output[start..start + samples.len()].copy_from_slice(samples);
+                    }
+                    Ok(())
+                },
+            )?
+            .ok_or(Error::Cancelled)?;
+        Ok(output)
+    })
+    .await
+    .map_err(|_| Error::Gpu("Dust patch worker failed".into()))?
 }
 
 pub(super) fn load_visible(
@@ -62,13 +67,10 @@ pub(super) fn load_visible(
         let result = async {
             let services = services.ok_or("Missing display services")?;
             let points = needed.iter().map(|(_, p)| *p).collect();
-            crate::background::run(move |cancel| {
-                let recipe = capture.recipe.as_ref().map_err(Clone::clone)?;
-                render(points, &capture.source, recipe, &services, &cancel)
-                    .map_err(|e| e.to_string())
-            })
-            .await
-            .map_err(|_| "Dust patch worker failed".to_owned())?
+            let recipe = capture.recipe.as_ref().map_err(Clone::clone)?;
+            render(points, &capture.source, recipe, &services)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await;
         cx.update(|_| {
@@ -98,12 +100,11 @@ pub(super) fn load_visible(
     })
 }
 
-pub(super) fn render(
+pub(super) async fn render(
     proposals: Vec<[u32; 2]>,
     source: &Arc<crate::scan::DevelopedSource>,
     recipe: &ImageRecipe,
     services: &source::Services,
-    cancel: &Cancellation,
 ) -> Result<Vec<Vec<u8>>, Error> {
     let grade = services.display.processed_originals(source, recipe)?;
     let target = OutputTarget::Srgb;
@@ -111,9 +112,6 @@ pub(super) fn render(
     let area = source.area();
     let mut output = Vec::new();
     for [x, y] in proposals {
-        if cancel.is_cancelled() {
-            return Err(Error::Cancelled);
-        }
         if x < area.x || y < area.y || x >= area.right() || y >= area.bottom() {
             return Err(Error::InvalidParameter("dust proposal outside photograph"));
         }
@@ -127,7 +125,8 @@ pub(super) fn render(
                 (y + radius + 1).min(area.bottom()) - b,
             ])
         };
-        let mut luma = read(services, &grade, region(12)?, cancel)?
+        let mut luma = read(services, &grade, region(12)?)
+            .await?
             .into_iter()
             .map(|[r, g, b, _]| 0.27223 * r + 0.67408 * g + 0.05369 * b)
             .collect::<Vec<_>>();
@@ -146,7 +145,8 @@ pub(super) fn render(
             slot.insert(
                 services
                     .display
-                    .display_output(normalized, &recipe.luts, target)?,
+                    .display_output(normalized, &recipe.luts, target)
+                    .await?,
             );
         }
         let window = original_sample_window(
@@ -155,7 +155,7 @@ pub(super) fn render(
             SourcePoint([f64::from(x) + 0.5, f64::from(y) + 0.5]),
             PATCH_SIZE,
         )?;
-        let pixels = read(services, &window, window.domain().finite()?, cancel)?;
+        let pixels = read(services, &window, window.domain().finite()?).await?;
         let mut rgb = Vec::with_capacity(pixels.len() * 3);
         for [r, g, b, _] in pixels {
             for value in [r, g, b] {

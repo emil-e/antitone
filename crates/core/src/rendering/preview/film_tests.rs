@@ -63,12 +63,7 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
         };
         let scope_request = |image: &Arc<CameraCalculation>, input: &AuthoredPhotograph| {
             let root = image.legacy_calculation(input)?;
-            ScopeRequest::camera(
-                image.clone(),
-                (root, input.luts().clone()),
-                frame,
-                Default::default(),
-            )
+            ScopeRequest::camera(image.clone(), root, frame, Default::default())
         };
         assert!(scope_request(&image, &clean).is_ok());
         assert!(scope_request(&image, &film).is_err());

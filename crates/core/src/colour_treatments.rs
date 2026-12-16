@@ -5,6 +5,8 @@ use glam::DVec3;
 use std::sync::Arc;
 mod chain;
 pub use chain::LutChain;
+#[cfg(feature = "project")]
+pub use chain::Treatments;
 
 #[cfg(feature = "project")]
 pub mod authoring;

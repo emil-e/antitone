@@ -15,8 +15,7 @@ use std::{
 
 pub(crate) struct Job {
     pub(crate) cancelled: crate::cancellation::Cancellation,
-    pub(crate) ticket: u64,
-    pub(crate) generation: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) ticket: super::Ticket,
     pub(crate) key: ImageKey,
     pub(crate) locator: PathBuf,
     pub(crate) render: bool,
@@ -27,7 +26,7 @@ pub(crate) struct Job {
 
 pub(crate) struct Outcome {
     pub(crate) proxy: Option<Arc<Proxy>>,
-    pub(crate) ticket: u64,
+    pub(crate) ticket: super::Ticket,
     pub(crate) key: ImageKey,
     pub(crate) image: Result<Option<Arc<Product>>, String>,
     pub(crate) proper: bool,
@@ -163,7 +162,11 @@ impl Services {
 enum Input {
     Proxy(Arc<Proxy>),
     Missing,
-    Positive,
+    Retained,
+    Graded {
+        proxy: Option<Arc<Proxy>>,
+        calculation: Result<crate::rendering::preview::ThumbnailCalculation, Error>,
+    },
     Retired,
 }
 
@@ -185,8 +188,7 @@ pub(crate) struct Worker {
 
 impl Worker {
     fn active(&self, job: &Job) -> bool {
-        job.generation.load(std::sync::atomic::Ordering::Relaxed) == job.ticket
-            && !job.cancelled.is_cancelled()
+        !job.ticket.retired() && !job.cancelled.is_cancelled()
     }
 
     fn begin(&self, mut job: Job, cached: Option<Arc<Proxy>>) -> Work {
@@ -212,7 +214,7 @@ impl Worker {
                     if recipe.neutral.input.is_negative()
                         || recipe.neutral.starting_exposure().is_some()
                     {
-                        return Ok(Input::Positive);
+                        return Ok(Input::Retained);
                     }
                     if let Some(previous) = previous.capture().recipe()
                         && photo == job.key.source.id
@@ -220,7 +222,7 @@ impl Worker {
                         && let Some(reference) = previous.neutral.starting_exposure()
                     {
                         Arc::make_mut(recipe).neutral.reference = Some(reference.clone());
-                        return Ok(Input::Positive);
+                        return Ok(Input::Retained);
                     }
                     // The camera arguments can be retained across modes even when
                     // the Digital exposure still needs a proxy and preview to meter.
@@ -263,42 +265,51 @@ impl Worker {
         }
     }
 
-    pub(crate) fn positive(
-        &self,
-        job: &Job,
-        recipe: &Arc<crate::image_recipe::ImageRecipe>,
-        proxy: Option<&crate::scan::CameraPixels>,
-        metrics: &mut ThumbnailMetrics,
-    ) -> Result<Option<Arc<Product>>, Error> {
-        if !self.active(job) {
-            return Ok(None);
-        }
+    async fn compose(&self, work: &mut Work) {
+        let job = &work.job;
+        let Some(recipe) = job
+            .key
+            .version
+            .recipe()
+            .filter(|_| job.render && self.active(job))
+        else {
+            return;
+        };
+        let proxy = match &work.input {
+            Ok(Input::Retained) => None,
+            Ok(Input::Proxy(proxy)) => Some(proxy.clone()),
+            _ => return,
+        };
         let previous = job
             .previous
             .as_ref()
             .and_then(|(_, product)| product.positive());
-        let retired = || !self.active(job);
         let tick = std::time::Instant::now();
-        let view = match previous {
-            Some(frame) => {
-                self.gpu
-                    .render_retained_proxy(frame, recipe.clone(), job.key.target, &retired)?
-            }
-            None => self.gpu.render_camera_proxy(
-                proxy.ok_or_else(|| Error::Gpu("thumbnail requires a camera proxy".into()))?,
-                recipe.clone(),
-                job.key.target,
-                &retired,
-            )?,
-        };
-        metrics.calculation_seconds = tick.elapsed().as_secs_f64();
-        metrics.camera_reused = previous.is_some();
-        let tick = std::time::Instant::now();
-        if !self.gpu.finish_frame(&view, &retired)? {
-            return Ok(None);
-        }
-        metrics.image_seconds = tick.elapsed().as_secs_f64();
-        Ok(Some(Arc::new(Product::Graded(view))))
+        let calculation = futures_lite::future::or(
+            async {
+                job.ticket.0.wait().await;
+                Err(Error::Cancelled)
+            },
+            async {
+                if let Some(frame) = previous {
+                    self.gpu
+                        .retained_thumbnail(frame, recipe.clone(), job.key.target)
+                        .await
+                } else {
+                    self.gpu
+                        .camera_thumbnail(
+                            proxy.as_ref().expect("new thumbnail requires a proxy"),
+                            recipe.clone(),
+                            job.key.target,
+                        )
+                        .await
+                }
+            },
+        )
+        .await;
+        work.metrics.calculation_seconds = tick.elapsed().as_secs_f64();
+        work.metrics.camera_reused = previous.is_some();
+        work.input = Ok(Input::Graded { proxy, calculation });
     }
 
     fn finish(&self, mut work: Work) -> Completion {
@@ -306,28 +317,26 @@ impl Worker {
         let mut produced = None;
         let job = &work.job;
         let image = (|| {
-            let proxy = match work.input? {
-                Input::Positive => {
-                    proper = true;
-                    let recipe = job
-                        .key
-                        .version
-                        .recipe()
-                        .expect("retained positive requires a recipe");
-                    return self.positive(job, recipe, None, &mut work.metrics);
-                }
-                Input::Retired => return Ok(None),
-                Input::Proxy(proxy) => proxy,
-                Input::Missing => unreachable!("source acquisition precedes proxy work"),
-            };
-
-            // Proper CPU/disk completion is document demand, not the disposable GPU ticket.
             if job.cancelled.is_cancelled() {
                 return Ok(None);
             }
-            produced = Some(proxy.clone());
-            if let Some(disk) = &self.disk
-                && let Err(error) = disk.store_if_missing(&job.key.source, &proxy)
+            let calculation = match work.input? {
+                Input::Graded { proxy, calculation } => {
+                    produced = proxy;
+                    Some(calculation)
+                }
+                Input::Proxy(proxy) => {
+                    produced = Some(proxy);
+                    None
+                }
+                Input::Retained | Input::Retired => return Ok(None),
+                Input::Missing => unreachable!("source acquisition precedes proxy work"),
+            };
+            // Proper CPU/disk completion is document demand, not the disposable GPU ticket.
+
+            if let Some(proxy) = &produced
+                && let Some(disk) = &self.disk
+                && let Err(error) = disk.store_if_missing(&job.key.source, proxy)
             {
                 log::warn!(
                     source_id = job.key.source.id.0,
@@ -339,13 +348,20 @@ impl Worker {
             if !job.render || !self.active(job) {
                 return Ok(None);
             }
-            if let Some(recipe) = job.key.version.recipe() {
-                return self.positive(job, recipe, Some(&proxy), &mut work.metrics);
+            if let Some(calculation) = calculation {
+                let retired = || !self.active(job);
+                let tick = std::time::Instant::now();
+                let view = self.gpu.render_thumbnail(calculation?, &retired)?;
+                if !self.gpu.finish_frame(&view, &retired)? {
+                    return Ok(None);
+                }
+                work.metrics.image_seconds = tick.elapsed().as_secs_f64();
+                return Ok(Some(Arc::new(Product::Graded(view))));
             }
             make_image(
                 &self.gpu,
                 job,
-                &proxy,
+                produced.as_ref().expect("inspection requires a proxy"),
                 &|| self.active(job),
                 &mut work.metrics,
             )
@@ -378,7 +394,7 @@ impl Worker {
         Completion {
             outcome: Outcome {
                 proxy: None,
-                ticket: job.ticket,
+                ticket: work.job.ticket,
                 key,
                 image,
                 proper,
@@ -465,6 +481,7 @@ impl Worker {
         }
         work.metrics.development_seconds =
             work.started.elapsed().as_secs_f64() - work.metrics.disk_seconds;
+        self.compose(&mut work).await;
         let (reply, result) = futures_channel::oneshot::channel();
         let start = {
             let mut ready = self.ready.lock().unwrap();

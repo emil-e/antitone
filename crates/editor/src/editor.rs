@@ -328,7 +328,6 @@ impl Editor {
         let mut editor = Self::state();
 
         editor.initialize_viewer(&device, &queue);
-        editor.treatments.services = Some(treatments::Services::new(device.limits()));
         editor.gpu = Some(GpuHandles {
             evaluation: evaluation.clone(),
             queue: queue.clone(),
@@ -371,12 +370,12 @@ impl Editor {
         if let Some(id) = selected.or_else(|| self.document.project.source_ids().next()) {
             self.browse_photo(id, cx);
         }
-        if let Some(reason) = self.document.project.unavailable_reproduction() {
+        if let Some(reason) = self.unavailable_reproduction() {
             drop(self.dialogs.report(dialogs::Message {
                 severity: ui::Severity::Warning,
                 title: "Reproduction unavailable",
                 explanation: "The project opened without applying this treatment. Its selection was kept. Choose another treatment or reset Reproduction to export a display image.".into(),
-                details: reason.to_owned(),
+                details: reason,
             }));
         }
     }

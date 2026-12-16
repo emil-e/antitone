@@ -56,7 +56,7 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
     );
     let target = OutputTarget::Srgb;
     let targets = renderer.targets().unwrap();
-    let result = ViewWork::new(
+    let result = pollster::block_on(ViewWork::new(
         &renderer,
         pollster::block_on(ViewKernels::new(&device)).unwrap(),
         &different,
@@ -64,7 +64,7 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
         frame,
         targets.get(target),
         None,
-    );
+    ));
     assert!(
         matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
     );
@@ -77,12 +77,12 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
     let card = resident(&CameraPixels::from_source(&source).unwrap());
     let inspection = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
     for request in [&capture, &inspection] {
-        let root = card.capture_calculation(request).unwrap();
-        card.require_calculation(&root, request.luts()).unwrap();
+        let root = pollster::block_on(card.capture_calculation(request)).unwrap();
+        card.require_calculation(&root).unwrap();
     }
 
     let sampled = CameraPixels::from_source(&different).unwrap();
-    let result = resident(&sampled).capture_calculation(&capture);
+    let result = pollster::block_on(resident(&sampled).capture_calculation(&capture));
     assert!(
         matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
     );
@@ -94,7 +94,7 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
         different.camera_to_ap1(),
     )
     .unwrap();
-    let result = renderer.render_camera_proxy(&restored, recipe, target, &|| false);
+    let result = pollster::block_on(renderer.camera_thumbnail(&restored, recipe, target));
     assert!(
         matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
     );
@@ -151,7 +151,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
                 ..FrameRaster::full(recipe.composition).unwrap()
             };
             let capture = PhotographRequest::Recipe(recipe);
-            let request = rendering::Request::photograph(
+            let request = pollster::block_on(rendering::Request::photograph(
                 context.clone(),
                 kernels.clone(),
                 &developed,
@@ -163,7 +163,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
                     transform: targets.get(target),
                 },
                 None,
-            )
+            ))
             .unwrap();
             let run = crate::evaluation::EvaluationRun::default();
             let detail = pollster::block_on(request.produce(&queue, &run, || false))
@@ -273,7 +273,10 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     );
     recipe.neutral.require_source(&developed).unwrap();
     let baseline = renderer
-        .render_camera_proxy(&proxy, recipe, target, &|| false)
+        .render_thumbnail(
+            pollster::block_on(renderer.camera_thumbnail(&proxy, recipe, target)).unwrap(),
+            &|| false,
+        )
         .unwrap();
     assert_eq!(baseline.image.size(), proxy.dimensions());
     baseline.ensure_submitted(&device, &queue, &|| {});
@@ -294,7 +297,11 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     recipe.neutral.require_source(&developed).unwrap();
     evaluation.set_retention_limit(0);
     let changed = renderer
-        .render_retained_proxy(&baseline, recipe.clone(), target, &|| false)
+        .render_thumbnail(
+            pollster::block_on(renderer.retained_thumbnail(&baseline, recipe.clone(), target))
+                .unwrap(),
+            &|| false,
+        )
         .unwrap();
     let uploads = |frame: &DisplayFrame| {
         crate::photographic::graph::resident_camera_buffers(&frame.product().unwrap().definition)
@@ -311,7 +318,10 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     let after = image_pixels(&device, &queue, &changed.image);
 
     let fresh = renderer
-        .render_camera_proxy(&proxy, recipe.clone(), target, &|| false)
+        .render_thumbnail(
+            pollster::block_on(renderer.camera_thumbnail(&proxy, recipe.clone(), target)).unwrap(),
+            &|| false,
+        )
         .unwrap();
     assert_ne!(
         uploads(&fresh),

@@ -10,10 +10,7 @@ use crate::{
 };
 
 #[cfg(test)]
-use std::{
-    path::Path,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::{path::Path, sync::atomic::Ordering};
 
 mod form;
 

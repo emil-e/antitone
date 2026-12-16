@@ -469,14 +469,13 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             )
             .unwrap();
         recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());
-        let work = proxy
-            .request_frame(
-                pollster::block_on(ViewKernels::new(device)).unwrap(),
-                frame,
-                PhotographRequest::Recipe(Arc::new(recipe)),
-                e.document.target(),
-            )
-            .unwrap();
+        let work = pollster::block_on(proxy.request_frame(
+            pollster::block_on(ViewKernels::new(device)).unwrap(),
+            frame,
+            PhotographRequest::Recipe(Arc::new(recipe)),
+            e.document.target(),
+        ))
+        .unwrap();
         let view = pollster::block_on(work.produce(queue))
             .unwrap()
             .unwrap()

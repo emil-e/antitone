@@ -51,16 +51,7 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
         }
     }
     for (name, selection) in routes {
-        harness.enter(|e, cx| match selection {
-            None => e.clear_reproduction(),
-            Some(selection) => e.select_treatment(
-                super::super::super::treatments::Source::Reproduction(selection),
-                cx,
-            ),
-        });
-        wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
-            e.document.reproduction.pending.is_none()
-        });
+        harness.update(|e| e.select_reproduction(selection));
         settle_view(harness);
         wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
             e.document
@@ -72,10 +63,11 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
             assert_eq!(e.document.project.input, input);
             assert_eq!(e.document.project.rendering.grain, grain);
             assert_eq!(
-                e.document.project.resolved_reproduction(),
-                selection,
+                e.document.project.rendering.reproduction,
+                selection.map(ReproductionSelection::record),
                 "requested {name} material was not accepted",
             );
+            assert!(e.unavailable_reproduction().is_none());
             assert!(!e.dialogs.is_open());
         });
         harness
@@ -150,21 +142,14 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
             negative: Negative::from_id("kodak_portra_400"),
             paper: Paper::default(),
         };
-        harness.enter(|e, cx| {
-            e.select_treatment(
-                super::super::super::treatments::Source::Reproduction(colour.into()),
-                cx,
-            )
-        });
-        wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
-            e.document.reproduction.pending.is_none()
-        });
+        harness.update(|e| e.select_reproduction(Some(colour.into())));
         settle_view(&mut harness);
         harness.read(|e| {
+            assert!(e.unavailable_reproduction().is_none());
             assert!(!e.dialogs.is_open());
             assert_eq!(
-                e.document.project.resolved_reproduction(),
-                Some(colour.into())
+                e.document.project.rendering.reproduction,
+                Some(ReproductionSelection::from(colour).record())
             );
         });
         harness

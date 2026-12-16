@@ -368,11 +368,11 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
                 assert!(!Arc::ptr_eq(image.texture(), &selected));
 
                 let photograph = positive_capture(editor);
-                let root = image.capture_calculation(&photograph).unwrap();
+                let root = pollster::block_on(image.capture_calculation(&photograph)).unwrap();
                 let mut encoder = device.create_command_encoder(&Default::default());
                 assert!(
                     image
-                        .prepare_calculation(&device, &mut encoder, &root, photograph.luts())
+                        .prepare_calculation(&device, &mut encoder, &root)
                         .unwrap()
                 );
                 queue.submit([encoder.finish()]);
@@ -828,9 +828,13 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                             .rendered()
                             .unwrap()
                             .frame();
-                        let work = control
-                            .request_frame(kernels.clone(), frame, expected.clone(), target)
-                            .unwrap();
+                        let work = pollster::block_on(control.request_frame(
+                            kernels.clone(),
+                            frame,
+                            expected.clone(),
+                            target,
+                        ))
+                        .unwrap();
                         let prepared = work
                             .ready()
                             .or_else(|| pollster::block_on(work.produce(&queue)).unwrap())

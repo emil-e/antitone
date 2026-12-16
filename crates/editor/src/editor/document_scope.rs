@@ -58,8 +58,7 @@ pub(super) struct DocumentScope {
     pub write: super::save::State,
     pub files: super::files::State,
     pub external_edit: super::external_edit::State,
-    pub lut: super::treatments::SlotState,
-    pub reproduction: super::treatments::SlotState,
+    pub lut: super::treatments::LutState,
     pub dialog_action: Option<crate::application::Task<()>>,
     pub dust: super::dust::State,
     #[cfg(test)]
@@ -112,7 +111,7 @@ impl DocumentScope {
             .project_preview
             .snapshot()
             .or_else(|| self.project_preview.snapshot())
-            .map(|project| self.state.project.with_edits(project))
+            .map(super::editing::ProjectVersion::from)
             .or_else(|| {
                 self.document_preview
                     .snapshot()
@@ -186,11 +185,10 @@ impl DocumentScope {
         let source = self.state.project.source(id)?;
         let development = self.development_for(source, self.state.project.input.interpretation());
 
-        self.state.project.image_recipe_in(
+        self.state.project.image_recipe_with_reference(
             source,
             development.binding()?,
             self.exposure_value(source),
-            self.state.project.reproduction_asset(),
             Some(development.orientation(source)?),
         )
     }
@@ -330,7 +328,6 @@ impl From<Document> for DocumentScope {
             files: super::files::State::default(),
             external_edit: super::external_edit::State::default(),
             lut: Default::default(),
-            reproduction: Default::default(),
             dialog_action: None,
             dust: super::dust::State::default(),
             #[cfg(test)]
