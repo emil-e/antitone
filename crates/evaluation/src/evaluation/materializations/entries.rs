@@ -89,13 +89,6 @@ impl Entries {
         id
     }
 
-    pub fn promote(&mut self, ids: impl IntoIterator<Item = EntryId>) {
-        for id in ids {
-            let entry = self.remove(id).unwrap();
-            self.push_back(entry);
-        }
-    }
-
     pub fn retain(&mut self, mut keep: impl FnMut(&Entry) -> bool) {
         let removed: Vec<_> = self
             .ordered()

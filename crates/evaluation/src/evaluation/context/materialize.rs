@@ -209,7 +209,6 @@ impl Context {
             return Ok(None);
         };
         let scope = self.materializations();
-        scope.requested(value, layout.region);
         let (pending, producer) = scope.claim_unit_for(
             key,
             Arc::new(layout),
@@ -300,7 +299,6 @@ impl Context {
                 "image has no lossless unsigned 16-bit representation",
             ));
         }
-        scope.requested(image, layout.region);
         if let Some(image) = scope.find_for::<ImageLayout>(
             &key,
             |stored| stored.supplies(layout),

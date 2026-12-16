@@ -15,8 +15,7 @@ use std::{
 
 mod entries;
 use entries::Entries;
-mod relevance;
-pub(super) use relevance::Relevance;
+mod recency;
 #[cfg(test)]
 mod tests;
 

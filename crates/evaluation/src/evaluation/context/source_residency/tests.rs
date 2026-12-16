@@ -180,6 +180,34 @@ fn independent_views_reuse_a_budgeted_source_upload_across_pixel_edits() {
 }
 
 #[test]
+fn a_cached_source_survives_eviction_between_acquisition_and_the_first_tile() {
+    let (device, queue) = crate::evaluation::test_device();
+    let (source, root, domain) = fixture(false);
+    let context = Context::new(
+        &device,
+        CachePolicy {
+            generated_bytes: 32 << 20,
+        },
+    );
+    let tile = [4, 4];
+    let request = evaluate(&context, &root, domain.finite().unwrap(), tile);
+    let first = EvaluationRun::default();
+    assert!(first.prepare_sources(&context, &queue, &request, &|| false));
+    let texture = Arc::downgrade(&first.source.get().unwrap().as_ref().unwrap().image);
+    drop(first);
+    assert_eq!(context.retained_bytes(), 32 << 20);
+
+    let mut traversal = context.traversal(&queue, request, || Ok(())).unwrap();
+    context.set_retention_limit(0);
+    assert_eq!(context.retained_bytes(), 0);
+    assert!(texture.upgrade().is_some());
+    deliver_first_tile(&mut traversal, tile);
+    assert_eq!(source.reads.load(Relaxed), 2048 * 1024);
+    drop(traversal);
+    assert!(texture.upgrade().is_none());
+}
+
+#[test]
 fn traversal_admits_from_total_demand_and_falls_back_for_narrow_or_failed_uploads() {
     let (device, queue) = crate::evaluation::test_device();
     let tile = [4, 4];
