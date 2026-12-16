@@ -6,9 +6,12 @@ use crate::{
 };
 
 fn open(app: &mut TestApplication<'_, Editor>) {
-    app.enter(|editor, cx| editor.request_analysis(cx));
+    app.enter(|editor, cx| editor.request_manual_analysis(cx));
     app.run_until(LIMIT, |editor| {
         editor.document.analysis_review().is_some() && !editor.interaction_blocked()
+    });
+    app.update(|editor| {
+        editor.set_test_pick_region(Some(Coverage::rectangle([96, 96, 320, 320].into())))
     });
 }
 
@@ -80,7 +83,7 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
             assert_eq!(editor.document.project, before);
             assert!(editor.history_label(Direction::Undo).is_none());
             // Start before the retired waiter gets another executor turn.
-            editor.request_analysis(cx);
+            editor.request_manual_analysis(cx);
         });
         app.run_until(LIMIT, |editor| {
             editor.document.analysis_review().is_some() && !editor.interaction_blocked()
@@ -95,6 +98,7 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
                     .is_cancelled()
             );
             testing::AuthoredRebate::Roll.install(editor);
+            editor.set_test_pick_region(Some(Coverage::rectangle([96, 96, 320, 320].into())));
             editor.confirm_analysis_review(cx);
         });
         app.run_until(LIMIT, |editor| {
@@ -183,7 +187,7 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
 }
 
 #[test]
-fn reviewed_pictures_without_usable_rebate_cannot_replace_the_grade() {
+fn reviewed_pictures_without_rebate_can_initialize_the_grade_from_shadows() {
     let sources = source_loading::SourceLoader::new();
     let editor = fixture(sources.clone());
     let before = editor.document.project.clone();
@@ -205,12 +209,12 @@ fn reviewed_pictures_without_usable_rebate_cannot_replace_the_grade() {
             assert!(
                 editor
                     .status
-                    .contains("too few clear film rebate samples for Dmin"),
+                    .contains("Estimated Dmin from picture shadows"),
                 "{}",
                 editor.status
             );
-            assert_eq!(editor.document.project, before);
-            assert!(editor.history_label(Direction::Undo).is_none());
+            assert_ne!(editor.document.project.dmin(), before.dmin());
+            assert_eq!(editor.history_label(Direction::Undo), Some("Analyze roll"));
         });
     });
     sources.close();

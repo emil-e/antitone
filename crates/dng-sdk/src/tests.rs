@@ -432,6 +432,7 @@ fn cancellation_at_native_checkpoints_never_publishes_a_partial_owner() {
     };
     let mut native = NativeOptions {
         threads: 1,
+        preview_edge: 0,
         max_pixels: 4096,
         wb: [1.; 3],
         cancelled: stop,

@@ -109,7 +109,19 @@ impl AnalysisInput {
         (size_of::<Self>() + std::mem::size_of_val(&*self.rgb)) as u64
     }
 
-    pub(crate) fn select(
+    fn sample_cell(&self, index: usize) -> Result<Rect> {
+        let [x, y] = self.position(index)?;
+        Ok(Rect {
+            x,
+            y,
+            width: 1,
+            height: 1,
+        })
+    }
+
+    /// Stratify the eligible population rather than the source. A narrow
+    /// strip between ordinary sample rows should still get its full vote.
+    pub fn select_eligible(
         &self,
         area: Rect,
         budget: usize,
@@ -119,8 +131,34 @@ impl AnalysisInput {
         if !self.area().contains_region(area) || budget == 0 {
             return Err(Error::InvalidParameter("invalid camera sampling request"));
         }
-        // Statistical populations mask one source-wide grid rather than rephasing
-        // its strata whenever the reviewed region moves.
+        let [width, height] = self.size().map(|edge| edge as usize);
+        // Keep one bit per captured site, not a grid-sized vector of indices.
+        let mut mask = vec![0u64; (width * height).div_ceil(64)];
+        for y in 0..height {
+            if cancelled() {
+                return Ok(None);
+            }
+            for index in y * width..(y + 1) * width {
+                let cell = self.sample_cell(index)?;
+                if area.contains_region(cell) && inside(cell) {
+                    mask[index / 64] |= 1 << (index % 64);
+                }
+            }
+        }
+        Ok((!cancelled()).then(|| stratified_sites(mask, budget)))
+    }
+
+    /// Select indices on a fixed grid across the whole source, then filter by area and eligibility.
+    pub fn select(
+        &self,
+        area: Rect,
+        budget: usize,
+        mut inside: impl FnMut(Rect) -> bool,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<Option<Vec<usize>>> {
+        if !self.area().contains_region(area) || budget == 0 {
+            return Err(Error::InvalidParameter("invalid camera sampling request"));
+        }
         let [width, height] = self.size().map(|edge| edge as usize);
         let columns = ((budget as f64 * width as f64 / height as f64).sqrt() as usize)
             .max(1)
@@ -136,13 +174,7 @@ impl AnalysisInput {
             for x in 0..columns {
                 let sx = (2 * x + 1) * width / (2 * columns);
                 let index = sy * width + sx;
-                let [x, y] = self.position(index)?;
-                let cell = Rect {
-                    x,
-                    y,
-                    width: 1,
-                    height: 1,
-                };
+                let cell = self.sample_cell(index)?;
                 if area.contains_region(cell) && inside(cell) {
                     selected.push(index);
                 }
@@ -150,6 +182,34 @@ impl AnalysisInput {
         }
         Ok((!cancelled()).then_some(selected))
     }
+}
+
+fn stratified_sites(mask: Vec<u64>, budget: usize) -> Vec<usize> {
+    let population: usize = mask.iter().map(|word| word.count_ones() as usize).sum();
+    let count = budget.min(population);
+    // One rank in each disjoint bin. Vary its phase by the golden ratio so
+    // periodic detail (e.g. alternating columns) cannot lock to a fixed stride.
+    let mut ranks = (0..count).map(|i| {
+        let start = i * population / count;
+        let end = (i + 1) * population / count;
+        let phase = (i as u32 + 1).wrapping_mul(0x9e37_79b9);
+        start + ((u64::from(phase) * (end - start) as u64) >> 32) as usize
+    });
+
+    let mut selected = Vec::with_capacity(count);
+    let mut rank = 0;
+    let mut next = ranks.next();
+    for (index, mut word) in mask.into_iter().enumerate() {
+        while word != 0 {
+            if next == Some(rank) {
+                selected.push(index * 64 + word.trailing_zeros() as usize);
+                next = ranks.next();
+            }
+            word &= word - 1;
+            rank += 1;
+        }
+    }
+    selected
 }
 
 #[cfg(test)]

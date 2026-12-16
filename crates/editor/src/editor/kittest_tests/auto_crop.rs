@@ -72,11 +72,7 @@ fn publish_regions(editor: &mut Editor, metadata: crate::spatial_metadata::Metad
 
 fn unavailable_regions(editor: &mut Editor, ids: &[SourceId]) {
     let mut metadata = (*editor.document.spatial.ready()).clone();
-    for row in metadata
-        .groups
-        .iter_mut()
-        .flat_map(|group| &mut group.sources)
-    {
+    for row in &mut metadata.roll.as_mut().unwrap().sources {
         if ids.contains(&row.input.source) {
             row.picture = None;
         }
@@ -221,12 +217,10 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             });
             h.update(|e| {
                 let mut metadata = (*e.document.spatial.ready()).clone();
-                metadata.groups[0].sources[0].picture = None;
-                metadata.groups[0].sources[1]
-                    .picture
-                    .as_mut()
-                    .unwrap()
-                    .boundaries[0] = crate::spatial_metadata::Boundary::Unknown;
+                let rows = &mut metadata.roll.as_mut().unwrap().sources;
+                rows[0].picture = None;
+                rows[1].picture.as_mut().unwrap().boundaries[0] =
+                    crate::spatial_metadata::Boundary::Unknown;
                 publish_regions(e, metadata);
             });
             h.step();
@@ -792,7 +786,8 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
             h.step();
             let expected = h.update(|editor| {
                 let mut metadata = (*editor.document.spatial.ready()).clone();
-                let expected: Vec<_> = metadata.groups[0]
+                let roll = metadata.roll.as_mut().unwrap();
+                let expected: Vec<_> = roll
                     .sources
                     .iter()
                     .map(|r| {
@@ -802,7 +797,7 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
                         )
                     })
                     .collect();
-                let row = &mut metadata.groups[0].sources[0];
+                let row = &mut roll.sources[0];
                 row.observation.as_mut().unwrap().boundaries[0] =
                     crate::spatial_metadata::Boundary::Unknown;
                 let plane = row.picture.as_ref().unwrap().boundaries[0].plane().unwrap();
@@ -826,8 +821,7 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
                     ys: vec![256],
                     labels: "LF".into(),
                 });
-                metadata.groups[0].common_size =
-                    crate::spatial_metadata::CommonSize::fit(&metadata.groups[0].sources);
+                roll.common_size = crate::spatial_metadata::CommonSize::fit(&roll.sources);
                 publish_regions(editor, metadata);
                 editor.auto_crop_margin = 0.;
                 expected

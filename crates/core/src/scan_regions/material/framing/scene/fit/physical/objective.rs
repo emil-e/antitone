@@ -13,7 +13,7 @@ pub(in super::super) struct Scored {
 }
 
 fn evaluate(
-    scene: &Scene,
+    base: &Base,
     capture: &Capture,
     roles: &[Role],
     extent: Option<[f64; 2]>,
@@ -25,11 +25,7 @@ fn evaluate(
     if dimensions.iter().any(|&n| n <= 0.) {
         return None;
     }
-    let exterior = scene.base.as_ref().map(|base| Exterior {
-        mean: base.mean,
-        spread: base.spread,
-        samples: 0,
-    });
+    let exterior = Some(Exterior::from(base));
     let sides = std::array::from_fn::<_, 4, _>(|side| {
         directional::measure(capture, roles, &frame, side, exterior)
     });
@@ -65,13 +61,13 @@ fn evaluate(
 }
 
 pub(in super::super) fn partial_score(
-    scene: &Scene,
+    base: &Base,
     capture: &Capture,
     roles: &[Role],
     observed: &PictureGeometry,
 ) -> f64 {
     evaluate(
-        scene,
+        base,
         capture,
         roles,
         None,
@@ -90,6 +86,7 @@ pub(in super::super) struct Cues<'a> {
 
 #[derive(Clone, Copy, Default)]
 pub(in super::super) struct Placement {
+    /// Source-pixel offsets from the active centre, before projecting into a local raster.
     pub bands: [Option<[f64; 2]>; 4],
     pub angle: f64,
 }
@@ -115,7 +112,7 @@ fn projected_probe(size: [u32; 2], side: usize, position: f64, angle: f64) -> f6
 // Rank possible anchors at a trial angle, against a nominal companion span.
 // This limits the pair search without treating an isolated edge score as a measurement.
 fn guided_positions(
-    scene: &Scene,
+    base: &Base,
     capture: &Capture,
     roles: &[Role],
     cues: &[Vec<&Line>; 4],
@@ -124,7 +121,11 @@ fn guided_positions(
     checkpoint: &impl Fn() -> Result<(), String>,
 ) -> Result<[Vec<f64>; 4], String> {
     let angle = placement.angle;
-    let bands = placement.bands;
+    let mut bands = placement.bands;
+    for (side, band) in bands.iter_mut().enumerate() {
+        let span = f64::from([capture.area.width, capture.area.height][side / 2]);
+        *band = band.map(|ends| ends.map(|x| x / span + 0.5));
+    }
     let mut center = capture.size.map(|n| f64::from(n) / 2.);
     for (axis, coordinate) in center.iter_mut().enumerate() {
         if let [Some(a), Some(b)] = [bands[2 * axis], bands[2 * axis + 1]] {
@@ -140,11 +141,7 @@ fn guided_positions(
             Some(center[axis] + if side % 2 == 0 { -0.5 } else { 0.5 } * extent[axis])
         }),
     };
-    let exterior = scene.base.as_ref().map(|base| Exterior {
-        mean: base.mean,
-        spread: base.spread,
-        samples: 0,
-    });
+    let exterior = Some(Exterior::from(base));
     let mut result = std::array::from_fn(|_| Vec::new());
     for side in 0..4 {
         let axis = side / 2;
@@ -232,7 +229,7 @@ fn refinement_seeds(trials: Vec<Scored>) -> Vec<Scored> {
 }
 
 pub(in super::super) fn fit(
-    scene: &Scene,
+    base: &Base,
     capture: &Capture,
     roles: &[Role],
     Cues {
@@ -244,10 +241,7 @@ pub(in super::super) fn fit(
     source_size: [f64; 2],
     checkpoint: &impl Fn() -> Result<(), String>,
 ) -> Result<Option<Scored>, String> {
-    let scale = [
-        f64::from(capture.area.width) / f64::from(capture.size[0]),
-        f64::from(capture.area.height) / f64::from(capture.size[1]),
-    ];
+    let scale = capture.pitch();
     let extent = |angle| {
         let axes = model::axis_scales(angle, scale);
         std::array::from_fn::<_, 2, _>(|i| source_size[i] / axes[i])
@@ -283,7 +277,7 @@ pub(in super::super) fn fit(
             .entry(key(&frame))
             .or_insert_with(|| {
                 evaluate(
-                    scene,
+                    base,
                     capture,
                     roles,
                     Some(extent(frame.angle)),
@@ -398,7 +392,7 @@ pub(in super::super) fn fit(
     if needs_placement && placement.bands.iter().any(Option::is_some) {
         let mut guide = |angle| {
             let positions = guided_positions(
-                scene,
+                base,
                 capture,
                 roles,
                 &cues,

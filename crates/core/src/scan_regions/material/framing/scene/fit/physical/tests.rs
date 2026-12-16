@@ -261,7 +261,7 @@ fn distant_dark_exterior_is_not_forced_into_simultaneous_neighbor_axes() {
     }
     let frame = geometry(capture.size, [20., 52., 20., 52.]);
     let roles = scene.roles(&capture);
-    let (_, sides) = nominal_with(&scene, &capture, &roles, &frame, None).unwrap();
+    let (_, sides) = nominal_with(scene.base.as_ref(), &capture, &roles, &frame, None).unwrap();
     for side in [0, 2] {
         assert!(sides[side].neighbor.is_some());
         assert!(!sides[side].neighbor_required);

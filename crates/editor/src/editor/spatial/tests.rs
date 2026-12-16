@@ -91,7 +91,12 @@ fn confirm_with_cached_camera_evidence(
     });
     let metadata = app.read(|e| e.document.spatial.ready());
     let acquired = starts.load(Ordering::SeqCst);
-    app.enter(|editor, cx| editor.confirm_analysis_review(cx));
+    app.enter(|editor, cx| {
+        editor.set_test_pick_region(Some(crate::coverage::Coverage::rectangle(
+            [96, 96, 320, 320].into(),
+        )));
+        editor.confirm_analysis_review(cx);
+    });
     app.run_until(LIMIT, |editor| {
         !editor.interaction_blocked() && editor.document.analysis_operation().is_none()
     });
@@ -112,13 +117,13 @@ fn confirm_with_cached_camera_evidence(
 }
 
 #[test]
-fn edited_review_reuses_cached_camera_evidence_but_the_next_review_starts_from_detection() {
+fn manual_selection_reuses_cached_camera_evidence_but_is_not_retained() {
     let (scheduler, starts) = observed();
     let mut editor = fixture(scheduler.clone());
     editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
     let accepted = editor.document.project.clone();
     with_application(editor, |app| {
-        app.enter(|e, cx| e.request_analysis(cx));
+        app.enter(|e, cx| e.request_manual_analysis(cx));
         app.run_until(LIMIT, |e| e.document.analysis_review().is_some());
         assert!(app.read(|e| e.document.sampling_inputs.retained_bytes() > 0));
         let acquired = starts.load(Ordering::SeqCst);
@@ -132,10 +137,9 @@ fn edited_review_reuses_cached_camera_evidence_but_the_next_review_starts_from_d
                 .clone()
         });
         app.update(|e| {
-            let areas = &mut e.document.analysis_review_mut().unwrap().approved.entries[0].areas;
-            areas.edit_picture(crate::coverage::Coverage::rectangle(
-                crate::geometry::SourceRegion::from([112, 112, 288, 288]),
-            ));
+            e.set_test_pick_region(Some(crate::coverage::Coverage::rectangle(
+                [112, 112, 288, 288].into(),
+            )));
         });
         app.read(|e| {
             let areas = &e.document.analysis_review().unwrap().approved.entries[0].areas;
@@ -149,7 +153,7 @@ fn edited_review_reuses_cached_camera_evidence_but_the_next_review_starts_from_d
             assert_ne!(e.document.project, accepted);
             e.document.project.clone()
         });
-        app.enter(|e, cx| e.request_analysis(cx));
+        app.enter(|e, cx| e.request_manual_analysis(cx));
         app.run_until(LIMIT, |e| e.document.analysis_review().is_some());
         app.read(|e| {
             let areas = &e.document.analysis_review().unwrap().approved.entries[0].areas;
@@ -175,12 +179,17 @@ fn missing_cached_camera_evidence_and_an_unavailable_worker_preserve_the_entire_
     let accepted = editor.document.project.clone();
     let undo = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
-        app.enter(|e, cx| e.request_analysis(cx));
+        app.enter(|e, cx| e.request_manual_analysis(cx));
         app.run_until(LIMIT, |e| e.document.analysis_review().is_some());
         assert!(app.read(|e| e.document.sampling_inputs.retained_bytes() > 0));
         app.update(|e| e.document.sampling_inputs.evict_all());
         scheduler.close();
-        app.enter(|e, cx| e.confirm_analysis_review(cx));
+        app.enter(|e, cx| {
+            e.set_test_pick_region(Some(crate::coverage::Coverage::rectangle(
+                [96, 96, 320, 320].into(),
+            )));
+            e.confirm_analysis_review(cx);
+        });
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(
@@ -238,17 +247,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
         app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
         let rasters: Vec<_> = app.read(|editor| {
             assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);
-            assert_eq!(
-                editor
-                    .document
-                    .spatial
-                    .ready()
-                    .groups
-                    .iter()
-                    .map(|g| g.sources.len())
-                    .sum::<usize>(),
-                2
-            );
+            assert_eq!(editor.document.spatial.ready().sources().len(), 2);
             editor
                 .document
                 .project
@@ -285,17 +284,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
         app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
         app.read(|editor| {
             assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);
-            assert_eq!(
-                editor
-                    .document
-                    .spatial
-                    .ready()
-                    .groups
-                    .iter()
-                    .map(|g| g.sources.len())
-                    .sum::<usize>(),
-                2
-            );
+            assert_eq!(editor.document.spatial.ready().sources().len(), 2);
             for (id, raster) in &rasters {
                 let key = editor.document.source_key(*id).unwrap();
                 let reused = editor.document.sampling_inputs.get(*id, &key).unwrap();
@@ -332,10 +321,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
         });
         app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
         let ready = app.read(|editor| editor.document.spatial.ready());
-        assert_eq!(
-            ready.groups.iter().map(|g| g.sources.len()).sum::<usize>(),
-            2
-        );
+        assert_eq!(ready.sources().len(), 2);
         assert!(starts.load(Ordering::SeqCst) > 0);
         let original = app.read(outcomes);
         let accepted = app.enter(|editor, cx| {
@@ -358,7 +344,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         app.read(|editor| {
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
-            assert!(editor.document.spatial.ready().groups.is_empty());
+            assert!(editor.document.spatial.ready().roll.is_none());
             assert_eq!(editor.document.state.project, persisted);
         });
         app.enter(|editor, cx| {
@@ -375,19 +361,11 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
         app.read(|editor| {
             assert_eq!(outcomes(editor), original);
             let regenerated = editor.document.spatial.ready();
-            assert_eq!(
-                regenerated
-                    .groups
-                    .iter()
-                    .map(|g| g.sources.len())
-                    .sum::<usize>(),
-                2
-            );
+            assert_eq!(regenerated.sources().len(), 2);
             assert!(
                 regenerated
-                    .groups
+                    .sources()
                     .iter()
-                    .flat_map(|g| &g.sources)
                     .all(|s| s.sampling_areas().ready())
             );
             assert_eq!(editor.document.state.project, persisted);
@@ -424,21 +402,10 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
             assert_eq!(editor.document.dirty(), dirty);
             assert_eq!(editor.history_label(history::Direction::Undo), undo);
             let regions = editor.document.spatial.ready();
-            assert_eq!(
-                regions
-                    .groups
-                    .iter()
-                    .map(|g| g.sources.len())
-                    .sum::<usize>(),
-                2
-            );
+            assert_eq!(regions.sources().len(), 2);
             assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);
             assert!(
-                regions
-                    .groups
-                    .iter()
-                    .flat_map(|g| &g.sources)
-                    .all(|s| s.sampling_areas().ready()),
+                regions.sources().iter().all(|s| s.sampling_areas().ready()),
                 "Auto-crop must finish sampling detection too, not defer it until Analyze"
             );
             regions
@@ -472,7 +439,7 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
         );
         app.enter(|editor, cx| {
             editor.finish_auto_crop(false);
-            editor.request_analysis(cx);
+            editor.request_manual_analysis(cx);
         });
         app.run_until(LIMIT, |editor| {
             editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
@@ -502,13 +469,53 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
 }
 
 #[test]
+fn analysis_reuses_one_mixed_raster_roll_in_the_new_review_order() {
+    let editor = authored_fixture(&["roll-0.dng", "patches.dng"]);
+    let mut order: Vec<_> = editor.document.project.source_ids().collect();
+    let expected = editor.document.spatial_inputs();
+    assert_eq!(expected.len(), 2);
+    assert_ne!(
+        expected[0].development.layout.active_area,
+        expected[1].development.layout.active_area
+    );
+
+    with_application(editor, |app| {
+        app.enter(|editor, cx| editor.request_manual_analysis(cx));
+        app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
+        let regions = app.read(|editor| editor.document.spatial.ready());
+        assert_eq!(regions.roll.as_ref().unwrap().sources.len(), expected.len());
+        app.enter(|editor, cx| editor.finish_pick(cx));
+        app.run_until(LIMIT, |editor| !editor.interaction_blocked());
+
+        order.reverse();
+        app.enter(|editor, cx| {
+            editor.document.project.reorder_photos(&order).unwrap();
+            editor.request_manual_analysis(cx);
+        });
+        app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
+        app.read(|editor| {
+            assert!(Arc::ptr_eq(&regions, &editor.document.spatial.ready()));
+            let review = editor.document.analysis_review().unwrap();
+            assert_eq!(review.approved.entries.len(), expected.len());
+            for (row, input) in review.approved.entries.iter().zip(expected.iter().rev()) {
+                assert_eq!(row.source, input.source);
+                assert_eq!(
+                    row.active,
+                    analysis::rect(input.development.layout.active_area)
+                );
+            }
+        });
+    });
+}
+
+#[test]
 fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses_them() {
     let (scheduler, starts, by_source) = observed_by_source();
     let editor = fixture(scheduler.clone());
     let accepted = editor.document.state.project.clone();
     let undo = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
-        app.enter(|editor, cx| editor.request_analysis(cx));
+        app.enter(|editor, cx| editor.request_manual_analysis(cx));
         app.run_until(LIMIT, |editor| {
             editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
         });
@@ -520,27 +527,13 @@ fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses
             );
             assert_eq!(editor.document.state.project, accepted);
             assert_eq!(editor.history_label(history::Direction::Undo), undo);
-            assert_eq!(
-                editor
-                    .document
-                    .spatial
-                    .ready()
-                    .groups
-                    .iter()
-                    .map(|g| g.sources.len())
-                    .sum::<usize>(),
-                2
-            );
+            assert_eq!(editor.document.spatial.ready().sources().len(), 2);
             editor.document.spatial.ready()
         });
         app.read(|editor| assert_once_per_source(&by_source, &editor.document.capture()));
         let acquired = starts.load(Ordering::SeqCst);
         assert!(
-            regions
-                .groups
-                .iter()
-                .flat_map(|g| &g.sources)
-                .all(|s| s.sampling_areas().ready()),
+            regions.sources().iter().all(|s| s.sampling_areas().ready()),
             "finished shared results must include usable sampling suggestions for the authored positive control"
         );
         app.enter(|editor, cx| editor.finish_pick(cx));
@@ -564,7 +557,7 @@ fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses
         assert_eq!(starts.load(Ordering::SeqCst), acquired);
         app.enter(|editor, cx| {
             editor.finish_auto_crop(false);
-            editor.request_analysis(cx);
+            editor.request_manual_analysis(cx);
         });
         app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
         confirm_with_cached_camera_evidence(app, &starts);
@@ -593,7 +586,7 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
         app.update(|e| {
             assert!(e.document.sampling_inputs.retained_bytes() > 0);
             assert!(
-                e.document.spatial.ready().groups[0].sources[0]
+                e.document.spatial.ready().sources()[0]
                     .sampling_areas()
                     .ready()
             );
@@ -605,7 +598,7 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
         });
         let regions = app.read(|e| e.document.spatial.ready());
         let before = starts.load(Ordering::SeqCst);
-        app.enter(|e, cx| e.request_analysis(cx));
+        app.enter(|e, cx| e.request_manual_analysis(cx));
         app.run_until(LIMIT, |e| e.document.analysis_review().is_some());
         app.read(|e| {
             assert!(!e.interaction_blocked());
@@ -709,9 +702,9 @@ fn an_arbitrary_awaiter_can_use_regions_or_depart_without_retiring_document_prep
                     .spawn(move |_| async move {
                         let metadata = regions.await.unwrap();
                         let ids: Vec<_> = metadata
-                            .groups
+                            .sources()
                             .iter()
-                            .flat_map(|group| group.sources.iter().map(|row| row.input.source))
+                            .map(|row| row.input.source)
                             .collect();
                         *output.borrow_mut() = Some(ids);
                     })
@@ -735,9 +728,9 @@ fn an_arbitrary_awaiter_can_use_regions_or_depart_without_retiring_document_prep
                     .document
                     .spatial
                     .ready()
-                    .groups
+                    .sources()
                     .iter()
-                    .flat_map(|group| group.sources.iter().map(|row| row.input.source))
+                    .map(|row| row.input.source)
                     .collect();
                 ready.sort_by_key(|id| id.0);
                 assert_eq!(ready, expected);
@@ -793,17 +786,7 @@ fn retiring_a_photo_visit_does_not_retire_document_region_preparation() {
         assert!(held.resume());
         app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
         app.read(|editor| {
-            assert_eq!(
-                editor
-                    .document
-                    .spatial
-                    .ready()
-                    .groups
-                    .iter()
-                    .map(|g| g.sources.len())
-                    .sum::<usize>(),
-                2
-            );
+            assert_eq!(editor.document.spatial.ready().sources().len(), 2);
             assert!(editor.document.analysis_review().is_none());
         });
     });
@@ -853,7 +836,7 @@ fn document_retirement_cancels_publication_without_blocking_unrelated_cpu_work()
         assert!(!held.resume());
         drop(probe);
         app.read(|editor| {
-            assert!(editor.document.spatial.ready().groups.is_empty());
+            assert!(editor.document.spatial.ready().roll.is_none());
             assert!(!editor.document.auto_crop.reviewing());
         });
     });
@@ -885,7 +868,7 @@ fn application_retirement_cancels_shared_continuation_before_source_delivery() {
         app.close_execution();
         assert!(cancelled.is_cancelled());
         app.read(|editor| {
-            assert!(editor.document.spatial.ready().groups.is_empty());
+            assert!(editor.document.spatial.ready().roll.is_none());
             assert!(!editor.document.auto_crop.reviewing());
         });
         assert!(held.is_retired());
@@ -903,7 +886,7 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
     let before_history = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
         let preparation = app.enter(|editor, cx| {
-            editor.request_analysis(cx);
+            editor.request_manual_analysis(cx);
             editor
                 .document
                 .spatial_preparing
@@ -1000,7 +983,7 @@ fn retiring_a_photo_discards_its_crop_consumer_but_keeps_shared_regions_for_the_
         });
 
         app.update(|editor| {
-            assert!(!editor.document.spatial.ready().groups.is_empty());
+            assert!(editor.document.spatial.ready().roll.is_some());
             assert_eq!(
                 editor.document.crop_edit().unwrap().draft,
                 replacement_draft

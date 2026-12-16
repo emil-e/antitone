@@ -2,6 +2,7 @@
 #include "logging.h"
 #include "dng_execution.h"
 #include "dng_highlights.h"
+#include "dng_metadata.h"
 
 #include "dng_abort_sniffer.h"
 #include "dng_area_task.h"
@@ -104,6 +105,7 @@ public:
 struct Source {
     AntitoneDngView view{};
     std::vector<float> rgb;
+    std::vector<uint8> preview, icc;
     bool is_bayer = false;
     double highlight_scale = 1.;
 
@@ -361,6 +363,15 @@ void admit(const dng_ifd &ifd, dng_negative &negative, const AntitoneDngOptions 
             "Invalid original capture limits");
 
     auto &v = source.view;
+    auto &capture = v.capture;
+    capture.bits_per_sample = ifd.fBitsPerSample[0];
+    capture.black = black;
+    capture.white = white;
+    if (bayer) {
+        for (uint32 i = 0; i < 4; ++i)
+            capture.cfa[i] = ifd.fCFAPattern[i / 2][i % 2];
+    }
+
     const auto area = ifd.fActiveArea;
     require(area.l >= 0 && area.t >= 0 && area.r <= int64_t(ifd.fImageWidth) &&
                 area.b <= int64_t(ifd.fImageLength) && area.W() >= 8 && area.H() >= 8,
@@ -531,8 +542,10 @@ static std::unique_ptr<dng_file_stream> open_source(const char *path) {
 #endif
 }
 
-std::unique_ptr<Source> develop(const char *path, const AntitoneDngOptions &options,
-                                bool inspect_only) {
+using Operation = AntitoneDngOperation;
+
+std::unique_ptr<Source> read(Operation operation, const char *path,
+                             const AntitoneDngOptions &options) {
     const auto start = Clock::now();
     require(options.threads >= 1 && options.threads <= 8,
             "SDK execution budget must be 1..8 threads");
@@ -546,8 +559,19 @@ std::unique_ptr<Source> develop(const char *path, const AntitoneDngOptions &opti
     Host host(sniffer, *source, execution);
     auto stream_owner = open_source(path);
     dng_file_stream &stream = *stream_owner;
-    dng_info info;
+    antitone_dng::Info info;
     info.Parse(host, stream);
+    auto &capture = source->view.capture;
+    info.capture_time(capture);
+    if (operation == Operation::CaptureTime)
+        return source;
+    if (operation == Operation::Preview) {
+        info.preview(stream, options.preview_edge, source->view.preview, source->preview,
+                     source->icc);
+        return source;
+    }
+
+    const bool inspect_only = operation == Operation::Inspect;
     info.PostParse(host);
     require(info.IsValidDNG() && info.fMainIndex >= 0 && size_t(info.fMainIndex) < info.fIFD.size(),
             "Invalid DNG");
@@ -558,6 +582,11 @@ std::unique_ptr<Source> develop(const char *path, const AntitoneDngOptions &opti
     negative->Parse(host, stream, info);
     negative->PostParse(host, stream, info);
     admit(*info.fIFD[info.fMainIndex], *negative.Get(), options, *source);
+    // Parse transfers the EXIF owner from dng_info to the negative.
+    const auto &exif = *negative->GetExif();
+    const auto model = (exif.fModel.NotEmpty() ? exif.fModel : negative->ModelName()).Get();
+    std::snprintf(capture.make, sizeof capture.make, "%s", exif.fMake.Get());
+    std::snprintf(capture.model, sizeof capture.model, "%s", model + std::strspn(model, " \t"));
     color_basis(*negative.Get(), info.fShared->fAsShotNeutral, options, *source);
     // Camera development uses neither render-profile gain tables/tone curves nor
     // semantic masks. The SDK reads those masks only if explicitly requested.
@@ -605,9 +634,11 @@ std::unique_ptr<Source> develop(const char *path, const AntitoneDngOptions &opti
 }
 } // namespace
 
-static int complete(const char *path, const AntitoneDngOptions *options, void **owner,
-                    AntitoneDngView *view, char *error, size_t error_size, bool inspect_only) {
-    antitone::NativeLog diagnostic("dng", inspect_only ? "inspect" : "develop");
+extern "C" int antitone_dng_read(Operation operation, const char *path,
+                                 const AntitoneDngOptions *options, void **owner,
+                                 AntitoneDngView *view, char *error, size_t error_size) {
+    const char *names[] = {"inspect", "develop", "capture_time", "preview"};
+    antitone::NativeLog diagnostic("dng", names[static_cast<unsigned>(operation)]);
     if (owner) {
         *owner = nullptr;
     }
@@ -616,7 +647,7 @@ static int complete(const char *path, const AntitoneDngOptions *options, void **
     }
     try {
         require(path && options && owner && view, "Invalid DNG adapter arguments");
-        auto source = develop(path, *options, inspect_only);
+        auto source = read(operation, path, *options);
         *view = source->view;
         *owner = source.release();
         diagnostic.complete();
@@ -643,18 +674,6 @@ static int complete(const char *path, const AntitoneDngOptions *options, void **
         }
         return 2;
     }
-}
-
-extern "C" int antitone_dng_develop(const char *path, const AntitoneDngOptions *options,
-                                    void **owner, AntitoneDngView *view, char *error,
-                                    size_t error_size) {
-    return complete(path, options, owner, view, error, error_size, false);
-}
-
-extern "C" int antitone_dng_inspect(const char *path, const AntitoneDngOptions *options,
-                                    void **owner, AntitoneDngView *view, char *error,
-                                    size_t error_size) {
-    return complete(path, options, owner, view, error, error_size, true);
 }
 
 extern "C" void antitone_dng_close(void *owner) {

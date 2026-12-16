@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     photographic::camera::ProcessingSource, photographic::stages::flat_field::GpuFlatField,
-    scan::AnalysisInput,
+    roll_analysis::MAX_SAMPLES_PER_FRAME, scan::AnalysisInput,
 };
 
 #[cfg(test)]
@@ -115,17 +115,28 @@ impl<'a> CameraSampler<'a> {
         inside: impl FnMut(crate::geometry::SourceRegion) -> bool,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<Option<Vec<DVec3>>, Error> {
-        if budget > crate::roll_analysis::MAX_SAMPLES_PER_FRAME {
+        if budget > MAX_SAMPLES_PER_FRAME {
             return Err(Error::InvalidParameter("invalid camera sampling request"));
         }
-
-        let Some(selected) = self.input.select(area, budget, inside, &mut cancelled)? else {
+        let Some(sites) = self.input.select(area, budget, inside, &mut cancelled)? else {
             return Ok(None);
         };
-        if selected.is_empty() {
-            return Ok(Some(Vec::new()));
-        }
-        self.read_centres(selected, &mut cancelled)
+        self.read_centres(sites, &mut cancelled)
+    }
+
+    pub(super) fn sample_rebate(
+        &self,
+        area: crate::geometry::SourceRegion,
+        inside: impl FnMut(crate::geometry::SourceRegion) -> bool,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> Result<Option<Vec<DVec3>>, Error> {
+        let Some(sites) =
+            self.input
+                .select_eligible(area, MAX_SAMPLES_PER_FRAME, inside, &mut cancelled)?
+        else {
+            return Ok(None);
+        };
+        self.read_centres(sites, &mut cancelled)
     }
 
     /// Interpret every site of the direct photo raster, preserving source row order.
@@ -150,6 +161,9 @@ impl<'a> CameraSampler<'a> {
         indices: Vec<usize>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Option<Vec<DVec3>>, Error> {
+        if indices.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
         let image = self.gathered(indices)?;
         self.read_rgb(image, cancelled)
     }

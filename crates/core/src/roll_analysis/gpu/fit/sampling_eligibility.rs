@@ -39,9 +39,12 @@ impl<'a> SamplingEligibility<'a> {
                 .flat_map(|r| &r.boundaries)
                 .filter_map(measured)
                 .collect(),
+            // A manual picture can replace inferred bounds, but cannot move
+            // a measured edge or turn the rebate beyond it into picture.
             picture: picture
                 .into_iter()
                 .flat_map(|r| &r.boundaries)
+                .filter(|edge| !reviewed.picture_edited || edge.is_measured())
                 .filter_map(Boundary::plane)
                 .collect(),
             outside_picture: picture
@@ -89,6 +92,15 @@ impl<'a> SamplingEligibility<'a> {
             .contains_footprint(footprint, self.active, true)
             && self.on_film(footprint)
             && inside_film(footprint, &self.picture, 0.)
+    }
+
+    pub(super) fn can_supply_rebate(&self) -> bool {
+        !self.outside_picture.is_empty()
+            && self.regions.is_some_and(|r| {
+                r.sampling
+                    .film_classifier(self.active, self.inset)
+                    .is_some()
+            })
     }
 
     pub fn rebate(&self, footprint: Rect) -> bool {

@@ -1,6 +1,6 @@
 # Conversion controls
 
-Choose **Film negative** for camera scans that need inversion and **Digital** for
+Choose **Film negative** for RAW scans that need inversion and **Digital** for
 photographs taken with a digital camera.
 
 Switching to Digital asks before discarding authored Film settings. Individual photo
@@ -21,8 +21,9 @@ choose a different reference. The project saves the correction itself.
 
 ## Calibration
 
-**Analyze roll…** opens the [sampling review](analyze.md).
-**Dmin (film base)** anchors black in the positive. Analyze measures it, or use
+**Analyze roll…** [sets a starting grade](analyze.md) automatically.
+**Dmin (film base)** anchors black in the positive. Analyze measures it from
+clear film or estimates it from picture shadows. To set it yourself, use
 **Pick Dmin (film base)** on clear film between or around frames. Click a patch to
 measure it, or drag a rectangle and click **Apply**. The swatch and RGB readout show
 the measurement. The first usable measurement switches the viewer from the source

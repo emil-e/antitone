@@ -192,6 +192,13 @@ impl Capture {
         family.indices[side].map(|i| &self.group.lines[side][i])
     }
 
+    pub(super) fn pitch(&self) -> [f64; 2] {
+        [
+            f64::from(self.area.width) / f64::from(self.size[0]),
+            f64::from(self.area.height) / f64::from(self.size[1]),
+        ]
+    }
+
     pub(super) fn source_point(&self, p: [f64; 2]) -> [f64; 2] {
         [
             f64::from(self.area.x) + p[0] * f64::from(self.area.width) / f64::from(self.size[0]),

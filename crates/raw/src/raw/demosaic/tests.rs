@@ -1,4 +1,13 @@
 use super::*;
+use crate::raw::{Decoder, RawFile};
+
+fn libraw_handle(raw: &RawFile) -> *mut c_void {
+    match &raw.decoder {
+        Decoder::LibRaw(handle) => handle.0.as_ptr(),
+        #[cfg(feature = "dng-sdk")]
+        Decoder::Dng(_) => panic!("expected LibRaw Bayer fixture"),
+    }
+}
 
 unsafe extern "C" fn reject(
     context: *mut c_void,
@@ -54,7 +63,7 @@ fn native_success_consumes_replacement_without_running_cpu_demosaic_again() {
     let mut view = std::mem::MaybeUninit::<NativeView>::zeroed();
     let status = unsafe {
         antitone_raw_develop_with_demosaic(
-            raw.handle.as_ptr(),
+            libraw_handle(&raw),
             [1.; 4].as_ptr(),
             0,
             2,
@@ -108,7 +117,7 @@ fn native_callback_failure_uses_cpu_and_borrow_is_cleared_before_next_developmen
     // SAFETY: raw, callback/counter and output storage outlive this synchronous call.
     let status = unsafe {
         antitone_raw_develop_with_demosaic(
-            raw.handle.as_ptr(),
+            libraw_handle(&raw),
             [1.; 4].as_ptr(),
             0,
             2,

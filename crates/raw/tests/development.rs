@@ -36,6 +36,54 @@ fn libraw_bayer_freezes_integer_camera_samples_and_preserves_the_native_basis() 
 
 #[cfg(feature = "dng-sdk")]
 #[test]
+fn sdk_identifies_camera_dng_even_when_libraw_skips_the_entire_directory() {
+    // Pinned LibRaw stops before visiting DNGVersion when an IFD exceeds 512 entries.
+    let file = dng_fixture::Fixture {
+        extra: (56_000..56_512).map(|id| (id, 1, vec![0])).collect(),
+        neutral: [(1, 2), (1, 1), (2, 3)],
+        ..Default::default()
+    }
+    .write();
+    let path = file.path().with_file_name("camera.raw");
+    std::fs::rename(file.path(), &path).unwrap();
+    assert!(RawFile::open_uncorrected(&path).is_err());
+
+    let mut raw = RawFile::open(&path).unwrap();
+    let metadata = raw.metadata();
+    assert_eq!(metadata.camera_model(), "Antitone SDK adapter fixture");
+    assert_eq!(metadata.as_shot_wb(), [2., 1., 1.5, 1.]);
+    assert_ne!(metadata.filters, 0);
+    let image = raw.develop_camera(metadata.as_shot_wb()).unwrap();
+    assert_eq!(image.pixel(20, 20).unwrap().to_array(), [0.5, 0.375, 0.75]);
+    assert_eq!(raw.demosaic_backend(), Some(DemosaicBackend::DngSdk));
+}
+
+#[cfg(feature = "dng-sdk")]
+#[test]
+fn date_only_and_development_use_the_same_unmodified_original_field() {
+    let date = *b"2020:03:04 15:06:07\0";
+    for (other, expected) in [
+        (None, date),
+        (Some(date), date),
+        (Some(*b"2022:03:04 15:06:07\0"), [0; 20]),
+    ] {
+        let file = dng_fixture::Fixture {
+            extra: vec![(36867, 2, date.to_vec())],
+            date_time_original: other,
+            ..Default::default()
+        }
+        .write();
+        let raw = RawFile::open(file.path()).unwrap();
+        assert_eq!(raw.metadata().capture_time_bytes(), &expected[..19]);
+        assert_eq!(
+            antitone_raw::read_capture_time(file.path()).unwrap(),
+            expected[..19]
+        );
+    }
+}
+
+#[cfg(feature = "dng-sdk")]
+#[test]
 fn linear_raw_freezes_lossless_camera_values_without_bayer_development() {
     let mut authored = dng_fixture::Fixture::lossless_linear_rgb();
     authored.marker = Some((26, 24, 128));

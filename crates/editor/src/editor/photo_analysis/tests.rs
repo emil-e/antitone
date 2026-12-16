@@ -253,11 +253,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
 fn an_installed_inversion_can_orient_a_roll_without_clear_rebate() {
     let (mut editor, loader, loads, _directory) = cacheless_editor();
     let mut metadata = (*editor.document.spatial.ready()).clone();
-    for row in metadata
-        .groups
-        .iter_mut()
-        .flat_map(|group| &mut group.sources)
-    {
+    for row in &mut metadata.roll.as_mut().unwrap().sources {
         let mut sampling = serde_json::to_value(&row.sampling).unwrap();
         let cells = sampling["film_support"]["cells"].as_str().unwrap();
         sampling["film_support"]["cells"] = serde_json::Value::String(cells.replace('C', "A"));
@@ -277,12 +273,18 @@ fn an_installed_inversion_can_orient_a_roll_without_clear_rebate() {
     assert_eq!(forwards(&editor), 2);
 
     let (_, fit) = pollster::block_on(estimate_result(&editor));
-    assert!(matches!(fit, Err(reason) if reason.contains("too few clear film rebate samples")));
+    assert_eq!(
+        fit.unwrap().unwrap().base_source,
+        crate::roll_analysis::gpu::fit::BaseSource::PictureShadows
+    );
     assert_eq!(
         editor.document.project, before,
         "orientation evidence may not install a grade"
     );
-    assert_eq!(forwards(&editor), 2);
+    // The fitted shadow reference differs from the installed inversion used for orientation.
+    assert_eq!(forwards(&editor), 4);
+    let _ = pollster::block_on(estimate(&editor));
+    assert_eq!(forwards(&editor), 4);
     assert_eq!(loads.load(Ordering::Relaxed), 2);
     loader.close();
 }

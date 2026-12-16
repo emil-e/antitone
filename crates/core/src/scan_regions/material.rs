@@ -4,12 +4,14 @@ use super::*;
 pub(super) mod framing;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 struct Base {
     mean: [f64; 3],
     spread: [f64; 3],
 }
 
+/// Corresponding-site model for comparisons on already aligned rasters.
+/// Use [`prepare_spatial`](super::prepare_spatial) for roll framing and sampling.
 pub struct RollModel {
     area: SourceRegion,
     size: [u32; 2],
@@ -370,16 +372,6 @@ impl RollModel {
 
     fn partition(&self, index: usize) -> Option<Material> {
         self.partition_for_base(index, self.base.as_ref()?)
-    }
-
-    #[cfg(feature = "project")]
-    fn sampling_selection(&self, index: usize, base: &Base) -> Option<Selection> {
-        Some(Selection {
-            material: self.partition_for_base(index, base)?,
-            upper: self.upper,
-            family: None,
-            supported: [false; 4],
-        })
     }
 
     fn partition_for_base(&self, index: usize, base: &Base) -> Option<Material> {

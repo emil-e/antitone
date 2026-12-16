@@ -7,11 +7,13 @@ use crate::{
     scan_regions::{Areas, PictureGeometry, rectangles::project},
 };
 
+mod aperture;
 #[cfg(test)]
 mod association;
 #[cfg(test)]
 mod choice;
 mod geometry;
+mod interior;
 #[cfg(test)]
 mod light;
 mod measurement;
@@ -20,6 +22,7 @@ mod preparation;
 #[cfg(test)]
 mod preparation_tests;
 mod search;
+mod strips;
 pub(in super::super) use preparation::run as prepare;
 mod pooled;
 #[cfg(test)]
@@ -70,6 +73,7 @@ impl Prepared {
     }
 }
 
+#[cfg(test)]
 fn observed_geometry(areas: &Areas) -> Option<PictureGeometry> {
     let mut frame = areas.picture_geometry.clone()?;
     for side in 0..4 {
@@ -80,6 +84,7 @@ fn observed_geometry(areas: &Areas) -> Option<PictureGeometry> {
     Some(frame)
 }
 
+#[cfg(test)]
 fn selected_lines(model: &RollModel, index: usize, capture: &Capture) -> [Option<Line>; 4] {
     let selection = model.select(index, capture);
     std::array::from_fn(|side| {

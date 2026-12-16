@@ -171,8 +171,13 @@ fn measure_positions(
     result
 }
 
+#[cfg(test)]
 pub(super) fn holder_limits(scene: &Scene, angle: f64) -> [Option<f64>; 4] {
-    let [w, h] = scene.size.map(|v| v as usize);
+    rails(scene.size, &scene.holder, angle)
+}
+
+pub(super) fn rails(size: [u32; 2], outside: &[bool], angle: f64) -> [Option<f64>; 4] {
+    let [w, h] = size.map(|v| v as usize);
     std::array::from_fn(|side| {
         let (along, cross) = if side < 2 { (h, w) } else { (w, h) };
         let points = (along / 4..3 * along / 4).filter_map(|index| {
@@ -184,7 +189,7 @@ pub(super) fn holder_limits(scene: &Scene, angle: f64) -> [Option<f64>; 4] {
                         2 => (index, d),
                         _ => (index, h - 1 - d),
                     };
-                    scene.holder[y * w + x]
+                    outside[y * w + x]
                 })
                 .count();
             if depth == 0 || depth >= cross / 3 {
@@ -201,7 +206,22 @@ pub(super) fn holder_limits(scene: &Scene, angle: f64) -> [Option<f64>; 4] {
                 [index as f64 + 0.5, across]
             })
         });
-        crate::scan_regions::opening::rail(scene.size, angle, side, points)
+        use crate::scan_regions::opening::rail;
+        rail(size, angle, side, points.clone()).or_else(|| {
+            // Rounded corners on a displaced opening can reach into
+            // the central half of the raster. Try just the straight
+            // portion, retaining the same minimum span and scatter.
+            let margin = along as f64 * 0.28;
+            rail(
+                size,
+                angle,
+                side,
+                points.filter(|p| {
+                    let position = p[1 - side / 2];
+                    position >= margin && position <= along as f64 - margin
+                }),
+            )
+        })
     })
 }
 

@@ -1,4 +1,4 @@
-use super::{NativeView, RawFile, antitone_raw_develop};
+use super::{NativeView, antitone_raw_develop};
 use std::{
     ffi::{c_char, c_int, c_void},
     panic::{AssertUnwindSafe, catch_unwind},
@@ -29,18 +29,19 @@ unsafe extern "C" {
 /// The native bridge clears its callback before returning, including on C++ exceptions.
 /// Neither the callback's context nor its prepared-image borrow can escape this call.
 pub(super) unsafe fn develop(
-    raw: &RawFile,
+    handle: std::ptr::NonNull<c_void>,
+    gpu: Option<&Demosaicer>,
     wb: &[f64; 4],
     output_color: c_int,
     threads: c_int,
     view: *mut NativeView,
     error: &mut [c_char],
 ) -> c_int {
-    let handle = raw.handle.as_ptr();
+    let handle = handle.as_ptr();
     let wb = wb.as_ptr();
     let size = error.len();
     let error = error.as_mut_ptr();
-    let Some(gpu) = raw.demosaicer.as_deref() else {
+    let Some(gpu) = gpu else {
         // SAFETY: forwards the same synchronous lend contract to the CPU-only entry.
         return unsafe {
             antitone_raw_develop(handle, wb, output_color, threads, view, error, size)

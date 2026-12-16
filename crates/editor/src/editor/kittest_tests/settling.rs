@@ -205,23 +205,17 @@ fn analyze_shelf_click_starts_its_own_preparation_before_selected_photo_finishes
         });
         held.release();
         wait_for(&mut harness, |editor| {
-            editor.document.analysis_review().is_some()
-                || editor.document.analysis_operation().is_none()
-        });
-        harness.read(|editor| {
+            assert!(!editor.dialogs.is_open());
             assert!(
-                editor.document.analysis_review().is_some(),
-                "{}",
-                editor.status
-            )
+                editor.document.analysis_review().is_none(),
+                "fresh roll needs no review"
+            );
+            editor.document.analysis_operation().is_none()
         });
         wait_opened_photo(&mut harness);
-        harness
-            .get_by_role_and_label(egui::accesskit::Role::Button, "Cancel")
-            .click();
-        harness.step();
-        wait_for(&mut harness, |editor| {
-            editor.document.analysis_operation().is_none()
+        harness.read(|editor| {
+            assert!(editor.calibration().is_some(), "{}", editor.status);
+            assert!(!editor.document.source);
         });
     });
 }

@@ -139,9 +139,9 @@ fn shared_preparation_publishes_holder_safe_support_and_keeps_a_nonrecurring_dar
             })
             .collect();
         let metadata = prepare_spatial(frames, [1.; 4], || Ok(())).unwrap();
-        assert_eq!(metadata.groups[0].sources.len(), 3);
+        assert_eq!(metadata.sources().len(), 3);
         let mut checked_holder = 0;
-        for (c, source) in captures.iter().zip(&metadata.groups[0].sources) {
+        for (c, source) in captures.iter().zip(metadata.sources()) {
             let areas = source.sampling_areas();
             assert!(
                 areas.ready(),
@@ -179,18 +179,16 @@ fn shared_preparation_publishes_holder_safe_support_and_keeps_a_nonrecurring_dar
             let c = &captures[0];
             assert_eq!(c.rgb[64 * 192 + 45], [10.; 3]);
             assert!(
-                metadata.groups[0].sources[0]
-                    .sampling_areas()
-                    .contains_footprint(
-                        SourceRegion {
-                            x: c.area.x + 45 * 4,
-                            y: c.area.y + 64 * 4,
-                            width: 8,
-                            height: 8
-                        },
-                        c.area,
-                        false,
-                    ),
+                metadata.sources()[0].sampling_areas().contains_footprint(
+                    SourceRegion {
+                        x: c.area.x + 45 * 4,
+                        y: c.area.y + 64 * 4,
+                        width: 8,
+                        height: 8
+                    },
+                    c.area,
+                    false,
+                ),
                 "dark subject detail is not recurring holder material"
             );
         }

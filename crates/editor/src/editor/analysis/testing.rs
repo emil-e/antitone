@@ -65,12 +65,12 @@ impl AuthoredRebate {
         document: &Document,
     ) -> crate::spatial_metadata::Metadata {
         use crate::spatial_metadata::{
-            Boundary, CommonSize, Group, Metadata, Region, SourceRegions,
+            Boundary, CommonSize, Metadata, Region, RollRegions, SourceRegions,
         };
 
-        let mut metadata = Metadata::default();
         let inputs = document.spatial_inputs();
         assert_eq!(inputs.len(), document.project.sources.len());
+        let mut sources = Vec::with_capacity(inputs.len());
         for input in inputs {
             let [x, y, w, h] = input.development.layout.active_area;
             let [width, height] = [w / 8, h / 8];
@@ -102,10 +102,8 @@ impl AuthoredRebate {
             };
             let mut row = document
                 .spatial_metadata
-                .groups
-                .iter()
-                .flat_map(|group| &group.sources)
-                .find(|row| row.input == input)
+                .source(input.source)
+                .filter(|row| row.input == input)
                 .cloned()
                 .unwrap_or_else(|| SourceRegions {
                     input,
@@ -120,14 +118,16 @@ impl AuthoredRebate {
             sampling["film_support"] = serde_json::json!({"size": [width, height], "cells": cells});
             row.sampling = serde_json::from_value(sampling).unwrap();
             row.picture = Some(picture);
-            let white_balance = row.input.development.white_balance;
-            let sources = vec![row];
-            metadata.groups.push(Group {
-                white_balance,
+            sources.push(row);
+        }
+        let metadata = Metadata {
+            roll: Some(RollRegions {
+                white_balance: sources[0].input.development.white_balance,
                 common_size: CommonSize::fit(&sources),
                 sources,
-            });
-        }
+            }),
+            ..Default::default()
+        };
         metadata.validate().unwrap();
         metadata
     }
@@ -155,6 +155,7 @@ pub(in crate::editor) fn authored_areas(
         .source_ids()
         .map(|source| ReviewedPhoto {
             source,
+            active: document.fixture_area(source).into(),
             areas: areas(source),
             file: document.file_key(&document.source_path(source).unwrap()),
         })
@@ -191,7 +192,7 @@ impl Editor {
         let retire = cancelled.cancel_on_drop();
         let task = cx.spawn(move |cx| async move {
             let _retire = retire;
-            sampling_review(document, activity, cancelled, cx).await;
+            sampling_review(document, activity, cancelled, Mode::Manual, cx).await;
         });
         self.document.analysis_operation_mut().unwrap().task = task;
     }
@@ -205,7 +206,7 @@ impl Editor {
         let cancelled = operation.cancelled.clone();
         let retire = cancelled.cancel_on_drop();
         self.document.set_analysis_operation(Some(operation));
-        let decision = self.open_analysis_review(Ok(Some(approved)));
+        let decision = self.open_analysis_review(approved);
         let task = cx.spawn(move |cx| async move {
             let _retire = retire;
             await_review(decision, cancelled, &cx).await;

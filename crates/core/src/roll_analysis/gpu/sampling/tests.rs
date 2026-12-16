@@ -108,6 +108,31 @@ fn cached_camera_sampling_preserves_original_correction_coordinates_and_omits_re
 }
 
 #[test]
+fn rebate_sampling_uses_corrected_original_sites_in_order() {
+    let (_device, queue, renderer) = crate::photographic::test_support::render_context();
+    let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
+    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let area = scan.area();
+    let field = variable_field(area);
+    let sampler =
+        CameraSampler::new(renderer.evaluation(), &queue, &scan, Some(field.clone())).unwrap();
+    let samples = sampler
+        .sample_rebate(area, |p| p.y == area.y + 1, || false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(samples.len(), area.width as usize);
+    for (column, measured) in samples.into_iter().enumerate() {
+        let expected = crate::flat_field::sample_camera_light(
+            &scan,
+            Some(&field),
+            [area.x + column as u32, area.y + 1],
+        )
+        .unwrap();
+        assert!((measured - expected).abs().max_element() < 2e-6 * expected.abs().max_element());
+    }
+}
+
+#[test]
 fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let path = std::path::Path::new(concat!(

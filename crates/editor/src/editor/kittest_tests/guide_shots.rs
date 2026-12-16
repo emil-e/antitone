@@ -42,7 +42,7 @@ fn documented_states_render() {
         analyze(&mut harness, roll.finished.is_none());
 
         if roll.finished.is_some() {
-            // The scan borders belong in the review, but not in the photographs we grade/export.
+            // Leave scan borders out of the photographs we grade and export.
             show_scan_geometry(&mut harness);
             click(&mut harness, "Auto-crop roll");
             wait_for_with_timeout(&mut harness, WAIT, |e| {
@@ -211,13 +211,17 @@ fn orient_roll(harness: &mut Harness<'_, Editor>, orientation: Orientation) {
 }
 
 fn analyze(harness: &mut Harness<'_, Editor>, authored_fixture: bool) {
-    click(harness, "Analyze roll…");
-    wait_for_with_timeout(harness, WAIT, |e| {
-        e.document.analysis_review().is_some() || !e.interaction_blocked()
-    });
+    // Capture optional recovery separately; the walkthrough uses automatic sampling.
+    click(harness, super::analyze::MANUAL);
+    wait_for_with_timeout(harness, WAIT, |e| !e.interaction_blocked());
     harness.read(|e| assert!(e.document.analysis_review().is_some(), "{}", e.status));
     settle_inspection(harness);
+    let image = harness.read(|e| e.canvas_frame.layout.unwrap().0.image);
+    let inset = image.size() * 0.2;
+    drag(harness, image.min + inset, image.max - inset);
+    harness.read(|e| assert!(e.test_pick_region().is_some()));
     capture(harness, "analyze-review");
+    click(harness, "Cancel");
 
     if authored_fixture {
         // Supply the synthetic roll's declared clear plateaus to the real fitter.
@@ -225,14 +229,14 @@ fn analyze(harness: &mut Harness<'_, Editor>, authored_fixture: bool) {
             crate::editor::analysis::testing::AuthoredRebate::Roll.install(editor)
         });
     }
-    harness
-        .get_all_by_role_and_label(egui::accesskit::Role::Button, "Analyze roll")
-        .find(|node| !node.accesskit_node().is_disabled())
-        .expect("enabled reviewed Analyze action")
-        .click();
-    frames(harness);
+    click(harness, "Analyze roll…");
     wait_for_with_timeout(harness, WAIT, |e| {
-        !e.interaction_blocked() && e.document.analysis_review().is_none()
+        assert!(
+            !e.dialogs.is_open() && e.document.analysis_review().is_none(),
+            "{}",
+            e.status
+        );
+        e.document.analysis_operation().is_none() && !e.interaction_blocked()
     });
     harness.read(|e| assert!(e.calibration().is_some(), "{}", e.status));
 }

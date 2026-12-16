@@ -1,4 +1,4 @@
-use super::workflow_tests::{LIMIT, fixture, fixture_with_provider, preparing, start};
+use super::workflow_tests::{LIMIT, fixture, fixture_with_provider, preparing};
 use super::*;
 use crate::{
     application::test_support::{TestApplication, with_application},
@@ -12,7 +12,7 @@ use crate::{
 use std::sync::mpsc;
 
 fn review(app: &mut TestApplication<'_, Editor>) {
-    start(app);
+    app.enter(|e, cx| e.request_manual_analysis(cx));
     app.run_until(LIMIT, |e| !preparing(e));
     app.read(|e| assert!(e.document.analysis_review().is_some(), "{}", e.status));
 }
@@ -20,6 +20,7 @@ fn review(app: &mut TestApplication<'_, Editor>) {
 fn confirm(app: &TestApplication<'_, Editor>) {
     app.enter(|e, access| {
         testing::AuthoredRebate::Roll.install(e);
+        e.set_test_pick_region(Some(Coverage::rectangle([96, 96, 320, 320].into())));
         e.confirm_analysis_review(access);
         assert!(e.analysis_fitting(), "{}", e.status);
     });
@@ -190,9 +191,13 @@ fn fresh_negative_analysis_measures_film_base_and_undo_restores_the_uncalibrated
     assert!(!before.input.ready());
     assert!(before.input.calibration().is_none());
     with_application(editor, |app| {
-        review(app);
-        confirm(app);
-        app.run_until(LIMIT, |e| !e.analysis_fitting() && !e.interaction_blocked());
+        app.enter(|e, cx| {
+            testing::AuthoredRebate::Roll.install(e);
+            e.request_analysis(cx);
+        });
+        app.run_until(LIMIT, |e| {
+            e.document.analysis_operation().is_none() && !e.interaction_blocked()
+        });
         app.read(|e| {
             assert!(e.status.starts_with("Analyzed 2"), "{}", e.status);
             let calibration = e

@@ -74,11 +74,11 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
     let common_size = CommonSize::fit(&sources);
     let metadata = Metadata {
         version: VERSION,
-        groups: vec![Group {
+        roll: Some(RollRegions {
             white_balance: sources[0].input.development.white_balance,
             sources,
             common_size,
-        }],
+        }),
     };
     metadata.validate().unwrap();
     (dir, project, metadata, inputs)
@@ -86,21 +86,27 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
 
 #[test]
 fn every_source_can_be_clipped_while_different_observations_establish_common_axes() {
-    let (_dir, project, mut metadata, inputs) = fixture();
-    let group = &mut metadata.groups[0];
-    for (source, side) in group.sources.iter_mut().zip([2, 0, 3]) {
+    let (_dir, project, mut metadata, mut inputs) = fixture();
+    let roll = metadata.roll.as_mut().unwrap();
+    // Only this scan contributes a height. Its sensor covers a wider area in a different basis.
+    let peer = &mut inputs[1].development;
+    peer.layout.dimensions = [1500, 2048];
+    peer.layout.active_area = [5, 18, 1472, 1984];
+    peer.camera_to_ap1[0][0] = 1.1;
+    roll.sources[1].input.development = peer.clone();
+    for (source, side) in roll.sources.iter_mut().zip([2, 0, 3]) {
         let observation = source.observation.as_mut().unwrap();
         observation.boundaries[side] = Boundary::CameraClipped;
         source.picture = Some(observation.clone());
         assert!(observation.physical_quad().is_none());
     }
-    group.common_size = CommonSize::fit(&group.sources);
-    assert_eq!(group.common_size.extent, [Some(960.), Some(1440.)]);
-    assert_eq!(group.common_size.observations[0].len(), 2);
-    assert_eq!(group.common_size.observations[1].len(), 1);
+    roll.common_size = CommonSize::fit(&roll.sources);
+    assert_eq!(roll.common_size.extent, [Some(960.), Some(1440.)]);
+    assert_eq!(roll.common_size.observations[0].len(), 2);
+    assert_eq!(roll.common_size.observations[1].len(), 1);
     metadata.validate().unwrap();
     assert_eq!(metadata.matching(&project, &inputs), metadata);
-    for source in &metadata.groups[0].sources {
+    for source in metadata.sources() {
         let crop = source
             .picture
             .as_ref()
@@ -115,16 +121,16 @@ fn every_source_can_be_clipped_while_different_observations_establish_common_axe
 #[test]
 fn a_size_hypothesis_records_only_the_measured_donors_used_for_its_median() {
     let (_dir, _, mut metadata, _) = fixture();
-    let group = &mut metadata.groups[0];
-    group.sources[1].observation = Some(region([16., 110., 12., 84.]));
-    let [widths, heights] = CommonSize::measurements(&group.sources);
-    group.common_size = CommonSize::from_measurements(&[&widths[..2], &heights[..]]);
-    assert_eq!(group.common_size.extent, [Some(950.), Some(1440.)]);
-    assert_eq!(group.common_size.observations[0].len(), 2);
+    let roll = metadata.roll.as_mut().unwrap();
+    roll.sources[1].observation = Some(region([16., 110., 12., 84.]));
+    let [widths, heights] = CommonSize::measurements(&roll.sources);
+    roll.common_size = CommonSize::from_measurements(&[&widths[..2], &heights[..]]);
+    assert_eq!(roll.common_size.extent, [Some(950.), Some(1440.)]);
+    assert_eq!(roll.common_size.observations[0].len(), 2);
     metadata.validate().unwrap();
 
-    let group = &mut metadata.groups[0];
-    group.common_size.extent[0] = Some(960.);
+    let roll = metadata.roll.as_mut().unwrap();
+    roll.common_size.extent[0] = Some(960.);
     assert!(
         metadata.validate().is_err(),
         "another plausible size still needs the correct donors"
@@ -134,16 +140,16 @@ fn a_size_hypothesis_records_only_the_measured_donors_used_for_its_median() {
 #[test]
 fn all_tops_clipped_leave_height_unknown_without_discarding_visible_picture_or_width() {
     let (_dir, _, mut metadata, _) = fixture();
-    let group = &mut metadata.groups[0];
-    for source in &mut group.sources {
+    let roll = metadata.roll.as_mut().unwrap();
+    for source in &mut roll.sources {
         source.observation.as_mut().unwrap().boundaries[2] = Boundary::CameraClipped;
         source.picture = source.observation.clone();
     }
-    group.common_size = CommonSize::fit(&group.sources);
-    assert_eq!(group.common_size.extent, [Some(960.), None]);
-    assert!(group.common_size.observations[1].is_empty());
+    roll.common_size = CommonSize::fit(&roll.sources);
+    assert_eq!(roll.common_size.extent, [Some(960.), None]);
+    assert!(roll.common_size.observations[1].is_empty());
     metadata.validate().unwrap();
-    let picture = metadata.groups[0].sources[0].picture.as_ref().unwrap();
+    let picture = metadata.sources()[0].picture.as_ref().unwrap();
     let crop = picture
         .visible_crop([13, 29, 1280, 1920].into(), &[])
         .unwrap();
@@ -164,8 +170,8 @@ fn all_tops_clipped_leave_height_unknown_without_discarding_visible_picture_or_w
 #[test]
 fn common_size_is_a_median_of_measurements_not_a_consumer_or_inference_feedback_loop() {
     let (_dir, _, mut metadata, _) = fixture();
-    let group = &mut metadata.groups[0];
-    for (source, right) in group.sources.iter_mut().zip([110., 112., 116.]) {
+    let roll = metadata.roll.as_mut().unwrap();
+    for (source, right) in roll.sources.iter_mut().zip([110., 112., 116.]) {
         source.observation = Some(region([16., right, 12., 84.]));
         let mut inferred = region([10., 120., 8., 88.]);
         inferred.boundaries[1] = Boundary::Inferred {
@@ -173,12 +179,13 @@ fn common_size_is_a_median_of_measurements_not_a_consumer_or_inference_feedback_
         };
         source.picture = Some(inferred);
     }
-    group.common_size = CommonSize::fit(&group.sources);
-    assert_eq!(group.common_size.extent, [Some(960.), Some(1440.)]);
-    group.sources.reverse();
-    assert_eq!(CommonSize::fit(&group.sources), group.common_size);
+    roll.common_size = CommonSize::fit(&roll.sources);
+    assert_eq!(roll.common_size.extent, [Some(960.), Some(1440.)]);
+    roll.sources.reverse();
+    assert_eq!(CommonSize::fit(&roll.sources), roll.common_size);
     metadata.validate().unwrap();
-    metadata.groups[0].sources[0].observation = metadata.groups[0].sources[0].picture.clone();
+    let source = &mut metadata.roll.as_mut().unwrap().sources[0];
+    source.observation = source.picture.clone();
     assert!(metadata.validate().is_err());
 }
 
@@ -289,23 +296,20 @@ fn compatibility_uses_source_locators_and_measurement_basis_not_grade_order_or_c
     inputs.reverse();
     assert_eq!(metadata.matching(&project, &inputs), metadata);
     inputs[0].correction = Some([1; 32]);
-    assert!(metadata.matching(&project, &inputs).groups.is_empty());
+    assert!(metadata.matching(&project, &inputs).roll.is_none());
     inputs[0].correction = None;
     inputs[0].source_path = inputs[0].source_path.with_file_name("other-source.raw");
-    assert!(metadata.matching(&project, &inputs).groups.is_empty());
+    assert!(metadata.matching(&project, &inputs).roll.is_none());
 }
 
 #[test]
 fn off_camera_lines_cannot_be_forged_into_reusable_dimensions() {
     let (_dir, _, mut outside, _) = fixture();
-    outside.groups[0].sources[0]
-        .observation
-        .as_mut()
-        .unwrap()
-        .boundaries[0] = Boundary::Measured {
+    let roll = outside.roll.as_mut().unwrap();
+    roll.sources[0].observation.as_mut().unwrap().boundaries[0] = Boundary::Measured {
         plane: [1., 0., -100.],
     };
-    outside.groups[0].common_size = CommonSize::fit(&outside.groups[0].sources);
+    roll.common_size = CommonSize::fit(&roll.sources);
     assert!(
         outside.validate().is_err(),
         "an off-camera line cannot be a measured dimension donor"
@@ -332,7 +336,7 @@ fn source_conversion_roundoff_does_not_remove_whole_pixels_or_swallow_real_inset
 #[test]
 fn crop_uses_nominal_picture_even_when_film_holder_and_material_cover_less() {
     let (_dir, _, mut metadata, _) = fixture();
-    let source = &mut metadata.groups[0].sources[0];
+    let source = &mut metadata.roll.as_mut().unwrap().sources[0];
     source.film = Some(region([40., 70., 10., 60.]));
     source.holder_opening = Some(region([32., 96., 24., 72.]));
     source.material = Some(crate::scan_regions::Material {
@@ -356,21 +360,66 @@ fn crop_uses_nominal_picture_even_when_film_holder_and_material_cover_less() {
 }
 
 #[test]
-fn changed_group_does_not_discard_an_independent_group_and_ambiguous_inputs_are_unavailable() {
-    let (_dir, project, mut metadata, mut inputs) = fixture();
-    let mut other = metadata.groups[0].clone();
-    other.sources = vec![other.sources.remove(2)];
-    metadata.groups[0].sources.truncate(2);
-    metadata.groups[0].common_size = CommonSize::fit(&metadata.groups[0].sources);
-    other.common_size = CommonSize::fit(&other.sources);
-    metadata.groups.push(other);
-    inputs[0].correction = Some([2; 32]);
-    assert_eq!(
-        metadata.matching(&project, &inputs).groups,
-        vec![metadata.groups[1].clone()]
+fn a_roll_cannot_be_reused_or_published_with_missing_extra_or_ambiguous_inputs() {
+    let (_dir, mut project, metadata, mut inputs) = fixture();
+    let mut store = Store::restored(metadata.clone());
+    let saved = store.ready();
+    let mut reject = |project: &Project, inputs: &[Input]| {
+        assert!(store.snapshot(project, inputs).roll.is_none());
+        let request = store.begin().unwrap();
+        assert!(
+            !store
+                .publish(request, metadata.clone(), project, inputs)
+                .unwrap()
+        );
+    };
+
+    let mut ambiguous = inputs.clone();
+    ambiguous[1] = ambiguous[0].clone();
+    reject(&project, &ambiguous);
+    reject(&project, &inputs[..2]);
+
+    let mut changed = inputs.clone();
+    changed[1].development.camera_to_ap1[0][0] = 1.1;
+    reject(&project, &changed);
+
+    let removed = project.sources.pop().unwrap();
+    reject(&project, &inputs[..2]);
+    reject(&project, &inputs);
+    let mut replacement = removed.clone();
+    replacement.id = SourceId(100);
+    project.sources.push(replacement);
+    reject(&project, &inputs);
+    project.sources[2] = removed;
+
+    let mut extra = project.sources[0].clone();
+    extra.path = extra.path.with_file_name("new-source.raw");
+    let source_path = extra.path.clone();
+    let source = project.add_source(extra).unwrap();
+    reject(&project, &inputs); // New development is not known yet.
+    inputs.push(Input {
+        source,
+        source_path,
+        ..inputs[0].clone()
+    });
+    reject(&project, &inputs);
+    assert!(std::sync::Arc::ptr_eq(&store.ready(), &saved));
+}
+
+#[test]
+fn an_empty_reply_cannot_replace_the_ready_roll_and_old_versions_are_not_restored() {
+    let (_dir, project, mut metadata, inputs) = fixture();
+    let mut store = Store::restored(metadata.clone());
+    let request = store.begin().unwrap();
+    assert!(
+        !store
+            .publish(request, Metadata::default(), &project, &inputs)
+            .unwrap()
     );
-    inputs.push(inputs[1].clone());
-    assert!(metadata.matching(&project, &inputs).groups.is_empty());
+    assert_eq!(store.snapshot(&project, &inputs), metadata);
+
+    metadata.version = VERSION - 1;
+    assert!(Store::restored(metadata).ready().roll.is_none());
 }
 
 #[test]
@@ -380,7 +429,7 @@ fn store_rejects_retired_and_foreign_requests_and_snapshots_survive_later_public
     let mut store = Store::default();
     let old = store.begin().unwrap();
     assert!(
-        store.snapshot(&project, &inputs).groups.is_empty(),
+        store.snapshot(&project, &inputs).roll.is_none(),
         "pending work does not produce ready regions"
     );
     let current = store.begin().unwrap();
@@ -396,7 +445,7 @@ fn store_rejects_retired_and_foreign_requests_and_snapshots_survive_later_public
     );
     let saved = store.snapshot(&project, &inputs);
     let mut later = metadata.clone();
-    later.groups[0].sources[0].picture = None;
+    later.roll.as_mut().unwrap().sources[0].picture = None;
     let request = store.begin().unwrap();
     assert!(
         store
@@ -429,8 +478,8 @@ fn store_rejects_retired_and_foreign_requests_and_snapshots_survive_later_public
     assert!(!store.publish(retired, metadata, &project, &inputs).unwrap());
     assert!(store.begin().is_none());
     assert_eq!(
-        saved.groups.len(),
-        1,
+        saved.sources().len(),
+        inputs.len(),
         "retiring publication does not invalidate captured data"
     );
 }

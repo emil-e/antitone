@@ -8,7 +8,10 @@ use crate::{
     source::Development,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 
 mod geometry;
 mod sampling;
@@ -19,7 +22,7 @@ pub use store::{Request, Store};
 #[cfg(test)]
 mod tests;
 
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 10;
 
 fn invalid(message: &'static str) -> Error {
     Error::InvalidParameter(message)
@@ -194,6 +197,7 @@ impl Region {
         {
             return Err(Error::UnusableSample("picture extent is unresolved"));
         }
+
         geometry::visible_crop(
             active,
             self.angle,
@@ -204,7 +208,7 @@ impl Region {
         )
     }
 
-    fn measured_extent(&self, active: SourceRegion, axis: usize) -> Option<f64> {
+    pub(crate) fn measured_extent(&self, active: SourceRegion, axis: usize) -> Option<f64> {
         let angle = self.angle
             + if axis == 0 {
                 0.
@@ -314,20 +318,33 @@ impl CommonSize {
     }
 
     pub(crate) fn measurements(sources: &[SourceRegions]) -> [Vec<(SourceId, f64)>; 2] {
-        std::array::from_fn(|axis| {
-            let mut values: Vec<_> = sources
-                .iter()
-                .filter_map(|source| {
-                    let size = source.observation.as_ref()?.measured_extent(
-                        source.input.development.layout.active_area.into(),
-                        axis,
-                    )?;
-                    Some((source.input.source, size))
-                })
-                .collect();
-            values.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.0.cmp(&b.0.0)));
-            values
-        })
+        Self::from_observations(sources.iter().map(|source| {
+            (
+                source.input.source,
+                source.input.development.layout.active_area.into(),
+                source.observation.as_ref(),
+            )
+        }))
+    }
+
+    pub(crate) fn from_observations<'a>(
+        observations: impl Iterator<Item = (SourceId, SourceRegion, Option<&'a Region>)>,
+    ) -> [Vec<(SourceId, f64)>; 2] {
+        let mut values = [Vec::new(), Vec::new()];
+        for (id, active, observation) in observations {
+            let Some(observation) = observation else {
+                continue;
+            };
+            for (axis, extents) in values.iter_mut().enumerate() {
+                if let Some(size) = observation.measured_extent(active, axis) {
+                    extents.push((id, size));
+                }
+            }
+        }
+        for extents in &mut values {
+            extents.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.0.cmp(&b.0.0)));
+        }
+        values
     }
 
     pub(crate) fn from_measurements(values: &[impl AsRef<[(SourceId, f64)]>; 2]) -> Self {
@@ -361,7 +378,7 @@ impl CommonSize {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Group {
+pub struct RollRegions {
     pub white_balance: [f64; 4],
     pub sources: Vec<SourceRegions>,
     pub common_size: CommonSize,
@@ -371,14 +388,15 @@ pub struct Group {
 #[serde(deny_unknown_fields)]
 pub struct Metadata {
     pub version: u32,
-    pub groups: Vec<Group>,
+    /// A complete search result for the captured roll, or no prepared evidence.
+    pub roll: Option<RollRegions>,
 }
 
 impl Default for Metadata {
     fn default() -> Self {
         Self {
             version: VERSION,
-            groups: vec![],
+            roll: None,
         }
     }
 }
@@ -388,107 +406,104 @@ impl Metadata {
         if self.version != VERSION {
             return Err(invalid("unsupported spatial metadata version"));
         }
+        let Some(roll) = &self.roll else {
+            return Ok(());
+        };
+        crate::source::validate_white_balance(roll.white_balance)?;
+        if roll.sources.is_empty()
+            || roll
+                .common_size
+                .extent
+                .iter()
+                .flatten()
+                .any(|v| !v.is_finite() || *v <= 0.)
+        {
+            return Err(invalid("invalid spatial metadata roll"));
+        }
         let mut identities = HashSet::new();
-        for group in &self.groups {
-            crate::source::validate_white_balance(group.white_balance)?;
-            if group.sources.is_empty()
-                || group
-                    .common_size
-                    .extent
-                    .iter()
-                    .flatten()
-                    .any(|v| !v.is_finite() || *v <= 0.)
-            {
-                return Err(invalid("invalid spatial metadata group"));
+        for source in &roll.sources {
+            source.input.development.validate()?;
+            if let Some(material) = &source.material {
+                material.validate()?;
             }
-            let basis = &group.sources[0].input.development;
-            for source in &group.sources {
-                source.input.development.validate()?;
-                if let Some(material) = &source.material {
-                    material.validate()?;
-                }
-                if !identities.insert(source.input.source)
-                    || source.input.development.layout.active_area != basis.layout.active_area
-                    || source.input.development.camera_to_ap1 != basis.camera_to_ap1
-                {
-                    return Err(invalid("invalid spatial metadata source association"));
-                }
-                let active = SourceRegion::from(source.input.development.layout.active_area);
-                active.validate()?;
-                source.sampling.validate(active)?;
-                if let Some(observation) = &source.observation {
-                    let camera = crate::coverage::Coverage::rectangle(active).corners();
-                    for boundary in &observation.boundaries {
-                        if let Boundary::Measured { plane: [a, b, c] } = boundary {
-                            let distances = camera.map(|p| a * p.0[0] + b * p.0[1] - c);
-                            if distances.iter().all(|v| *v > 1e-8)
-                                || distances.iter().all(|v| *v < -1e-8)
-                            {
-                                return Err(invalid(
-                                    "measured spatial boundary is outside camera coverage",
-                                ));
-                            }
+            if !identities.insert(source.input.source) {
+                return Err(invalid("invalid spatial metadata source association"));
+            }
+            let active = SourceRegion::from(source.input.development.layout.active_area);
+            active.validate()?;
+            source.sampling.validate(active)?;
+            if let Some(observation) = &source.observation {
+                let camera = crate::coverage::Coverage::rectangle(active).corners();
+                for boundary in &observation.boundaries {
+                    if let Boundary::Measured { plane: [a, b, c] } = boundary {
+                        let distances = camera.map(|p| a * p.0[0] + b * p.0[1] - c);
+                        if distances.iter().all(|v| *v > 1e-8)
+                            || distances.iter().all(|v| *v < -1e-8)
+                        {
+                            return Err(invalid(
+                                "measured spatial boundary is outside camera coverage",
+                            ));
                         }
                     }
                 }
-                for region in [
-                    &source.observation,
-                    &source.picture,
-                    &source.film,
-                    &source.holder_opening,
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    region.validate()?;
-                }
-                if source.observation.as_ref().is_some_and(|r| {
-                    r.boundaries
-                        .iter()
-                        .any(|b| matches!(b, Boundary::Inferred { .. }))
-                }) {
-                    return Err(invalid(
-                        "inferred geometry cannot supply spatial dimensions",
-                    ));
-                }
             }
-            if !group.common_size.matches_observations(&group.sources) {
+            for region in [
+                &source.observation,
+                &source.picture,
+                &source.film,
+                &source.holder_opening,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                region.validate()?;
+            }
+            if source.observation.as_ref().is_some_and(|r| {
+                r.boundaries
+                    .iter()
+                    .any(|b| matches!(b, Boundary::Inferred { .. }))
+            }) {
                 return Err(invalid(
-                    "common dimensions do not match spatial observations",
+                    "inferred geometry cannot supply spatial dimensions",
                 ));
             }
+        }
+        if !roll.common_size.matches_observations(&roll.sources) {
+            return Err(invalid(
+                "common dimensions do not match spatial observations",
+            ));
         }
         Ok(())
     }
 
-    pub(crate) fn for_project(&self, project: &Project) -> Self {
-        if self.validate().is_err() {
-            return Self::default();
-        }
-        let mut result = self.clone();
-        result.groups.retain(|group| {
-            group
-                .sources
-                .iter()
-                .all(|source| project.contains_source(source.input.source))
-        });
-        result
+    pub fn sources(&self) -> &[SourceRegions] {
+        self.roll.as_ref().map_or(&[], |roll| &roll.sources)
     }
 
-    /// Match captured source locators and preparation inputs without filesystem reads.
-    /// One changed supporting input invalidates its group, not unrelated cached groups.
-    pub fn matching(&self, project: &Project, inputs: &[Input]) -> Self {
-        let mut ids = HashSet::new();
-        if inputs.iter().any(|input| !ids.insert(input.source)) {
-            return Self::default();
+    pub fn source(&self, id: SourceId) -> Option<&SourceRegions> {
+        self.sources().iter().find(|row| row.input.source == id)
+    }
+
+    /// Check the bindings of a validated result without repeating geometry validation.
+    /// Even a newly registered photo without known development changes the roll.
+    pub fn matches_inputs(&self, project: &Project, inputs: &[Input]) -> bool {
+        let sources = self.sources();
+        if sources.len() != project.sources.len() || sources.len() != inputs.len() {
+            return false;
         }
-        let mut result = self.for_project(project);
-        result.groups.retain(|group| {
-            group
-                .sources
-                .iter()
-                .all(|source| inputs.contains(&source.input))
-        });
-        result
+        let mut current: HashMap<_, _> = inputs.iter().map(|input| (input.source, input)).collect();
+        sources
+            .iter()
+            .all(|row| current.get(&row.input.source).copied() == Some(&row.input))
+            && project.source_ids().all(|id| current.remove(&id).is_some())
+    }
+
+    /// All sources contribute to the roll search. Reordering alone preserves the result.
+    pub fn matching(&self, project: &Project, inputs: &[Input]) -> Self {
+        if self.matches_inputs(project, inputs) && self.validate().is_ok() {
+            self.clone()
+        } else {
+            Self::default()
+        }
     }
 }

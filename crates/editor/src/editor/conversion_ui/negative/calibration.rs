@@ -48,21 +48,30 @@ impl Editor {
         } else {
             (
                 "Analyze roll…",
-                "Measure film base and fit shared gamma balance and white balance. Film exposure starts at 0 EV.",
+                "Set film base, gamma balance, white balance and exposure from the roll. If clear film is scarce, estimate Dmin from picture shadows.",
             )
         };
         let enabled = self.tool_start_available() && self.document.visit.current_source.is_some();
-        if ui::ToolButton::command(ui::Icon::Analyze, label, help)
-            .enabled(enabled)
-            .show_inspector(ui, label)
-            .clicked()
-        {
-            if active {
-                self.cancel_active_tool();
-            } else {
-                self.request_analysis(cx);
+        ui.horizontal(|ui| {
+            if ui::ToolButton::command(ui::Icon::Analyze, label, help)
+                .enabled(enabled)
+                .show_inspector(ui, label)
+                .clicked()
+            {
+                if active {
+                    self.cancel_active_tool();
+                } else {
+                    self.request_analysis(cx);
+                }
             }
-        }
+            if !active && ui::ToolButton::command(
+                ui::Icon::Edit,
+                "Set picture area for roll",
+                "Draw one picture area for all scans if Analyze misses the picture or includes borders.",
+            ).enabled(enabled).show(ui).clicked() {
+                self.request_manual_analysis(cx);
+            }
+        });
     }
 }
 

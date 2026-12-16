@@ -63,8 +63,7 @@ pub struct NativeMetadata {
     capture_time: [u8; 20],
 }
 
-/// Shared source descriptor. LibRaw supplies the header/container fields; SDK DNG
-/// development supplies its own geometry, camera basis, precision and interpretation.
+/// The selected developer's header and camera basis, independent of pixel storage.
 #[derive(Debug, Clone, Copy)]
 pub struct Metadata {
     native: NativeMetadata,
@@ -93,6 +92,52 @@ impl Metadata {
             #[cfg(feature = "dng-sdk")]
             sdk: None,
         }
+    }
+
+    #[cfg(feature = "dng-sdk")]
+    fn from_dng(header: antitone_dng_sdk::Header) -> Result<Self, Error> {
+        let capture = header.capture;
+        let [width, height] = header.dimensions;
+        let [raw_width, raw_height] = header.original_dimensions;
+        let [left, top] = header.active_origin;
+        let [x, y, inset_width, inset_height] = header.default_crop;
+        let [r, g, b] = header.as_shot_wb;
+        // The shared metadata layout repeats four two-bit CFA indices across eight rows.
+        let [a, green, c, d] = capture.cfa.map(u32::from);
+        let filters = (a | green << 2 | c << 4 | d << 6) * 0x01010101;
+        Ok(Self {
+            native: NativeMetadata {
+                make: capture.make,
+                model: capture.model,
+                decoder: [0; 128],
+                width,
+                height,
+                raw_width,
+                raw_height,
+                left_margin: left,
+                top_margin: top,
+                inset_left: left + x,
+                inset_top: top + y,
+                inset_width,
+                inset_height,
+                flip: libraw_flip_from_tiff(header.orientation)?,
+                colors: 3,
+                filters,
+                raw_bps: capture.bits_per_sample,
+                black: capture.black as u32,
+                maximum: capture.white as u32,
+                cblack: [0; 4],
+                linear_max: [0; 4],
+                cam_mul: [r, g, b, 0.],
+                daylight_mul: [0.; 4],
+                rgb_cam: [0.; 9],
+                lens_disabled: 0,
+                as_shot_wb_applied: 0,
+                capture_time: capture.capture_time,
+            },
+            optics: None,
+            sdk: Some(header),
+        })
     }
 
     /// The direct-SDK route, whose transactions the bridge serializes process-wide.
@@ -150,7 +195,12 @@ impl Metadata {
     }
 
     pub fn camera_model(&self) -> String {
-        format!("{} {}", self.make(), self.model())
+        let make = self.make();
+        if make.is_empty() {
+            self.model()
+        } else {
+            format!("{make} {}", self.model())
+        }
     }
 
     /// Selects as-shot gains, sharing green with an unspecified second green on three-color sources.
@@ -234,10 +284,6 @@ impl Metadata {
     }
 
     pub fn capture_flip(&self) -> Result<i32, Error> {
-        #[cfg(feature = "dng-sdk")]
-        if let Some(header) = self.sdk {
-            return libraw_flip_from_tiff(header.orientation);
-        }
         Ok(self.flip)
     }
 
@@ -361,9 +407,20 @@ struct NativeThumbnail {
     format: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThumbnailFormat {
+    Jpeg,
+    Rgb8([u32; 2]),
+    Rgb16 {
+        dimensions: [u32; 2],
+        big_endian: bool,
+    },
+}
+
 pub struct EmbeddedThumbnail {
     pub data: Vec<u8>,
-    pub rgb_dimensions: Option<[u32; 2]>,
+    pub format: ThumbnailFormat,
+    pub icc: Option<Vec<u8>>,
     pub flip: i32,
     pub color_space: i32,
 }
@@ -388,6 +445,7 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn antitone_raw_thumbnail(
         handle: *mut c_void,
+        preferred_edge: u32,
         thumbnail: *mut NativeThumbnail,
         error: *mut c_char,
         size: usize,
@@ -414,8 +472,17 @@ unsafe extern "C" {
     fn antitone_raw_close(handle: *mut c_void);
 }
 
+#[cfg(feature = "dng-sdk")]
+fn declares_dng(path: &Path) -> Result<bool, Error> {
+    antitone_dng_sdk::declares_dng(path).map_err(|e| Error::Raw(format!("open: {e}")))
+}
+
 /// Read Exif DateTimeOriginal from the RAW container, without admitting development.
 pub fn read_capture_time(path: &Path) -> Result<[u8; 19], Error> {
+    #[cfg(feature = "dng-sdk")]
+    if declares_dng(path)? {
+        return antitone_dng_sdk::read_capture_time(path).map_err(|e| Error::Raw(e.to_string()));
+    }
     let path = native_path(path)?;
     let mut time = [0; 20];
     let mut error = [0; 512];
@@ -471,6 +538,74 @@ pub enum DemosaicBackend {
     DngSdk,
 }
 
+struct LibRawHandle(NonNull<c_void>);
+
+impl Drop for LibRawHandle {
+    fn drop(&mut self) {
+        // This is the handle's sole owner; all image borrows end before drop.
+        unsafe { antitone_raw_close(self.0.as_ptr()) };
+    }
+}
+
+enum Decoder {
+    LibRaw(LibRawHandle),
+    #[cfg(feature = "dng-sdk")]
+    Dng(DngFile),
+}
+
+#[cfg(feature = "dng-sdk")]
+struct DngFile {
+    path: std::path::PathBuf,
+    source: Option<Box<antitone_dng_sdk::Source>>,
+}
+
+#[cfg(feature = "dng-sdk")]
+impl DngFile {
+    fn open(path: &Path, white_balance: Option<[f64; 4]>) -> Result<RawFile, Error> {
+        let header = antitone_dng_sdk::Header::read(
+            path,
+            sdk_options(white_balance)?,
+            &antitone_dng_sdk::Cancellation::default(),
+        )
+        .map_err(|e| Error::Raw(e.to_string()))?;
+        let file = Self {
+            path: path.to_path_buf(),
+            source: None,
+        };
+        RawFile::new(Decoder::Dng(file), Metadata::from_dng(header)?)
+    }
+
+    fn thumbnail(
+        &self,
+        capture_flip: i32,
+        preferred_edge: u32,
+    ) -> Result<Option<EmbeddedThumbnail>, Error> {
+        let Some(preview) = antitone_dng_sdk::Preview::read(&self.path, preferred_edge)
+            .map_err(|e| Error::Raw(e.to_string()))?
+        else {
+            return Ok(None);
+        };
+        let format = match preview.bits {
+            0 => ThumbnailFormat::Jpeg,
+            8 => ThumbnailFormat::Rgb8(preview.dimensions),
+            16 => ThumbnailFormat::Rgb16 {
+                dimensions: preview.dimensions,
+                big_endian: preview.big_endian,
+            },
+            _ => return Err(Error::Raw("unsupported DNG preview depth".into())),
+        };
+        Ok(Some(EmbeddedThumbnail {
+            format,
+            data: preview.data,
+            icc: preview.icc,
+            flip: preview
+                .orientation
+                .map_or(Ok(capture_flip), libraw_flip_from_tiff)?,
+            color_space: preview.color_space as i32,
+        }))
+    }
+}
+
 /// Mutable SDK ownership stays worker-local, unlike a consumed frozen source.
 /// Concurrent use would break the bridge's lend contract; forbidding even
 /// sequential thread migration is a deliberate conservative boundary, not a
@@ -486,7 +621,7 @@ pub enum DemosaicBackend {
 /// sync::<antitone_raw::RawFile>();
 /// ```
 pub struct RawFile {
-    handle: NonNull<c_void>,
+    decoder: Decoder,
     metadata: Metadata,
     unpacked: bool,
     priority: DevelopmentPriority,
@@ -496,10 +631,6 @@ pub struct RawFile {
     demosaicer: Option<std::sync::Arc<demosaic::Demosaicer>>,
     correction: Option<EmbeddedLensGeometry>,
     corrected: Option<lens_source::CorrectedImage>,
-    #[cfg(feature = "dng-sdk")]
-    path: std::path::PathBuf,
-    #[cfg(feature = "dng-sdk")]
-    dng_source: Option<antitone_dng_sdk::Source>,
 }
 
 impl RawFile {
@@ -525,6 +656,12 @@ impl RawFile {
         lens_correction: bool,
         white_balance: Option<[f64; 4]>,
     ) -> Result<Self, Error> {
+        #[cfg(feature = "dng-sdk")]
+        if lens_correction && declares_dng(source_path)? {
+            return DngFile::open(source_path, white_balance);
+        }
+        #[cfg(not(feature = "dng-sdk"))]
+        let _ = white_balance;
         let path = native_path(source_path)?;
         let mut metadata = std::mem::MaybeUninit::<NativeMetadata>::zeroed();
         let mut capture = optics::Capture::default();
@@ -540,10 +677,30 @@ impl RawFile {
                 error.len(),
             )
         };
-        let handle = NonNull::new(handle).ok_or_else(|| native_error("open", &error))?;
-        let metadata = Metadata::from_native(unsafe { metadata.assume_init() });
-        let mut raw = Self {
-            handle,
+        let handle =
+            LibRawHandle(NonNull::new(handle).ok_or_else(|| native_error("open", &error))?);
+        let mut metadata = Metadata::from_native(unsafe { metadata.assume_init() });
+        if capture.panicked {
+            return Err(Error::Raw("embedded optics capture panicked".into()));
+        }
+        if unsafe { antitone_raw_is_dng(handle.0.as_ptr()) } != 0 {
+            #[cfg(feature = "dng-sdk")]
+            if lens_correction {
+                return Err(Error::Raw(
+                    "DNG has no DNGVersion declaration in IFD0".into(),
+                ));
+            }
+        } else {
+            let offset = unsafe { antitone_raw_data_offset(handle.0.as_ptr()) };
+            metadata.optics = capture.resolve(&metadata.make(), offset);
+        }
+        metadata.lens_disabled = u32::from(!lens_correction);
+        Self::new(Decoder::LibRaw(handle), metadata)
+    }
+
+    fn new(decoder: Decoder, metadata: Metadata) -> Result<Self, Error> {
+        Ok(Self {
+            decoder,
             metadata,
             unpacked: false,
             priority: DevelopmentPriority::default(),
@@ -551,47 +708,28 @@ impl RawFile {
             camera_view: None,
             #[cfg(feature = "gpu")]
             demosaicer: None,
-            correction: None,
+            correction: metadata.lens_geometry()?,
             corrected: None,
-            #[cfg(feature = "dng-sdk")]
-            path: source_path.to_path_buf(),
-            #[cfg(feature = "dng-sdk")]
-            dng_source: None,
-        };
-        if capture.panicked {
-            return Err(Error::Raw("embedded optics capture panicked".into()));
-        }
-        let is_dng = unsafe { antitone_raw_is_dng(handle.as_ptr()) } != 0;
-        if !is_dng {
-            let offset = unsafe { antitone_raw_data_offset(handle.as_ptr()) };
-            raw.metadata.optics = capture.resolve(&raw.metadata.make(), offset);
-        }
-        drop(capture);
-
-        #[cfg(feature = "dng-sdk")]
-        if lens_correction && is_dng {
-            let header = antitone_dng_sdk::Header::read(
-                source_path,
-                sdk_options(white_balance)?,
-                &antitone_dng_sdk::Cancellation::default(),
-            )
-            .map_err(|e| Error::Raw(e.to_string()))?;
-            raw.set_dng_header(header);
-        }
-        #[cfg(not(feature = "dng-sdk"))]
-        let _ = white_balance;
-        raw.metadata.lens_disabled = u32::from(!lens_correction);
-        raw.correction = raw.metadata.lens_geometry()?;
-        Ok(raw)
+        })
     }
 
-    pub fn embedded_thumbnail(&mut self) -> Result<Option<EmbeddedThumbnail>, Error> {
+    /// Prefer the smallest preview reaching the requested long edge, or the largest fallback.
+    pub fn embedded_thumbnail(
+        &mut self,
+        preferred_edge: u32,
+    ) -> Result<Option<EmbeddedThumbnail>, Error> {
+        let handle = match &self.decoder {
+            Decoder::LibRaw(handle) => handle,
+            #[cfg(feature = "dng-sdk")]
+            Decoder::Dng(dng) => return dng.thumbnail(self.metadata.flip, preferred_edge),
+        };
         let mut thumbnail = std::mem::MaybeUninit::<NativeThumbnail>::zeroed();
         let mut error = [0; 512];
         // Only a bounded embedded JPEG/RGB8 payload is extracted; the sensor stays untouched.
         let code = unsafe {
             antitone_raw_thumbnail(
-                self.handle.as_ptr(),
+                handle.0.as_ptr(),
+                preferred_edge,
                 thumbnail.as_mut_ptr(),
                 error.as_mut_ptr(),
                 error.len(),
@@ -607,35 +745,18 @@ impl RawFile {
         // Copy the handle-owned bytes before another extraction or closing the unique handle.
         let data = unsafe { std::slice::from_raw_parts(thumbnail.data, thumbnail.bytes as usize) }
             .to_vec();
-        let rgb_dimensions = match thumbnail.format {
-            1 => None,
-            2 => Some([thumbnail.width, thumbnail.height]),
+        let format = match thumbnail.format {
+            1 => ThumbnailFormat::Jpeg,
+            2 => ThumbnailFormat::Rgb8([thumbnail.width, thumbnail.height]),
             _ => return Err(Error::Raw("unsupported embedded preview format".into())),
         };
         Ok(Some(EmbeddedThumbnail {
             data,
-            rgb_dimensions,
+            format,
+            icc: None,
             flip: thumbnail.flip,
             color_space: thumbnail.color_space,
         }))
-    }
-
-    #[cfg(feature = "dng-sdk")]
-    fn set_dng_header(&mut self, header: antitone_dng_sdk::Header) {
-        let [width, height] = header.dimensions;
-        let [left, top] = header.active_origin;
-        let [x, y, cw, ch] = header.default_crop;
-        self.metadata.width = width;
-        self.metadata.height = height;
-        self.metadata.raw_width = header.original_dimensions[0];
-        self.metadata.raw_height = header.original_dimensions[1];
-        self.metadata.left_margin = left;
-        self.metadata.top_margin = top;
-        self.metadata.inset_left = left + x;
-        self.metadata.inset_top = top + y;
-        self.metadata.inset_width = cw;
-        self.metadata.inset_height = ch;
-        self.metadata.sdk = Some(header);
     }
 
     pub fn source_layout(&self) -> Result<([u32; 2], Rect), Error> {
@@ -677,31 +798,26 @@ impl RawFile {
     }
 
     pub fn ensure_unpacked(&mut self) -> Result<(), Error> {
-        #[cfg(feature = "dng-sdk")]
-        if self.metadata.sdk.is_some() {
-            // SDK decode/develop is one transaction in the development phase. Do not
-            // unpack through LibRaw first, or admit a fallback after an SDK failure.
-            return Ok(());
-        }
+        let handle = match &self.decoder {
+            Decoder::LibRaw(handle) => handle.0.as_ptr(),
+            // SDK decode/develop is one transaction in the development phase.
+            #[cfg(feature = "dng-sdk")]
+            Decoder::Dng(_) => return Ok(()),
+        };
         if self.unpacked {
             return Ok(());
         }
         let mut error = [0; 512];
         // This uniquely owned handle decodes once for subsequent camera development.
         let code = unsafe {
-            antitone_raw_unpack(
-                self.handle.as_ptr(),
-                self.call_threads(),
-                error.as_mut_ptr(),
-                error.len(),
-            )
+            antitone_raw_unpack(handle, self.call_threads(), error.as_mut_ptr(), error.len())
         };
         if code != 0 {
             return Err(native_error("unpack", &error));
         }
         // Both diagnostic values belong to this still-live, uniquely owned decoder.
-        let backend = unsafe { CStr::from_ptr(antitone_raw_unpack_backend(self.handle.as_ptr())) };
-        let status = unsafe { antitone_raw_unpack_status(self.handle.as_ptr()) };
+        let backend = unsafe { CStr::from_ptr(antitone_raw_unpack_backend(handle)) };
+        let status = unsafe { antitone_raw_unpack_status(handle) };
         log::debug!(
             "RAW unpack backend={} rawspeed_status={status}",
             backend.to_string_lossy()
@@ -713,8 +829,8 @@ impl RawFile {
     /// Successful camera-development path, not merely an attempted accelerator.
     pub fn demosaic_backend(&self) -> Option<DemosaicBackend> {
         #[cfg(feature = "dng-sdk")]
-        if self.dng_source.is_some() {
-            return Some(DemosaicBackend::DngSdk);
+        if let Decoder::Dng(dng) = &self.decoder {
+            return dng.source.as_ref().map(|_| DemosaicBackend::DngSdk);
         }
         self.camera_view.map(|view| {
             if view.custom_demosaic != 0 {
@@ -746,32 +862,36 @@ impl RawFile {
         white_balance: [f64; 4],
         output_color: c_int,
     ) -> Result<Developed<'_>, Error> {
-        #[cfg(feature = "dng-sdk")]
-        if self.metadata.sdk.is_some() {
-            if output_color != 0 {
-                return Err(Error::Raw(
-                    "SDK camera development is not a LibRaw sRGB reference".into(),
-                ));
-            }
-            let source = antitone_dng_sdk::Source::develop_with_threads(
-                &self.path,
-                sdk_options(Some(white_balance))?,
-                &antitone_dng_sdk::Cancellation::default(),
-                self.call_threads() as u32,
-            )
-            .map_err(|e| Error::Raw(e.to_string()))?;
-            log::debug!(
-                size:? = source.dimensions(),
-                priority:? = self.priority,
-                timings:? = source.timings();
-                "dng_development"
-            );
+        let threads = self.call_threads();
+        let handle = match &mut self.decoder {
+            Decoder::LibRaw(handle) => handle.0,
+            #[cfg(feature = "dng-sdk")]
+            Decoder::Dng(dng) => {
+                if output_color != 0 {
+                    return Err(Error::Raw(
+                        "SDK camera development is not a LibRaw sRGB reference".into(),
+                    ));
+                }
+                let source = antitone_dng_sdk::Source::develop_with_threads(
+                    &dng.path,
+                    sdk_options(Some(white_balance))?,
+                    &antitone_dng_sdk::Cancellation::default(),
+                    threads as u32,
+                )
+                .map_err(|e| Error::Raw(e.to_string()))?;
+                log::debug!(
+                    size:? = source.dimensions(),
+                    priority:? = self.priority,
+                    timings:? = source.timings();
+                    "dng_development"
+                );
 
-            self.set_dng_header(source.header());
-            self.dng_source = Some(source);
-            self.unpacked = true;
-            return self.camera_image();
-        }
+                self.metadata = Metadata::from_dng(source.header())?;
+                dng.source = Some(Box::new(source));
+                self.unpacked = true;
+                return self.camera_image();
+            }
+        };
         if white_balance
             .iter()
             .any(|v| !v.is_finite() || *v <= 0.0 || *v > f32::MAX as f64)
@@ -782,7 +902,6 @@ impl RawFile {
         }
         let started = std::time::Instant::now();
         self.ensure_unpacked()?;
-        let threads = self.call_threads();
         let unpack_seconds = started.elapsed().as_secs_f64();
         let tick = std::time::Instant::now();
         self.camera_view = None;
@@ -792,7 +911,8 @@ impl RawFile {
         #[cfg(feature = "gpu")]
         let code = unsafe {
             demosaic::develop(
-                self,
+                handle,
+                self.demosaicer.as_deref(),
                 &white_balance,
                 output_color,
                 threads,
@@ -804,7 +924,7 @@ impl RawFile {
         #[cfg(not(feature = "gpu"))]
         let code = unsafe {
             antitone_raw_develop(
-                self.handle.as_ptr(),
+                handle.as_ptr(),
                 white_balance.as_ptr(),
                 output_color,
                 threads,
@@ -834,7 +954,7 @@ impl RawFile {
                 let original = self.borrow_view(view)?;
                 let corrected = lens_source::reconstruct(&original, geometry, threads as usize)?;
                 // The immutable f32 raster replaces LibRaw's RGB16 allocation.
-                unsafe { antitone_raw_free_image(self.handle.as_ptr()) };
+                unsafe { antitone_raw_free_image(handle.as_ptr()) };
                 self.camera_view = Some(NativeView {
                     pixels: std::ptr::null(),
                     rgb: std::ptr::null(),
@@ -859,14 +979,11 @@ impl RawFile {
     }
 
     pub fn freeze(self) -> Result<FrozenRaw, Error> {
+        let mut raw = self;
         #[cfg(feature = "gpu")]
-        let raw = {
-            let mut raw = self;
+        {
             raw.demosaicer = None;
-            raw
-        };
-        #[cfg(not(feature = "gpu"))]
-        let raw = self;
+        }
         if !raw.unpacked {
             return Err(Error::Raw("cannot freeze a source before unpacking".into()));
         }
@@ -876,34 +993,43 @@ impl RawFile {
                 "camera development dimensions disagree with metadata".into(),
             ));
         }
-        // The last mutable operation releases the input without invalidating camera pixels.
-        let bytes = unsafe { antitone_raw_freeze(raw.handle.as_ptr()) };
-        let extra = (raw
-            .corrected
-            .as_ref()
-            .map_or(0, |image| image.retained_bytes())
-            + raw
-                .correction
-                .as_ref()
-                .map_or(0, |geometry| geometry.retained_bytes())) as u64;
-        #[cfg(feature = "dng-sdk")]
-        let extra = extra
-            .checked_add(
-                raw.dng_source
+        let retained_bytes = match &mut raw.decoder {
+            Decoder::LibRaw(handle) => {
+                // Release the input without invalidating the developed camera pixels.
+                let bytes = unsafe { antitone_raw_freeze(handle.0.as_ptr()) };
+                let extra = (raw
+                    .corrected
                     .as_ref()
-                    .map_or(0, antitone_dng_sdk::Source::retained_bytes),
-            )
-            .ok_or(Error::NumericalOverflow)?;
+                    .map_or(0, |image| image.retained_bytes())
+                    + raw
+                        .correction
+                        .as_ref()
+                        .map_or(0, |geometry| geometry.retained_bytes()))
+                    as u64;
+                (bytes != 0).then(|| bytes.checked_add(extra)).flatten()
+            }
+            #[cfg(feature = "dng-sdk")]
+            Decoder::Dng(dng) => {
+                dng.path = Default::default();
+                dng.source.as_ref().and_then(|image| {
+                    image
+                        .retained_bytes()
+                        .checked_add(size_of::<antitone_dng_sdk::Source>() as u64)
+                })
+            }
+        };
         Ok(FrozenRaw {
             raw,
-            retained_bytes: (bytes != 0).then(|| bytes.checked_add(extra)).flatten(),
+            retained_bytes,
         })
     }
 
     /// Borrows the cached camera development without rerunning LibRaw.
     pub fn camera_image(&self) -> Result<Developed<'_>, Error> {
         #[cfg(feature = "dng-sdk")]
-        if let Some(source) = &self.dng_source {
+        if let Decoder::Dng(dng) = &self.decoder
+            && let Some(source) = &dng.source
+        {
             let [width, height] = source.dimensions();
             let [r, g, b] = source.white_balance();
             return Ok(Developed {
@@ -971,13 +1097,6 @@ impl RawFile {
             pre_mul: view.pre_mul,
             _owner: PhantomData,
         })
-    }
-}
-
-impl Drop for RawFile {
-    fn drop(&mut self) {
-        // This is the handle's sole owner; all image borrows end before drop.
-        unsafe { antitone_raw_close(self.handle.as_ptr()) };
     }
 }
 
@@ -1278,12 +1397,12 @@ mod tests {
         let path = root.join("preview.dng");
         let original = std::fs::read(&path).unwrap();
         let mut raw = RawFile::open(&path).unwrap();
-        let thumbnail = raw.embedded_thumbnail().unwrap().unwrap();
+        let thumbnail = raw.embedded_thumbnail(256).unwrap().unwrap();
         assert_eq!((thumbnail.flip, thumbnail.color_space), (6, 1));
         assert!(!raw.unpacked);
         assert!(raw.camera_image().is_err());
         assert_eq!(
-            raw.embedded_thumbnail().unwrap().unwrap().data,
+            raw.embedded_thumbnail(256).unwrap().unwrap().data,
             thumbnail.data
         );
         let mut plain = RawFile::open(&root.join("patches.dng")).unwrap();
@@ -1298,7 +1417,7 @@ mod tests {
             }
         }
         assert_eq!(
-            raw.embedded_thumbnail().unwrap().unwrap().data,
+            raw.embedded_thumbnail(256).unwrap().unwrap().data,
             thumbnail.data
         );
         drop(raw);
@@ -1320,12 +1439,17 @@ mod tests {
         fn u32_at(bytes: &[u8], offset: usize) -> u32 {
             u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
         }
-        for (dimensions, expected) in [
-            (vec![[512, 344], [160, 120], [320, 216]], [320, 216]),
-            (vec![[320, 216], [512, 344]], [320, 216]),
-            (vec![[2049, 64], [160, 120]], [2049, 64]),
-            (vec![[8193, 64], [160, 120]], [160, 120]),
-            (vec![], [16, 8]),
+        for (subfile_type, dimensions, preferred_edge, expected) in [
+            (1, vec![[512, 344], [160, 120], [320, 216]], 256, [320, 216]),
+            (1, vec![[512, 344], [160, 120], [320, 216]], 144, [160, 120]),
+            (1, vec![[320, 216], [512, 344]], 256, [320, 216]),
+            (1, vec![[320, 216], [512, 344]], 768, [512, 344]),
+            (1, vec![[2049, 64], [160, 120]], 256, [2049, 64]),
+            (1, vec![[8193, 64], [160, 120]], 256, [160, 120]),
+            (1, vec![], 256, [16, 8]),
+            // Only the SDK reader interprets DNG alternative renderings.
+            #[cfg(feature = "dng-sdk")]
+            (0x10001, vec![[400, 300]], 256, [16, 8]),
         ] {
             let path = workspace_root().join("tests/fixtures/raw/preview.dng");
             let mut bytes = std::fs::read(path).unwrap();
@@ -1357,6 +1481,7 @@ mod tests {
                 for index in 0..fields {
                     let offset = start + 2 + index * 12;
                     let value = match u16_at(&bytes, offset) {
+                        254 => subfile_type,
                         256 => width,
                         257 => height,
                         513 => (start + ifd_bytes) as u32,
@@ -1373,7 +1498,7 @@ mod tests {
             let path = directory.path().join("fixture.dng");
             std::fs::write(&path, bytes).unwrap();
             let mut raw = RawFile::open(&path).unwrap();
-            let thumbnail = raw.embedded_thumbnail().unwrap().unwrap();
+            let thumbnail = raw.embedded_thumbnail(preferred_edge).unwrap().unwrap();
             let image = image::load_from_memory(&thumbnail.data).unwrap();
             assert_eq!([image.width(), image.height()], expected);
             assert!(!raw.unpacked);
@@ -1397,7 +1522,7 @@ mod tests {
             let mut raw = RawFile::open(&path).unwrap();
             let metadata = raw.metadata;
             if extract {
-                let jpeg = raw.embedded_thumbnail().unwrap().unwrap();
+                let jpeg = raw.embedded_thumbnail(256).unwrap().unwrap();
                 assert!(jpeg.data.starts_with(&[0xff, 0xd8]));
                 println!(
                     "embedded_native bytes={} flip={} color_space={}",
@@ -1696,7 +1821,15 @@ mod tests {
     }
 
     #[test]
-    fn failed_open_returns_a_diagnostic_without_a_handle() {
-        assert!(RawFile::open(Path::new(".cache/probes/not-a-source-file.ARW")).is_err());
+    fn missing_and_unrecognized_inputs_keep_useful_open_diagnostics() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("not-a-source-file.dng");
+        let missing = RawFile::open(&path).err().unwrap().to_string();
+        assert!(missing.contains("open: "), "{missing}");
+
+        std::fs::write(&path, [0; 4096]).unwrap();
+        let native = RawFile::open_uncorrected(&path).err().unwrap().to_string();
+        let ordinary = RawFile::open(&path).err().unwrap().to_string();
+        assert_eq!(ordinary, native);
     }
 }

@@ -15,20 +15,39 @@ fn calibrated_roll(harness: &mut Harness<'_, Editor>) -> Vec<SourceId> {
 }
 
 #[test]
-fn review_uses_ordinary_selection_without_retargeting_its_roll_wide_drafts() {
+fn automatic_preparation_failure_preserves_the_grade_instead_of_asking_for_an_area() {
+    editor_harness(|mut h, _| {
+        calibrated_roll(&mut h);
+        let before = h.read(|editor| editor.document.project.clone());
+        let mut preparation = h.update(testing::preparation);
+        click_analyze(&mut h);
+        let request = testing::request(&mut h.application, &mut preparation);
+        assert_eq!(request.project, before);
+        preparation
+            .result
+            .send(Err("scan unavailable".into()))
+            .unwrap();
+        wait_for(&mut h, |editor| !editor.interaction_blocked());
+        h.read(|editor| {
+            assert!(
+                editor.status.contains("scan unavailable"),
+                "{}",
+                editor.status
+            );
+            assert!(editor.document.analysis_operation().is_none());
+            assert_eq!(editor.document.project, before);
+        });
+    });
+}
+
+#[test]
+fn recovery_uses_ordinary_selection_without_retargeting_the_roll_area() {
     editor_harness(|mut harness, _| {
         let ids = calibrated_roll(&mut harness);
-        show_confirmation(&mut harness);
+        open_recovery(&mut harness);
+        draw_region(&mut harness, ROLL_PICTURE);
         let before = harness.read(|editor| editor.document.project.clone());
-        let drafts = harness.read(|editor| {
-            editor
-                .document
-                .analysis_review()
-                .unwrap()
-                .approved
-                .entries
-                .clone()
-        });
+        let draft = harness.read(|editor| editor.test_pick_region().unwrap());
         for (size, width) in [
             (egui::vec2(1100., 800.), 315.),
             (egui::vec2(800., 600.), 270.),
@@ -71,10 +90,7 @@ fn review_uses_ordinary_selection_without_retargeting_its_roll_wide_drafts() {
                 assert_eq!(editor.document.visit.current_source, Some(ids[0]));
                 assert!(editor.document.roll_selection.contains(ids[0]));
                 assert!(!editor.document.roll_selection.contains(ids[1]));
-                assert_eq!(
-                    editor.document.analysis_review().unwrap().approved.entries,
-                    drafts
-                );
+                assert_eq!(editor.test_pick_region(), Some(draft));
                 assert_eq!(editor.document.project, before);
             });
         }
@@ -91,7 +107,8 @@ fn review_uses_ordinary_selection_without_retargeting_its_roll_wide_drafts() {
 fn starting_analysis_with_enter_blocks_roll_navigation_in_the_same_pass() {
     editor_harness(|mut h, _| {
         let ids = calibrated_roll(&mut h);
-        show_confirmation(&mut h);
+        open_recovery(&mut h);
+        draw_region(&mut h, ROLL_PICTURE);
         h.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[0])));
         ui::surrender_keyboard_focus(&h.ctx);
 
@@ -106,19 +123,12 @@ fn starting_analysis_with_enter_blocks_roll_navigation_in_the_same_pass() {
 }
 
 #[test]
-fn reordering_during_review_preserves_sampling_areas_and_accepts_in_the_new_order() {
+fn reordering_during_recovery_preserves_the_area_and_accepts_in_the_new_order() {
     editor_harness(|mut h, _| {
         let ids = calibrated_roll(&mut h);
-        show_confirmation(&mut h);
-        let reviewed = h.read(|editor| {
-            editor
-                .document
-                .analysis_review()
-                .unwrap()
-                .approved
-                .entries
-                .clone()
-        });
+        open_recovery(&mut h);
+        draw_region(&mut h, ROLL_PICTURE);
+        let draft = h.read(|editor| editor.test_pick_region().unwrap());
         let start = h.get_by_label("roll-0.dng").rect().center();
         let end = h.get_by_label("roll-1.dng").rect().right_center() - egui::vec2(4., 0.);
         drag(&mut h, start, end);
@@ -128,16 +138,10 @@ fn reordering_during_review_preserves_sampling_areas_and_accepts_in_the_new_orde
                 [ids[1], ids[0]]
             );
             assert_eq!(editor.document.visit.current_source, Some(ids[0]));
-            let review = editor.document.analysis_review().unwrap();
-            assert_eq!(review.approved.entries, reviewed);
+            assert_eq!(editor.test_pick_region(), Some(draft));
         });
-        h.update(|editor| crate::editor::analysis::testing::AuthoredRebate::Roll.install(editor));
-        let apply = h
-            .get_all_by_role_and_label(egui::accesskit::Role::Button, "Analyze roll")
-            .find(|node| !node.accesskit_node().is_disabled())
-            .expect("enabled review confirmation");
-        apply.click();
-        h.step();
+        h.update(|editor| AuthoredRebate::Roll.install(editor));
+        confirm(&mut h);
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
             assert!(
@@ -156,10 +160,10 @@ fn reordering_during_review_preserves_sampling_areas_and_accepts_in_the_new_orde
 }
 
 #[test]
-fn fullscreen_keeps_source_review_editing_and_its_navigation() {
+fn fullscreen_keeps_recovery_editing_and_its_navigation() {
     editor_harness(|mut harness, _| {
         calibrated_roll(&mut harness);
-        show_confirmation(&mut harness);
+        open_recovery(&mut harness);
         for (name, size, width) in [
             ("normal", egui::vec2(1100., 800.), 315.),
             ("narrow", egui::vec2(800., 600.), 270.),
@@ -173,15 +177,9 @@ fn fullscreen_keeps_source_review_editing_and_its_navigation() {
             );
             harness.get_by_label("100%").click();
             harness.step();
-            let (drafts, normal, project, preferences) = harness.read(|editor| {
+            let (draft, normal, project, preferences) = harness.read(|editor| {
                 (
-                    editor
-                        .document
-                        .analysis_review()
-                        .unwrap()
-                        .approved
-                        .entries
-                        .clone(),
+                    editor.test_pick_region().unwrap(),
                     editor.document.visit.canvas.viewport,
                     editor.document.project.clone(),
                     editor.preferences.clone(),
@@ -209,23 +207,8 @@ fn fullscreen_keeps_source_review_editing_and_its_navigation() {
             assert!(harness.query_by_label("Analyze roll").is_some());
             assert!(harness.query_by_label("Cancel").is_some());
             let corner = harness.read(|editor| {
-                let source = editor.document.visit.current_source.unwrap();
-                let entry = editor
-                    .document
-                    .analysis_review()
-                    .unwrap()
-                    .approved
-                    .entries
-                    .iter()
-                    .find(|entry| entry.source == source)
-                    .unwrap();
-                let point = entry.areas.picture.unwrap()[0];
-                editor
-                    .canvas_frame
-                    .layout
-                    .unwrap()
-                    .0
-                    .screen_point(egui::pos2(point[0] as f32, point[1] as f32))
+                let layout = editor.canvas_frame.layout.unwrap().0;
+                layout.screen_coverage(draft).min
             });
             drag(&mut harness, corner, corner + egui::vec2(20., 15.));
             harness.key_press(egui::Key::Z);
@@ -235,16 +218,10 @@ fn fullscreen_keeps_source_review_editing_and_its_navigation() {
             });
             let edited = harness.read(|editor| {
                 assert!(!editor.analysis_fitting());
-                let entries = editor
-                    .document
-                    .analysis_review()
-                    .unwrap()
-                    .approved
-                    .entries
-                    .clone();
-                assert_ne!(entries, drafts, "fullscreen selection must edit the review");
+                let edited = editor.test_pick_region().unwrap();
+                assert_ne!(edited, draft, "fullscreen must edit the picture area");
                 assert_eq!(editor.document.project, project);
-                entries
+                edited
             });
             save_capture(
                 &harness.render().unwrap(),
@@ -263,10 +240,7 @@ fn fullscreen_keeps_source_review_editing_and_its_navigation() {
             harness.try_run_realtime().unwrap();
             harness.read(|editor| {
                 assert!(editor.fullscreen.is_none());
-                assert_eq!(
-                    editor.document.analysis_review().unwrap().approved.entries,
-                    edited
-                );
+                assert_eq!(editor.test_pick_region(), Some(edited));
                 assert!(editor.document.visit.analysis_view.viewport.zoom.is_none());
                 assert_eq!(editor.document.visit.canvas.viewport, normal);
                 assert_eq!(editor.document.project, project);
@@ -280,8 +254,7 @@ fn fullscreen_keeps_source_review_editing_and_its_navigation() {
 }
 
 #[test]
-fn review_and_fitting_cancel_during_observed_loading_keep_the_photo_request_and_ordinary_view_preference()
- {
+fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preference() {
     for (source, fitting) in [(false, false), (true, false), (false, true), (true, true)] {
         editor_harness(|mut harness, _| {
             let ids = calibrated_roll(&mut harness);
@@ -294,7 +267,8 @@ fn review_and_fitting_cancel_during_observed_loading_keep_the_photo_request_and_
             harness.step();
             wait_for(&mut harness, |editor| !editor.interaction_blocked());
             harness.update(|editor| editor.document.source = source);
-            show_confirmation(&mut harness);
+            open_recovery(&mut harness);
+            draw_region(&mut harness, ROLL_PICTURE);
             harness.read(|editor| assert_eq!(editor.document.source, source));
             let before = harness.read(|editor| editor.document.project.clone());
             let history =
@@ -334,7 +308,7 @@ fn review_and_fitting_cancel_during_observed_loading_keep_the_photo_request_and_
                     .get_by_label("Analyze roll")
                     .accesskit_node()
                     .is_disabled(),
-                "review confirmation can acquire precise inputs without waiting for the selected display",
+                "recovery confirmation can acquire precise inputs without waiting for the selected display",
             );
             assert!(
                 !harness
@@ -345,7 +319,7 @@ fn review_and_fitting_cancel_during_observed_loading_keep_the_photo_request_and_
             for photo in ["roll-0.dng", "roll-1.dng"] {
                 assert!(
                     !harness.get_by_label(photo).accesskit_node().is_disabled(),
-                    "review browsing remains available during a pending photo request: {photo}"
+                    "recovery browsing remains available during a pending photo request: {photo}"
                 );
             }
 
@@ -372,7 +346,7 @@ fn review_and_fitting_cancel_during_observed_loading_keep_the_photo_request_and_
             harness.step();
             assert!(
                 stopped.is_cancelled(),
-                "the modal or review Cancel control must receive the click"
+                "the modal or recovery Cancel control must receive the click"
             );
             wait_for(&mut harness, |editor| {
                 editor.document.analysis_operation().is_none()
@@ -409,7 +383,7 @@ fn review_and_fitting_cancel_during_observed_loading_keep_the_photo_request_and_
 }
 
 #[test]
-fn selected_mask_artwork_stays_out_of_the_source_review_during_moved_out_painting() {
+fn selected_mask_artwork_stays_out_of_recovery_during_moved_out_painting() {
     fn artwork(editor: &Editor) -> usize {
         let context = egui::Context::default();
         let mut output = context.run_ui(Default::default(), |ui| {
@@ -439,11 +413,11 @@ fn selected_mask_artwork_stays_out_of_the_source_review_during_moved_out_paintin
             assert!(!editor.creating_mask());
             assert!(
                 artwork(editor) > 0,
-                "accepted selected gradient must paint before review"
+                "accepted selected gradient must paint before recovery"
             );
         });
         stage(&mut harness, "Conversion");
-        show_confirmation(&mut harness);
+        open_recovery(&mut harness);
         stage(&mut harness, "Photo");
         harness.update(|editor| {
             editor
@@ -451,7 +425,7 @@ fn selected_mask_artwork_stays_out_of_the_source_review_during_moved_out_paintin
                     assert_eq!(
                         artwork(editor),
                         0,
-                        "source review must hide selected-mask painting while its box is moved out"
+                        "recovery must hide selected-mask painting while its box is moved out"
                     );
                 })
                 .unwrap();

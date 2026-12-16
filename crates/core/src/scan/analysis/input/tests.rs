@@ -114,6 +114,64 @@ fn direct_grids_and_regional_selection_keep_original_source_positions() {
 }
 
 #[test]
+fn eligible_ranks_cover_thin_strips_without_locking_to_periodic_columns() {
+    let file = crate::raw::fixture::bayer_dng_with_rgb([2; 3]);
+    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let input = AnalysisInput::capture(&scan, || false).unwrap().unwrap();
+    let area = input.area();
+    assert_eq!(input.size(), [64, 64]);
+    let strip = Rect::from([area.x + 5, area.y + 2, 8, 60]);
+    let select = |budget| {
+        input
+            .select_eligible(
+                strip,
+                budget,
+                |p| !(p.y - area.y).is_multiple_of(3),
+                &mut || false,
+            )
+            .unwrap()
+            .unwrap()
+    };
+    let expected: Vec<_> = (2..62)
+        .filter(|y| y % 3 != 0)
+        .flat_map(|y| (5..13).map(move |x| y * 64 + x))
+        .collect();
+    assert_eq!(select(512), expected);
+
+    let one_per_row = select(40);
+    assert_eq!(one_per_row.len(), 40);
+    assert_eq!(one_per_row, select(40));
+    let mut columns = [false; 8];
+    for (&index, row) in one_per_row.iter().zip(expected.as_chunks::<8>().0) {
+        assert!(row.contains(&index));
+        columns[index % 64 - 5] = true;
+    }
+    assert!(columns.into_iter().all(|sampled| sampled));
+
+    let sparse = select(137);
+    assert_eq!(sparse.len(), 137);
+    assert!(sparse.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(sparse.iter().all(|index| expected.contains(index)));
+    assert!(
+        input
+            .select_eligible(area, 16, |_| false, &mut || false)
+            .unwrap()
+            .unwrap()
+            .is_empty()
+    );
+    let mut rows = 0;
+    assert!(
+        input
+            .select_eligible(area, 16, |_| true, &mut || {
+                rows += 1;
+                rows == 3
+            })
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
 fn selection_does_not_read_excluded_pixels() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([2; 3]);
     let scan = DevelopedSource::open(file.path(), None).unwrap();

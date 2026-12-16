@@ -70,12 +70,12 @@ fn native_observation_qualifies_coloured_picture_edges_but_not_uniform_base() {
             let (captures, scene) = coloured_roll(base, blank);
             let capture = &captures[3];
             let frame = geometry(capture.size, [8., 56., 6., 42.]);
-            let native = Areas {
-                picture_geometry: Some(frame.clone()),
-                picture_observed: [true; 4],
-                ..Areas::default()
-            };
-            let observed = observe_native(&scene, capture, &scene.roles(capture), &native);
+            let observed = observe_native(
+                scene.base.as_ref().unwrap(),
+                capture,
+                &scene.roles(capture),
+                frame.clone(),
+            );
             assert_eq!(observed.map(|f| f.sides), (!blank).then_some(frame.sides));
         }
     }

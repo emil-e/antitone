@@ -178,21 +178,23 @@ fn diagnose_sample_rolls() {
             if prepared {
                 let selected = editor.document.visit.current_source.unwrap();
                 let active = editor.document.visit.canvas.ready.as_ref().unwrap().area;
-                editor = tests::click_analyze(editor, Duration::from_secs(300), |editor| {
-                    let review = editor.document.analysis_review_mut().unwrap();
-                    if let Some(area) = picture {
-                        for entry in &mut review.approved.entries {
-                            entry.areas.edit_picture(Coverage::rectangle(area));
-                        }
-                    } else {
-                        picture = review
-                            .approved
-                            .entry(selected)
-                            .and_then(|entry| entry.areas.picture)
-                            .and_then(|corners| Areas::coverage(corners).ok())
-                            .and_then(|coverage| coverage.bounds(active).ok());
-                    }
-                });
+                if let Some(area) = picture {
+                    editor = tests::click_analyze(editor, Duration::from_secs(300), |editor| {
+                        editor.set_test_pick_region(Some(Coverage::rectangle(area)));
+                    });
+                } else {
+                    editor = crate::editor::tests::complete_analysis_operation(
+                        editor,
+                        Duration::from_secs(300),
+                        |editor, cx| editor.request_analysis(cx),
+                    );
+                    picture = assemble_review(&editor.document.capture(), || false, |_, _| {})
+                        .ok()
+                        .flatten()
+                        .and_then(|areas| areas.entry(selected)?.areas.picture)
+                        .and_then(|corners| Areas::coverage(corners).ok())
+                        .and_then(|coverage| coverage.bounds(active).ok());
+                }
             }
             let installed = editor.status.starts_with("Analyzed ");
             if installed {

@@ -12,22 +12,66 @@ use glam::{DMat3, DVec3};
 // A narrow rebate need not occupy much of a sampled frame, but a handful
 // of sites is not a useful basis for replacing the roll's pooled estimate.
 const MIN_REBATE_SITES: usize = 64;
-const SIDE: usize = 3;
-const PATCH: usize = SIDE * SIDE;
+pub(super) const SIDE: usize = 3;
+pub(super) const PATCH: usize = SIDE * SIDE;
 // Do not let a grossly discrepant patch set the black point for an entire roll.
 const MAX_SCALE: f64 = 1.25;
 
-pub(super) fn rebate_reference(samples: &[DVec3]) -> Option<DVec3> {
-    if samples.len() < MIN_REBATE_SITES {
+pub(super) fn rebate_reference<'a>(
+    samples: impl Iterator<Item = &'a DVec3> + Clone,
+) -> Option<DVec3> {
+    let count = samples.clone().count();
+    if count < MIN_REBATE_SITES {
         return None;
     }
-    let mut channel = Vec::with_capacity(samples.len());
+    // Pool one channel at a time without duplicating every frame's RGB buffer.
+    let mut channel = Vec::with_capacity(count);
     Some(DVec3::from_array(std::array::from_fn(|c| {
         channel.clear();
-        channel.extend(samples.iter().map(|p| p[c]));
-        channel.sort_unstable_by(f64::total_cmp);
-        (channel[(channel.len() - 1) / 2] + channel[channel.len() / 2]) * 0.5
+        channel.extend(samples.clone().map(|p| p[c]));
+        crate::roll_analysis::quantile(&mut channel, 0.5)
     })))
+}
+
+pub(super) struct PictureGrid<'a> {
+    pub input: &'a AnalysisInput,
+    pub field: Option<&'a FlatField>,
+    pub support: &'a SamplingEligibility<'a>,
+}
+
+impl PictureGrid<'_> {
+    fn corrected(&self, index: usize, position: [u32; 2]) -> Result<DVec3, Error> {
+        let light = self.input.source_light(index)?;
+        let gain = self
+            .field
+            .map(|map| map.gain(position.map(|v| f64::from(v) + 0.5)))
+            .transpose()?
+            .unwrap_or(DVec3::ONE);
+        Ok(light * gain)
+    }
+
+    pub fn patch(&self, indices: [usize; PATCH]) -> Result<Option<[DVec3; PATCH]>, Error> {
+        let [x, y] = self.input.position(indices[0])?;
+        let [right, bottom] = self.input.position(indices[PATCH - 1])?;
+        let footprint = Rect {
+            x,
+            y,
+            width: right - x + 1,
+            height: bottom - y + 1,
+        };
+        if !self.support.picture(footprint) {
+            return Ok(None);
+        }
+        let mut light = [DVec3::ZERO; PATCH];
+        for (target, index) in light.iter_mut().zip(indices) {
+            *target = self.corrected(index, self.input.position(index)?)?;
+        }
+        Ok(Some(light))
+    }
+}
+
+pub(super) fn patch_sites(x: usize, y: usize, width: usize) -> [usize; PATCH] {
+    std::array::from_fn(|i| (y + i / SIDE) * width + x + i % SIDE)
 }
 
 pub(super) fn frame_scale(
@@ -42,13 +86,10 @@ pub(super) fn frame_scale(
     let [width, height] = dimensions;
     let weights = camera_to_ap1.transpose() * AP1_TO_XYZ.row(1);
     let original = Inversion::new(negative)?;
-    let corrected = |index, position: [u32; 2]| -> Result<DVec3, Error> {
-        let light = input.source_light(index)?;
-        let gain = field
-            .map(|map| map.gain(position.map(|v| f64::from(v) + 0.5)))
-            .transpose()?
-            .unwrap_or(DVec3::ONE);
-        Ok(light * gain)
+    let grid = PictureGrid {
+        input,
+        field,
+        support,
     };
     let mut clipped = vec![false; width * height];
     for y in 0..height {
@@ -58,7 +99,7 @@ pub(super) fn frame_scale(
         for x in 0..width {
             let index = y * width + x;
             let position @ [x, y] = input.position(index)?;
-            let camera = corrected(index, position)?;
+            let camera = grid.corrected(index, position)?;
             if weights.min_element() >= 0. && camera.cmplt(negative.calibration.dmin).all() {
                 continue;
             }
@@ -75,25 +116,14 @@ pub(super) fn frame_scale(
     if !clipped.iter().any(|&p| p) {
         return Ok((!cancelled()).then_some(1.));
     }
-    let read = |indices: [usize; PATCH]| -> Result<Option<[DVec3; PATCH]>, Error> {
-        let [x, y] = input.position(indices[0])?;
-        let [right, bottom] = input.position(indices[PATCH - 1])?;
-        let footprint = Rect {
-            x,
-            y,
-            width: right - x + 1,
-            height: bottom - y + 1,
-        };
-        if !support.picture(footprint) {
-            return Ok(None);
-        }
-        let mut light = [DVec3::ZERO; PATCH];
-        for (target, index) in light.iter_mut().zip(indices) {
-            *target = corrected(index, input.position(index)?)?;
-        }
-        Ok(Some(light))
-    };
-    supported_scale(dimensions, &clipped, negative, weights, read, cancelled)
+    supported_scale(
+        dimensions,
+        &clipped,
+        negative,
+        weights,
+        |sites| grid.patch(sites),
+        cancelled,
+    )
 }
 
 fn supported_scale(
@@ -128,7 +158,7 @@ fn supported_scale(
             return Ok(None);
         }
         for x in 0..width.saturating_sub(SIDE - 1) {
-            let sites = std::array::from_fn(|i| (y + i / SIDE) * width + x + i % SIDE);
+            let sites = patch_sites(x, y, width);
             if sites.iter().filter(|&&i| clipped[i]).count() <= PATCH / 2 {
                 continue;
             }
@@ -167,8 +197,11 @@ mod tests {
         let mut rebate = [base; 80];
         rebate[..15].fill(base * 1.15);
         rebate[15..35].fill(base * 0.8);
-        assert_eq!(rebate_reference(&rebate), Some(base));
-        assert_eq!(rebate_reference(&rebate[..25]), None);
+        assert_eq!(rebate_reference(rebate.iter()), Some(base));
+        assert_eq!(rebate_reference(rebate[..63].iter()), None);
+        let mut split = [base; 64];
+        split[32..].fill(base * 0.5);
+        assert_eq!(rebate_reference(split.iter()), Some(base * 0.75));
     }
 
     #[cfg(target_os = "macos")]

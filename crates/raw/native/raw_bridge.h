@@ -57,8 +57,8 @@ void *antitone_raw_open(const char *path, AntitoneRawMetadata *metadata,
                         size_t error_size);
 int antitone_raw_read_tag(void *stream, uint8_t *bytes, size_t count);
 int64_t antitone_raw_data_offset(void *handle);
-int antitone_raw_thumbnail(void *handle, AntitoneRawThumbnail *thumbnail, char *error,
-                           size_t error_size);
+int antitone_raw_thumbnail(void *handle, uint32_t preview_edge, AntitoneRawThumbnail *thumbnail,
+                           char *error, size_t error_size);
 int antitone_raw_is_dng(const void *handle);
 int antitone_raw_unpack(void *handle, int threads, char *error, size_t error_size);
 const char *antitone_raw_unpack_backend(const void *handle);

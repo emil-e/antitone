@@ -6,7 +6,7 @@ This walkthrough takes one roll of RAW scans from import to a JPEG.
 ## 1. Add your scans
 
 Use the exposed frames from one roll, with consistent scan setup and exposure settings.
-Leave some clear film around the picture for measuring the film base. Leave out the
+Leave some clear film around the picture for measuring the film base if possible. Leave out the
 leader and blank frames.
 
 Drag RAW files from Finder or File Explorer into the Antitone window, or choose
@@ -26,13 +26,11 @@ If you photographed a bare-light reference to correct uneven lighting, set up
 
 ## 3. Analyze the roll
 
-In **Calibration**, click **Analyze roll…**. Browse the filmstrip in the review and
-check that each **Picture** outline follows the image inside the film border. Correct any
-missing or misplaced outlines, then click **Analyze roll** to develop the positives.
+In **Calibration**, click **Analyze roll…** to develop the positives. If Antitone
+can't locate the picture, [draw one picture area for the roll](analyze.md#choose-a-picture-area).
 
-**Run Analyze before grading by hand.** Confirming it replaces any existing
-calibration and Photo adjustment layers. See [Analyze](analyze.md) for review and manual
-corrections.
+**Run Analyze before grading by hand.** It replaces the calibration and Photo
+adjustment layers. Antitone asks before replacing existing Photo edits.
 
 ## 4. Adjust a photograph
 

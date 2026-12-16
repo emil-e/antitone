@@ -563,17 +563,14 @@ extern "C" void *antitone_raw_open(const char *path, AntitoneRawMetadata *out,
     return nullptr;
 }
 
-extern "C" int antitone_raw_thumbnail(void *handle, AntitoneRawThumbnail *out, char *error,
-                                      size_t size) try {
+extern "C" int antitone_raw_thumbnail(void *handle, uint32_t preview_edge,
+                                      AntitoneRawThumbnail *out, char *error, size_t size) try {
     *out = {};
     auto &raw = *static_cast<PreviewRaw *>(static_cast<LibRaw *>(handle));
     const auto &list = raw.imgdata.thumbs_list;
     int selected = -1;
     uint64_t selected_area = 0;
     bool sufficient = false;
-    // Tiny camera thumbnails can use undocumented framing. Prefer a proxy-sized
-    // reference when available; sharing keeps display and metering decode costs together.
-    constexpr unsigned preview_edge = 256;
     constexpr unsigned max_edge = 8192;
     constexpr unsigned max_bytes = 8 * 1024 * 1024;
     constexpr uint64_t max_pixels = 96 * 1024 * 1024 / 3;

@@ -22,6 +22,7 @@ fn approved(document: &Document) -> analysis::Approved {
             .map(|p| p.0);
             analysis::ReviewedPhoto {
                 source: id,
+                active,
                 file: document.file_key(&document.source_path(id).unwrap()),
                 areas: Areas {
                     opening: Some(opening),
@@ -187,7 +188,7 @@ fn drawing_a_missing_picture_does_not_invent_an_opening() {
 }
 
 #[test]
-fn all_ordered_photo_fields_control_the_warning_in_one_review_not_a_second_dialog() {
+fn manual_analysis_warns_before_replacing_edits_on_any_photo() {
     for field in 0..7 {
         let editor = ready_state();
         crate::application::test_support::with_application(editor, |app| {
@@ -331,7 +332,7 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
 }
 
 #[test]
-fn default_photos_still_require_area_review_but_retired_grades_do_not_trigger_reset_warning() {
+fn retired_grades_do_not_trigger_the_photo_reset_warning() {
     let editor = ready_state();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -429,7 +430,7 @@ fn preparation_cancellation_and_failed_work_preserve_grade_and_areas() {
 }
 
 #[test]
-fn per_photo_edits_are_drafts_until_analysis_success_and_do_not_copy_to_peers() {
+fn one_picture_selection_applies_to_the_roll_without_editing_the_project() {
     crate::application::test_support::with_application(ready_state(), |app| {
         let (before, mut reply) = app.enter(|editor, cx| {
             let mut other = editor.document.state.project.sources[0].clone();
@@ -448,14 +449,28 @@ fn per_photo_edits_are_drafts_until_analysis_success_and_do_not_copy_to_peers() 
                     .unwrap()
                     .picture_edited
             );
-            assert_eq!(editor.review_areas(other).unwrap(), &original);
+            let peer = editor.review_areas(other).unwrap();
+            assert!(peer.picture_edited);
+            assert_eq!(peer.opening, original.opening);
+            assert_eq!(
+                peer.picture,
+                editor
+                    .test_pick_region()
+                    .map(|area| area.corners().map(|p| p.0))
+            );
             let reply = analysis::testing::fitting(editor);
             editor.confirm_analysis_review(cx);
             assert_eq!(editor.document.state.project, before);
             (before, reply)
         });
         let request = analysis::testing::request(app, &mut reply);
-        assert!(request.areas.entries[0].areas.picture_edited);
+        assert!(
+            request
+                .areas
+                .entries
+                .iter()
+                .all(|row| row.areas.picture_edited)
+        );
         reply
             .result
             .send(Err("rejected by unchanged numerical gates".into()))
@@ -472,7 +487,7 @@ fn per_photo_edits_are_drafts_until_analysis_success_and_do_not_copy_to_peers() 
 }
 
 #[test]
-fn missing_reviewed_picture_is_a_warning_not_a_fit_gate() {
+fn manual_analysis_waits_for_a_picture_selection() {
     let editor = ready_state();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -485,17 +500,9 @@ fn missing_reviewed_picture_is_a_warning_not_a_fit_gate() {
                 .entries[0]
                 .areas
                 .picture = None;
-            let id = editor.document.visit.current_source.unwrap();
-            assert!(
-                editor
-                    .document
-                    .analyze_tool()
-                    .unwrap()
-                    .review_warning(id)
-                    .is_some()
-            );
             editor.confirm_analysis_review(cx);
-            assert!(editor.analysis_fitting());
+            assert!(!editor.analysis_fitting());
+            assert!(editor.document.analysis_review().is_some());
             editor.close_analysis();
         });
     });

@@ -5,7 +5,7 @@ mod sampling;
 use crate::{
     crop::Crop,
     project::{Project, Save},
-    spatial_metadata::{Boundary, CommonSize, Group, Region, SourceRegions, VERSION},
+    spatial_metadata::{Boundary, CommonSize, Region, RollRegions, SourceRegions, VERSION},
 };
 
 /// Declared physical hypotheses isolate consumer transactions from blind discovery. The
@@ -40,11 +40,11 @@ pub(super) fn declared(editor: &Editor) -> Metadata {
         .collect();
     let metadata = Metadata {
         version: VERSION,
-        groups: vec![Group {
+        roll: Some(RollRegions {
             white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
-        }],
+        }),
     };
     metadata.validate().unwrap();
     metadata
@@ -257,11 +257,12 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
     let mut metadata = supplied(&mut editor);
-    let first = metadata.groups[0].sources[0].input.source;
-    let row = &mut metadata.groups[0].sources[0];
+    let roll = metadata.roll.as_mut().unwrap();
+    let first = roll.sources[0].input.source;
+    let row = &mut roll.sources[0];
     row.observation.as_mut().unwrap().boundaries[2] = Boundary::CameraClipped;
     row.picture = row.observation.clone();
-    metadata.groups[0].common_size = CommonSize::fit(&metadata.groups[0].sources);
+    roll.common_size = CommonSize::fit(&roll.sources);
     metadata.validate().unwrap();
     let inputs = editor.document.spatial_inputs();
     let scope = &mut editor.document;
@@ -404,17 +405,7 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
                 editor.status
             );
             assert!(!editor.document.auto_crop.active());
-            assert_eq!(
-                editor
-                    .document
-                    .spatial
-                    .ready()
-                    .groups
-                    .iter()
-                    .map(|g| g.sources.len())
-                    .sum::<usize>(),
-                2
-            );
+            assert_eq!(editor.document.spatial.ready().sources().len(), 2);
             assert!(
                 !editor.document.dirty(),
                 "automatic later results do not alter the written accepted baseline"
@@ -443,7 +434,7 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
         with_application(editor, |app| {
             let accepted = app.enter(|editor, cx| {
                 if analyze {
-                    editor.request_analysis(cx);
+                    editor.request_manual_analysis(cx);
                 } else {
                     auto_crop::start_review(
                         editor,

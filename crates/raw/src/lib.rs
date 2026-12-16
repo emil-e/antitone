@@ -17,8 +17,8 @@ pub use raw::demosaic;
 #[cfg(feature = "native")]
 pub use raw::{
     CameraBasis, DemosaicBackend, Developed, DevelopmentPriority, EmbeddedThumbnail, FrozenRaw,
-    Metadata, NativeMetadata, RawFile, SonyLensData, SonyLensDataStatus, read_capture_time,
-    version,
+    Metadata, NativeMetadata, RawFile, SonyLensData, SonyLensDataStatus, ThumbnailFormat,
+    read_capture_time, version,
 };
 
 #[derive(Clone, Debug)]

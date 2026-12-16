@@ -26,6 +26,8 @@ pub struct Fixture {
     pub marker: Option<(u32, u32, u16)>,
     pub neutral: [(u32, u32); 3],
     pub omit_neutral: bool,
+    pub unique_model_only: Option<&'static str>,
+    pub date_time_original: Option<[u8; 20]>,
     pub orientation: u16,
     pub ramp: bool,
     pub clipped_corner: bool,
@@ -46,6 +48,8 @@ impl Default for Fixture {
             marker: None,
             neutral: [(1, 1); 3],
             omit_neutral: false,
+            unique_model_only: None,
+            date_time_original: None,
             orientation: 1,
             ramp: false,
             clipped_corner: false,
@@ -155,6 +159,13 @@ impl Fixture {
                     *data = data.repeat(planes);
                 });
         }
+        if let Some(model) = self.unique_model_only {
+            entries.retain(|(tag, _, _)| !matches!(tag, 271 | 272 | 50708));
+            entries.push((50708, 2, format!("{model}\0").into_bytes()));
+        }
+        if self.date_time_original.is_some() {
+            entries.push((34665, 4, long(0)));
+        }
         if self.omit_neutral {
             entries.retain(|(tag, _, _)| *tag != 50728);
         }
@@ -194,7 +205,19 @@ impl Fixture {
             if *tag == 279 {
                 strip_count_slot = at + 8;
             }
-            if data.len() <= 4 {
+            if *tag == 34665
+                && let Some(date) = self.date_time_original
+            {
+                let exif = bytes.len() as u32;
+                bytes[at + 8..at + 12].copy_from_slice(&long(exif));
+                bytes.extend(short(1));
+                bytes.extend(short(0x9003));
+                bytes.extend(short(2));
+                bytes.extend(long(20));
+                bytes.extend(long(exif + 18));
+                bytes.extend(long(0));
+                bytes.extend(date);
+            } else if data.len() <= 4 {
                 bytes[at + 8..at + 8 + data.len()].copy_from_slice(data);
             } else {
                 let position = bytes.len() as u32;

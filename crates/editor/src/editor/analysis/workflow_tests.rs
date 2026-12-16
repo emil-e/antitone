@@ -86,25 +86,25 @@ fn paused() -> (Arc<ProviderFixture>, HeldSources) {
 }
 
 #[test]
-fn areas_open_review_without_backend_or_painting_and_remain_drafts() {
+fn automatic_areas_reach_fitting_without_review_or_painting() {
     let scheduler = source_loading::SourceLoader::new();
     let editor = fixture(scheduler.clone());
     let before = editor.document.state.project.clone();
     with_application(editor, |app| {
+        let mut reply = app.update(testing::fitting);
         start(app);
-        app.run_until(LIMIT, |e| !preparing(e));
+        let request = testing::request(app, &mut reply);
+        assert_eq!(request.areas.entries.len(), 2);
+        assert!(request.areas.entries.iter().all(|e| e.areas.ready()));
         app.read(|e| {
-            let review = e.document.analysis_review().expect("prepared review");
-            assert_eq!(review.approved.entries.len(), 2);
-            assert!(review.approved.entries.iter().all(|e| e.areas.ready()));
             assert_eq!(e.document.state.project, before);
-            assert!(e.current_tool().unwrap().is::<crate::editor::AnalyzeTool>());
-            assert!(e.document.visit.picker.display().is_none());
-            assert!(e.test_pick_region().is_some());
-            assert!(!e.interaction_blocked());
-            assert!(e.activities.view().is_none());
+            assert!(e.document.analysis_review().is_none());
+            assert!(e.analysis_fitting() && e.interaction_blocked());
             assert_eq!(e.document.cache.charges().retained, 0);
         });
+        reply.result.send(Ok(None)).ok().unwrap();
+        app.run_until(LIMIT, |e| e.document.analysis_operation().is_none());
+        app.read(|e| assert_eq!(e.document.state.project, before));
     });
     scheduler.close();
 }

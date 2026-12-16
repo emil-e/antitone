@@ -51,11 +51,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         let before = editor.document.state.project.clone();
         editor = click_analyze(editor, Duration::from_secs(60), |editor| {
             testing::AuthoredRebate::Roll.install(editor);
-            let review = editor.document.analysis_review_mut().unwrap();
-            let picture = Coverage::rectangle(rect([96, 96, 320, 320]));
-            for entry in &mut review.approved.entries {
-                entry.areas.edit_picture(picture);
-            }
+            editor.set_test_pick_region(Some(Coverage::rectangle(rect([96, 96, 320, 320]))));
         });
         assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
         assert_eq!(editor.document.visit.current_source, selected);
@@ -118,17 +114,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         assert_eq!(editor.document.state.project, accepted);
         let sparse = editor.document.state.project.clone();
         editor = click_analyze(editor, Duration::from_secs(60), |editor| {
-            for entry in &mut editor
-                .document
-                .analysis_review_mut()
-                .unwrap()
-                .approved
-                .entries
-            {
-                entry
-                    .areas
-                    .edit_picture(Coverage::rectangle(rect([96, 96, 8, 8])));
-            }
+            editor.set_test_pick_region(Some(Coverage::rectangle(rect([96, 96, 8, 8]))));
         });
         assert!(
             editor.status.contains("picture samples"),
@@ -276,8 +262,28 @@ pub(super) fn outcome(document: &Document) -> Outcome {
             layers,
         },
         frames: project.sources.len(),
+        base_source: BaseSource::Rebate,
         balance_source: BalanceSource::PhotoVotes(project.sources.len()),
     }
+}
+
+#[test]
+fn a_shadow_estimate_is_identified_when_the_grade_is_installed() {
+    let mut editor = state();
+    let request = capture_request(&editor);
+    let mut result = outcome(&request.document);
+    result.base_source = BaseSource::PictureShadows;
+    editor.accept_analysis(
+        &request,
+        Ok(Some(Box::new(result))),
+        false,
+        &crate::application::UiContext::render_only(),
+    );
+    assert!(
+        editor.status.contains("picture shadows"),
+        "{}",
+        editor.status
+    );
 }
 
 #[test]
@@ -286,7 +292,10 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     let mut second = editor.document.project.sources[0].clone();
     second.id = SourceId(0);
     second.path = "second.ARW".into();
-    editor.document.project.add_source(second).unwrap();
+    editor
+        .document
+        .register_with_development(second, [12, 12, 800, 600], [1.; 4])
+        .unwrap();
     let request = capture_request(&editor);
     let mut result = outcome(&request.document);
     let rejected = request.document.project.sources[1].id;
@@ -355,7 +364,10 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     layers
         .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.)
         .unwrap();
-    editor.document.state.project.add_source(second).unwrap();
+    editor
+        .document
+        .register_with_development(second, [12, 12, 800, 600], [1.; 4])
+        .unwrap();
     let before = editor.document.state.project.clone();
     editor.document.visit.canvas.viewport.zoom = Some(1.7);
     let area = rect([12, 12, 800, 600]);
@@ -764,26 +776,8 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             .state
             .fixture_area(before.sources[0].id)
             .into();
-        let mut probe = None;
-        editor = click_analyze(editor, Duration::from_secs(180), |editor| {
-            let review = editor.document.analysis_review().unwrap();
-            let areas = &review.approved.entries[0].areas;
-            assert!(areas.opening_shared && !areas.opening_edited);
-            let coverage =
-                Areas::coverage(areas.picture.expect("first photo picture samples")).unwrap();
-            let reviewed_bounds = coverage.bounds(active).unwrap();
-            let request = Request {
-                document: editor.document.capture(),
-                areas: review.approved.clone(),
-            };
-            let resources = fit::Resources {
-                correction: editor.correction(),
-                hold_correction: None,
-                sources: editor.source_provider().unwrap(),
-                sampling_inputs: editor.document.sampling_inputs.access(),
-                initialization: editor.document.initialization.clone(),
-            };
-            probe = Some((request, resources, reviewed_bounds));
+        editor = wait_with_limit(editor, Duration::from_secs(180), |e, cx| {
+            e.request_analysis(cx)
         });
         assert!(
             editor.status.starts_with("Analyzed 12"),
@@ -817,7 +811,51 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             after.adjustment_layers = prior.adjustment_layers.clone();
             assert_eq!(&after, prior);
         }
-        let (request, resources, reviewed_bounds) = probe.unwrap();
+        let document = editor.document.capture();
+        let approved = assemble_review(&document, || false, |_, _| {})
+            .unwrap()
+            .unwrap();
+        let areas = &approved.entries[0].areas;
+        assert!(areas.opening_shared && !areas.opening_edited);
+        // Landmarks on DSC04321 in developed source pixels. The picture
+        // reaches above row 300; a bounding-box cutoff there would discard
+        // genuine content without testing what the sampler admits.
+        let regions = document
+            .spatial_metadata
+            .source(before.sources[0].id)
+            .unwrap();
+        let eligible =
+            crate::roll_analysis::gpu::fit::SamplingEligibility::new(active, areas, Some(regions))
+                .unwrap();
+        let site = |x, y| Rect::from([x, y, 1, 1]);
+        for y in [255, 2700, 5400] {
+            for x in [1830, 4200, 6910] {
+                assert!(eligible.picture(site(x, y)), "lost picture at {x},{y}");
+            }
+            for x in [1500, 7270] {
+                assert!(!eligible.picture(site(x, y)), "admitted rebate at {x},{y}");
+            }
+            for x in [1000, 7700] {
+                assert!(
+                    !eligible.picture(site(x, y)) && !eligible.rebate(site(x, y)),
+                    "admitted holder at {x},{y}"
+                );
+            }
+        }
+        assert!(!eligible.picture(site(4200, 70)), "top rebate");
+        assert!(!eligible.picture(site(4200, 5630)), "bottom rebate");
+        assert!(!eligible.rebate(site(4200, 5740)), "bottom holder");
+        let request = Request {
+            document,
+            areas: approved,
+        };
+        let resources = fit::Resources {
+            correction: editor.correction(),
+            hold_correction: None,
+            sources: editor.source_provider().unwrap(),
+            sampling_inputs: editor.document.sampling_inputs.access(),
+            initialization: editor.document.initialization.clone(),
+        };
         let gpu = editor.gpu.as_ref().unwrap();
         let captured = fit::Fit::acquire(
             gpu.evaluation.clone(),
@@ -832,18 +870,8 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
         captured
             .assert_dense_tail_above(DVec3::new(0.01, 0.003, 0.001))
             .await;
-        let Rect {
-            x,
-            y,
-            width,
-            height,
-        } = reviewed_bounds;
-        assert!(
-            x > 1600 && y > 300 && width < 5500 && height < 5200,
-            "first frame picture covered unexpected bounds: {reviewed_bounds:?}"
-        );
         println!(
-            "Feedback roll: shared opening recovered from later frame, Dmin={:?} balance={:?} WB={:?}",
+            "Feedback roll: Dmin={:?} balance={:?} WB={:?}",
             editor.dmin(),
             editor.gamma_balance(),
             editor.document.project.input.film_baseline().wb
@@ -897,7 +925,7 @@ pub(super) fn click_analyze(
     {
         let mut app = crate::application::test_support::TestApplication::new(&owner, || {});
         let ctx = egui::Context::default();
-        click_label(&mut app, &ctx, "Analyze roll…");
+        app.enter(|e, cx| e.request_manual_analysis(cx));
         app.run_until(Duration::from_secs(60), |e| {
             e.document.spatial_preparing.is_none() && !e.analysis_preparing()
         });
@@ -925,7 +953,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
     let (reply, receive) = futures_channel::oneshot::channel();
     editor.document.spatial_reply = Some(receive);
     let mut numerical = analysis::testing::preparation(&mut editor);
-    let metadata = editor.document.capture().ready_spatial_metadata();
+    let metadata = analysis::testing::AuthoredRebate::Roll.metadata(&editor.document.capture());
     let hold = crate::background::testing::pause();
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
@@ -990,6 +1018,11 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
         );
         click_label(app, &ctx, "Conversion");
         click_label(app, &ctx, "Analyze roll…");
+        app.read(|e| assert!(e.dialogs.is_open() && e.document.spatial_preparing.is_none()));
+        click_label(app, &ctx, "Analyze roll");
+        app.run_until(Duration::from_secs(10), |e| {
+            e.document.spatial_preparing.is_some()
+        });
         reply.send(Ok(Some(metadata))).unwrap();
         let snapshot = analysis::testing::request(app, &mut numerical);
         app.read(|e| {
@@ -1034,6 +1067,10 @@ fn escape_cancels_preparation_without_changing_grade_or_requesting_original_work
         app_frame(app, &ctx, vec![]);
         app_frame(app, &ctx, vec![]);
         app.enter(|editor, cx| editor.request_analysis(cx));
+        click_label(app, &ctx, "Analyze roll");
+        app.run_until(Duration::from_secs(10), |e| {
+            e.document.spatial_preparing.is_some()
+        });
         let before = app.read(|editor| {
             assert!(editor.document.spatial_preparing.is_some());
             editor.document.state.project.clone()

@@ -108,7 +108,7 @@ fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
         app.pump();
         app.read(|e| {
             assert_eq!(e.document.state.project, accepted);
-            assert!(e.document.spatial.ready().groups.is_empty());
+            assert!(e.document.spatial.ready().roll.is_none());
             assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
             assert!(e.document.spatial_preparing.is_none());
         });
@@ -135,7 +135,7 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
         app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
         assert_no_regions(app, waiter);
         app.read(|e| {
-            assert!(e.document.spatial.ready().groups.is_empty());
+            assert!(e.document.spatial.ready().roll.is_none());
             assert!(
                 e.status.contains("authored sibling failure"),
                 "{}",
@@ -155,13 +155,7 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
         );
         assert!(pending.resume());
         app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
-        app.read(|e| {
-            assert!(
-                !e.document.spatial.ready().groups.is_empty(),
-                "{}",
-                e.status
-            )
-        });
+        app.read(|e| assert!(e.document.spatial.ready().roll.is_some(), "{}", e.status));
     });
 }
 
@@ -184,7 +178,7 @@ fn acquisition_failure_retires_the_sibling_without_delivering_its_lease_or_publi
                 e.status
             );
             assert_eq!(e.document.state.project, accepted);
-            assert!(e.document.spatial.ready().groups.is_empty());
+            assert!(e.document.spatial.ready().roll.is_none());
             assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
         });
         assert!(sibling.is_retired());

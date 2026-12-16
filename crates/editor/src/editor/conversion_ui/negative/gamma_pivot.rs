@@ -401,18 +401,16 @@ fn automatic_reference(editor: &Editor) -> Result<Option<Coverage>, String> {
         return crop.coverage().map(Some).map_err(|error| error.to_string());
     }
     let spatial = editor.document.spatial.ready();
-    if let Some((group, row)) = spatial.groups.iter().find_map(|group| {
-        let row = group.sources.iter().find(|row| row.input.source == id)?;
-        Some((group, row))
-    }) && let Some(picture) = row
-        .picture_crop()
-        .ok()
-        .and_then(|crop| crop.coverage().ok())
+    if let Some(row) = spatial.source(id)
+        && let Some(picture) = row
+            .picture_crop()
+            .ok()
+            .and_then(|crop| crop.coverage().ok())
     {
         let inputs = editor
             .document
             .spatial_inputs_with(&editor.document.initialization);
-        if group.sources.iter().all(|row| inputs.contains(&row.input)) {
+        if spatial.matches_inputs(project, &inputs) {
             return Ok(Some(picture));
         }
     }

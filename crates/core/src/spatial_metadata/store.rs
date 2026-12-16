@@ -57,7 +57,7 @@ impl Store {
             return Ok(false);
         }
         metadata.validate()?;
-        if metadata.matching(project, current) != metadata {
+        if !metadata.matches_inputs(project, current) {
             return Ok(false);
         }
         self.ready = Arc::new(metadata);

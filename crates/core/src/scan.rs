@@ -6,9 +6,7 @@ use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, Error>;
 
-#[cfg(feature = "project")]
 mod analysis;
-#[cfg(feature = "project")]
 pub use analysis::AnalysisInput;
 mod image_source;
 pub use image_source::{ImageIdentity, ImageSource};

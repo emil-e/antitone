@@ -65,40 +65,13 @@ impl SpatialWorkers {
             return Err("duplicate spatial source identity".into());
         }
         checkpoint()?;
-        let mut groups: Vec<Vec<FrameInput>> = vec![];
-        for frame in frames {
-            if let Some(group) = groups.iter_mut().find(|group| {
-                group[0].capture.area == frame.capture.area
-                    && group[0].capture.size == frame.capture.size
-                    && group[0].input.development.camera_to_ap1
-                        == frame.input.development.camera_to_ap1
-            }) {
-                group.push(frame);
-            } else {
-                groups.push(vec![frame]);
-            }
+        if frames.is_empty() {
+            return Ok(Metadata::default());
         }
-
-        let mut metadata = Metadata::default();
-        for group in groups {
-            checkpoint()?;
-            let mut inputs = vec![];
-            let mut captures = vec![];
-            let mut evidence = vec![];
-            for frame in group {
-                inputs.push(frame.input);
-                captures.push(frame.capture);
-                evidence.push(frame.evidence);
-            }
-            metadata.groups.push(scene::prepare(
-                &captures,
-                &evidence,
-                inputs,
-                white_balance,
-                self,
-                &checkpoint,
-            )?);
-        }
+        let metadata = Metadata {
+            roll: Some(scene::prepare(frames, white_balance, self, &checkpoint)?),
+            ..Metadata::default()
+        };
         metadata.validate().map_err(|e| e.to_string())?;
         checkpoint()?;
         Ok(metadata)

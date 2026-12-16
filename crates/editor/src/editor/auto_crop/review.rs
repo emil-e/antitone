@@ -6,11 +6,10 @@ use crate::{
     raw::Rect,
     source::Development,
     source::FileKey,
-    spatial_metadata::{Input, Metadata},
+    spatial_metadata::Metadata,
 };
 use std::{
     cell::{OnceCell, RefCell},
-    collections::{HashMap, HashSet},
     sync::Arc,
 };
 
@@ -30,7 +29,7 @@ pub(super) struct Inputs<'a> {
     pub(super) document: &'a DocumentScope,
     pub(super) selected: Option<SelectedPhoto<'a>>,
     spatial: Arc<Metadata>,
-    spatial_inputs: OnceCell<HashMap<SourceId, Input>>,
+    spatial_current: OnceCell<bool>,
 }
 
 impl<'a> Inputs<'a> {
@@ -39,25 +38,18 @@ impl<'a> Inputs<'a> {
             document,
             selected,
             spatial: document.spatial.ready(),
-            spatial_inputs: OnceCell::new(),
+            spatial_current: OnceCell::new(),
         }
     }
 
-    fn spatial_matches(&self, metadata: &Metadata) -> bool {
-        let inputs = self.spatial_inputs.get_or_init(|| {
-            self.document
+    fn spatial_matches(&self) -> bool {
+        *self.spatial_current.get_or_init(|| {
+            let inputs = self
+                .document
                 .state
-                .spatial_inputs_with(&self.document.initialization)
-                .into_iter()
-                .map(|input| (input.source, input))
-                .collect()
-        });
-        // The store validates geometry on publication. Only its live source bindings can change.
-        metadata
-            .groups
-            .iter()
-            .flat_map(|group| &group.sources)
-            .all(|row| inputs.get(&row.input.source) == Some(&row.input))
+                .spatial_inputs_with(&self.document.initialization);
+            self.spatial.matches_inputs(&self.document.project, &inputs)
+        })
     }
 
     pub(super) fn loaded_source_matches(&self, id: SourceId, file: &FileKey) -> bool {
@@ -106,10 +98,7 @@ impl Entry {
 
         let regions = inputs
             .spatial
-            .groups
-            .iter()
-            .flat_map(|group| &group.sources)
-            .find(|row| row.input.source == id)
+            .source(id)
             .ok_or(Error::UnusableSample("no prepared picture regions"))?;
         let development = inputs
             .document
@@ -209,7 +198,6 @@ struct PreviewEvidence {
 #[derive(Clone)]
 pub(in crate::editor) struct Draft {
     spatial: Arc<Metadata>,
-    roll_photos: HashSet<SourceId>,
     preview_evidence: RefCell<Option<PreviewEvidence>>,
     #[cfg(test)]
     validations: std::cell::Cell<usize>,
@@ -244,7 +232,6 @@ impl Draft {
         );
         Self {
             spatial: inputs.spatial.clone(),
-            roll_photos: inputs.document.project.source_ids().collect(),
             preview_evidence: RefCell::default(),
             #[cfg(test)]
             validations: Default::default(),
@@ -265,11 +252,7 @@ impl Draft {
     pub(super) fn belongs_to(&self, inputs: &Inputs<'_>) -> bool {
         #[cfg(test)]
         self.validations.set(self.validations.get() + 1);
-        let ids = inputs.document.project.source_ids();
-        self.roll_photos.len() == ids.len()
-            && ids.into_iter().all(|id| self.roll_photos.contains(&id))
-            && Arc::ptr_eq(&self.spatial, &inputs.spatial)
-            && inputs.spatial_matches(&self.spatial)
+        Arc::ptr_eq(&self.spatial, &inputs.spatial) && inputs.spatial_matches()
     }
 
     /// Reuse source validation across paints of the same accepted evidence. Apply checks live inputs.
@@ -420,7 +403,7 @@ mod tests {
         let draft = Draft::capture(&first, ids.clone(), "Whole roll", 0.);
         assert!(draft.preview_valid(&first));
         assert!(
-            first.spatial_inputs.get().is_some(),
+            first.spatial_current.get().is_some(),
             "first presentation checks evidence"
         );
 
@@ -435,7 +418,7 @@ mod tests {
             );
             assert!(draft.preview_valid(&visit));
             assert!(
-                visit.spatial_inputs.get().is_none(),
+                visit.spatial_current.get().is_none(),
                 "browsing must not capture the roll's spatial inputs again"
             );
         }
@@ -443,7 +426,7 @@ mod tests {
         document.project.source_mut(ids[1]).unwrap().path = "replaced.ARW".into();
         let changed = Inputs::new(document, None);
         assert!(!draft.preview_valid(&changed));
-        assert!(changed.spatial_inputs.get().is_some());
+        assert!(changed.spatial_current.get().is_some());
         assert!(draft.candidate(&changed).is_err());
     }
 

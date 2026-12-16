@@ -8,7 +8,7 @@ const PI: f64 = std::f64::consts::PI;
 const NOMINAL_WHITE: f64 = 65535.;
 
 /// Positional nearest-rank quantile, matching a k-th-element selection over the observed values.
-fn quantile(values: &mut [f32], q: f64) -> f32 {
+pub(super) fn quantile(values: &mut [f32], q: f64) -> f32 {
     let k = (q * (values.len() - 1) as f64) as usize;
     values.select_nth_unstable_by(k, f32::total_cmp);
     values[k]

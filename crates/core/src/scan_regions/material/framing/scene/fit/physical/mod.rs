@@ -18,7 +18,7 @@ mod directional_tests;
 mod geometry_tests;
 #[cfg(test)]
 mod limit_tests;
-mod model;
+pub(super) mod model;
 mod neighbors;
 pub(super) mod objective;
 mod perimeter;
@@ -42,11 +42,7 @@ fn eligible_with(
     if template.is_some_and(|template| !template.compatible(frame)) {
         return Err("roll_geometry");
     }
-    let bootstrap = scene.base.as_ref().map(|base| Exterior {
-        mean: base.mean,
-        spread: base.spread,
-        samples: 0,
-    });
+    let bootstrap = scene.base.as_ref().map(Exterior::from);
     let sides = std::array::from_fn(|side| {
         directional::measure(
             capture,
@@ -83,7 +79,7 @@ fn eligible_with(
 /// Qualify a nominal frame pose independently of how much film is available.
 /// Nonfilm can censor an unmeasured side, but cannot supply a picture measurement.
 fn nominal_with(
-    scene: &Scene,
+    base: Option<&Base>,
     capture: &Capture,
     roles: &[Role],
     frame: &PictureGeometry,
@@ -92,11 +88,7 @@ fn nominal_with(
     if template.is_some_and(|template| !template.compatible(frame)) {
         return Err("roll_geometry");
     }
-    let bootstrap = scene.base.as_ref().map(|base| Exterior {
-        mean: base.mean,
-        spread: base.spread,
-        samples: 0,
-    });
+    let bootstrap = base.map(Exterior::from);
     let sides = std::array::from_fn(|side| {
         directional::measure(
             capture,
@@ -126,12 +118,22 @@ fn nominal_with(
 }
 
 pub(super) fn observe_native(
-    scene: &Scene,
+    base: &Base,
     capture: &Capture,
     roles: &[Role],
-    baseline: &Areas,
+    frame: PictureGeometry,
 ) -> Option<PictureGeometry> {
-    let frame = observed_geometry(baseline)?;
+    let frame = measured_sides(base, capture, roles, frame)?;
+    // Without independent mask evidence, a lone bright edge might be film termination.
+    (frame.sides.iter().flatten().count() >= 2).then_some(frame)
+}
+
+pub(super) fn measured_sides(
+    base: &Base,
+    capture: &Capture,
+    roles: &[Role],
+    frame: PictureGeometry,
+) -> Option<PictureGeometry> {
     if frame.sides.iter().all(Option::is_none) {
         return None;
     }
@@ -139,14 +141,11 @@ pub(super) fn observe_native(
     // available camera envelope for assessment; they remain absent in the returned
     // observation and cannot become measured edges or dimension donors.
     let assessment = camera_envelope(&frame);
-    let (_, sides) = nominal_with(scene, capture, roles, &assessment, None).ok()?;
-    let observed = PictureGeometry {
+    let (_, sides) = nominal_with(Some(base), capture, roles, &assessment, None).ok()?;
+    Some(PictureGeometry {
         sides: std::array::from_fn(|side| frame.sides[side].filter(|_| sides[side].measured())),
         ..frame
-    };
-    // A lone bright transition can be film termination rather than a picture edge.
-    // Multiple credible sides tie the partial observation to a frame.
-    (observed.sides.iter().filter(|side| side.is_some()).count() >= 2).then_some(observed)
+    })
 }
 
 fn camera_envelope(frame: &PictureGeometry) -> PictureGeometry {

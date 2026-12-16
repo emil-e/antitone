@@ -46,9 +46,9 @@ impl Editor {
         };
         let pivot_tool = self.gamma_pivot_tool(input);
         let base_summary = if calibrated {
-            "Dmin measured"
+            "Dmin set"
         } else {
-            "Dmin not measured"
+            "Dmin not set"
         };
         let (_, header) = ui::section_with_trailing_tools(
             ui,

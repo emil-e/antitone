@@ -1,4 +1,13 @@
 use super::*;
+use crate::editor::analysis::testing::{self, AuthoredRebate};
+
+pub(super) const MANUAL: &str = "Set picture area for roll";
+const ROLL_PICTURE: Rect = Rect {
+    x: 96,
+    y: 96,
+    width: 320,
+    height: 320,
+};
 
 mod ownership;
 
@@ -22,6 +31,11 @@ fn analyze_launcher_folds_with_manual_calibration() {
             scroll_to_control(&mut h, role, "Analyze roll…");
             let calibration = h.get_by_role_and_label(role, "Calibration").rect();
             let launch = h.get_by_role_and_label(role, "Analyze roll…").rect();
+            let manual = h.get_by_role_and_label(role, MANUAL).rect();
+            assert!(
+                launch.right() <= manual.left() && launch.y_range().contains(manual.center().y)
+            );
+            assert!(h.ctx.content_rect().contains_rect(manual));
             let dmin = h
                 .get_by_role_and_label(role, "Pick Dmin (film base)")
                 .rect();
@@ -47,7 +61,7 @@ fn analyze_launcher_folds_with_manual_calibration() {
         scroll_to_control(&mut h, role, "Calibration");
         h.get_by_role_and_label(role, "Calibration").click();
         h.step();
-        for label in ["Analyze roll…", "Pick Dmin (film base)"] {
+        for label in ["Analyze roll…", MANUAL, "Pick Dmin (film base)"] {
             assert!(h.query_by_role_and_label(role, label).is_none(), "{label}");
         }
         assert!(h.query_by_role_and_label(role, "Scan geometry").is_some());
@@ -57,21 +71,31 @@ fn analyze_launcher_folds_with_manual_calibration() {
     });
 }
 
-fn show_confirmation(harness: &mut Harness<'_, Editor>) {
-    click_analyze(harness);
+fn open_recovery(harness: &mut Harness<'_, Editor>) {
+    let role = egui::accesskit::Role::Button;
+    scroll_to_control(harness, role, MANUAL);
+    harness.get_by_role_and_label(role, MANUAL).click();
     harness.step();
+    wait_for_recovery(harness);
+}
+
+fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
     wait_for(harness, |editor| {
-        editor.document.analysis_review().is_some() || !editor.interaction_blocked()
+        assert!(
+            !editor.dialogs.is_open(),
+            "manual recovery needs no pre-confirmation"
+        );
+        !editor.interaction_blocked()
     });
     harness.read(|editor| {
         assert!(
             editor.document.analysis_review().is_some(),
             "{}",
             editor.status
-        )
+        );
+        assert!(editor.test_pick_region().is_none());
+        assert!(!editor.analysis_fitting());
     });
-    harness.read(|editor| assert!(!editor.analysis_fitting()));
-    harness.read(|editor| assert!(!editor.interaction_blocked()));
     wait_for(harness, |editor| {
         editor.document.visit.canvas.ready.is_some()
             && editor.document.visit.canvas.original.wanted.is_some()
@@ -88,7 +112,7 @@ fn show_confirmation(harness: &mut Harness<'_, Editor>) {
             .original
             .wanted
             .as_ref()
-            .expect("review uses original-source tool presentation");
+            .expect("recovery uses original-source tool presentation");
         let correction = editor.correction();
         let expected = crate::rendering::preview::PhotographRequest::inspection(source)
             .unwrap()
@@ -97,7 +121,7 @@ fn show_confirmation(harness: &mut Harness<'_, Editor>) {
             );
         assert!(
             signature.capture == expected,
-            "sampling review uses source inspection with the applied correction"
+            "recovery uses source inspection with the applied correction"
         );
         assert_eq!(
             signature.composition,
@@ -107,7 +131,7 @@ fn show_confirmation(harness: &mut Harness<'_, Editor>) {
                 editor.photo_orientation(),
             )
             .unwrap(),
-            "sampling review uses the photo's orientation but not its crop"
+            "recovery uses the photo's orientation but not its crop"
         );
         let scope_binding = editor.scope_request().unwrap();
         let view = scope_binding.view().clone();
@@ -117,29 +141,32 @@ fn show_confirmation(harness: &mut Harness<'_, Editor>) {
             editor.canvas_frame.displayed.as_ref().unwrap().view()
         ));
     });
+    assert!(
+        harness
+            .get_by_label("Analyze roll")
+            .accesskit_node()
+            .is_disabled()
+    );
+    let warning = harness.get_by_label("Tool warning");
+    let description = warning.accesskit_node().description().unwrap();
+    assert!(description.contains("Draw one picture area for the entire roll."));
     if harness.read(|editor| editor.analysis_replaces_photos()) {
-        let warning = harness.get_by_label("Tool warning");
-        let description = warning.accesskit_node().description().unwrap();
         assert!(description.contains("replaces your Photo edits"));
         assert!(description.contains("removes local layers and masks"));
     }
 }
 
 fn confirm(harness: &mut Harness<'_, Editor>) {
-    let mut buttons = harness
-        .get_all_by_role_and_label(egui::accesskit::Role::Button, "Analyze roll")
-        .filter(|node| !node.accesskit_node().is_disabled());
-    let button = buttons.next().expect("enabled reviewed Analyze action");
-    assert!(buttons.next().is_none());
+    let button = harness.get_by_role_and_label(egui::accesskit::Role::Button, "Analyze roll");
+    assert!(!button.accesskit_node().is_disabled());
     button.click();
-    drop(buttons);
     harness.step();
     harness.read(|editor| assert!(editor.document.analysis_review().is_some()));
     harness.read(|editor| assert!(editor.analysis_fitting()));
     harness.read(|editor| assert!(editor.interaction_blocked()));
 }
 
-fn visit_review_photo(harness: &mut Harness<'_, Editor>, id: SourceId) {
+fn visit_photo(harness: &mut Harness<'_, Editor>, id: SourceId) {
     let label = harness.read(|editor| {
         editor
             .document
@@ -159,35 +186,6 @@ fn visit_review_photo(harness: &mut Harness<'_, Editor>, id: SourceId) {
         !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
     });
     harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(id)));
-}
-
-fn draw_picture(harness: &mut Harness<'_, Editor>, area: Rect) {
-    harness.read(|editor| assert!(editor.document.analysis_review().is_some()));
-    harness.get_by_label("Fit").click();
-    harness.step();
-    let geometry = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
-    let target = geometry.screen_region(area);
-    let (start, end) = (target.min, target.max);
-    let region = harness.read(|editor| editor.test_pick_region());
-    if let Some(region) = region {
-        let bounds = geometry.screen_coverage(region);
-        if bounds.min.distance(start) > 0.01 {
-            drag(harness, bounds.min, start);
-        }
-        let region = harness.read(|editor| editor.test_pick_region().unwrap());
-        drag(harness, geometry.screen_coverage(region).max, end);
-    } else {
-        drag(harness, start, end);
-    }
-    harness.read(|editor| {
-        assert_eq!(
-            editor
-                .test_pick_region()
-                .unwrap()
-                .exact_rectangle(editor.document.visit.canvas.ready.as_ref().unwrap().area),
-            Some(area)
-        )
-    });
 }
 
 fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
@@ -246,7 +244,7 @@ fn exercise_analyze(
     harness: &mut Harness<'_, Editor>,
     picture: Rect,
     case: &str,
-    rebate: crate::editor::analysis::testing::AuthoredRebate,
+    rebate: AuthoredRebate,
 ) {
     harness.update(|editor| {
         editor.set_gamma(0.7);
@@ -327,8 +325,8 @@ fn exercise_analyze(
     harness.step();
     let before = harness.read(|editor| editor.document.state.project.clone());
     let correction = harness.read(|editor| editor.correction().prepared().cloned());
-    show_confirmation(harness);
-    draw_picture(harness, picture);
+    open_recovery(harness);
+    draw_region(harness, picture);
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
     harness.key_press(egui::Key::Escape);
     harness.step();
@@ -337,7 +335,8 @@ fn exercise_analyze(
     harness.read(|editor| assert!(editor.status.contains("grade unchanged")));
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
 
-    show_confirmation(harness);
+    open_recovery(harness);
+    draw_region(harness, picture);
     // Keep fitting queued at physical admission until the Cancel control is exercised.
     let admission = crate::background::testing::pause();
     confirm(harness);
@@ -366,23 +365,10 @@ fn exercise_analyze(
     harness.read(|editor| assert_eq!(editor.status, "Analysis cancelled"));
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
 
-    show_confirmation(harness);
-    for id in before.source_ids() {
-        visit_review_photo(harness, id);
-        draw_picture(harness, picture);
-    }
-    let selected = harness.read(|editor| {
-        let review = editor.document.analysis_review().unwrap();
-        assert_eq!(review.approved.entries.len(), before.sources.len());
-        for entry in &review.approved.entries {
-            let active = editor.document.state.fixture_area(entry.source);
-            let coverage =
-                crate::scan_regions::Areas::coverage(entry.areas.picture.unwrap()).unwrap();
-            assert!(entry.areas.picture_edited);
-            assert_eq!(coverage.exact_rectangle(active.into()), Some(picture));
-        }
-        editor.document.visit.current_source
-    });
+    open_recovery(harness);
+    let selected = before.sources[1].id;
+    visit_photo(harness, selected);
+    draw_region(harness, picture);
     harness.update(|editor| rebate.install(editor));
     confirm(harness);
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
@@ -390,7 +376,7 @@ fn exercise_analyze(
     harness.read(|editor| assert!(!editor.analysis_fitting()));
     harness.read(|editor| assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status));
     harness.read(|editor| {
-        let photo = editor.document.project.source(selected.unwrap()).unwrap();
+        let photo = editor.document.project.source(selected).unwrap();
         let global = &photo.adjustment_layers.as_ref().unwrap().records()[0];
         assert_eq!(
             editor.adjustment_layer_target(),
@@ -420,7 +406,7 @@ fn exercise_analyze(
             before.input.scan_orientation()
         );
         assert_eq!(after.input.flat_field(), before.input.flat_field());
-        assert_eq!(editor.document.visit.current_source, selected);
+        assert_eq!(editor.document.visit.current_source, Some(selected));
         for (mut source, prior) in after.sources.clone().into_iter().zip(&before.sources) {
             if after.contains_source(source.id) {
                 assert_eq!(
@@ -481,7 +467,7 @@ fn exercise_analyze(
     settled_targets(harness, case);
     harness.update(|editor| {
         let adjustment = before
-            .source(selected.unwrap())
+            .source(selected)
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -497,18 +483,14 @@ fn exercise_analyze(
     });
 
     let failed = harness.read(|editor| editor.document.state.project.clone());
-    // Default and adjusted Photos both review areas; only adjusted Photos show the reset warning.
-    show_confirmation(harness);
+    open_recovery(harness);
     let tiny_picture = Rect {
         x: picture.x + 8,
         y: picture.y + 8,
         width: 8,
         height: 8,
     };
-    for id in failed.source_ids() {
-        visit_review_photo(harness, id);
-        draw_picture(harness, tiny_picture);
-    }
+    draw_region(harness, tiny_picture);
     confirm(harness);
     wait_for(harness, |editor| !editor.interaction_blocked());
     harness.read(|editor| {
@@ -521,94 +503,243 @@ fn exercise_analyze(
         )
     });
     harness.read(|editor| assert_eq!(editor.document.state.project, failed));
-    harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
+    harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(selected)));
     harness.read(|editor| assert!(editor.document.visit.canvas.ready.is_some()));
     harness.read(|editor| assert!(editor.preference_store.is_none()));
 }
 
+// Keep the authored clear film, but let picture detection abstain on some or all scans.
+fn install_roll_support(editor: &mut Editor, picture: Option<SourceId>) {
+    let mut metadata = AuthoredRebate::Roll.metadata(&editor.document.capture());
+    for row in &mut metadata.roll.as_mut().unwrap().sources {
+        if Some(row.input.source) != picture {
+            row.picture = None;
+            assert!(row.sampling_areas().picture.is_none());
+        }
+    }
+    editor.document.spatial = crate::spatial_metadata::Store::restored(metadata);
+}
+
 #[test]
-fn missing_area_cues_follow_the_photo_and_clear_without_an_inspector_panel() {
+fn automatic_analysis_confirms_replacing_edits_on_another_photo_and_undo_restores_them() {
+    editor_harness(|mut h, _| {
+        h.enter(|editor, cx| {
+            editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx)
+        });
+        wait_opened_photo(&mut h);
+        h.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 1.25));
+        let before = h.read(|editor| editor.document.project.clone());
+        let selected = before.sources[1].id;
+        visit_photo(&mut h, selected);
+        // Only the unselected scan has picture support. The fit still grades both.
+        h.update(|editor| install_roll_support(editor, Some(before.sources[0].id)));
+        set_layout(&mut h, egui::vec2(800., 600.), 270.);
+
+        for action in ["Cancel", "Analyze roll"] {
+            click_analyze(&mut h);
+            wait_for(&mut h, |editor| editor.dialogs.is_open());
+            h.get_by_label("Replace Photo edits?");
+            h.get_by_label_contains("local layers and masks");
+            h.read(|editor| {
+                assert!(editor.workspace_input.is_blocked());
+                assert!(editor.document.analysis_operation().is_none());
+                assert_eq!(editor.document.project, before);
+            });
+            for label in ["Cancel", "Analyze roll"] {
+                let button = h.get_by_role_and_label(egui::accesskit::Role::Button, label);
+                assert!(!button.accesskit_node().is_disabled());
+                assert!(h.ctx.content_rect().contains_rect(button.rect()));
+            }
+            if action == "Cancel" {
+                save_capture(&h.render().unwrap(), "analyze-replace-photo-edits");
+            }
+            h.get_by_label(action).click();
+            h.step();
+            wait_for(&mut h, |editor| {
+                assert!(
+                    editor.document.analysis_review().is_none(),
+                    "unexpected second decision"
+                );
+                !editor.interaction_blocked() && editor.document.analysis_operation().is_none()
+            });
+            if action == "Cancel" {
+                h.read(|editor| assert_eq!(editor.document.project, before));
+            }
+        }
+
+        h.read(|editor| {
+            assert!(editor.calibration().is_some(), "{}", editor.status);
+            assert_eq!(editor.document.visit.current_source, Some(selected));
+            for source in &editor.document.project.sources {
+                let layers = source.adjustment_layers.as_ref().unwrap().records();
+                assert_eq!(layers.len(), 1);
+                assert_eq!(
+                    layers[0].adjustment,
+                    crate::adjustment_layers::AdjustmentLayer::global(GradeSettings::default())
+                );
+            }
+            assert_eq!(
+                editor.history_label(crate::editor::history::Direction::Undo),
+                Some("Analyze roll")
+            );
+        });
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        h.step();
+        wait_opened_photo(&mut h);
+        h.read(|editor| assert_eq!(editor.document.project, before));
+    });
+}
+
+#[test]
+fn automatic_analysis_asks_before_replacing_a_renamed_or_removed_global_layer() {
+    editor_harness(|mut h, _| {
+        h.enter(|editor, cx| editor.add_raws(vec![fixture("roll-0.dng")], cx));
+        wait_opened_photo(&mut h);
+        for remove in [false, true] {
+            h.update(|editor| {
+                editor
+                    .edit_adjustment_layers(|layers| {
+                        let id = layers.records()[0].id;
+                        if remove {
+                            layers.remove(id)
+                        } else {
+                            layers.rename(id, "Portrait".into())
+                        }
+                    })
+                    .unwrap()
+            });
+            let before = h.read(|editor| editor.document.project.clone());
+            click_analyze(&mut h);
+            wait_for(&mut h, |editor| editor.dialogs.is_open());
+            h.get_by_label("Replace Photo edits?");
+            h.read(|editor| assert!(editor.document.analysis_operation().is_none()));
+            h.get_by_label("Cancel").click();
+            h.step();
+            wait_for(&mut h, |editor| !editor.interaction_blocked());
+            h.read(|editor| assert_eq!(editor.document.project, before));
+        }
+    });
+}
+
+#[test]
+fn automatic_analysis_without_picture_support_requires_one_area_not_one_per_photo() {
     editor_harness_with_thumbnails(true, |mut h, _| {
         h.enter(|editor, cx| {
             editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx)
         });
         wait_opened_photo(&mut h);
-        show_confirmation(&mut h);
-        h.read(|editor| assert!(!editor.analysis_replaces_photos()));
         let before = h.read(|editor| editor.document.state.project.clone());
-        let ids = before.source_ids().collect::<Vec<_>>();
-        assert!(h.query_by_label("Tool warning").is_none());
-        assert!(
-            h.query_by_role_and_label(egui::accesskit::Role::Label, "Analyze roll…")
-                .is_none()
+        visit_photo(&mut h, before.sources[1].id);
+        h.update(|editor| install_roll_support(editor, None));
+        click_analyze(&mut h);
+        wait_for_recovery(&mut h);
+        assert!(h.query_by_label("Photo warning").is_none());
+        save_capture(&h.render().unwrap(), "analysis-missing-area-cue");
+
+        ui::surrender_keyboard_focus(&h.ctx);
+        h.key_press(egui::Key::Enter);
+        h.step();
+        h.read(|editor| {
+            assert!(!editor.analysis_fitting());
+            assert_eq!(editor.document.state.project, before);
+        });
+        visit_photo(&mut h, before.sources[0].id);
+        assert_eq!(
+            h.get_by_label("Tool warning")
+                .accesskit_node()
+                .description()
+                .as_deref(),
+            Some("Draw one picture area for the entire roll.")
         );
-        let picture = h.read(|editor| editor.review_areas(ids[0]).unwrap().picture);
+        assert!(h.query_by_label("Photo warning").is_none());
+        draw_region(&mut h, ROLL_PICTURE);
+        assert!(h.query_by_label("Tool warning").is_none());
+        confirm(&mut h);
+        wait_for(&mut h, |editor| !editor.interaction_blocked());
+        h.read(|editor| {
+            assert!(editor.calibration().is_some(), "{}", editor.status);
+            assert!(editor.document.analysis_operation().is_none());
+            assert_eq!(
+                editor.document.visit.current_source,
+                Some(before.sources[0].id)
+            );
+        });
+    });
+}
+
+#[test]
+fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitting() {
+    editor_harness(|mut h, _| {
+        h.enter(|editor, cx| {
+            editor.add_raws(
+                vec![fixture("roll-0.dng"), fixture("illuminated-patches.dng")],
+                cx,
+            )
+        });
+        wait_opened_photo(&mut h);
         h.update(|editor| {
+            editor.photo_orientation_mut().flip_horizontal = true;
             editor
                 .document
-                .analysis_review_mut()
+                .project
+                .input
+                .scan_orientation_mut()
                 .unwrap()
-                .approved
-                .entries[0]
-                .areas
-                .picture = None
+                .turn_clockwise();
+        });
+        let before = h.read(|editor| editor.document.project.clone());
+        open_recovery(&mut h);
+        // The 496×496 and 368×304 active areas both start at (8, 8). Take
+        // x=1/8..5/8 and y=2/8..7/8 in scan coordinates despite the display transforms.
+        let first = Rect {
+            x: 70,
+            y: 132,
+            width: 248,
+            height: 310,
+        };
+        let second = Rect {
+            x: 54,
+            y: 84,
+            width: 184,
+            height: 190,
+        };
+        draw_region(&mut h, first);
+        visit_photo(&mut h, before.sources[1].id);
+        h.read(|editor| {
+            let active = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+            assert_eq!(
+                editor.test_pick_region().unwrap().exact_rectangle(active),
+                Some(second)
+            );
         });
 
-        h.step();
-        h.step();
-        assert!(
-            h.get_by_label("Tool warning")
-                .accesskit_node()
-                .description()
-                .unwrap()
-                .contains("Picture area is missing")
-        );
-        assert_eq!(
-            h.get_all_by_role_and_label(egui::accesskit::Role::Image, "Photo warning")
-                .count(),
-            1
-        );
-        assert!(
-            !h.get_by_label("Analyze roll")
-                .accesskit_node()
-                .is_disabled()
-        );
-        save_capture(&h.render().unwrap(), "analysis-missing-area-cue");
-        h.get_by_label("roll-1.dng").click();
-        h.step();
-        wait_for(&mut h, |e| {
-            !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
+        let mut fit = h.update(testing::fitting);
+        confirm(&mut h);
+        let request = testing::request(&mut h.application, &mut fit);
+        assert_eq!(request.areas.entries.len(), 2);
+        for (source, expected) in before.source_ids().zip([first, second]) {
+            let areas = &request.areas.entry(source).unwrap().areas;
+            assert!(areas.picture_edited);
+            let coverage = crate::scan_regions::Areas::coverage(areas.picture.unwrap()).unwrap();
+            assert_eq!(
+                coverage.exact_rectangle(request.document.fixture_area(source).into()),
+                Some(expected)
+            );
+        }
+        fit.result
+            .send(Err("source unavailable".into()))
+            .ok()
+            .unwrap();
+        wait_for(&mut h, |editor| !editor.interaction_blocked());
+        h.read(|editor| {
+            assert!(
+                editor.status.contains("source unavailable"),
+                "{}",
+                editor.status
+            );
+            assert!(editor.document.analysis_operation().is_none());
+            assert_eq!(editor.document.project, before);
         });
-        h.read(|editor| assert!(editor.source_tool_warning(ids[1]).is_none()));
-        assert!(
-            h.get_by_label("Tool warning")
-                .accesskit_node()
-                .description()
-                .unwrap()
-                .contains("1 photo")
-        );
-        h.update(|editor| {
-            editor
-                .document
-                .analysis_review_mut()
-                .unwrap()
-                .approved
-                .entries[0]
-                .areas
-                .picture = picture
-        });
-        h.step();
-        h.step();
-        assert!(h.query_by_label("Tool warning").is_none());
-        assert_eq!(
-            h.query_all_by_role_and_label(egui::accesskit::Role::Image, "Photo warning")
-                .count(),
-            0
-        );
-        h.get_by_label("Cancel").click();
-        h.step();
-        wait_for(&mut h, |e| !e.interaction_blocked());
-        h.read(|editor| assert_eq!(editor.document.state.project, before));
     });
 }
 
@@ -621,26 +752,15 @@ fn analyze_consequence_and_sampling_warning_stay_visible_after_fullscreen_idle()
         wait_opened_photo(&mut h);
         set_layout(&mut h, egui::vec2(800., 600.), 270.);
         h.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 1.25));
-        show_confirmation(&mut h);
+        open_recovery(&mut h);
         let before = h.read(|editor| editor.document.state.project.clone());
-        h.update(|editor| {
-            editor
-                .document
-                .analysis_review_mut()
-                .unwrap()
-                .approved
-                .entries[0]
-                .areas
-                .picture = None;
-        });
-        h.step();
 
         let check_warning = |h: &Harness<'_, Editor>| {
             let warning = h.get_by_label(
-                "Picture area is missing\nAnalyze replaces your Photo edits and removes local layers and masks.",
+                "Draw one picture area for the entire roll.\nAnalyze replaces your Photo edits and removes local layers and masks.",
             );
             let apply = h.get_by_label("Analyze roll");
-            assert!(!apply.accesskit_node().is_disabled());
+            assert!(apply.accesskit_node().is_disabled());
             assert!(warning.rect().top() >= apply.rect().bottom());
             assert!(h.ctx.content_rect().contains_rect(warning.rect()));
         };
@@ -666,7 +786,7 @@ fn analyze_consequence_and_sampling_warning_stay_visible_after_fullscreen_idle()
 }
 
 #[test]
-fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() {
+fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
     editor_harness_with_thumbnails(true, |mut harness, _| {
         harness.enter(|editor, cx| {
             editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx)
@@ -687,17 +807,24 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
         let before = harness.read(|editor| editor.document.state.project.clone());
         let first = harness.read(|editor| editor.document.visit.current_source);
         let scopes_visible = harness.read(|editor| editor.scopes.visible);
-        show_confirmation(&mut harness);
+        open_recovery(&mut harness);
+        draw_region(&mut harness, ROLL_PICTURE);
         let preview = harness
             .update(|editor| editor.with_current_tool(|tool, editor| tool.roll_preview(editor)))
             .unwrap();
         assert_eq!(preview.images.compositions.len(), before.sources.len());
         assert_eq!(preview.outlines.len(), before.sources.len());
-        harness.read(|editor| {
-            for (id, outline) in &preview.outlines {
-                assert_eq!(Some(*outline), editor.review_areas(*id).unwrap().picture);
-            }
-        });
+        assert!(preview.warnings.is_empty());
+        for id in before.source_ids() {
+            let (_, outline) = preview
+                .outlines
+                .iter()
+                .find(|(source, _)| *source == id)
+                .unwrap();
+            let coverage = crate::scan_regions::Areas::coverage(*outline).unwrap();
+            let active = harness.read(|editor| editor.document.state.fixture_area(id));
+            assert_eq!(coverage.exact_rectangle(active.into()), Some(ROLL_PICTURE));
+        }
         for (id, composition) in &preview.images.compositions {
             let source = before.source(*id).unwrap();
             assert_eq!(
@@ -710,7 +837,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
                     source.orientation.unwrap_or_default(),
                 )
                 .unwrap(),
-                "filmstrip review uses each photo's uncropped orientation"
+                "recovery uses each photo's uncropped orientation in the filmstrip"
             );
         }
         wait_for(&mut harness, |e| {
@@ -754,7 +881,11 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
                 });
             }
             assert!(!apply.rect().intersects(cancel.rect()));
-            let warning = harness.get_by_label("Tool warning").rect();
+            let warning = harness.get_by_label("Tool warning");
+            let description = warning.accesskit_node().description().unwrap();
+            assert!(description.contains("removes local layers and masks"));
+            assert!(!description.contains("Draw one picture area"));
+            let warning = warning.rect();
             assert!(
                 harness
                     .query_by_role_and_label(egui::accesskit::Role::Label, "Analyze roll…")
@@ -809,30 +940,13 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
             0
         );
         harness.run();
-        let prior = harness.read(|editor| editor.review_areas(first.unwrap()).unwrap().clone());
-        assert!(prior.picture_geometry.is_some() && !prior.picture_edited);
-        let p = prior.picture.unwrap()[0];
+        let prior = harness.read(|editor| editor.test_pick_region().unwrap());
         let geometry = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
-        drag(
-            &mut harness,
-            geometry.screen_point(egui::pos2(p[0] as f32, p[1] as f32)),
-            geometry.screen_point(egui::pos2(p[0] as f32 + 12., p[1] as f32 + 12.)),
-        );
-        let edited = harness.read(|editor| editor.review_areas(first.unwrap()).unwrap().clone());
-        assert!(edited.picture_edited);
-        assert_eq!(edited.opening, prior.opening);
-        assert_ne!(edited.picture, prior.picture);
+        let corner = geometry.screen_coverage(prior).min;
+        drag(&mut harness, corner, corner + egui::vec2(12., 12.));
+        let edited = harness.read(|editor| editor.test_pick_region().unwrap());
+        assert_ne!(edited, prior);
         harness.read(|editor| assert_eq!(editor.document.state.project, before));
-        harness.read(|editor| {
-            assert_eq!(
-                editor.test_pick_region().unwrap().corners().map(|p| p.0),
-                editor
-                    .review_areas(first.unwrap())
-                    .unwrap()
-                    .picture
-                    .unwrap()
-            )
-        });
         let visit = harness.read(|editor| editor.visit_lifetime());
         let original = harness.read(|editor| {
             editor
@@ -844,9 +958,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
                 .clone()
                 .unwrap()
         });
-        harness.get_by_label("roll-1.dng").click();
-        harness.step();
-        wait_for(&mut harness, |e| !e.interaction_blocked());
+        visit_photo(&mut harness, before.sources[1].id);
         harness.read(|editor| assert_ne!(editor.document.visit.current_source, first));
         assert!(visit.upgrade().is_none());
         harness.read(|editor| {
@@ -857,14 +969,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
             let view = scope_binding.view().clone();
             assert!(view.capture().is_inspection());
         });
-        harness.read(|editor| {
-            assert!(
-                !editor
-                    .review_areas(editor.document.visit.current_source.unwrap())
-                    .unwrap()
-                    .picture_edited
-            )
-        });
+        harness.read(|editor| assert_eq!(editor.test_pick_region(), Some(edited)));
         harness.read(|editor| assert_eq!(editor.document.state.project, before));
         for (key, index) in [(egui::Key::ArrowLeft, 0), (egui::Key::ArrowRight, 1)] {
             harness.key_press(key);
@@ -878,9 +983,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
                     Some(editor.document.project.sources[index].id)
                 );
                 assert!(editor.document.analysis_review().is_some());
-                let retained = editor.review_areas(first.unwrap()).unwrap();
-                assert_eq!(retained.opening, edited.opening);
-                assert_eq!(retained.picture, edited.picture);
+                assert_eq!(editor.test_pick_region(), Some(edited));
                 assert_eq!(editor.document.state.project, before);
             });
         }
@@ -913,17 +1016,7 @@ fn analyze_widgets_preserve_area_cancel_failure_and_both_settled_targets() {
                 editor.status
             )
         });
-        exercise_analyze(
-            &mut harness,
-            Rect {
-                x: 96,
-                y: 96,
-                width: 320,
-                height: 320,
-            },
-            "roll",
-            crate::editor::analysis::testing::AuthoredRebate::Roll,
-        );
+        exercise_analyze(&mut harness, ROLL_PICTURE, "roll", AuthoredRebate::Roll);
     });
 }
 
@@ -966,7 +1059,7 @@ fn analyze_widgets_keep_real_correction_and_both_settled_targets() {
                 height: 192,
             },
             "corrected",
-            crate::editor::analysis::testing::AuthoredRebate::IlluminatedPatches,
+            AuthoredRebate::IlluminatedPatches,
         );
     });
 }

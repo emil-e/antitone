@@ -574,7 +574,7 @@ impl Editor {
                 region,
                 self.document.analyze_tool_mut(),
             ) {
-                tool.edit_region(id, region);
+                tool.edit_region(id, region).unwrap();
             }
         }
     }
@@ -2519,7 +2519,7 @@ fn collapsed_calibration_keeps_film_base_status_visible() {
     let text = controls_frame(&mut editor, &context, 315., vec![]);
     assert!(
         text.iter()
-            .any(|(label, _)| label.contains("Dmin not measured · Gamma"))
+            .any(|(label, _)| label.contains("Dmin not set · Gamma"))
     );
     assert!(
         !text
@@ -2530,7 +2530,7 @@ fn collapsed_calibration_keeps_film_base_status_visible() {
     let text = controls_frame(&mut editor, &context, 315., vec![]);
     assert!(
         text.iter()
-            .any(|(label, _)| label.contains("Dmin measured · Gamma"))
+            .any(|(label, _)| label.contains("Dmin set · Gamma"))
     );
     assert!(
         !text

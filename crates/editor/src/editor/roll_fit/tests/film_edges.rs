@@ -1,5 +1,5 @@
 use super::*;
-use crate::spatial_metadata::{Boundary, CommonSize, Group, Metadata, Region, SourceRegions};
+use crate::spatial_metadata::{Boundary, CommonSize, Metadata, Region, RollRegions, SourceRegions};
 
 fn attach_film(request: &mut Request, index: usize, boundaries: [Boundary; 4]) {
     let id = request.document.project.sources[index].id;
@@ -22,11 +22,11 @@ fn attach_film(request: &mut Request, index: usize, boundaries: [Boundary; 4]) {
         })
         .collect();
     let metadata = Metadata {
-        groups: vec![Group {
+        roll: Some(RollRegions {
             white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
-        }],
+        }),
         ..Default::default()
     };
     metadata.validate().unwrap();
@@ -172,8 +172,9 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
     let known = testing::AuthoredRebate::Roll.metadata(&request.document);
     attach_film(&mut request, 0, std::array::from_fn(|_| Boundary::Unknown));
     let metadata = Arc::make_mut(&mut request.document.spatial_metadata);
-    metadata.groups[0].sources[1].sampling = known.groups[1].sources[0].sampling.clone();
-    for (i, row) in metadata.groups[0].sources.iter_mut().enumerate() {
+    let roll = metadata.roll.as_mut().unwrap();
+    roll.sources[1].sampling = known.sources()[1].sampling.clone();
+    for (i, row) in roll.sources.iter_mut().enumerate() {
         let picture = Region {
             angle: 0.,
             skew: 0.,
@@ -202,9 +203,9 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
             });
         }
     }
-    metadata.groups[0].common_size = CommonSize::fit(&metadata.groups[0].sources);
+    roll.common_size = CommonSize::fit(&roll.sources);
     metadata.validate().unwrap();
-    let crop = crate::auto_crop::propose_spatial(&metadata.groups[0].sources[0]).unwrap();
+    let crop = crate::auto_crop::propose_spatial(&metadata.sources()[0]).unwrap();
     assert_eq!(
         crop.region([8, 8, 496, 496].into()).unwrap(),
         rect([96, 96, 320, 320]),
@@ -232,7 +233,6 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
         .unwrap()
         .unwrap();
         let sites = statistical_sites(&source);
-        let mut rebate = vec![];
         let mut picture = vec![];
         for [x, y] in sites {
             // Material samples have centres 4.5, 12.5, ... in active-local units.
@@ -241,32 +241,29 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
                 continue;
             }
             let p = source.camera_image().unwrap().pixel(x, y).unwrap();
-            if index == 1 && (!(62..450).contains(&x) || !(62..450).contains(&y)) {
-                rebate.push(p);
-            }
             if (96..416).contains(&x) && (96..416).contains(&y) {
                 picture.push(p);
             }
         }
         assert!(state.sample_acquired(index).unwrap());
-        let expected = [rebate.len(), picture.len()];
-        assert!(expected[1] >= MIN_PICTURE_SAMPLES);
-        assert_eq!(
-            [
-                state.owned[index].rebate.len(),
-                state.owned[index].picture.len()
-            ],
-            expected
-        );
-        for (actual, expected) in [
-            (&state.owned[index].rebate, rebate),
-            (&state.owned[index].picture, picture),
-        ] {
-            for (i, (a, b)) in actual.iter().zip(expected).enumerate() {
+        let frame = &state.owned[index];
+        assert!(picture.len() >= MIN_PICTURE_SAMPLES);
+        assert_eq!(frame.picture.len(), picture.len());
+        for (i, (a, b)) in frame.picture.iter().zip(picture).enumerate() {
+            assert!(
+                (*a - b).abs().max_element() < 4. * f64::from(f32::EPSILON) * b.abs().max_element(),
+                "original-camera sample {i}"
+            );
+        }
+        if index == 0 {
+            assert!(frame.rebate.is_empty());
+        } else {
+            // The authored clear-film band lies entirely on the neutral plateau.
+            assert_eq!(frame.rebate.len(), MAX_SAMPLES_PER_FRAME);
+            for p in &frame.rebate {
                 assert!(
-                    (*a - b).abs().max_element()
-                        < 4. * f64::from(f32::EPSILON) * b.abs().max_element(),
-                    "original-camera sample {i}"
+                    (*p - 3000. / 4031.).abs().max_element() <= 2. / 65535.,
+                    "non-rebate sample {p:?}"
                 );
             }
         }
@@ -294,7 +291,7 @@ fn shared_holder_support_filters_authored_analysis_without_trimming_nominal_crop
     let known = testing::AuthoredRebate::Roll.metadata(&request.document);
     attach_film(&mut request, 0, std::array::from_fn(|_| Boundary::Unknown));
     let metadata = Arc::make_mut(&mut request.document.spatial_metadata);
-    let row = &mut metadata.groups[0].sources[0];
+    let row = &mut metadata.roll.as_mut().unwrap().sources[0];
     row.picture = Some(Region {
         angle: 0.,
         skew: 0.,
@@ -341,8 +338,8 @@ fn shared_holder_support_filters_authored_analysis_without_trimming_nominal_crop
     // The holder y312 boundary keeps centres above its 2px inward band.
     assert_eq!(state.owned[0].picture.len(), 2262);
 
-    let mut row = request.document.spatial_metadata.groups[0].sources[0].clone();
-    row.sampling = known.groups[0].sources[0].sampling.clone();
+    let mut row = request.document.spatial_metadata.sources()[0].clone();
+    row.sampling = known.sources()[0].sampling.clone();
     let active = rect([8, 8, 496, 496]);
     let reviewed = &request.areas.entries[0].areas;
     let sites = [
@@ -366,11 +363,7 @@ fn shared_holder_support_filters_authored_analysis_without_trimming_nominal_crop
 fn clear_film_outside_measured_film_limits_cannot_supply_dmin() {
     let (mut request, _directory, device, queue) = request();
     let mut metadata = testing::AuthoredRebate::Roll.metadata(&request.document);
-    for row in metadata
-        .groups
-        .iter_mut()
-        .flat_map(|group| &mut group.sources)
-    {
+    for row in &mut metadata.roll.as_mut().unwrap().sources {
         row.film = Some(Region {
             angle: 0.,
             skew: 0.,
@@ -401,13 +394,11 @@ fn clear_film_outside_measured_film_limits_cannot_supply_dmin() {
         assert!(state.owned[index].picture.len() >= MIN_PICTURE_SAMPLES);
         assert!(state.owned[index].rebate.is_empty());
     }
-    let error = state.finish_for_test(|| false).err().unwrap();
-    assert!(
-        error
-            .to_string()
-            .contains("too few clear film rebate samples for Dmin"),
-        "{error}"
-    );
+    let estimate = state
+        .finish(&PhotoCache::default(), || false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(estimate.base_source, fit::BaseSource::PictureShadows);
     assert_eq!(request.document.project, before);
     scheduler.close();
 }
@@ -416,7 +407,7 @@ fn clear_film_outside_measured_film_limits_cannot_supply_dmin() {
 fn unknown_camera_and_inferred_limits_do_not_exclude_samples() {
     let (mut request, _directory, device, queue) = request();
     let mut metadata = testing::AuthoredRebate::Roll.metadata(&request.document);
-    metadata.groups[0].sources[0].film = Some(Region {
+    metadata.roll.as_mut().unwrap().sources[0].film = Some(Region {
         angle: 0.,
         skew: 0.,
         boundaries: [
@@ -458,7 +449,11 @@ fn too_little_picture_after_edge_exclusion_fails_without_relaxing_or_installing_
     let (mut request, _directory, device, queue) = request();
     // Only a narrow strip of picture is available in either frame.
     attach_film(&mut request, 0, left_edge(400.));
-    let rows = &mut Arc::make_mut(&mut request.document.spatial_metadata).groups[0].sources;
+    let rows = &mut Arc::make_mut(&mut request.document.spatial_metadata)
+        .roll
+        .as_mut()
+        .unwrap()
+        .sources;
     rows[1].film = rows[0].film.clone();
     let before = request.document.project.clone();
     let (scheduler, _) = observed();
