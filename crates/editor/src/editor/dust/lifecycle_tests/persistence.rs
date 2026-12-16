@@ -145,14 +145,7 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
             assert!(!e.document.visit.working_view.idle());
             assert!(e.document.visit.working_view.completed_capture().is_none());
             let captured = e.document.capture();
-            drop(e.start_save(
-                crate::editor::save::Write {
-                    document: captured.clone(),
-                    path: path.clone(),
-                    policy: crate::project::Save::New,
-                },
-                cx,
-            ));
+            drop(e.start_save(path.clone(), crate::project::Save::New, cx));
             assert!(e.interaction_blocked() && e.document.write.pending());
             assert!(!e.document.visit.working_view.idle());
             assert_eq!(
@@ -202,14 +195,7 @@ fn save_as_baselines_only_its_snapshot_and_failures_preserve_later_edits_and_exi
     crate::application::test_support::with_application(e, |app| {
         let source = app.enter(|e, cx| {
             let source = e.document.visit.current_source.unwrap();
-            drop(e.start_save(
-                crate::editor::save::Write {
-                    document: e.document.capture(),
-                    path: path.clone(),
-                    policy: crate::project::Save::New,
-                },
-                cx,
-            ));
+            drop(e.start_save(path.clone(), crate::project::Save::New, cx));
             assert!(e.interaction_blocked() && e.document.write.pending());
             e.dust_repairs_mut(source)
                 .set_offset(RepairId(1), [32, 0])
@@ -228,14 +214,7 @@ fn save_as_baselines_only_its_snapshot_and_failures_preserve_later_edits_and_exi
             assert!(!e.document.dirty());
             e.reset_dust_repairs(source);
             let before = e.document.project.clone();
-            drop(e.start_save(
-                crate::editor::save::Write {
-                    document: e.document.capture(),
-                    path: path.clone(),
-                    policy: crate::project::Save::New,
-                },
-                cx,
-            ));
+            drop(e.start_save(path.clone(), crate::project::Save::New, cx));
             assert!(e.document.write.pending());
             before
         });

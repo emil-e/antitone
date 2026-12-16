@@ -368,14 +368,7 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
             .unwrap()
         });
         app.enter(|editor, cx| {
-            drop(editor.start_save(
-                crate::editor::save::Write {
-                    document: editor.document.capture(),
-                    path: path.clone(),
-                    policy: Save::Replace,
-                },
-                cx,
-            ));
+            drop(editor.start_save(path.clone(), Save::Replace, cx));
             assert!(editor.document.write.pending());
         });
         let context = egui::Context::default();

@@ -140,6 +140,56 @@ fn json_rejects_ambiguous_identity_unknown_fields_and_relative_paths() {
 }
 
 #[test]
+fn failed_lightroom_receipt_keeps_the_successful_save_and_its_clean_baseline() {
+    use crate::{application::test_support::with_application, editor::Editor};
+    use std::time::Duration;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("roll.antitone");
+    let source = directory.path().join("photo.ARW");
+    let input = external_edit::Request::new(request(
+        &path,
+        &directory.path().join("result.json"),
+        false,
+        &[source],
+    ));
+    with_application(Editor::state(), |app| {
+        app.enter(|editor, cx| editor.open_external(input, cx));
+        app.run_until(Duration::from_secs(10), |editor| {
+            editor.document.external_edit.session.is_some() || editor.dialogs.is_open()
+        });
+        app.read(|editor| {
+            assert!(
+                editor.document.external_edit.session.is_some(),
+                "{}",
+                editor.status
+            )
+        });
+        std::fs::create_dir(directory.path().join("saved.json")).unwrap();
+        app.enter(|editor, cx| {
+            editor.save_project(path.clone(), crate::project::Save::New, None, cx)
+        });
+        app.run_until(Duration::from_secs(10), |editor| {
+            !editor.document.files.pending()
+        });
+        app.read(|editor| {
+            assert_eq!(editor.document.path.as_ref(), Some(&path));
+            assert!(!editor.document.dirty());
+            assert!(editor.dialogs.is_open());
+            assert!(
+                editor.status.contains("could not be linked"),
+                "{}",
+                editor.status
+            );
+            assert_eq!(
+                Document::open(&path).unwrap().project,
+                editor.document.state.project
+            );
+        });
+    });
+}
+
+#[test]
 fn ordinary_save_links_a_new_lightroom_project_without_rendering_and_save_as_keeps_the_link() {
     use crate::application::test_support::TestApplication;
     use crate::editor::Editor;
@@ -336,13 +386,8 @@ fn save_for_session(
     path: &Path,
     policy: crate::project::Save,
 ) -> Result<Document, Error> {
-    let (saved, notification) = crate::editor::save::Write {
-        document: document.clone(),
-        path: path.to_owned(),
-        policy,
-    }
-    .execute(Some(destination))?;
-    notification?;
+    let saved = document.save(path, policy)?;
+    external_edit::Destination::saved(destination, &saved)?;
     Ok(saved)
 }
 
@@ -475,7 +520,7 @@ fn send_receipts_are_independent_and_project_receipt_preserves_lossless_source_i
     destination
         .publish(&unsaved, std::slice::from_ref(&rendered))
         .unwrap();
-    let first = &destination.request.receipt;
+    let first = &destination.receipt;
     let text = std::fs::read_to_string(first).unwrap();
     let receipt: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(

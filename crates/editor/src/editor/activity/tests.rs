@@ -9,14 +9,7 @@ fn save_feedback_is_owned_by_the_document_write_not_its_callers_waiter() {
     let hold = crate::background::testing::pause();
     crate::application::test_support::with_application(fixture(), |app| {
         app.enter(|editor, cx| {
-            drop(editor.start_save(
-                save::Write {
-                    document: editor.document.capture(),
-                    path: path.clone(),
-                    policy: crate::project::Save::New,
-                },
-                cx,
-            ));
+            drop(editor.start_save(path.clone(), crate::project::Save::New, cx));
             assert!(editor.document.write.pending() && editor.interaction_blocked());
             assert_eq!(editor.activities.view().unwrap().title, "Saving project…");
             editor.status = "Unrelated status".into();

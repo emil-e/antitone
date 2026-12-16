@@ -341,14 +341,7 @@ impl Editor {
         if self.document.files.pending() {
             return;
         }
-        let Some(response) = self.start_save(
-            save::Write {
-                document: self.document.capture(),
-                path,
-                policy,
-            },
-            cx,
-        ) else {
+        let Some(response) = self.start_save(path, policy, cx) else {
             return;
         };
         let closing = after == Some(Transition::Close);
@@ -561,16 +554,7 @@ async fn save_to(cx: &UiContext<'_, Editor>, destination: Destination) -> Option
     }
 
     let response = cx
-        .update(|editor| {
-            editor.start_save(
-                save::Write {
-                    document: editor.document.capture(),
-                    path: destination.path,
-                    policy: destination.policy,
-                },
-                cx,
-            )
-        })
+        .update(|editor| editor.start_save(destination.path, destination.policy, cx))
         .flatten()?;
     response.await.ok()
 }
