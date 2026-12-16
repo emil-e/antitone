@@ -168,7 +168,7 @@ fn per_photo_acquisition_failure_does_not_discard_later_success() {
     let directory = tempfile::tempdir().unwrap();
     editor.document.project.sources[0].path = directory.path().join("missing/roll-0.dng");
     let request = editor.capture_export(&draft(directory.path())).unwrap();
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     drop(editor);
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
@@ -191,7 +191,7 @@ fn skipping_an_existing_destination_does_not_require_its_original() {
     request.photos.truncate(1);
     let path = request.photos[0].path.clone();
     std::fs::write(&path, b"existing destination").unwrap();
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     drop(editor);
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
@@ -212,10 +212,10 @@ fn skipping_an_existing_destination_does_not_require_its_original() {
 
 #[test]
 fn cancellation_between_photos_preserves_published_output_and_reports_unattempted_work() {
-    let mut editor = fixture();
+    let editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let request = editor.capture_export(&draft(directory.path())).unwrap();
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     let cancellation = Cancellation::default();
     let stop = cancellation.clone();
     drop(editor);
@@ -252,7 +252,7 @@ fn keep_both_and_skip_preserve_existing_destinations() {
         let mut settings = draft(&folder);
         settings.collision = collision;
         let request = editor.capture_export(&settings).unwrap();
-        let summary = pollster::block_on(editor.output_services.clone().unwrap().export_batch(
+        let summary = pollster::block_on(editor.output_services().unwrap().export_batch(
             request,
             Cancellation::default(),
             |_, _| {},

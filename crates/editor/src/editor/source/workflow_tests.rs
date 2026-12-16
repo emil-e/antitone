@@ -259,9 +259,8 @@ fn editor(provider: Arc<dyn SourceProvider>) -> Editor {
         evaluation: renderers.evaluation().clone(),
         queue: queue.clone(),
     });
-    editor.source_services = Some(Services::fixture_with_provider(
-        provider, &device, &queue, &renderers,
-    ));
+    editor.source_backend = Some(provider);
+    editor.renderer = Some(renderers.renderer(&queue));
     editor
 }
 
@@ -310,7 +309,7 @@ fn retiring_source_ownership_does_not_clear_an_unrelated_document_activity() {
 #[test]
 fn selected_native_pixels_need_only_the_source_loader() {
     let mut editor = Editor::state();
-    editor.developments = Some(source_loading::SourceLoader::new());
+    editor.source_backend = Some(source_loading::SourceLoader::new().provider(None));
     let id = editor
         .document
         .register(crate::project::Source::new(path()))

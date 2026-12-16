@@ -855,13 +855,8 @@ async fn fit_and_accept(
             return work(request.clone(), cancelled.clone()).await;
         }
         let sources = sources.ok_or("Source provider unavailable")?;
-        let (evaluation, queue) = cx
-            .read(|editor| {
-                editor
-                    .source_services
-                    .as_ref()
-                    .map(|source| (source.evaluation.clone(), source.queue.clone()))
-            })
+        let crate::editor::GpuHandles { evaluation, queue } = cx
+            .read(|editor| editor.gpu.clone())
             .ok_or("GPU resources unavailable")?;
         let resources = fit::Resources {
             correction,

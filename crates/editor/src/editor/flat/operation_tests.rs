@@ -2,11 +2,7 @@ use super::*;
 
 use crate::{
     application::test_support::{TestApplication, with_application},
-    editor::{
-        document::Document,
-        source::{self, provider_fixture::ProviderFixture},
-        tests::fixture,
-    },
+    editor::{document::Document, source::provider_fixture::ProviderFixture, tests::fixture},
     source::{SourceLoader, SourceProvider},
 };
 use std::sync::{Arc, atomic::Ordering};
@@ -34,15 +30,10 @@ fn editor_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
             .unwrap()
     });
 
-    e.source_services = Some(source::Services::fixture_with_provider(
-        provider,
-        &device,
-        &queue,
-        &crate::editor::display::DisplayFixture::for_device(&device),
-    ));
-    e.document.visit.working_view = crate::editor::working_view::WorkingView::new(
-        e.source_services.as_ref().unwrap().display.clone(),
-    );
+    e.source_backend = Some(provider);
+    e.renderer = Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
+    e.document.visit.working_view =
+        crate::editor::working_view::WorkingView::new(e.renderer.clone().unwrap());
     e
 }
 
@@ -1203,12 +1194,12 @@ fn apply_captures_support_before_the_correction_task_runs() {
 }
 
 #[test]
-fn correction_after_reference_selection_does_not_require_source_services() {
+fn correction_after_reference_selection_does_not_require_a_source_provider() {
     with_application(editor(), |app| {
         import(app);
         begin(app, "bare-light.dng");
         wait(app);
-        app.update(|e| e.source_services = None);
+        app.update(|e| e.source_backend = None);
         apply(app);
         wait(app);
         app.read(|e| {

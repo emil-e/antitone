@@ -6,7 +6,7 @@ use crate::editor::{
 
 fn editor_with_source_provider() -> Editor {
     let mut editor = crate::editor::tests::fixture();
-    editor.developments = Some(crate::source::SourceLoader::new());
+    editor.source_backend = Some(crate::source::SourceLoader::new().provider(None));
     editor
 }
 

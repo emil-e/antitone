@@ -45,13 +45,13 @@ fn draft(folder: &std::path::Path) -> Draft {
 
 #[test]
 fn export_and_source_acquisition_await_the_captured_correction_without_live_ui() {
-    let mut editor = fixture();
+    let editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let resources = editor.correction();
     assert!(resources.pending());
     let request = editor.capture_export(&draft(directory.path())).unwrap();
     let source = editor.capture_source_context().unwrap();
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     let settings = editor.document.project.input.flat_field().unwrap().clone();
     // Readers retain their captured resource dependency, not the live editor or a UI waiter.
     drop(editor);
@@ -84,7 +84,7 @@ fn cancelling_cold_export_retires_acquisition_and_preserves_a_readers_correction
     editor.document.cache.set_budget(0);
     editor.document.visit.canvas.ready = None;
     let request = editor.capture_export(&draft(directory.path())).unwrap();
-    let mut services = editor.output_services.take().unwrap();
+    let mut services = editor.output_services().unwrap();
     let (provider, held) = ProviderFixture::holding(services.sources.clone(), |_, _| true);
     services.sources = provider;
     with_application(editor, |app| {
@@ -123,7 +123,7 @@ fn cancelling_cold_export_retires_acquisition_and_preserves_a_readers_correction
 
 #[test]
 fn cancelling_before_authoring_does_not_cancel_another_corrected_export() {
-    let mut editor = fixture();
+    let editor = fixture();
     let resources = editor.correction();
     let hold = Hold::default();
     let stopped_folder = tempfile::tempdir().unwrap();
@@ -140,7 +140,7 @@ fn cancelling_before_authoring_does_not_cancel_another_corrected_export() {
     };
     let stopped_request = capture(stopped_folder.path());
     let kept_request = capture(kept_folder.path());
-    let mut services = editor.output_services.take().unwrap();
+    let mut services = editor.output_services().unwrap();
     let map = resources.map().unwrap().clone();
     services.before_write = Some(Arc::new(move |photo| {
         assert!(Arc::ptr_eq(

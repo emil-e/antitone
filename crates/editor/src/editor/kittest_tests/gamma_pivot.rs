@@ -353,7 +353,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
         });
         stage(&mut h, "Conversion");
 
-        let backend = h.read(|editor| editor.source_services.as_ref().unwrap().provider(None));
+        let backend = h.read(|editor| editor.source_backend.clone().unwrap());
         let path = second.clone();
         let (provider, held) = ProviderFixture::holding(backend, move |key, priority| {
             key.path() == path && priority == source_loading::Priority::Foreground
@@ -362,7 +362,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
         h.update(|editor| {
             editor.document.path = Some(destination.clone());
             editor.document.cache = Arc::new(crate::source::SourceCache::new(0));
-            editor.source_services.as_mut().unwrap().sources = provider;
+            editor.source_backend = Some(provider);
             editor.document.gamma_pivot.edit_gate = Some(gamma.clone());
         });
         let before = h.read(|editor| {

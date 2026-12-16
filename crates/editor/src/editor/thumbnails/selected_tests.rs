@@ -603,12 +603,9 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             |_, priority| priority == source_loading::Priority::Foreground,
         );
     let display = crate::editor::display::DisplayFixture::for_device(&device);
-    let services =
-        crate::editor::source::Services::fixture_with_provider(provider, &device, &queue, &display);
-    editor.initialize_viewer(services.display.clone());
-    editor.document.thumbnails =
-        Thumbnails::without_disk_for_source(&services).with_sources(editor.document.cache.clone());
-    editor.source_services = Some(services);
+    editor.initialize_viewer(display.renderer(&queue));
+    editor.source_backend = Some(provider);
+    editor.document.thumbnails = editor.thumbnails_without_disk();
     let scan = DevelopedSource::open(&path, editor.document.project.acquisition_wb()).unwrap();
     let file_key = editor.document.file_key(&path);
     editor.document.thumbnails.seed(

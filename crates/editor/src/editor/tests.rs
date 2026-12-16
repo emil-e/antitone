@@ -163,11 +163,10 @@ pub(super) fn fixture() -> Editor {
     editor
 }
 
-/// Real resource services and authored inputs for command/outcome tests.
-pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
+fn fixture_gpu() -> &'static (wgpu::Device, crate::gpu::submission::Queue) {
     static GPU: std::sync::OnceLock<(wgpu::Device, crate::gpu::submission::Queue)> =
         std::sync::OnceLock::new();
-    let (device, queue) = GPU.get_or_init(|| {
+    GPU.get_or_init(|| {
         pollster::block_on(async {
             let instance = crate::gpu::instance();
             let adapter = instance
@@ -178,7 +177,12 @@ pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
                 .await
                 .unwrap()
         })
-    });
+    })
+}
+
+/// Real resource services and authored inputs for command/outcome tests.
+pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
+    let (device, queue) = fixture_gpu();
     let mut editor = Editor::new(device, queue);
     editor.document.thumbnails =
         (Thumbnails::default()).with_sources(editor.document.cache.clone());
@@ -233,9 +237,15 @@ pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {
 }
 
 pub(super) fn with_document_services(mut editor: Editor) -> Editor {
-    let mut resources = authored_fixture(&[]);
-    editor.gpu = resources.gpu.take();
-    editor.source_services = resources.source_services.take();
+    let renderer = editor.renderer.get_or_insert_with(|| {
+        let (device, queue) = fixture_gpu();
+        display::DisplayFixture::for_device(device).renderer(queue)
+    });
+    editor.gpu = Some(GpuHandles {
+        evaluation: renderer.evaluation().clone(),
+        queue: renderer.queue().clone(),
+    });
+    editor.source_backend = Some(crate::source::SourceLoader::new().provider(None));
     editor
 }
 
@@ -408,13 +418,10 @@ fn original_view_worker_renders_the_captured_source() {
         editor.document.visit.canvas.original.last_edit =
             std::time::Instant::now() - Duration::from_secs(1);
         let request = editor.document.visit.canvas.original.request().unwrap();
-        let frame = original_view::OriginalView::prepare(
-            request,
-            editor.source_services.as_ref().unwrap().display.clone(),
-        )
-        .await
-        .unwrap()
-        .expect("completed reconstruction");
+        let frame = original_view::OriginalView::prepare(request, editor.renderer.clone().unwrap())
+            .await
+            .unwrap()
+            .expect("completed reconstruction");
         assert!(frame.matches_photograph(&capture));
         assert_eq!(frame.frame().output, view.output);
         let pixels = crate::preview_readback::frame_pixels(&device, &queue, &frame);
@@ -612,33 +619,24 @@ pub(super) fn paused_reference_fixture(
 }
 
 pub(super) fn add_ready_fixture(editor: &mut Editor) {
-    let (device, queue) = if let Some(services) = &editor.source_services {
-        (services.device.clone(), services.queue.clone())
-    } else if let (Some(device), Some(queue)) = (
-        editor.document.visit.working_view.device(),
-        editor.document.visit.working_view.queue(),
-    ) {
-        (device.clone(), queue.clone())
-    } else {
-        let instance = crate::gpu::instance();
-        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-        pollster::block_on(crate::gpu::submission::request_device(
-            &adapter,
-            &Default::default(),
-        ))
-        .unwrap()
-    };
+    let proxy_only = editor.renderer.is_none();
     if !editor.document.visit.working_view.enabled() {
-        let renderer = editor
-            .source_services
-            .as_ref()
-            .map(|services| services.display.clone())
-            .unwrap_or_else(|| display::DisplayFixture::for_device(&device).renderer(&queue));
+        let renderer = editor.renderer.clone().unwrap_or_else(|| {
+            let instance = crate::gpu::instance();
+            let adapter =
+                pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+            let (device, queue) = pollster::block_on(crate::gpu::submission::request_device(
+                &adapter,
+                &Default::default(),
+            ))
+            .unwrap();
+            display::DisplayFixture::for_device(&device).renderer(&queue)
+        });
         editor.initialize_viewer(renderer);
     }
     // Controller tests supply a synthetic proxy, not a matching native RAW.
     let working = &mut editor.document.visit.working_view;
-    working.proxy_only = editor.source_services.is_none();
+    working.proxy_only = proxy_only;
     let renderer = working.renderer.as_ref().unwrap();
     renderer.targets().unwrap();
     let pixels = Arc::new(

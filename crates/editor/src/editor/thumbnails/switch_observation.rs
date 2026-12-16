@@ -187,7 +187,7 @@ fn workload(
     editor.memory_pressure = crate::sys::memory_pressure();
     editor.apply_cache_budgets();
     *editor.document = document;
-    editor.developments = Some(scheduler.clone());
+    editor.source_loader = Some(scheduler.clone());
     editor.set_cache_limits(cache_limits::CacheLimits {
         cpu_bytes: 1100 * cache_limits::MIB,
         gpu_bytes: 16 * cache_limits::MIB,
@@ -195,9 +195,11 @@ fn workload(
     editor.set_dmin(Some(DVec3::new(0.28, 0.20, 0.14)));
 
     editor.initialize_viewer(renderers.renderer(queue));
-    let services = source::Services::fixture_with_provider(backend, device, queue, &renderers);
-    editor.output_services = Some(output::Services::new(services.clone()));
-    editor.source_services = Some(services);
+    editor.source_backend = Some(backend);
+    editor.gpu = Some(crate::editor::GpuHandles {
+        evaluation: renderers.evaluation().clone(),
+        queue: queue.clone(),
+    });
     let exercise = crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| editor.start_memory_watch(cx));
         let exercise = (|| -> Result<()> {

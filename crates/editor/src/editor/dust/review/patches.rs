@@ -4,7 +4,7 @@ use crate::{
     geometry::SourcePoint,
     image_recipe::ImageRecipe,
     photographic::stages::grading::Grading,
-    rendering::{OutputTarget, original_sample_window},
+    rendering::{OutputTarget, original_sample_window, preview::PreviewRenderer},
 };
 use std::sync::Arc;
 
@@ -17,14 +17,15 @@ pub(super) struct Capture {
 }
 
 async fn read(
-    services: &source::Services,
+    renderer: &PreviewRenderer,
     image: &Value,
     bounds: CellRegion,
 ) -> Result<Vec<[f32; 4]>, Error> {
-    let services = services.clone();
+    let evaluation = renderer.evaluation().clone();
+    let queue = renderer.queue().clone();
     let image = image.clone();
     crate::background::run(move |cancel| {
-        let query = services.evaluation.request(
+        let query = evaluation.request(
             image.clone(),
             Region {
                 bounds,
@@ -33,10 +34,9 @@ async fn read(
             Tiling { tile: [256, 256] },
         )?;
         let mut output = vec![[0.; 4]; bounds.width as usize * bounds.height as usize];
-        services
-            .evaluation
+        evaluation
             .read(
-                &services.queue,
+                &queue,
                 &query,
                 || cancel.is_cancelled(),
                 |r, p| {
@@ -62,13 +62,13 @@ pub(super) fn load_visible(
     ui: egui::Context,
     cx: &UiContext<'_, Editor>,
 ) -> Option<crate::application::Task<()>> {
-    let services = editor.source_services.clone();
+    let renderer = editor.renderer.clone();
     cx.spawn(move |cx| async move {
         let result = async {
-            let services = services.ok_or("Missing display services")?;
+            let renderer = renderer.ok_or("Missing display services")?;
             let points = needed.iter().map(|(_, p)| *p).collect();
             let recipe = capture.recipe.as_ref().map_err(Clone::clone)?;
-            render(points, &capture.source, recipe, &services)
+            render(points, &capture.source, recipe, &renderer)
                 .await
                 .map_err(|e| e.to_string())
         }
@@ -104,9 +104,9 @@ pub(super) async fn render(
     proposals: Vec<[u32; 2]>,
     source: &Arc<crate::scan::DevelopedSource>,
     recipe: &ImageRecipe,
-    services: &source::Services,
+    renderer: &PreviewRenderer,
 ) -> Result<Vec<Vec<u8>>, Error> {
-    let grade = services.display.processed_originals(source, recipe)?;
+    let grade = renderer.processed_originals(source, recipe)?;
     let target = OutputTarget::Srgb;
     let mut graphs = std::collections::BTreeMap::new();
     let area = source.area();
@@ -125,7 +125,7 @@ pub(super) async fn render(
                 (y + radius + 1).min(area.bottom()) - b,
             ])
         };
-        let mut luma = read(services, &grade, region(12)?)
+        let mut luma = read(renderer, &grade, region(12)?)
             .await?
             .into_iter()
             .map(|[r, g, b, _]| 0.27223 * r + 0.67408 * g + 0.05369 * b)
@@ -143,8 +143,7 @@ pub(super) async fn render(
                 },
             )?;
             slot.insert(
-                services
-                    .display
+                renderer
                     .display_output(normalized, &recipe.luts, target)
                     .await?,
             );
@@ -155,7 +154,7 @@ pub(super) async fn render(
             SourcePoint([f64::from(x) + 0.5, f64::from(y) + 0.5]),
             PATCH_SIZE,
         )?;
-        let pixels = read(services, &window, window.domain().finite()?).await?;
+        let pixels = read(renderer, &window, window.domain().finite()?).await?;
         let mut rgb = Vec::with_capacity(pixels.len() * 3);
         for [r, g, b, _] in pixels {
             for value in [r, g, b] {

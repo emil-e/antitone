@@ -14,7 +14,7 @@ use crate::{
             preparation_tests::{fixture_document, observed},
             proposed_document, testing,
         },
-        source, source_loading,
+        source_loading,
         source_sampling::Sampler,
     },
     scan::DevelopedSource,

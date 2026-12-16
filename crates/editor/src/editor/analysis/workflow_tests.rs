@@ -3,10 +3,7 @@ use crate::{
     application::test_support::{TestApplication, with_application},
     editor::{
         Document, Thumbnails,
-        source::{
-            self,
-            provider_fixture::{HeldSources, ProviderFixture},
-        },
+        source::provider_fixture::{HeldSources, ProviderFixture},
         source_loading,
     },
     source::SourceProvider,
@@ -29,12 +26,13 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
             .unwrap()
     });
     let initial = source_loading::SourceLoader::new();
-    editor.source_services = Some(source::Services::fixture(
-        initial.clone(),
-        &device,
-        &queue,
-        &crate::editor::display::DisplayFixture::for_device(&device),
-    ));
+    editor.source_backend = Some(initial.provider(None));
+    let renderers = crate::editor::display::DisplayFixture::for_device(&device);
+    editor.gpu = Some(crate::editor::GpuHandles {
+        evaluation: renderers.evaluation().clone(),
+        queue: queue.clone(),
+    });
+    editor.renderer = Some(renderers.renderer(&queue));
     editor.document.thumbnails =
         (Thumbnails::default()).with_sources(editor.document.cache.clone());
     let root =
@@ -54,7 +52,7 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
         app.close_execution();
     }
     let mut editor = owner.into_inner().unwrap();
-    editor.source_services.as_mut().unwrap().sources = provider;
+    editor.source_backend = Some(provider);
     // Source promotion applies the configured cache budget. Disable optional
     // retention afterward; the live selected source may still be reused.
     editor.document.cache.set_budget(0);
@@ -217,7 +215,7 @@ fn unavailable_services_finish_the_activity_without_opening_review() {
     let scheduler = source_loading::SourceLoader::new();
     let mut editor = fixture(scheduler.clone());
     let before = editor.document.state.project.clone();
-    editor.source_services = None;
+    editor.source_backend = None;
     with_application(editor, |app| {
         start(app);
         assert!(app.read(|e| preparing(e) && e.interaction_blocked()));

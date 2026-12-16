@@ -833,12 +833,11 @@ fn editor_harness_with_gpu<R>(
             .unwrap()
     });
     let mut editor = Editor::new(&device, &queue);
-    editor.document.thumbnails = (if thumbnails {
-        Thumbnails::without_disk_for_source(editor.source_services.as_ref().unwrap())
+    editor.document.thumbnails = if thumbnails {
+        editor.thumbnails_without_disk()
     } else {
-        Thumbnails::default()
-    })
-    .with_sources(editor.document.cache.clone());
+        Thumbnails::default().with_sources(editor.document.cache.clone())
+    };
     let capture = Rc::new(RefCell::new(FloatCapture::default()));
     let renderer = FloatRenderer::new(&device, &queue, capture.clone());
     let owner = RefCell::new(None);

@@ -2,7 +2,7 @@
 use super::output::filename;
 pub(super) use super::output::{Collision, Outcome, Request, Summary};
 #[cfg(test)]
-use super::output::{Input, Photo, PhotoRequest, Services, destination, numbered, require_safe};
+use super::output::{Input, Photo, PhotoRequest, destination, numbered, require_safe};
 use super::*;
 use crate::{
     cancellation::Cancellation,
@@ -20,12 +20,13 @@ mod batch_tests;
 mod tests;
 
 #[derive(Default)]
-
 pub(super) struct State {
     pub operation: Option<Operation>,
     pub form: Option<Form>,
     #[cfg(test)]
     pub summary: Option<Summary>,
+    #[cfg(test)]
+    pub before_write: Option<Arc<output::BeforeWrite>>,
 }
 
 /// The action retains cancellation feedback until its continuation acknowledges.
@@ -66,7 +67,7 @@ impl Editor {
         let total = request.photos.len();
         log::info!(total; "export_started");
 
-        let services = self.output_services.clone();
+        let services = self.output_services();
         let retire = cancelled.cancel_on_drop();
         let Some(task) = cx.spawn(move |cx| async move {
             let _retire = retire;

@@ -51,7 +51,7 @@ fn editor(
         });
         editor.document.visit.canvas.original.last_edit =
             std::time::Instant::now() - Duration::from_secs(1);
-        editor.developments = Some(scheduler);
+        editor.source_backend = Some(scheduler.provider(None));
         editor
     })
 }

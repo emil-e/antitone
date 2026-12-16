@@ -118,9 +118,8 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
     document.project = before.clone();
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
-    editor.document.visit.working_view = super::super::working_view::WorkingView::new(
-        editor.source_services.as_ref().unwrap().display.clone(),
-    );
+    editor.document.visit.working_view =
+        super::super::working_view::WorkingView::new(editor.renderer.clone().unwrap());
     editor.document.correction = resources.into();
     with_application(editor, |app| {
         app.update(|editor| editor.set_flat_preview_bypass(true));
@@ -180,9 +179,8 @@ fn map_upload_failure_preserves_the_previous_correction_and_history() {
     let before = document.project.clone();
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
-    editor.document.visit.working_view = super::super::working_view::WorkingView::new(
-        editor.source_services.as_ref().unwrap().display.clone(),
-    );
+    editor.document.visit.working_view =
+        super::super::working_view::WorkingView::new(editor.renderer.clone().unwrap());
     editor.document.correction = resources.into();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.start_correction(candidate, cx));
@@ -280,9 +278,8 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     let expected = candidate.project.clone();
     let before = document.project.clone();
     editor.document = document.into();
-    editor.document.visit.working_view = super::super::working_view::WorkingView::new(
-        editor.source_services.as_ref().unwrap().display.clone(),
-    );
+    editor.document.visit.working_view =
+        super::super::working_view::WorkingView::new(editor.renderer.clone().unwrap());
     editor.document.correction = resources.into();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.start_correction(candidate, cx));

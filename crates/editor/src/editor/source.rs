@@ -76,14 +76,7 @@ impl Editor {
     }
 
     pub(super) fn source_provider(&self) -> Option<Arc<dyn crate::source::SourceProvider>> {
-        self.source_services
-            .as_ref()
-            .map(|services| services.provider(Some(self.document.cache.clone())))
-            .or_else(|| {
-                self.developments
-                    .as_ref()
-                    .map(|loader| loader.provider(Some(self.document.cache.clone())))
-            })
+        Some(self.document.cache.provider(self.source_backend.clone()?))
     }
 
     #[cfg(test)]
@@ -116,65 +109,6 @@ pub(super) fn acquire(
         &document.project.input,
         source.orientation,
     ))
-}
-
-#[derive(Clone)]
-pub(super) struct Services {
-    pub sources: Arc<dyn crate::source::SourceProvider>,
-    pub evaluation: crate::evaluation::Context,
-    #[cfg(test)]
-    pub looks: Arc<crate::photographic::stages::look::Looks>,
-    pub display: Arc<crate::rendering::preview::PreviewRenderer>,
-    pub device: wgpu::Device,
-    pub queue: crate::gpu::submission::Queue,
-}
-
-impl Services {
-    #[cfg(test)]
-    pub fn fixture(
-        developments: source_loading::SourceLoader,
-        device: &wgpu::Device,
-        queue: &crate::gpu::submission::Queue,
-        resources: &crate::editor::display::DisplayFixture,
-    ) -> Self {
-        Self::fixture_with_provider(developments.provider(None), device, queue, resources)
-    }
-
-    #[cfg(test)]
-    pub fn fixture_with_provider(
-        sources: Arc<dyn crate::source::SourceProvider>,
-        device: &wgpu::Device,
-        queue: &crate::gpu::submission::Queue,
-        resources: &crate::editor::display::DisplayFixture,
-    ) -> Self {
-        Self {
-            sources,
-            evaluation: resources.evaluation().clone(),
-            looks: resources.looks().clone(),
-            display: resources.renderer(queue),
-            device: device.clone(),
-            queue: queue.clone(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn render_fixture(&self) -> Result<Arc<crate::render_fixture::RenderFixture>, Error> {
-        Ok(Arc::new(crate::render_fixture::RenderFixture {
-            evaluation: self.evaluation.clone(),
-            looks: self.looks.clone(),
-            drt: self.display.targets()?,
-        }))
-    }
-
-    pub fn provider(
-        &self,
-        cache: Option<Arc<crate::source::SourceCache>>,
-    ) -> Arc<dyn crate::source::SourceProvider> {
-        match cache {
-            Some(cache) => cache.provider(self.sources.clone()),
-            None => self.sources.clone(),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

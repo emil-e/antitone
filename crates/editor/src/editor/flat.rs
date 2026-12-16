@@ -187,12 +187,7 @@ impl FlatTool {
         let tool = Self::new(context);
 
         let owner = Rc::downgrade(&tool.state);
-        let inputs = editor.source_services.as_ref().map(|services| {
-            (
-                services.provider(Some(editor.document.cache.clone())),
-                services.display.clone(),
-            )
-        });
+        let inputs = editor.source_provider().zip(editor.renderer.clone());
         let task = cx.spawn(move |cx| async move {
             let result = match inputs {
                 Some((sources, display)) => preview(path, sources.as_ref(), display).await,

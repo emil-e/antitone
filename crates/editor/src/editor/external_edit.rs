@@ -209,7 +209,7 @@ impl Editor {
                 return;
             }
         };
-        let Some(services) = self.output_services.clone() else {
+        let Some(services) = self.output_services() else {
             self.external_failed("Output services unavailable".into());
             return;
         };

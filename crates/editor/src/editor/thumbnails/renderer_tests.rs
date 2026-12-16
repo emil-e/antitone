@@ -8,12 +8,10 @@ fn calculation_retention_honors_the_settings_before_and_after_display_setup() {
     let mut editor = Editor::state();
     editor.document.thumbnails.processed.gpu =
         Some(thumbnail_renderer(&device, &queue, &renderers));
-    editor.source_services = Some(crate::editor::source::Services::fixture(
-        source_loading::SourceLoader::new(),
-        &device,
-        &queue,
-        &renderers,
-    ));
+    editor.gpu = Some(crate::editor::GpuHandles {
+        evaluation: renderers.evaluation().clone(),
+        queue: queue.clone(),
+    });
     editor.memory_pressure = memory::Pressure::Normal;
     let limits = cache_limits::CacheLimits {
         cpu_bytes: 0,
@@ -74,12 +72,10 @@ fn retained_cards_reduce_calculation_space_and_release_restores_admission_withou
         *editor.document = super::tests::fixture();
         editor.document.thumbnails.processed.gpu =
             Some(thumbnail_renderer(&device, &queue, &renderers));
-        editor.source_services = Some(crate::editor::source::Services::fixture(
-            source_loading::SourceLoader::new(),
-            &device,
-            &queue,
-            &renderers,
-        ));
+        editor.gpu = Some(crate::editor::GpuHandles {
+            evaluation: renderers.evaluation().clone(),
+            queue: queue.clone(),
+        });
         editor.memory_pressure = memory::Pressure::Normal;
         let limits = cache_limits::CacheLimits {
             cpu_bytes: 0,

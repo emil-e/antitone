@@ -176,12 +176,9 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 });
 
                 // Four coarse cells cannot resolve the authored native patch interiors.
-                let services = e.source_services.as_ref().unwrap();
+                let preview = e.renderer.as_ref().unwrap();
                 let ready = e.document.visit.canvas.ready.as_ref().unwrap();
-                let proxy = services
-                    .display
-                    .developed_proxy(&ready.developed, 2)
-                    .unwrap();
+                let proxy = preview.developed_proxy(&ready.developed, 2).unwrap();
                 assert!(proxy.size().into_iter().all(|edge| edge <= 2));
                 e.document.visit.canvas.developed_proxy = Some(proxy);
             });

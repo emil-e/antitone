@@ -8,12 +8,13 @@ fn held_second_photo() -> (Editor, HeldSources) {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     editor.document.history = History::default();
     editor.document.thumbnails = Thumbnails::default().with_sources(editor.document.cache.clone());
-    let services = editor.source_services.as_mut().unwrap();
-    let (provider, held) =
-        ProviderFixture::holding_after_acquisition(services.provider(None), |key, priority| {
+    let (provider, held) = ProviderFixture::holding_after_acquisition(
+        editor.source_backend.clone().unwrap(),
+        |key, priority| {
             key.path().ends_with("roll-1.dng") && priority == source_loading::Priority::Foreground
-        });
-    services.sources = provider;
+        },
+    );
+    editor.source_backend = Some(provider);
     (editor, held)
 }
 

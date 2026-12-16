@@ -106,7 +106,7 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
     for polled in [false, true] {
         let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
         assert!(
-            editor.source_services.is_some(),
+            editor.source_backend.is_some(),
             "the replacement must have real preparation services"
         );
         with_application(editor, |app| {

@@ -691,9 +691,7 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
 
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let id = editor.document.project.sources[0].id;
-    let services = editor.source_services.as_ref().unwrap();
-    editor.document.thumbnails =
-        Thumbnails::without_disk_for_source(services).with_sources(editor.document.cache.clone());
+    editor.document.thumbnails = editor.thumbnails_without_disk();
     editor.memory_pressure = memory::Pressure::Normal;
     editor.set_cache_limits(cache_limits::CacheLimits {
         cpu_bytes: 32 << 20,

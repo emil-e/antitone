@@ -76,16 +76,8 @@ impl State {
 
 impl Editor {
     pub(super) fn correction_cache(&self) -> Option<Arc<Cache>> {
-        self.document
-            .visit
-            .working_view
-            .renderer
+        self.renderer
             .as_ref()
-            .or_else(|| {
-                self.source_services
-                    .as_ref()
-                    .map(|services| &services.display)
-            })
             .map(|renderer| renderer.corrections().clone())
     }
 

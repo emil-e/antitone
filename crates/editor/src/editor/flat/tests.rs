@@ -256,7 +256,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     let (image, _) = pollster::block_on(preview(
         reference.path().into(),
         editor.source_provider().unwrap().as_ref(),
-        editor.source_services.as_ref().unwrap().display.clone(),
+        editor.renderer.clone().unwrap(),
     ))
     .unwrap();
     let area = image.source.area();

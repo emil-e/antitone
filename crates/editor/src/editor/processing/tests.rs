@@ -521,21 +521,23 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
             assert!(editor.document.visit.canvas.original.wanted.is_none());
             assert_eq!(editor.scope_input().unwrap().1.recipe(), changed.recipe());
         });
-        let services = app.read(|editor| editor.source_services.clone().unwrap());
-        let read =
-            |view| crate::preview_readback::frame_pixels(&services.device, &services.queue, view);
+        let preview = app.read(|editor| editor.renderer.clone().unwrap());
+        let read = |view| {
+            crate::preview_readback::frame_pixels(
+                preview.evaluation().device(),
+                preview.queue(),
+                view,
+            )
+        };
         let old_pixels = read(&before);
         let new_pixels = read(&after);
         assert!(old_pixels.iter().any(|pixel| pixel[3] == 1.));
         assert!(new_pixels.iter().any(|pixel| pixel[3] == 1.));
         assert_ne!(old_pixels, new_pixels);
 
-        let late = pollster::block_on(original_view::OriginalView::prepare(
-            request,
-            services.display,
-        ))
-        .unwrap()
-        .expect("captured original view renders independently of its retired visit");
+        let late = pollster::block_on(original_view::OriginalView::prepare(request, preview))
+            .unwrap()
+            .expect("captured original view renders independently of its retired visit");
         assert_eq!(late.capture().recipe(), accepted.recipe());
         app.update(|editor| {
             assert!(editor.document.visit.canvas.original.settled().is_none());

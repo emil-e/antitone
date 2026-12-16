@@ -315,20 +315,11 @@ impl Thumbnails {
         embedded.saturating_add(processed)
     }
 
-    pub fn new(renderer: Arc<PreviewRenderer>, developments: source_loading::SourceLoader) -> Self {
-        Self::with_gpu(
-            renderer,
-            disk::DiskCache::default_location(),
-            developments.provider(None),
-        )
-    }
-
-    #[cfg(test)]
-    pub(super) fn without_disk_for_source(services: &super::source::Services) -> Self {
-        let mut state = Self::with_gpu(services.display.clone(), None, services.provider(None));
-        state.test_evaluation = Some(services.evaluation.clone());
-        state.set_limits(state.default_limits());
-        state
+    pub fn new(
+        renderer: Arc<PreviewRenderer>,
+        sources: Arc<dyn crate::source::SourceProvider>,
+    ) -> Self {
+        Self::with_gpu(renderer, disk::DiskCache::default_location(), sources)
     }
 
     #[cfg(test)]
@@ -426,6 +417,16 @@ impl Thumbnails {
 }
 
 impl Editor {
+    #[cfg(test)]
+    pub(super) fn thumbnails_without_disk(&self) -> Thumbnails {
+        let renderer = self.renderer.as_ref().unwrap();
+        let backend = self.source_backend.clone().unwrap();
+        let mut state = Thumbnails::with_gpu(renderer.clone(), None, backend);
+        state.test_evaluation = Some(renderer.evaluation().clone());
+        state.set_limits(state.default_limits());
+        state.with_sources(self.document.cache.clone())
+    }
+
     fn thumbnail_key(&self, source: &Source) -> ImageKey {
         let key = SourceKey {
             id: source.id,

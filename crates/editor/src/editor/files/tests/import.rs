@@ -304,13 +304,12 @@ fn adding_photos_does_not_retire_a_selected_source_request() {
     let first = copy_photo(directory.path(), "first.dng");
     let second = copy_photo(directory.path(), "second.dng");
     let mut e = authored_fixture(&[]);
-    let services = e.source_services.as_mut().unwrap();
     let target = first.clone();
     let (provider, held) =
-        ProviderFixture::holding(services.provider(None), move |key, priority| {
+        ProviderFixture::holding(e.source_backend.clone().unwrap(), move |key, priority| {
             key.path() == target && priority == source_loading::Priority::Foreground
         });
-    services.sources = provider;
+    e.source_backend = Some(provider);
     e.document.import(std::slice::from_ref(&first)).unwrap();
     let id = e.document.project.sources[0].id;
     with_application(e, |app| {

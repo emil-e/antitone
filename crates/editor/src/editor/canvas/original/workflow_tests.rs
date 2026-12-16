@@ -65,7 +65,7 @@ fn reference_demand(
     original.observe(wanted);
     original.last_edit = Instant::now() - Duration::from_secs(1);
     original.request_with(
-        Some(&e.source_services.as_ref().unwrap().display),
+        e.renderer.as_ref(),
         &mut e.status,
         &egui::Context::default(),
         cx,
@@ -81,7 +81,7 @@ fn original_request_awaits_its_captured_correction_without_an_inspector_observer
     wanted.capture = wanted
         .capture
         .with_inspection_correction(resources.map().cloned());
-    let services = editor.source_services.clone().unwrap();
+    let preview = editor.renderer.clone().unwrap();
     let dispatch = crate::background::testing::pause();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -117,8 +117,11 @@ fn original_request_awaits_its_captured_correction_without_an_inspector_observer
             ));
             original.settled().unwrap().1
         });
-        let corrected =
-            crate::preview_readback::frame_pixels(&services.device, &services.queue, &corrected);
+        let corrected = crate::preview_readback::frame_pixels(
+            preview.evaluation().device(),
+            preview.queue(),
+            &corrected,
+        );
 
         wanted.capture = wanted.capture.with_inspection_correction(None);
         app.enter(|editor, cx| {
@@ -132,8 +135,11 @@ fn original_request_awaits_its_captured_correction_without_an_inspector_observer
         });
         let uncorrected =
             app.read(|editor| editor.document.visit.canvas.original.settled().unwrap().1);
-        let uncorrected =
-            crate::preview_readback::frame_pixels(&services.device, &services.queue, &uncorrected);
+        let uncorrected = crate::preview_readback::frame_pixels(
+            preview.evaluation().device(),
+            preview.queue(),
+            &uncorrected,
+        );
         assert!(
             corrected
                 .iter()
@@ -269,6 +275,9 @@ fn photo_and_flat_reconstructions_complete_and_request_repaint_without_painting(
     let reference = e.document.visit.canvas.ready.as_ref().unwrap().clone();
     crate::editor::tests::paused_reference_fixture(&mut e, reference, None);
 
+    // Both requests already own their native samples.
+    e.source_backend = None;
+    e.gpu = None;
     let state = RefCell::new(Some(e));
     let repaints = Arc::new(AtomicUsize::new(0));
     let notify = repaints.clone();

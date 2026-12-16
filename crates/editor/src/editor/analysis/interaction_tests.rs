@@ -67,7 +67,7 @@ fn tool_entry_replaces_the_owned_interaction_without_accepting_its_draft() {
 }
 
 #[test]
-fn changing_input_from_review_retires_its_projection_even_without_source_services() {
+fn changing_input_from_review_retires_its_projection_even_without_a_source_provider() {
     for fail in [false, true] {
         let sources = source_loading::SourceLoader::new();
         let mut editor = fixture(sources.clone());
@@ -81,7 +81,7 @@ fn changing_input_from_review_retires_its_projection_even_without_source_service
                 editor.request_input(InputSettings::Digital {}, cx);
                 assert!(editor.dialogs.is_open());
                 if fail {
-                    editor.source_services = None;
+                    editor.source_backend = None;
                 }
                 editor.dialogs.answer_for_test("Switch stage");
             });

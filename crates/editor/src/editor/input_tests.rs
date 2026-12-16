@@ -52,7 +52,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
     editor.document = document.into();
     editor.document.visit.current_source = Some(selected);
     editor.document.visit.canvas.viewport.zoom = Some(2.25);
-    assert!(editor.source_services.is_none());
+    assert!(editor.source_backend.is_none());
     assert!(editor.document.visit.working_view.device().is_none());
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
@@ -301,8 +301,8 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
 
 fn editor_with_loader(loader: source_loading::SourceLoader, document: Document) -> Editor {
     let mut editor = super::tests::authored_fixture(&[]);
-    editor.source_services.as_mut().unwrap().sources = loader.provider(None);
-    editor.developments = Some(loader);
+    editor.source_backend = Some(loader.provider(None));
+    editor.source_loader = Some(loader);
     editor.document = editor.document.replacement(document);
     assert!(editor.document.visit.working_view.device().is_some());
     editor
@@ -316,12 +316,11 @@ fn input_accepts_while_old_acquisition_delivery_is_held_and_only_the_new_wb_can_
     document.import(&[raw.path().into()]).unwrap();
     let loader = source_loading::SourceLoader::new();
     let mut editor = editor_with_loader(loader.clone(), document);
-    let services = editor.source_services.as_mut().unwrap();
-    let (provider, held) =
-        ProviderFixture::holding_after_acquisition(services.sources.clone(), |_, priority| {
-            priority == source_loading::Priority::Foreground
-        });
-    services.sources = provider;
+    let (provider, held) = ProviderFixture::holding_after_acquisition(
+        editor.source_backend.clone().unwrap(),
+        |_, priority| priority == source_loading::Priority::Foreground,
+    );
+    editor.source_backend = Some(provider);
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.browse_photo(editor.document.project.sources[0].id, cx));
         let old = held.wait_in(app, Duration::from_secs(15));

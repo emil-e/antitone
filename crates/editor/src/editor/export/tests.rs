@@ -122,7 +122,7 @@ fn hold_first_write(editor: &mut Editor) -> (mpsc::Receiver<()>, mpsc::Sender<()
     let (started, starts) = mpsc::channel();
     let (release, resume) = mpsc::channel();
     let resume = Mutex::new(Some(resume));
-    editor.output_services.as_mut().unwrap().before_write = Some(Arc::new(move |_| {
+    editor.document.export.before_write = Some(Arc::new(move |_| {
         let first = resume.lock().unwrap().take();
         if let Some(resume) = first {
             started.send(()).unwrap();
@@ -619,7 +619,7 @@ fn document_retirement_releases_queued_export_inputs_before_dispatch() {
 #[test]
 fn captured_service_writes_after_ui_ownership_ends_and_preserves_destinations_on_stop() {
     for stopped in [false, true] {
-        let mut editor = fixture();
+        let editor = fixture();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("service.tif");
         if stopped {
@@ -637,7 +637,7 @@ fn captured_service_writes_after_ui_ownership_ends_and_preserves_destinations_on
             )
             .unwrap()
             .unwrap();
-        let services = editor.output_services.take().unwrap();
+        let services = editor.output_services().unwrap();
         drop(editor);
         let cancel = crate::cancellation::Cancellation::default();
         if stopped {
@@ -734,7 +734,7 @@ fn a_shared_write_preparation_failure_stops_tiff_before_acquiring_later_photos()
     settings.kind = Kind::Tiff;
     let request = editor.capture_export(&settings).unwrap();
     assert!(matches!(request.photos[1].input, Input::Acquire(_)));
-    let mut services = editor.output_services.take().unwrap();
+    let mut services = editor.output_services().unwrap();
     let acquisitions = Arc::new(AtomicUsize::new(0));
     let observed = acquisitions.clone();
     services.sources = ProviderFixture::observing(services.sources.clone(), move |_, _| {
@@ -778,7 +778,7 @@ fn scene_export_publishes_an_exr_without_canvas_demand() {
     );
     settings.kind = Kind::Exr;
     let request = editor.capture_export(&settings).unwrap();
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     assert!(
         editor
             .document

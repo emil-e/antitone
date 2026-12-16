@@ -79,7 +79,7 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
             .unwrap(),
         );
     }
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     drop(editor);
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
@@ -155,7 +155,7 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
     layers
         .edit(layers.records()[0].id, |layer| layer.grade.exposure = -2.)
         .unwrap();
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     drop(editor);
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));

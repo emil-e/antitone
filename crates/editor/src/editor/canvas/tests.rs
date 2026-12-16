@@ -73,9 +73,7 @@ fn source_sampling_demand_uses_acquired_pixels_while_the_cached_proxy_is_still_s
     let ready = editor.active_canvas_mut().ready.take().unwrap();
     let area = ready.area();
     let id = editor.document.visit.current_source.unwrap();
-    let services = editor.source_services.as_ref().unwrap();
-    let thumbnails = Thumbnails::without_disk_for_source(services);
-    editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
+    editor.document.thumbnails = editor.thumbnails_without_disk();
     editor.document.thumbnails.seed(
         ready.key.development(),
         ready.key.file().clone(),
@@ -341,17 +339,14 @@ fn replaced_proxy_cannot_publish_into_a_new_request_for_the_same_capture() {
 #[test]
 fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_project_gains() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let services = editor.source_services.as_ref().unwrap();
-    let device = services.device.clone();
-    let queue = services.queue.clone();
+    let preview = editor.renderer.as_ref().unwrap();
+    let device = preview.evaluation().device().clone();
+    let queue = preview.queue().clone();
     // This render-only fixture exercises immediate reuse, not startup dispatch.
-    services.display.targets().unwrap();
+    preview.targets().unwrap();
     let canvas = &mut editor.document.visit.canvas;
     let photo = canvas.ready.as_ref().unwrap();
-    let proxy = services
-        .display
-        .developed_proxy(&photo.developed, 128)
-        .unwrap();
+    let proxy = preview.developed_proxy(&photo.developed, 128).unwrap();
 
     let layout = canvas.viewport.layout(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),

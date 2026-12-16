@@ -283,12 +283,12 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
                 .unwrap()
                 .developed,
         );
-        let services = editor.source_services.as_mut().unwrap();
         let replacement_path = fixture("patches.dng");
-        let (provider, held) = ProviderFixture::holding(services.sources.clone(), move |key, _| {
-            key.path() == replacement_path
-        });
-        services.sources = provider;
+        let (provider, held) =
+            ProviderFixture::holding(editor.source_backend.clone().unwrap(), move |key, _| {
+                key.path() == replacement_path
+            });
+        editor.source_backend = Some(provider);
         let replacement = editor
             .document
             .register(crate::project::Source::new(fixture("patches.dng")))
@@ -488,12 +488,11 @@ fn pending_source_acquisition_does_not_block_independent_work() {
         editor.document.cache.get(&key).is_none(),
         "exercise a cold acquisition"
     );
-    let services = editor.source_services.as_mut().unwrap();
-    let (provider, held) =
-        ProviderFixture::holding(services.sources.clone(), move |requested, _| {
-            *requested == key
-        });
-    services.sources = provider;
+    let (provider, held) = ProviderFixture::holding(
+        editor.source_backend.clone().unwrap(),
+        move |requested, _| *requested == key,
+    );
+    editor.source_backend = Some(provider);
     let source = editor.capture_source_context().unwrap();
     let gpu = editor.gpu.clone().unwrap();
     crate::application::test_support::with_application(editor, |app| {

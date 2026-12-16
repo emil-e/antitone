@@ -230,25 +230,12 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
             );
             assert!(!e.interaction_blocked() && !e.document.write.pending());
             let snapshot = e.document.capture();
-            assert!(
-                crate::editor::tests::photograph(
-                    &snapshot,
-                    offscreen,
-                    &e.source_services.as_ref().unwrap().device.limits(),
-                )
-                .is_err()
-            );
+            let limits = e.renderer.as_ref().unwrap().evaluation().device().limits();
+            assert!(crate::editor::tests::photograph(&snapshot, offscreen, &limits).is_err());
             let saved = snapshot.save(&output, crate::project::Save::New).unwrap();
             let reopened = Document::open(&output).unwrap();
             assert_eq!(reopened.project, saved.project);
-            assert!(
-                crate::editor::tests::photograph(
-                    &reopened,
-                    offscreen,
-                    &e.source_services.as_ref().unwrap().device.limits(),
-                )
-                .is_err()
-            );
+            assert!(crate::editor::tests::photograph(&reopened, offscreen, &limits).is_err());
             assert_eq!(e.document.state.project, target.project);
         });
         app.run_until(Duration::from_secs(15), |e| {

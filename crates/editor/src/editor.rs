@@ -203,10 +203,11 @@ pub struct Editor {
     memory_watch: Option<crate::application::Task<()>>,
     document: DocumentScope,
 
-    output_services: Option<output::Services>,
     allow_close: bool,
-    developments: Option<source_loading::SourceLoader>,
-    source_services: Option<source::Services>,
+    // Shutdown closes the loader even if background jobs still hold a provider.
+    source_loader: Option<source_loading::SourceLoader>,
+    source_backend: Option<Arc<dyn source_loading::SourceProvider>>,
+    renderer: Option<Arc<crate::rendering::preview::PreviewRenderer>>,
     gpu: Option<GpuHandles>,
     dust_search: antitone_dust_detection::search::FindDust,
 }
@@ -228,40 +229,29 @@ impl Editor {
         let display = crate::rendering::preview::PreviewRenderer::new(
             evaluation.clone(),
             queue.clone(),
-            looks.clone(),
+            looks,
         );
         display.start_targets();
 
         // Active GPU work has a separate budget from retained pixels.
         // When RAM is unknown, leave source development on CPU.
         let working_bytes = (crate::sys::physical_memory() / 4).min(3 << 30);
-        let developments = source_loading::SourceLoader::with_gpu(device, queue, working_bytes);
-        let thumbnails = Thumbnails::new(display.clone(), developments.clone());
-        let scopes = Scopes::new(device);
-        let device = device.clone();
-        let queue = queue.clone();
-        let mut editor = Self::state();
+        let loader = source_loading::SourceLoader::with_gpu(device, queue, working_bytes);
+        let sources = loader.provider(None);
+        let thumbnails = Thumbnails::new(display.clone(), sources.clone());
 
-        editor.initialize_viewer(display.clone());
+        let mut editor = Self::state();
+        editor.initialize_viewer(display);
         editor.gpu = Some(GpuHandles {
-            evaluation: evaluation.clone(),
-            queue: queue.clone(),
-        });
-        editor.source_services = Some(source::Services {
-            sources: developments.provider(None),
             evaluation,
-            #[cfg(test)]
-            looks: looks.clone(),
-            display: display.clone(),
-            device: device.clone(),
             queue: queue.clone(),
         });
-        editor.output_services = editor.source_services.clone().map(output::Services::new);
-        editor.developments = Some(developments);
+        editor.source_loader = Some(loader);
+        editor.source_backend = Some(sources);
         editor.document.cache = thumbnails.sources.clone();
         editor.document.thumbnails = thumbnails;
         editor.set_cache_limits(cache_limits);
-        editor.scopes = scopes;
+        editor.scopes = Scopes::new(device);
         editor
     }
 
@@ -303,7 +293,8 @@ impl Editor {
 
     fn initialize_viewer(&mut self, renderer: Arc<crate::rendering::preview::PreviewRenderer>) {
         self.presentation = pollster::block_on(Presentation::new(renderer.evaluation().device()));
-        self.document.visit.working_view = WorkingView::new(renderer);
+        self.document.visit.working_view = WorkingView::new(renderer.clone());
+        self.renderer = Some(renderer);
     }
 
     pub fn open_initial(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
@@ -320,8 +311,9 @@ impl Editor {
         let mut preferences = preferences::Preferences::default();
         preferences.cache_limits = Some(cache_limits::Hardware::current(None).defaults());
         let mut editor = Self {
-            developments: None,
-            source_services: None,
+            source_loader: None,
+            source_backend: None,
+            renderer: None,
             gpu: None,
             dust_search: crate::inference::find_dust(),
             scopes: Scopes::default(),
@@ -357,7 +349,6 @@ impl Editor {
             memory_watch: None,
 
             document,
-            output_services: None,
             allow_close: false,
         };
         editor.apply_cache_budgets();
@@ -579,8 +570,8 @@ impl host::App for Editor {
 
     fn on_exit(&mut self) {
         self.document.visit.working_view.clear();
-        if let Some(developments) = &self.developments {
-            developments.close();
+        if let Some(loader) = &self.source_loader {
+            loader.close();
         }
         if let Some(store) = &mut self.preference_store
             && let Err(error) = store.save(&self.preferences)

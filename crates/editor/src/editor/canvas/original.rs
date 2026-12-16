@@ -162,9 +162,7 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         self.document.visit.canvas.original.request_with(
-            self.source_services
-                .as_ref()
-                .map(|services| &services.display),
+            self.renderer.as_ref(),
             &mut self.status,
             context,
             cx,

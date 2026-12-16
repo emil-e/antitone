@@ -865,7 +865,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         let mut editor = crate::editor::tests::fixture();
         editor.document = state.into();
         editor.document.visit.current_source = Some(id);
-        assert!(editor.source_services.is_none() && editor.developments.is_none());
+        assert!(editor.source_backend.is_none() && editor.source_loader.is_none());
         assert!(editor.document.known_development(id).is_err());
         if resolved {
             let loader = crate::source::SourceLoader::new();

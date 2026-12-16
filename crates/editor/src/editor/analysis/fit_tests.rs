@@ -302,9 +302,7 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
             .spawn(|_| async move { starts.await.unwrap() })
             .unwrap();
         app.update(|e| {
-            let services = e.source_services.as_ref().unwrap();
-            let evaluation = services.evaluation.clone();
-            let queue = services.queue.clone();
+            let crate::editor::GpuHandles { evaluation, queue } = e.gpu.clone().unwrap();
             let resources = super::fit::Resources {
                 correction: e.correction(),
                 hold_correction: None,

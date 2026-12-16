@@ -4,8 +4,11 @@ use super::*;
 fn indeterminate_highlight_never_paints_outside_the_pill_at_either_end() {
     editor_harness(|editor, _| {
         let (device, queue) = editor.read(|editor| {
-            let services = editor.source_services.as_ref().unwrap();
-            (services.device.clone(), services.queue.clone())
+            let preview = editor.renderer.as_ref().unwrap();
+            (
+                preview.evaluation().device().clone(),
+                preview.queue().clone(),
+            )
         });
         for width in [280., 800.] {
             let renderer = FloatRenderer::new(

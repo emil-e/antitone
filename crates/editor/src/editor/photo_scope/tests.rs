@@ -133,11 +133,11 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         .key
         .path()
         .to_owned();
-    let services = editor.source_services.as_mut().unwrap();
-    let (provider, held) = ProviderFixture::holding(services.sources.clone(), move |key, _| {
-        key.path() == held_path
-    });
-    services.sources = provider;
+    let (provider, held) =
+        ProviderFixture::holding(editor.source_backend.clone().unwrap(), move |key, _| {
+            key.path() == held_path
+        });
+    editor.source_backend = Some(provider);
     let next = editor
         .document
         .register(crate::project::Source::new("next.dng".into()))

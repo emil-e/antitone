@@ -490,7 +490,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             crate::editor::tests::photograph(
                 &editor.document.capture(),
                 id,
-                &editor.source_services.as_ref().unwrap().device.limits(),
+                &editor.gpu.as_ref().unwrap().evaluation.device().limits(),
             )
             .unwrap();
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap();
@@ -564,7 +564,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             crate::editor::tests::photograph(
                 &editor.document.capture(),
                 id,
-                &editor.source_services.as_ref().unwrap().device.limits(),
+                &editor.gpu.as_ref().unwrap().evaluation.device().limits(),
             )
             .unwrap();
             assert!(

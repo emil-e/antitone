@@ -43,30 +43,28 @@ enum PhotoResult {
 }
 
 #[cfg(test)]
-type BeforeWrite = dyn Fn(&PhotoRequest) -> Result<(), crate::Error> + Send + Sync;
+pub(super) type BeforeWrite = dyn Fn(&PhotoRequest) -> Result<(), crate::Error> + Send + Sync;
 
 #[derive(Clone)]
 pub(super) struct Services {
     display: Arc<crate::rendering::preview::PreviewRenderer>,
-    evaluation: crate::evaluation::Context,
-    queue: crate::gpu::submission::Queue,
     pub(super) sources: Arc<dyn crate::source::SourceProvider>,
     #[cfg(test)]
     pub(super) before_write: Option<Arc<BeforeWrite>>,
 }
 
-impl Services {
-    pub fn new(services: source::Services) -> Self {
-        Self {
-            display: services.display,
-            evaluation: services.evaluation,
-            queue: services.queue,
-            sources: services.sources,
+impl Editor {
+    pub(super) fn output_services(&self) -> Option<Services> {
+        Some(Services {
+            display: self.renderer.clone()?,
+            sources: self.source_backend.clone()?,
             #[cfg(test)]
-            before_write: None,
-        }
+            before_write: self.document.export.before_write.clone(),
+        })
     }
+}
 
+impl Services {
     pub async fn export_batch(
         self,
         request: Request,
@@ -328,8 +326,8 @@ impl Services {
                 before_write(&request).map_err(WriteFailure::Infrastructure)?;
             }
             crate::gpu_export::write_checked(
-                &self.evaluation,
-                &self.queue,
+                self.display.evaluation(),
+                self.display.queue(),
                 calculation,
                 &request.path,
                 request.overwrite,

@@ -251,9 +251,7 @@ impl Editor {
         }
         if ui::TextAction::new("Reset cache limits").show(ui).clicked() {
             limits = cache_limits::Hardware::current(
-                self.source_services
-                    .as_ref()
-                    .map(|services| &services.device),
+                self.gpu.as_ref().map(|gpu| gpu.evaluation.device()),
             )
             .defaults();
             changed = true;

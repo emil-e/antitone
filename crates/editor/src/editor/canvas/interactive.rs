@@ -840,11 +840,7 @@ impl Editor {
             return Some((status, error.clone()));
         }
         let issue = match &self.canvas_frame.displayed {
-            Some(frame) => self
-                .source_services
-                .as_ref()?
-                .display
-                .preview_issue(frame.view()),
+            Some(frame) => self.renderer.as_ref()?.preview_issue(frame.view()),
             None => self.project_display_issue(),
         }?;
         let message = format!("{} — preview omits it", issue.summary());

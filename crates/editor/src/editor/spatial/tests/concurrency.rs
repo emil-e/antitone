@@ -36,7 +36,7 @@ fn held_preparation(photos: usize, load_limit: usize) -> (Editor, HeldSources, t
         },
     );
     let (provider, control) = ProviderFixture::holding_after_acquisition(backend, |_, _| true);
-    editor.source_services.as_mut().unwrap().sources = provider;
+    editor.source_backend = Some(provider);
     (editor, control, files)
 }
 

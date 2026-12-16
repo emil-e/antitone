@@ -337,11 +337,7 @@ impl Editor {
     pub(super) fn prepare_selected_proxy(&mut self, cx: &UiContext<'_, Self>) {
         let canvas = &mut self.document.visit.canvas;
         let Some(ready) = &canvas.ready else { return };
-        let Some(display) = self
-            .source_services
-            .as_ref()
-            .map(|services| services.display.clone())
-        else {
+        let Some(display) = self.renderer.clone() else {
             return;
         };
         let source = ready.developed.clone();
@@ -966,14 +962,9 @@ impl SourceView {
             composition,
             source: source.clone(),
         });
-        let services = editor.source_services.as_ref();
-        if let Some(services) = services {
-            self.original.request_with(
-                Some(&services.display),
-                &mut editor.status,
-                canvas.ui.ctx(),
-                cx,
-            );
+        if let Some(renderer) = &editor.renderer {
+            self.original
+                .request_with(Some(renderer), &mut editor.status, canvas.ui.ctx(), cx);
         }
         let original = self.original.rendered();
         let draw = layout.image.intersect(layout.canvas);

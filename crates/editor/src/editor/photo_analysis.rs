@@ -313,9 +313,7 @@ impl Editor {
                 .boxed_local(),
             );
         }
-        let services = self.source_services.as_ref()?;
-        let evaluation = services.evaluation.clone();
-        let queue = services.queue.clone();
+        let crate::editor::GpuHandles { evaluation, queue } = self.gpu.clone()?;
         let resources = roll_fit::Resources {
             correction: self.correction(),
             #[cfg(test)]

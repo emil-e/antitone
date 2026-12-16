@@ -275,15 +275,16 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
                 harness.read(|editor| editor.history_label(Direction::Undo).map(str::to_owned));
             let held = harness.update(|editor| {
                 editor.document.cache.set_budget(0);
-                let services = editor.source_services.as_mut().unwrap();
-                let (provider, held) =
-                    ProviderFixture::holding(services.provider(None), |key, priority| {
+                let (provider, held) = ProviderFixture::holding(
+                    editor.source_backend.clone().unwrap(),
+                    |key, priority| {
                         key.path()
                             .file_name()
                             .is_some_and(|name| name == "roll-1.dng")
                             && priority == source_loading::Priority::Foreground
-                    });
-                services.sources = provider;
+                    },
+                );
+                editor.source_backend = Some(provider);
                 held
             });
             harness.get_by_label("roll-1.dng").click();

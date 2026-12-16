@@ -154,13 +154,12 @@ fn region_preparation_blocks_stage_navigation_until_cancelled() {
         let held = harness.update(|editor| {
             editor.document.cache = Arc::new(crate::source::SourceCache::new(0));
             editor.document.sampling_inputs.evict_all();
-            let services = editor.source_services.as_mut().unwrap();
             let (provider, held) =
                 crate::editor::source::provider_fixture::ProviderFixture::holding(
-                    services.provider(None),
+                    editor.source_backend.clone().unwrap(),
                     |_, _| true,
                 );
-            services.sources = provider;
+            editor.source_backend = Some(provider);
             held
         });
         harness.enter(|editor, cx| editor.request_analysis(cx));

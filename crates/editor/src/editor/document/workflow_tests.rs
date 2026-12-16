@@ -4,7 +4,7 @@ use std::sync::Arc;
 mod rebase_exposure;
 use crate::{
     application::test_support::with_application,
-    editor::{document::Document, source, source_loading, tests::fixture},
+    editor::{document::Document, source_loading, tests::fixture},
 };
 use std::{
     path::{Path, PathBuf},
@@ -29,15 +29,11 @@ fn editor(scheduler: source_loading::SourceLoader) -> Editor {
             .unwrap()
     });
 
-    editor.source_services = Some(source::Services::fixture(
-        scheduler,
-        &device,
-        &queue,
-        &crate::editor::display::DisplayFixture::for_device(&device),
-    ));
-    editor.document.visit.working_view = crate::editor::working_view::WorkingView::new(
-        editor.source_services.as_ref().unwrap().display.clone(),
-    );
+    editor.source_backend = Some(scheduler.provider(None));
+    editor.renderer =
+        Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
+    editor.document.visit.working_view =
+        crate::editor::working_view::WorkingView::new(editor.renderer.clone().unwrap());
     editor
 }
 
@@ -277,8 +273,9 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         });
         let (negative, correction, expected_pixels) = app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
-            let services = e.source_services.as_ref().unwrap();
-            let cold = crate::editor::display::DisplayFixture::for_device(&services.device);
+            let preview = e.renderer.as_ref().unwrap();
+            let cold =
+                crate::editor::display::DisplayFixture::for_device(preview.evaluation().device());
             let uncorrected = crate::editor::prepare_source(
                 &e.document,
                 e.document.visit.current_source.unwrap(),
@@ -286,7 +283,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 None,
             );
             let proxy = cold
-                .renderer(&services.queue)
+                .renderer(preview.queue())
                 .developed_proxy(&uncorrected.developed, crate::editor::canvas::PROXY_EDGE)
                 .unwrap();
             (
@@ -414,8 +411,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
     ) -> Vec<[f32; 4]> {
         use crate::rendering::preview::PhotographRequest;
 
-        let services = e.source_services.as_ref().unwrap();
-        let (device, queue) = (&services.device, &services.queue);
+        let preview = e.renderer.as_ref().unwrap();
+        let (device, queue) = (preview.evaluation().device(), preview.queue());
         let composition =
             crate::geometry::Composition::new(ready.area(), Default::default(), Default::default())
                 .unwrap();
@@ -449,7 +446,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             )
             .unwrap();
         recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());
-        let view = pollster::block_on(services.display.request_frame(
+        let view = pollster::block_on(preview.request_frame(
             proxy,
             frame,
             PhotographRequest::Recipe(Arc::new(recipe)),
@@ -561,12 +558,11 @@ fn replacing_an_accepted_import_retires_its_pending_photo_delivery() {
 
     let scheduler = source_loading::SourceLoader::new();
     let mut e = editor(scheduler);
-    let services = e.source_services.as_mut().unwrap();
-    let (provider, held) =
-        ProviderFixture::holding_after_acquisition(services.provider(None), |_, priority| {
-            priority == source_loading::Priority::Foreground
-        });
-    services.sources = provider;
+    let (provider, held) = ProviderFixture::holding_after_acquisition(
+        e.source_backend.clone().unwrap(),
+        |_, priority| priority == source_loading::Priority::Foreground,
+    );
+    e.source_backend = Some(provider);
     with_application(e, |app| {
         app.enter(|e, access| e.add_raws(vec![path("patches.dng")], access));
         let request = held.wait_in(app, Duration::from_secs(10));

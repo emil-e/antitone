@@ -827,9 +827,9 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
 }
 
 #[test]
-fn real_search_uses_tool_resources_without_source_services_and_reports_a_nonfatal_failed_heal() {
+fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfatal_failed_heal() {
     let mut e = coherent_editor();
-    let source_services = e.source_services.take().unwrap();
+    let sources = e.source_backend.take().unwrap();
     e.begin_dust_cleanup();
     assert!(e.dusting());
     assert!(e.gpu.take().is_some());
@@ -852,7 +852,7 @@ fn real_search_uses_tool_resources_without_source_services_and_reports_a_nonfata
             );
             assert!(!e.dust_donor_regions().is_empty());
         });
-        app.update(|e| e.source_services = Some(source_services));
+        app.update(|e| e.source_backend = Some(sources));
         paint(app);
         app.run_until(Duration::from_secs(10), |e| {
             e.dust_render_state() == "Repair failed"

@@ -1,19 +1,9 @@
 use super::*;
 use crate::{
     application::test_support::with_application,
-    editor::{FailureCase, source, tests::fixture},
+    editor::{FailureCase, tests::fixture},
 };
 use std::{path::PathBuf, sync::Arc, time::Duration};
-
-fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
-    pollster::block_on(async {
-        let instance = crate::gpu::instance();
-        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-        crate::gpu::submission::request_device(&adapter, &Default::default())
-            .await
-            .unwrap()
-    })
-}
 
 fn editor() -> (Editor, crate::source::SourceLoader) {
     let mut editor = fixture();
@@ -23,14 +13,8 @@ fn editor() -> (Editor, crate::source::SourceLoader) {
     document.import(&[path]).unwrap();
     editor.document.install(document);
     editor.document.visit.current_source = editor.document.state.project.source_ids().next();
-    let (device, queue) = gpu();
     let scheduler = crate::source::SourceLoader::new();
-    editor.source_services = Some(source::Services::fixture(
-        scheduler.clone(),
-        &device,
-        &queue,
-        &crate::editor::display::DisplayFixture::for_device(&device),
-    ));
+    editor.source_backend = Some(scheduler.provider(None));
     (editor, scheduler)
 }
 
