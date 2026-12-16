@@ -350,6 +350,18 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
         Some(Selection::BlackAndWhitePrint(monochrome::Paper::default().into()).record());
     let key = tests::key(&document, id);
     let request = PhotographRequest::Recipe(key.version.recipe().unwrap().clone());
+    let context = egui::Context::default();
+    thumbnails.repaint.set(context.clone()).unwrap();
+    let settle = || {
+        for _ in 0..4 {
+            context
+                .run_ui(Default::default(), |_| {})
+                .textures_delta
+                .clear();
+        }
+        assert!(!context.has_requested_repaint());
+    };
+    settle();
     let mut first = ThumbnailProvider::default();
     let cold = first
         .resident(&thumbnails, &image, request.clone())
@@ -358,6 +370,10 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
     thumbnails.composing = first.composing;
     let queued = thumbnails.composing[0].graph.clone();
     let worker = complete(&mut thumbnails, &document, key.clone()).unwrap();
+    assert!(
+        context.has_requested_repaint(),
+        "the suspended card must wake"
+    );
     let resources = worker.positive().unwrap().look_resources();
     assert_eq!(resources.len(), 1);
     let directory = tempfile::tempdir().unwrap();
@@ -391,11 +407,17 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
     );
     thumbnails.composing = next.composing;
     assert!(thumbnails.composing.is_empty());
+    settle();
     assert!(
         ThumbnailProvider::default()
             .resident(&thumbnails, &image, request)
             .unwrap()
             .is_some()
+    );
+
+    assert!(
+        !context.has_requested_repaint(),
+        "a ready card must not request another paint"
     );
 
     let lease = Arc::downgrade(&resources[0]);
