@@ -746,22 +746,25 @@ impl ThumbnailProvider {
         image: &Arc<CameraCalculation>,
         request: PhotographRequest,
     ) -> Result<Option<ThumbnailPixels>, String> {
-        use futures_util::FutureExt;
+        use futures_util::{FutureExt, future::Either};
         use std::{
             future::Future,
             task::{Context, Poll, Waker},
         };
+
+        // Shared wakes every waiter on completion, including the paint polling it.
+        // Only share calculations that actually suspend across paints.
         let mut graph = thumbnails
             .composing
             .iter()
             .find(|pending| Arc::ptr_eq(&pending.image, image) && pending.request == request)
-            .map(|pending| pending.graph.clone())
+            .map(|pending| Either::Left(pending.graph.clone()))
             .unwrap_or_else(|| {
                 let image = image.clone();
                 let request = request.clone();
-                async move { image.capture_calculation(&request).await }
-                    .boxed_local()
-                    .shared()
+                Either::Right(
+                    async move { image.capture_calculation(&request).await }.boxed_local(),
+                )
             });
         let wake = Waker::from(Arc::new(Repaint(thumbnails.repaint.clone())));
         match std::pin::Pin::new(&mut graph).poll(&mut Context::from_waker(&wake)) {
@@ -773,7 +776,10 @@ impl ThumbnailProvider {
                 self.composing.push(ResidentCalculation {
                     image: image.clone(),
                     request,
-                    graph,
+                    graph: match graph {
+                        Either::Left(shared) => shared,
+                        Either::Right(started) => started.shared(),
+                    },
                 });
                 Ok(None)
             }
