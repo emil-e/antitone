@@ -123,7 +123,6 @@ impl Drop for Retirement {
 fn held_work<I: 'static, T: Send + 'static>(
     document: fn(I) -> Document,
     sources: Arc<dyn SourceProvider>,
-    initialization: Arc<crate::photo_acquisition::Initialization>,
     output: T,
     entered: mpsc::Sender<Weak<crate::scan::DevelopedSource>>,
     release: mpsc::Receiver<()>,
@@ -138,7 +137,7 @@ fn held_work<I: 'static, T: Send + 'static>(
             // cleanup, not to model production review assembly's metadata-only input.
             let document = document(request);
             let physical = document
-                .source_input(document.project.sources[1].id, &initialization)
+                .source_input(document.project.sources[1].id)
                 .map_err(|error| error.to_string())?;
             let scan = futures_lite::future::or(
                 async {
@@ -185,7 +184,6 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                 let probe = ContinuationProbe::default();
                 let (before, proposed) = app.enter(|editor, cx| {
                     let sources = editor.source_provider().unwrap();
-                    let initialization = editor.document.initialization.clone();
                     let before = editor.document.project.clone();
                     if fitting {
                         let request = editor.analysis_request().unwrap();
@@ -194,7 +192,6 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         editor.document.analysis_fit_work = Some(held_work(
                             |request: Request| request.document,
                             sources,
-                            initialization,
                             Box::new(outcome),
                             entered,
                             resume,
@@ -212,7 +209,6 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         editor.document.analysis_preparation_work = Some(held_work(
                             |document| document,
                             sources,
-                            initialization,
                             reviewed,
                             entered,
                             resume,

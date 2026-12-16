@@ -315,9 +315,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             .source(document.project.sources[2].id)
             .unwrap();
         let ready = prepare_source(
-            document
-                .source_input(source.id, &Default::default())
-                .unwrap(),
+            document.source_input(source.id).unwrap(),
             &source_loading::SourceLoader::new(),
             None,
         );

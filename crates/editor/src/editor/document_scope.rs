@@ -2,7 +2,7 @@ use super::{
     Ready, document::Document, history::History, photo_scope::PhotoScope,
     source_sampling::SamplingInputs,
 };
-use crate::{project::SourceId, source::SourceKey};
+use crate::project::SourceId;
 use std::{
     ops::{Deref, DerefMut},
     sync::Arc,
@@ -41,7 +41,6 @@ pub(super) struct DocumentScope {
     pub hosted_tool: super::tool::Slot,
     pub state: Document,
     pub cache: Arc<crate::source::SourceCache>,
-    pub initialization: Arc<crate::photo_acquisition::Initialization>,
     pub spatial: crate::spatial_metadata::Store,
     pub sampling_inputs: SamplingInputs,
     pub photo_analysis: super::photo_analysis::Analysis,
@@ -71,26 +70,13 @@ pub(super) struct DocumentScope {
 }
 
 impl DocumentScope {
-    fn initial_photo(
-        &self,
-        source: &crate::project::Source,
-    ) -> Option<crate::development_metadata::InitialPhoto> {
-        let origin = self.state.exposure_origin(source.id)?;
-        self.initialization
-            .developments
-            .initial_photo(source.id, &origin)
-    }
-
     pub(super) fn photo_orientation_for(
         &self,
         source: &crate::project::Source,
     ) -> crate::geometry::Orientation {
         source
             .orientation
-            .or_else(|| {
-                self.initial_photo(source)
-                    .and_then(|header| header.orientation)
-            })
+            .or_else(|| self.photo_facts(source).initial_orientation())
             .unwrap_or_default()
     }
 
@@ -138,59 +124,12 @@ impl DocumentScope {
     pub fn capture(&self) -> Document {
         let mut document = self.state.clone();
         document.spatial_metadata = self.spatial.ready();
-        document.capture_initialization(&self.initialization);
+
         document
     }
 
-    pub(super) fn source_key(
-        &self,
-        id: SourceId,
-    ) -> Result<crate::source::SourceKey, crate::Error> {
-        self.state.source_key_with(id, &self.initialization)
-    }
-
-    pub fn source_input(
-        &self,
-        id: SourceId,
-    ) -> Result<crate::photo_acquisition::CapturedInput, crate::Error> {
-        self.state.source_input(id, &self.initialization)
-    }
-
-    pub fn development_for(
-        &self,
-        source: &crate::project::Source,
-        input: crate::processing::InputInterpretation,
-    ) -> crate::development_metadata::Capture {
-        let origin = self
-            .state
-            .exposure_origin(source.id)
-            .unwrap_or_else(|| source.path.clone());
-        self.initialization
-            .development(source, &origin, input, &self.state.development_metadata)
-    }
-
-    pub(super) fn source_area(
-        &self,
-        id: crate::project::SourceId,
-    ) -> Result<crate::raw::Rect, crate::Error> {
-        let source = self.state.project.source(id)?;
-        let capture = self.development_for(source, self.state.project.input.interpretation());
-        Ok(capture.resolved()?.layout.active_area.into())
-    }
-
-    pub fn image_recipe(
-        &self,
-        id: SourceId,
-    ) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
-        let source = self.state.project.source(id)?;
-        let development = self.development_for(source, self.state.project.input.interpretation());
-
-        self.state.project.image_recipe_with_reference(
-            source,
-            development.binding()?,
-            self.exposure_value(source),
-            Some(development.orientation(source)?),
-        )
+    pub(super) fn source_area(&self, id: SourceId) -> Result<crate::raw::Rect, crate::Error> {
+        Ok(self.known_development(id)?.layout.active_area.into())
     }
 
     pub fn accept_save(&mut self, saved: Document) {
@@ -207,65 +146,23 @@ impl DocumentScope {
 
     pub fn install(&mut self, document: Document) {
         self.retire_edits();
-        self.initialization.developments.restore(
-            &document.development_metadata,
-            &document.project,
-            |id| document.exposure_origin(id),
-        );
-        self.initialization
-            .exposures
-            .restore(&document.exposure_metadata, |id| {
-                document.exposure_origin(id)
-            });
         self.state = document;
         self.retain_source_evidence();
     }
 
     pub(super) fn retain_source_evidence(&self) {
-        self.sampling_inputs
-            .retain(&self.state, &self.initialization);
-        self.photo_analysis
-            .retain(&self.state, &self.initialization);
-    }
-
-    pub(super) fn exposure_value(
-        &self,
-        source: &crate::project::Source,
-    ) -> Option<crate::exposure_reference::ReferenceExposure> {
-        self.state
-            .exposure_origin(source.id)
-            .and_then(|origin| self.initialization.exposures.get(source.id, &origin))
-            .or_else(|| self.state.reference_exposure(source).cloned())
+        self.sampling_inputs.retain(&self.state);
+        self.photo_analysis.retain(&self.state);
     }
 
     pub fn source_preview(&self, source: &crate::project::Source) -> crate::raw::SourcePreview {
-        let Ok(path) = self.state.source_path(source.id) else {
+        let Ok(key) = self.source_key(source.id) else {
             return Default::default();
         };
-        let capture = self.development_for(source, self.state.project.input.interpretation());
-        let Ok(development) = capture.resolved() else {
-            return Default::default();
-        };
-        let key = SourceKey::for_load(&path, self.state.file_key(&path), development);
         self.cache.source_viewing(&key).unwrap_or_default()
     }
 
-    pub fn cache_ready(&mut self, ready: &Ready) {
-        if let (Some(id), Some(reference)) = (self.state.find_source(&ready.path), &ready.reference)
-        {
-            let _ = self
-                .state
-                .exposure_slot(&self.initialization, id)
-                .set(reference.clone());
-        }
-
-        if let Ok(source) = self.state.project.source(ready.record.source.id) {
-            let capture = self.development_for(source, self.state.project.input.interpretation());
-            if capture.mode() == ready.record.development.mode {
-                let _ = capture.observe_native(&ready.developed);
-            }
-        }
-        self.state.capture_initialization(&self.initialization);
+    pub fn cache_ready(&self, ready: &Ready) {
         if let Err(error) = self
             .cache
             .publish_source(ready.key(), ready.developed.clone())
@@ -278,16 +175,6 @@ impl DocumentScope {
 impl From<Document> for DocumentScope {
     fn from(state: Document) -> Self {
         let cache = Arc::new(crate::source::SourceCache::new(0));
-        let initialization = Arc::new(crate::photo_acquisition::Initialization::new(
-            crate::exposure_metadata::Store::restored(&state.exposure_metadata, |id| {
-                state.exposure_origin(id)
-            }),
-            crate::development_metadata::Store::restored(
-                &state.development_metadata,
-                &state.project,
-                |id| state.exposure_origin(id),
-            ),
-        ));
         Self {
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
             document_preview: Default::default(),
@@ -314,14 +201,13 @@ impl From<Document> for DocumentScope {
             auto_crop: Default::default(),
             spatial: crate::spatial_metadata::Store::restored((*state.spatial_metadata).clone()),
             spatial_preparing: None,
-            sampling_inputs: SamplingInputs::for_document(&state, &initialization),
+            sampling_inputs: SamplingInputs::for_document(&state),
             photo_analysis: Default::default(),
 
             #[cfg(test)]
             spatial_reply: None,
             state,
             cache,
-            initialization,
             history: History::default(),
             visit: PhotoScope::default(),
             write: super::save::State::default(),

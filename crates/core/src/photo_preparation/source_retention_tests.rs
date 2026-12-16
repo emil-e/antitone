@@ -100,10 +100,7 @@ fn recorded_exposure_outlives_its_cache_without_retaining_optional_pixels() {
         )
         .unwrap(),
     );
-    let exposures = crate::exposure_metadata::Store::default();
-    let id = crate::project::SourceId(1);
-    let reference = exposures.memo(id, file.path());
-    assert!(Arc::ptr_eq(&reference, &exposures.memo(id, file.path())));
+    let reference = OnceLock::new();
     reference.set(matched(1.75)).unwrap();
     let owner = Arc::new(SourceCache::new(0));
     let weak = Arc::downgrade(&owner);

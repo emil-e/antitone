@@ -347,9 +347,9 @@ impl State {
 
 impl Editor {
     fn source_demand(&self, id: crate::project::SourceId) -> Option<Demand> {
-        let path = self.document.source_path(id).ok()?;
+        let source = self.document.project.source(id).ok()?;
         Some(Demand {
-            file: self.document.file_key(&path),
+            file: self.document.photo_facts(source).file.clone(),
             development: crate::photo_acquisition::development_request(
                 &self.document.project.input,
             ),

@@ -40,14 +40,14 @@ pub struct ResolvedSource {
 }
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
-mod initialization;
+mod facts;
 #[cfg(all(feature = "gpu", feature = "raw"))]
 mod input;
 #[cfg(all(feature = "gpu", feature = "raw"))]
 mod registration;
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
-pub use initialization::Initialization;
+pub use facts::{PhotoFacts, inspect_development, resolve_development};
 #[cfg(all(feature = "gpu", feature = "raw"))]
 pub use input::{Acquired, CapturedInput};
 #[cfg(all(test, feature = "gpu", feature = "raw"))]

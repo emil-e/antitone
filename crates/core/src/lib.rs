@@ -33,8 +33,6 @@ pub mod cancellation;
 pub mod color;
 pub mod coverage;
 pub mod crop;
-#[cfg(feature = "project")]
-pub mod development_metadata;
 #[cfg(all(test, feature = "raw"))]
 #[path = "../../../tests/support/dng_fixture.rs"]
 mod dng_fixture;
@@ -54,8 +52,6 @@ mod evaluation_gpu;
 pub mod export;
 #[cfg(feature = "export")]
 mod export_timing;
-#[cfg(feature = "project")]
-pub mod exposure_metadata;
 pub mod exposure_reference;
 pub mod flat_field;
 mod float_hash;

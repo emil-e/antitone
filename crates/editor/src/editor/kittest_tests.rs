@@ -1206,8 +1206,7 @@ fn save_existing_project(harness: &mut Harness<'_, Editor>) {
     });
     let (project, persisted) = harness.read(|editor| {
         let captured = editor.document.capture();
-        let mut persisted = captured.project.clone();
-        captured.apply_acquired_facts(&mut persisted);
+        let persisted = captured.persisted_project();
         (captured.project, persisted)
     });
     let publications = Arc::new(std::sync::atomic::AtomicUsize::new(0));

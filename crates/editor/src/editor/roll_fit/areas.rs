@@ -47,8 +47,7 @@ fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
         let row = approved
             .entry(id)
             .ok_or(Error::UnusableSample("missing photo in analysis review"))?;
-        let path = document.source_path(id)?;
-        if document.file_key(&path) != row.file {
+        if document.photo_facts(document.project.source(id)?).file != row.file {
             return Err(Error::UnusableSample(
                 "source changed since analysis-area review",
             ));
@@ -126,7 +125,10 @@ pub(in crate::editor) fn assemble_review(
             source,
             active: regions.input.development.layout.active_area.into(),
             areas: review_windows(document, regions)?,
-            file: document.file_key(&document.source_path(source)?),
+            file: document
+                .photo_facts(document.project.source(source)?)
+                .file
+                .clone(),
         });
     }
     progress(total, total);

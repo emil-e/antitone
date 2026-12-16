@@ -48,7 +48,7 @@ impl Write {
 impl Editor {
     pub(super) fn start_save(
         &mut self,
-        write: Write,
+        mut write: Write,
         cx: &UiContext<'_, Self>,
     ) -> Option<futures_channel::oneshot::Receiver<bool>> {
         let (send, receive) = futures_channel::oneshot::channel();
@@ -56,6 +56,7 @@ impl Editor {
             self.status = "Finish or cancel the current edit before saving".into();
             return None;
         }
+        write.document.freeze_for_save();
         self.document.history.finish_group();
         let activity = self
             .activities

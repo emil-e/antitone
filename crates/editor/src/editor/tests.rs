@@ -16,7 +16,6 @@ pub(super) fn source_grid(document: &Document, id: SourceId) -> Arc<crate::scan:
     let samples = pollster::block_on(source_sampling::Sampler::default().acquire(
         document,
         id,
-        &Default::default(),
         loader.provider(None),
         &Default::default(),
     ))
@@ -202,23 +201,15 @@ pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
 
 pub(super) fn inspect_fixture_headers(editor: &mut Editor) {
     for id in editor.document.project.source_ids() {
-        let physical = editor.document.source_input(id).unwrap();
-        pollster::block_on(
-            physical
-                .development()
-                .acquire(&crate::source::SourceLoader::new()),
-        )
-        .unwrap();
+        editor
+            .document
+            .inspect_fixture(id, &crate::source::SourceLoader::new());
     }
-    let scope = &mut editor.document;
-    scope.state.capture_initialization(&scope.initialization);
 }
 
 /// The comparison baseline for file assertions, including facts known before Save.
 pub(super) fn project_for_save(document: &Document) -> super::editing::ProjectVersion {
-    let mut project = document.project.clone();
-    document.apply_acquired_facts(&mut project);
-    project
+    document.persisted_project()
 }
 
 pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {

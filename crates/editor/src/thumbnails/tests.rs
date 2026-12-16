@@ -39,18 +39,13 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     let id = project.add_source(source.source).unwrap();
     let source = project.source(id).unwrap().clone();
     let locator = FileKey::new(file.path());
-    let initialization = crate::photo_acquisition::Initialization::default();
-    let development = initialization.development(
-        &source,
-        locator.path(),
-        project.input.interpretation(),
-        &Default::default(),
-    );
-    let reference = development.reference_slot();
+    let facts = Arc::new(crate::photo_acquisition::PhotoFacts::new(locator, None));
+    let reference = &facts.reference;
+    let mode = crate::photo_acquisition::development_request(&project.input).mode;
     let source_key = SourceKey {
         id,
-        file: locator,
-        development: development.clone(),
+        facts: facts.clone(),
+        mode,
     };
     let loader = source_loading::SourceLoader::new();
     let cache = Arc::new(source_loading::SourceCache::new(8 << 20));
@@ -119,9 +114,9 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
             project
                 .image_recipe_with_reference(
                     &source,
-                    development.binding().unwrap(),
+                    facts.binding(mode).unwrap(),
                     None,
-                    Some(development.orientation(&source).unwrap()),
+                    facts.initial_orientation(),
                 )
                 .unwrap(),
         );

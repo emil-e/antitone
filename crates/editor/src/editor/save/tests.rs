@@ -105,6 +105,48 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
 }
 
 #[test]
+fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
+    use crate::project::{Project, Save, Source};
+    let raw = crate::exposure_fixture::neutral_dng(1.3);
+    let mut editor = Editor::state();
+    editor.document.project.input = crate::processing::InputSettings::Digital {};
+    let id = editor
+        .document
+        .register(Source::new(raw.path().to_owned()))
+        .unwrap();
+    let loader = crate::source::SourceLoader::new();
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join("before.antitone");
+    let next = directory.path().join("after.antitone");
+    with_application(editor, |app| {
+        let hold = crate::background::testing::pause();
+        app.enter(|e, cx| e.save_project(first.clone(), Save::New, None, cx));
+        app.pump();
+        app.read(|e| {
+            assert!(e.document.write.pending());
+            let input = e.document.source_input(id).unwrap();
+            pollster::block_on(input.source(&loader, crate::source::Priority::Foreground)).unwrap();
+            assert!(e.document.image_recipe(id).is_ok());
+        });
+        drop(hold);
+        app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
+        let before = Project::load(&first).unwrap();
+        assert_eq!(before.source(id).unwrap().orientation, None);
+        assert_eq!(before.source(id).unwrap().starting_ev, None);
+        app.enter(|e, cx| {
+            assert!(!e.document.dirty());
+            e.save_project(next.clone(), Save::New, None, cx);
+        });
+        app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
+        let after = Project::load(&next).unwrap();
+        let photo = after.source(id).unwrap();
+        assert!(photo.orientation.is_some());
+        assert!((photo.starting_ev.unwrap() - 1.3).abs() < 0.03);
+    });
+    loader.close();
+}
+
+#[test]
 fn failed_live_save_preserves_destination_dirty_state_and_guarded_transition() {
     let (editor, scheduler) = editor();
     let directory = tempfile::tempdir().unwrap();
@@ -326,14 +368,14 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
     parent.publish_source(key.clone(), scan.clone()).unwrap();
     let loader = crate::source::SourceLoader::new();
     let provider = loader.provider(Some(parent.clone()));
-    let input = document.source_input(source, &Default::default()).unwrap();
+    let input = document.source_input(source).unwrap();
     let acquired =
         pollster::block_on(input.source(provider.as_ref(), crate::source::Priority::Foreground))
             .unwrap();
     assert!(Arc::ptr_eq(&acquired.developed().clone(), &scan));
     let mut candidate = document.clone();
     candidate.project.source_mut(source).unwrap().path = "missing-source.dng".into();
-    let input = candidate.source_input(source, &Default::default()).unwrap();
+    let input = candidate.source_input(source).unwrap();
     assert!(
         pollster::block_on(input.source(provider.as_ref(), crate::source::Priority::Foreground))
             .is_err()

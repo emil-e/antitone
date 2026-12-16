@@ -310,15 +310,9 @@ impl Editor {
         let document = &self.document;
         let photos: Vec<_> = document
             .project
-            .source_ids()
-            .map(|id| {
-                let file = document
-                    .state
-                    .source_path(id)
-                    .ok()
-                    .map(|path| document.state.file_key(&path));
-                (id, file)
-            })
+            .sources
+            .iter()
+            .map(|source| (source.id, document.photo_facts(source).file.clone()))
             .collect();
 
         let cache = document.cache.clone();
@@ -342,10 +336,7 @@ impl Editor {
                     let mut dates = Vec::with_capacity(total);
                     progress.progress(0, total);
                     for (id, file) in photos {
-                        let date = match file {
-                            Some(file) => cache.capture_time(file).await.ok().flatten(),
-                            None => None,
-                        };
+                        let date = cache.capture_time(file).await.ok().flatten();
                         dates.push(PhotoDate { id, date });
                         progress.progress(dates.len(), total);
                     }

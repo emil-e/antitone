@@ -569,8 +569,7 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
                 assert!(e.document.visit.source.pending());
                 let view = e.visit_lifetime();
                 let expected = e.document.capture();
-                let mut captured = expected.project.clone();
-                expected.apply_acquired_facts(&mut captured);
+                let captured = expected.persisted_project();
                 e.save_project(path.clone(), crate::project::Save::New, None, cx);
                 assert!(e.document.write.pending());
                 e.document

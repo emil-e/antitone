@@ -12,7 +12,6 @@ fn sampled() -> (
     let resources = Resources {
         sources: loader.provider(),
         sampling_inputs: Default::default(),
-        initialization: Arc::default(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -59,7 +58,6 @@ fn reviewed_picture_must_intersect_its_source() {
     let resources = Resources {
         sources: loader.provider(),
         sampling_inputs: Default::default(),
-        initialization: Arc::default(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -229,7 +227,6 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
                     pollster::block_on(editor.document.sampling_inputs.access().acquire(
                         &editor.document.state,
                         id,
-                        &editor.document.initialization,
                         loader.provider(),
                         &Cancellation::default(),
                     ))
@@ -242,7 +239,13 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         let before = editor.document.project.clone();
         let mut captured = request.clone();
         captured.document = editor.document.capture();
-        captured.document.development_metadata = request.document.development_metadata.clone();
+        if !warm {
+            for id in captured.document.project.source_ids() {
+                captured
+                    .document
+                    .inspect_fixture(id, loader.provider().as_ref());
+            }
+        }
         captured.document.spatial_metadata =
             Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
         captured.areas = approved(&captured.document);

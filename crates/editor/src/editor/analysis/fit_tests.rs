@@ -310,7 +310,6 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
                 hold_correction: None,
                 sources: e.source_provider().unwrap(),
                 sampling_inputs: e.document.sampling_inputs.access(),
-                initialization: e.document.initialization.clone(),
             };
             e.document.analysis_fit_work = Some(Box::new(move |request, cancelled| {
                 Box::pin(async move {

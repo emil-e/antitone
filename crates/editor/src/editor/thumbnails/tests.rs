@@ -138,11 +138,7 @@ pub(super) fn key(document: &Document, id: SourceId) -> ImageKey {
         } else {
             Version::Camera
         },
-        source: SourceKey::for_document(
-            document.project.source(id).unwrap(),
-            document.file_key(&document.source_path(id).unwrap()),
-            document,
-        ),
+        source: SourceKey::for_document(document.project.source(id).unwrap(), document),
         target: OutputTarget::DisplayP3,
     }
 }
@@ -250,12 +246,12 @@ fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
     document.project.source_mut(id).unwrap().path = "moved.ARW".into();
     assert_ne!(key(&document, id), original);
     let mut candidate = original.clone();
-    let mut development = original.source.development.resolved().unwrap().clone();
+    let mut development = original.source.development().unwrap().clone();
     development.camera_to_ap1[0][0] += 0.1;
     candidate.source.set_test_development(development);
     assert_ne!(candidate.source.store_key(), original.source.store_key());
     candidate = original.clone();
-    let mut development = original.source.development.resolved().unwrap().clone();
+    let mut development = original.source.development().unwrap().clone();
     development.white_balance = [2., 1., 1., 1.];
     candidate.source.set_test_development(development);
     assert_ne!(candidate.source.store_key(), original.source.store_key());
@@ -770,8 +766,7 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
         .collect::<Vec<_>>();
     let sources = crate::source::SourceLoader::new().provider(Some(editor.document.cache.clone()));
     for &id in &ids {
-        let source = editor.document.source_input(id).unwrap();
-        pollster::block_on(source.development().acquire(sources.as_ref())).unwrap();
+        editor.document.inspect_fixture(id, sources.as_ref());
     }
     let before = editor.document.state.project.clone();
     let keys = ids
@@ -902,9 +897,12 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
         editor.document.source = true;
         editor.source_exposure = 0.37;
         let id = editor.document.state.project.sources[0].id;
-        let record = editor.document.project.source_mut(id).unwrap();
-        record.starting_ev = Some(0.);
-        let source = record.clone();
+        editor
+            .document
+            .exposure_slot(id)
+            .set(crate::exposure_reference::ReferenceExposure::Recorded(0.))
+            .unwrap();
+        let source = editor.document.project.source(id).unwrap().clone();
         assert_eq!(
             crate::raw::RawFile::open(&source.path)
                 .unwrap()
@@ -2038,12 +2036,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         let source = document.project.source(id).unwrap().clone();
         let disk = disk::DiskCache::at(directory.path().join("cache"));
         disk.store(
-            &SourceKey::new(
-                &source,
-                FileKey::new(&path),
-                crate::photo_acquisition::development_request(&document.project.input).mode,
-                &document.development_metadata,
-            ),
+            &SourceKey::for_document(&source, &document),
             &Proxy::from_cached([2, 1], vec![[1., 2., 3., 0.]; 2], glam::DMat3::IDENTITY).unwrap(),
         )
         .unwrap();

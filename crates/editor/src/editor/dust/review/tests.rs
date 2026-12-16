@@ -295,10 +295,8 @@ fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
         .source_mut(source)
         .unwrap()
         .orientation = None;
-    for entry in &mut Arc::make_mut(&mut editor.document.state.development_metadata).entries {
-        entry.initial_photo = None;
-    }
-    editor.document.initialization = Default::default();
+    let development = editor.document.known_development(source).unwrap();
+    editor.document.record_development(source, development);
 
     let area = editor
         .selected_area()

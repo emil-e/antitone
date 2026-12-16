@@ -59,7 +59,6 @@ fn fits_prepare_their_shared_map_before_sources_and_cancel_one_consumer_only() {
                 hold_correction: None,
                 sources: provider.clone(),
                 sampling_inputs: Default::default(),
-                initialization: Arc::default(),
             };
             tasks.push(
                 app.access()
@@ -126,7 +125,6 @@ fn cancelling_fit_at_correction_await_leaves_the_other_fit_waiting() {
                 hold_correction: Some(hold.clone()),
                 sources: provider.clone(),
                 sampling_inputs: Default::default(),
-                initialization: Arc::default(),
             };
             app.access()
                 .spawn(move |_| async move {

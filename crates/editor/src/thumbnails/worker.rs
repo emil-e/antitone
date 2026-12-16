@@ -2,8 +2,8 @@
 use super::{ImageKey, Product, Proxy, SourceKey, Version, disk};
 use crate::{
     Error,
-    development_metadata::{inspect_development, resolve_development},
     image_recipe::ImageRecipe,
+    photo_acquisition::{inspect_development, resolve_development},
     project::SourceId,
     rendering::preview::PreviewRenderer,
     source::{self as source_loading, SourceFile, SourceKey as NativeKey, SourceProvider},
@@ -52,11 +52,10 @@ pub(crate) async fn prepare_proxy(
     cached: Option<Arc<Proxy>>,
     recipe: Option<&mut Arc<ImageRecipe>>,
 ) -> Result<Arc<Proxy>, Error> {
-    let capture = &key.development;
-    let previously_bound = capture.resolved().is_ok();
-    let development = resolve_development(sources, capture).await?;
+    let previously_bound = key.development().is_ok();
+    let development = resolve_development(sources, &key.facts, key.mode).await?;
     let native = NativeKey::from_file(
-        SourceFile::new(locator.to_owned(), key.file.clone()),
+        SourceFile::new(locator.to_owned(), key.facts.file.clone()),
         development,
     );
     if let Some(recipe) = &recipe {
@@ -82,15 +81,20 @@ pub(crate) async fn prepare_proxy(
         }
         let input = recipe.neutral.input;
         if !input.is_negative() && recipe.neutral.starting_exposure().is_none() {
-            let reference = capture.reference_slot();
-            let value = if let Some(known) = reference.get() {
+            let facts = key.facts.clone();
+            let value = if let Some(known) = facts.reference.get() {
                 Some(known.clone())
             } else {
                 let preview = sources.load_preview(native).await;
                 let pixels = proxy.clone();
                 crate::background::run(move |_| {
-                    crate::photo_preparation::meter_proxy(&reference, input, &pixels, preview);
-                    reference.get().cloned()
+                    crate::photo_preparation::meter_proxy(
+                        &facts.reference,
+                        input,
+                        &pixels,
+                        preview,
+                    );
+                    facts.reference.get().cloned()
                 })
                 .await
                 .map_err(|_| Error::UnusableSample("proxy preparation worker panicked"))?
@@ -98,7 +102,7 @@ pub(crate) async fn prepare_proxy(
             Arc::make_mut(recipe).neutral.reference = value;
         }
     } else if previously_bound && sources.known_viewing(&native).is_none() {
-        inspect_development(sources, capture).await?;
+        inspect_development(sources, &key.facts, key.mode).await?;
     }
     Ok(proxy)
 }
@@ -116,7 +120,7 @@ fn make_image(
     let tick = std::time::Instant::now();
     let image = gpu.resident_proxy(
         proxy,
-        job.key.source.development.resolved()?.layout.active_area,
+        job.key.source.development()?.layout.active_area,
         job.key.target,
     )?;
     metrics.image_seconds = tick.elapsed().as_secs_f64();

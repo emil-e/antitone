@@ -3,12 +3,11 @@ use super::Document;
 use crate::{
     Error, background,
     cancellation::Cancellation,
-    development_metadata,
     geometry::Orientation,
-    photo_acquisition::Initialization,
+    photo_acquisition::{PhotoFacts, development_request, resolve_development},
     project::SourceId,
     scan::{AnalysisInput, DevelopedSource},
-    source::{FileKey, Priority, SourceKey, SourceProvider},
+    source::{DevelopmentWhiteBalance, Priority, SourceKey, SourceProvider},
 };
 use futures_util::{
     FutureExt,
@@ -29,17 +28,17 @@ pub(super) struct SourceSamples {
 }
 
 struct Slot {
-    file: FileKey,
-    development: development_metadata::Capture,
+    facts: Arc<PhotoFacts>,
+    mode: DevelopmentWhiteBalance,
     samples: Option<SourceSamples>,
 }
 
 impl Slot {
     fn accepts(&self, key: &SourceKey) -> bool {
-        &self.file == key.file()
+        &self.facts.file == key.file()
             && self
-                .development
-                .resolved()
+                .facts
+                .development(self.mode)
                 .is_ok_and(|basis| basis.same_pixels(key.development()))
     }
 }
@@ -96,9 +95,9 @@ impl State {
 pub(super) struct SamplingInputs(Arc<Mutex<State>>);
 
 impl SamplingInputs {
-    pub fn for_document(document: &Document, initialization: &Initialization) -> Self {
+    pub fn for_document(document: &Document) -> Self {
         let inputs = Self(Arc::default());
-        inputs.retain(document, initialization);
+        inputs.retain(document);
         inputs
     }
 
@@ -108,20 +107,21 @@ impl SamplingInputs {
         }
     }
 
-    pub fn retain(&self, document: &Document, initialization: &Initialization) {
+    pub fn retain(&self, document: &Document) {
+        let mode = development_request(&document.project.input).mode;
         let mut live: HashMap<_, _> = document
             .project
-            .source_ids()
-            .filter_map(|id| {
-                let (file, development) = document.source_development(id, initialization).ok()?;
-                Some((
-                    id,
+            .sources
+            .iter()
+            .map(|source| {
+                (
+                    source.id,
                     Slot {
-                        file: file.key,
-                        development,
+                        facts: document.photo_facts(source),
+                        mode,
                         samples: None,
                     },
-                ))
+                )
             })
             .collect();
 
@@ -188,21 +188,21 @@ impl Sampler {
         &self,
         document: &Document,
         id: SourceId,
-        initialization: &Initialization,
         provider: Arc<dyn SourceProvider>,
         cancelled: &Cancellation,
     ) -> Result<Option<SourceSamples>, Error> {
         if cancelled.is_cancelled() {
             return Ok(None);
         }
-        let (file, capture) = document.source_development(id, initialization)?;
+        let facts = document.photo_facts(document.project.source(id)?);
+        let mode = development_request(&document.project.input).mode;
         let development = futures_lite::future::or(
             async {
                 cancelled.wait().await;
                 Ok(None)
             },
             async {
-                development_metadata::resolve_development(provider.as_ref(), &capture)
+                resolve_development(provider.as_ref(), &facts, mode)
                     .await
                     .map(Some)
             },
@@ -211,7 +211,7 @@ impl Sampler {
         let Some(development) = development else {
             return Ok(None);
         };
-        let key = SourceKey::from_file(file, development);
+        let key = SourceKey::for_load(&document.source_path(id)?, facts.file.clone(), &development);
         let request = match self.retained.upgrade() {
             Some(retained) => retained.lock().unwrap().request(id, &key, provider),
             None => Sampling::Pending(load_samples(key.clone(), provider).boxed().shared()),

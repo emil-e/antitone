@@ -1,21 +1,20 @@
 //! Resolve physical inputs and attach the captured photo's starting exposure.
-use super::ResolvedSource;
+use super::{PhotoFacts, ResolvedSource, development_request, resolve_development};
 use crate::source::{Development, FileKey, Priority, SourceFile, SourceKey, SourceProvider};
 use crate::{
-    Error, development_metadata::Capture, exposure_reference::ReferenceExposure,
-    photo_preparation::PreparedSource, processing::InputInterpretation, project::Source,
+    Error, photo_preparation::PreparedSource, processing::InputInterpretation, project::Source,
 };
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::Arc,
 };
 
 #[derive(Clone, Debug)]
 pub struct CapturedInput {
-    file: SourceFile,
+    path: PathBuf,
     input: InputInterpretation,
     record: Arc<Source>,
-    development: Capture,
+    facts: Arc<PhotoFacts>,
 }
 
 pub struct Acquired {
@@ -37,42 +36,38 @@ impl Acquired {
 impl CapturedInput {
     pub fn photo(
         path: PathBuf,
-        file: FileKey,
         input: impl Into<InputInterpretation>,
         record: Source,
-        development: Capture,
+        facts: Arc<PhotoFacts>,
     ) -> Self {
         Self {
-            file: SourceFile::new(path, file),
+            path,
             input: input.into(),
             record: Arc::new(record),
-            development,
+            facts,
         }
     }
 
     pub fn same_request(&self, other: &Self) -> bool {
-        self.file == other.file
+        self.path == other.path
+            && self.facts.file == other.facts.file
             && self.input.is_negative() == other.input.is_negative()
-            && self.development == other.development
+            && self.record.id == other.record.id
     }
 
     pub fn path(&self) -> &Path {
-        &self.file.locator
-    }
-
-    pub fn development(&self) -> Capture {
-        self.development.clone()
+        &self.path
     }
 
     pub fn cached_key(&self) -> Option<SourceKey> {
         Some(SourceKey::from_file(
-            self.file.clone(),
-            self.development.resolved().ok()?.clone(),
+            SourceFile::new(self.path.clone(), self.facts.file.clone()),
+            self.known_development().ok()?.clone(),
         ))
     }
 
     pub fn known_development(&self) -> Result<&Development, Error> {
-        self.development.resolved()
+        self.facts.development(development_request(self.input).mode)
     }
 
     pub async fn source(
@@ -80,22 +75,21 @@ impl CapturedInput {
         provider: &dyn SourceProvider,
         priority: Priority,
     ) -> Result<Acquired, Error> {
-        let development = self
-            .development
-            .acquire(provider)
-            .await
-            .map_err(|error| Error::Raw(format!("{}: {error}", self.path().display())))?;
+        let development =
+            resolve_development(provider, &self.facts, development_request(self.input).mode)
+                .await
+                .map_err(|error| Error::Raw(format!("{}: {error}", self.path().display())))?;
         let orientation = self
-            .development
-            .orientation(&self.record)
+            .record
+            .require_orientation(self.facts.initial_orientation())
             .map_err(|error| Error::Raw(format!("{}: {error}", self.path().display())))?;
-        let key = SourceKey::from_file(self.file.clone(), development);
+        let key = SourceKey::for_load(&self.path, self.facts.file.clone(), &development);
         let prepared = load_photo(
             provider,
             key.clone(),
             priority,
             self.input,
-            self.development.reference_slot(),
+            self.facts.clone(),
         )
         .await?;
         let mut source = self.record.as_ref().clone();
@@ -116,7 +110,7 @@ impl CapturedInput {
             && self
                 .known_development()
                 .is_ok_and(|expected| expected == &record.development)
-            && &self.file.key == file
+            && &self.facts.file == file
     }
 }
 
@@ -126,7 +120,7 @@ pub(crate) async fn load_photo(
     key: SourceKey,
     priority: Priority,
     input: InputInterpretation,
-    reference: Arc<OnceLock<ReferenceExposure>>,
+    facts: Arc<PhotoFacts>,
 ) -> Result<PreparedSource, Error> {
     let source = provider.load_source(key.clone(), priority).await?;
     if !key.matches(&source) {
@@ -134,19 +128,19 @@ pub(crate) async fn load_photo(
             "prepared source differs from requested development".into(),
         ));
     }
-    let preview = if !input.is_negative() && reference.get().is_none() {
+    let preview = if !input.is_negative() && facts.reference.get().is_none() {
         provider.load_preview(key.clone()).await
     } else {
         Ok(None)
     };
     let mut proxy = provider.available_proxy(&key);
-    if proxy.is_none() && matches!(&preview, Ok(Some(_))) && reference.get().is_none() {
+    if proxy.is_none() && matches!(&preview, Ok(Some(_))) && facts.reference.get().is_none() {
         proxy = Some(provider.load_proxy(key, priority).await?);
     }
     crate::background::run(move |_| {
         crate::photo_preparation::prepare_developed(
             proxy.as_ref(),
-            &reference,
+            &facts.reference,
             input,
             &source,
             preview,
@@ -183,13 +177,14 @@ mod tests {
             );
             block_on(loader.inspect(request)).unwrap().into_key()
         };
-        let prepare = |key| {
+        let prepare = |key: SourceKey| {
+            let facts = Arc::new(PhotoFacts::new(key.file().clone(), None));
             block_on(load_photo(
                 &loader,
                 key,
                 Priority::Foreground,
                 negative,
-                Arc::default(),
+                facts,
             ))
         };
 
@@ -239,12 +234,13 @@ mod tests {
             source,
             calls: AtomicUsize::new(0),
         };
+        let facts = Arc::new(PhotoFacts::new(key.file().clone(), None));
         let result = block_on(load_photo(
             &provider,
             key,
             Priority::Foreground,
             Default::default(),
-            Arc::default(),
+            facts,
         ));
         assert!(result.is_err());
         assert_eq!(provider.calls.load(Ordering::Relaxed), 1);

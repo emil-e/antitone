@@ -48,7 +48,6 @@ fn estimate_result(
         hold_correction: None,
         sources: editor.source_provider().unwrap(),
         sampling_inputs: editor.document.sampling_inputs.access(),
-        initialization: editor.document.initialization.clone(),
     };
     let analysis = editor.document.photo_analysis.access();
     async move {

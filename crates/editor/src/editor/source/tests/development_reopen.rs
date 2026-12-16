@@ -1,7 +1,6 @@
 use super::*;
 use crate::{
     editor::Correction,
-    exposure_metadata::{Entry, Metadata},
     exposure_reference::{ReferenceExposure, StartingExposure},
     flat_field::FlatFieldSettings,
     processing::{Calibration, InputSettings},
@@ -22,22 +21,21 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     document.save(&path, Save::New).unwrap();
     let mut opened = Project::load(&path).unwrap();
     let id = opened.sources[0].id;
-    let row = opened.source(id).unwrap();
     let mode = crate::photo_acquisition::development_request(&opened.input).mode;
-    let capture = crate::development_metadata::Capture::for_source(
-        row,
-        raw.path(),
+    let facts =
+        crate::photo_acquisition::PhotoFacts::new(crate::source::FileKey::new(raw.path()), None);
+    let development = pollster::block_on(crate::photo_acquisition::resolve_development(
+        &crate::source::SourceLoader::new(),
+        &facts,
         mode,
-        &Default::default(),
-    );
-    let development =
-        pollster::block_on(capture.acquire(&crate::source::SourceLoader::new())).unwrap();
+    ))
+    .unwrap();
     let area = crate::geometry::SourceRegion::from(development.layout.active_area);
     opened.source_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(
         [area.x + 8, area.y + 8, 24, 16].into(),
     ));
     assert!(matches!(
-        opened.image_recipe(id, capture.binding().unwrap()),
+        opened.image_recipe(id, facts.binding(mode).unwrap()),
         Err(Error::UnusableSample(
             "photo orientation has not been acquired"
         ))
@@ -45,16 +43,18 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     let composition = opened
         .image_recipe_with_reference(
             opened.source(id).unwrap(),
-            capture.binding().unwrap(),
+            facts.binding(mode).unwrap(),
             None,
-            capture.initial_photo().and_then(|photo| photo.orientation),
+            facts.initial_orientation(),
         )
         .unwrap()
         .composition;
     assert_eq!(composition.size(), [16, 24]);
 
     opened.source_mut(id).unwrap().orientation = Some(Default::default());
-    let recipe = opened.image_recipe(id, capture.binding().unwrap()).unwrap();
+    let recipe = opened
+        .image_recipe(id, facts.binding(mode).unwrap())
+        .unwrap();
     assert_eq!(recipe.composition.size(), [24, 16]);
 }
 
@@ -113,7 +113,7 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
     );
     let loader = source_loading::SourceLoader::new();
     let developed = Request {
-        source: opened.source_input(id, &Default::default()).unwrap(),
+        source: opened.source_input(id).unwrap(),
         sources: None,
         correction: Default::default(),
     }
@@ -140,7 +140,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     let scope: DocumentScope = document.into();
     let ev = 1.25;
     scope
-        .exposure_slot(&scope.initialization, id)
+        .exposure_slot(id)
         .set(ReferenceExposure::Recorded(ev))
         .unwrap();
     let loader = source_loading::SourceLoader::new();
@@ -199,12 +199,10 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     document.import(std::slice::from_ref(&raw)).unwrap();
     let id = document.project.sources[0].id;
     let ev = 0.75;
-    document.exposure_metadata = Arc::new(Metadata {
-        entries: vec![Entry {
-            source: id,
-            reference: ReferenceExposure::Recorded(ev),
-        }],
-    });
+    document
+        .exposure_slot(id)
+        .set(ReferenceExposure::Recorded(ev))
+        .unwrap();
     let original_matrix = DevelopedSource::open(&raw, None).unwrap().camera_to_ap1();
     let path = dir.path().join("roll.antitone");
     document.save(&path, Save::New).unwrap();
@@ -310,9 +308,7 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             };
             document.import(std::slice::from_ref(&path)).unwrap();
             let id = document.project.sources[0].id;
-            let expected_wb = document.development_metadata.entries[0]
-                .development
-                .white_balance;
+            let expected_wb = document.known_development(id).unwrap().white_balance;
             assert_eq!(
                 crate::raw::RawFile::open(&path)
                     .unwrap()
@@ -347,12 +343,7 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
                 spread: 0.1,
             });
             if digital {
-                document.exposure_metadata = Arc::new(Metadata {
-                    entries: vec![Entry {
-                        source: id,
-                        reference: baseline.clone(),
-                    }],
-                });
+                document.exposure_slot(id).set(baseline.clone()).unwrap();
             }
             let project_path = directory
                 .path()

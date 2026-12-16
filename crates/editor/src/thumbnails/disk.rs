@@ -80,10 +80,10 @@ impl DiskCache {
         let source = cached_development(key)?;
         let identity = serde_json::to_vec(&(
             revision,
-            crate::exposure_metadata::CACHE_REVISION,
+            crate::exposure_reference::CACHE_REVISION,
             SOURCE_SIZE,
             Proxy::SAMPLING_VERSION,
-            &key.file,
+            &key.facts.file,
             source,
         ))?;
         Ok(self
@@ -117,7 +117,7 @@ impl DiskCache {
             (width as f64 * scale).round().max(1.) as u32,
             (height as f64 * scale).round().max(1.) as u32,
         ];
-        if header.file != key.file
+        if header.file != key.facts.file
             || header.source != source
             || [header.width, header.height] != dimensions
             || dimensions.iter().any(|n| *n == 0 || *n > SOURCE_SIZE)
@@ -156,7 +156,7 @@ impl DiskCache {
         let [width, height] = proxy.dimensions();
 
         let header = serde_json::to_vec(&Header {
-            file: key.file.clone(),
+            file: key.facts.file.clone(),
             source: cached_development(key)?,
             width,
             height,
@@ -205,8 +205,7 @@ fn checksum(pixels: &[u8]) -> io::Result<String> {
 }
 
 fn cached_development(key: &SourceKey) -> io::Result<CachedDevelopment> {
-    key.development
-        .resolved()
+    key.development()
         .map(CachedDevelopment::from)
         .map_err(|error| invalid(&error.to_string()))
 }
@@ -233,9 +232,10 @@ mod tests {
         let file = FileKey::from_locator(std::path::Path::new("/fixture.ARW"));
         let key = SourceKey {
             id,
-            development: SourceKey::test_development(id, &file, development),
-            file,
+            mode: development.mode,
+            facts: Arc::new(crate::photo_acquisition::PhotoFacts::new(file, None)),
         };
+        key.facts.bind(development).unwrap();
         let proxy = Proxy::from_cached(
             [2, 1],
             vec![
@@ -276,7 +276,7 @@ mod tests {
             budget: LIMIT,
         };
         assert_eq!(cache.load(&key).unwrap().unwrap().pixels(), proxy.pixels());
-        let mut development = key.development.resolved().unwrap().clone();
+        let mut development = key.development().unwrap().clone();
         development.white_balance = [2., 1., 1., 1.];
         key.set_test_development(development);
         assert!(cache.load(&key).unwrap().is_none());
@@ -304,7 +304,7 @@ mod tests {
         cache.store(&key, &proxy).unwrap();
         // The preceding derivation identity had no camera-proxy sampling revision.
         let source = cached_development(&key).unwrap();
-        let legacy = serde_json::to_vec(&(3, SOURCE_SIZE, &key.file, source)).unwrap();
+        let legacy = serde_json::to_vec(&(3, SOURCE_SIZE, &key.facts.file, source)).unwrap();
         let legacy_path = directory
             .path()
             .join(format!("{}.camera32", blake3::hash(&legacy).to_hex()));
@@ -319,10 +319,11 @@ mod tests {
         let (key, proxy) = fixture();
         cache.store(&key, &proxy).unwrap();
         let mut changed = key.clone();
-        changed.file = FileKey::from_locator(std::path::Path::new("/other-card/fixture.ARW"));
+        Arc::make_mut(&mut changed.facts).file =
+            FileKey::from_locator(std::path::Path::new("/other-card/fixture.ARW"));
         assert!(cache.load(&changed).unwrap().is_none());
         changed = key.clone();
-        let mut development = changed.development.resolved().unwrap().clone();
+        let mut development = changed.development().unwrap().clone();
         development.white_balance[0] *= 2.;
         changed.set_test_development(development);
         assert!(cache.load(&changed).unwrap().is_none());
@@ -373,7 +374,7 @@ mod tests {
         }
         cache.store(&key, &proxy).unwrap();
         let mut other = key.clone();
-        let mut development = other.development.resolved().unwrap().clone();
+        let mut development = other.development().unwrap().clone();
         development.camera_to_ap1[0][0] = 2.;
         other.set_test_development(development);
         fs::copy(cache.path(&key).unwrap(), cache.path(&other).unwrap()).unwrap();

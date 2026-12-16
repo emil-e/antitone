@@ -194,7 +194,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let source = document.project.sources[0].clone();
     let mut editor = Editor::state();
     editor.document = editor.document.replacement(document);
-    let accepted = editor.thumbnail_key(&source, raw.path());
+    let accepted = editor.thumbnail_key(&source);
     let loader = source_loading::SourceLoader::new();
     let cache = Arc::new(crate::source::SourceCache::new(1 << 20));
     let provider = loader.provider(Some(cache.clone()));
@@ -209,16 +209,13 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     ))
     .unwrap();
     let unity_key = accepted.source.store_key().unwrap();
-    assert_eq!(
-        accepted.source.development.mode(),
-        DevelopmentWhiteBalance::Unity
-    );
-    assert!(accepted.source.development.reference_slot().get().is_none());
+    assert_eq!(accepted.source.mode, DevelopmentWhiteBalance::Unity);
+    assert!(accepted.source.facts.reference.get().is_none());
     assert!(Arc::ptr_eq(&cache.get_proxy(&unity_key).unwrap(), &unity));
 
     let mut draft = editor.edit_project("Digital input").unwrap();
     draft.update(|project| project.input = InputSettings::Digital {});
-    let cold = editor.thumbnail_key(&source, raw.path());
+    let cold = editor.thumbnail_key(&source);
     assert!(matches!(cold.version, Version::Camera));
     let acquired = pollster::block_on(crate::thumbnails::prepare_proxy(
         &cold.source,
@@ -229,8 +226,8 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
         None,
     ))
     .unwrap();
-    assert!(cold.source.development.reference_slot().get().is_none());
-    let mut key = editor.thumbnail_key(&source, raw.path());
+    assert!(cold.source.facts.reference.get().is_none());
+    let mut key = editor.thumbnail_key(&source);
     let recipe = key.version.recipe_mut().unwrap();
 
     assert_eq!(
@@ -241,10 +238,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
         recipe.neutral.input,
         InputSettings::Digital {}.interpretation()
     );
-    assert_eq!(
-        key.source.development.mode(),
-        DevelopmentWhiteBalance::AsShot
-    );
+    assert_eq!(key.source.mode, DevelopmentWhiteBalance::AsShot);
 
     let proxy = pollster::block_on(crate::thumbnails::prepare_proxy(
         &key.source,
@@ -255,7 +249,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
         Some(recipe),
     ))
     .unwrap();
-    let memo = key.source.development.reference_slot();
+    let memo = &key.source.facts.reference;
     assert!(memo.get().is_some(), "graded Digital must resolve exposure");
     assert_eq!(recipe.neutral.starting_exposure(), memo.get());
     let resolved = recipe.neutral.binding.development();
@@ -313,8 +307,7 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
             assert_eq!(ready_count(editor), 0);
             for id in &visible {
                 let source = editor.document.state.project.source(*id).unwrap();
-                let path = editor.document.source_path(*id).unwrap();
-                let wanted = editor.thumbnail_key(source, &path);
+                let wanted = editor.thumbnail_key(source);
                 assert!(
                     editor
                         .document
@@ -670,7 +663,7 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
     let (document, _sources) = document(1);
     let id = document.project.sources[0].id;
     let path = document.source_path(id).unwrap();
-    let source = document.source_input(id, &Default::default()).unwrap();
+    let source = document.source_input(id).unwrap();
     let scheduler = source_loading::SourceLoader::new();
     let (backend, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
     let disk = tempfile::tempdir().unwrap();

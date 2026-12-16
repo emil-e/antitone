@@ -206,18 +206,11 @@ fn camera_thumbnail_proxy(
     id: SourceId,
     provider: &dyn crate::source::SourceProvider,
 ) -> Arc<crate::source::CameraPixels> {
-    let (file, development) = document
-        .state
-        .source_development(id, &document.initialization)
-        .unwrap();
-    let key = crate::thumbnails::SourceKey {
-        id,
-        file: file.key,
-        development,
-    };
+    let key =
+        crate::thumbnails::SourceKey::for_document(document.project.source(id).unwrap(), document);
     pollster::block_on(crate::thumbnails::prepare_proxy(
         &key,
-        &file.locator,
+        &document.source_path(id).unwrap(),
         provider,
         source_loading::Priority::Visible,
         None,
@@ -239,13 +232,13 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
     document = document
         .save(&directory.path().join("intent.antitone"), Save::New)
         .unwrap();
-    let mut scope: DocumentScope = document.into();
+    let scope: DocumentScope = document.into();
     let id = scope.project.sources[0].id;
     let before = scope.project.clone();
     let first = scope.source_input(id).unwrap();
     let second = scope.source_input(id).unwrap();
-    assert!(first.development().resolved().is_err());
-    assert!(second.development().resolved().is_err());
+    assert!(first.known_development().is_err());
+    assert!(second.known_development().is_err());
     let starts = Arc::new(AtomicUsize::new(0));
     let observed = starts.clone();
     let loader = source_loading::SourceLoader::new();
@@ -260,7 +253,7 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
     let scan = acquired.developed().clone();
     assert_eq!(scan.white_balance(), [2., 1., 3., 1.]);
     assert_eq!(
-        second.development().resolved().unwrap().white_balance,
+        second.known_development().unwrap().white_balance,
         scan.white_balance()
     );
     let proxy = camera_thumbnail_proxy(&scope, id, provider.as_ref());
@@ -276,7 +269,6 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
     ];
     let pixel = scan.pixel(point[0], point[1]).unwrap();
     assert!(pixel.min_element() > 0.);
-    scope.state.capture_initialization(&scope.initialization);
     assert_eq!(scope.project, before);
     assert!(
         !scope.dirty(),

@@ -67,18 +67,19 @@ fn flat_reuses_unity_pixels_without_initializing_a_registered_photo() {
         assert!(Arc::ptr_eq(&bare, &registered));
         app.update(|e| {
             assert!(e.document.source_key(id).is_err());
-            assert!(e.document.capture().development_metadata.entries.is_empty());
+            assert!(
+                e.document
+                    .photo_facts(e.document.project.source(id).unwrap())
+                    .initial_orientation()
+                    .is_none()
+            );
             e.finish_flat_edit();
             e.document.project.input = InputSettings::Digital {};
         });
         assert!(Arc::ptr_eq(&bare, &open(app)));
         app.update(|e| {
             assert!(e.document.source_key(id).is_err());
-            assert!(
-                e.document
-                    .exposure_value(e.document.project.source(id).unwrap())
-                    .is_none()
-            );
+            assert!(e.document.exposure_slot(id).get().is_none());
             e.finish_flat_edit();
             e.document.project.remove_from_filmstrip(id).unwrap();
         });

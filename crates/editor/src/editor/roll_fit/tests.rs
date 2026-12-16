@@ -35,7 +35,6 @@ impl Fit {
 struct Resources {
     sources: Arc<dyn SourceProvider>,
     sampling_inputs: Sampler,
-    initialization: Arc<crate::photo_acquisition::Initialization>,
     device: wgpu::Device,
     queue: crate::gpu::submission::Queue,
     renderers: Arc<crate::editor::display::DisplayFixture>,
@@ -53,7 +52,6 @@ impl Resources {
                 hold_correction: None,
                 sources: self.sources.clone(),
                 sampling_inputs: self.sampling_inputs.clone(),
-                initialization: self.initialization.clone(),
             },
             &Cancellation::default(),
         ))
@@ -66,10 +64,9 @@ impl Resources {
         index: usize,
         cancelled: Cancellation,
     ) -> Result<Option<Arc<DevelopedSource>>, Error> {
-        let physical = request.document.source_input(
-            request.document.project.sources[index].id,
-            &self.initialization,
-        )?;
+        let physical = request
+            .document
+            .source_input(request.document.project.sources[index].id)?;
         futures_lite::future::or(
             async {
                 cancelled.wait().await;
@@ -105,7 +102,6 @@ async fn run(
             hold_correction: None,
             sources: resources.sources,
             sampling_inputs: resources.sampling_inputs,
-            initialization: resources.initialization,
         },
         &cancelled,
     )
@@ -184,7 +180,6 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     let before = request.document.project.clone();
     let (scheduler, _) = observed();
     let mut services = Resources {
-        initialization: Arc::default(),
         sampling_inputs: Default::default(),
         sources: scheduler.provider(),
         device: device.clone(),
@@ -193,17 +188,13 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     };
     let captured = input(&services, &request);
     let mut state = services.fit(request.clone(), captured.clone()).unwrap();
-    let retained = crate::editor::source_sampling::SamplingInputs::for_document(
-        &request.document,
-        &services.initialization,
-    );
+    let retained = crate::editor::source_sampling::SamplingInputs::for_document(&request.document);
     services.sampling_inputs = retained.access();
     for id in before.source_ids() {
         assert!(
             pollster::block_on(services.sampling_inputs.acquire(
                 &request.document,
                 id,
-                &services.initialization,
                 services.sources.clone(),
                 &Cancellation::default(),
             ))
@@ -220,7 +211,6 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     let wrong_grid = pollster::block_on(Sampler::default().acquire(
         &other,
         other.project.sources[0].id,
-        &Default::default(),
         services.sources.clone(),
         &Cancellation::default(),
     ))
@@ -305,7 +295,6 @@ fn cancellation_after_sampling_cannot_return_a_partially_fitted_document() {
     let before = request.document.project.clone();
     let (scheduler, _) = observed();
     let services = Resources {
-        initialization: Arc::default(),
         sampling_inputs: Default::default(),
         sources: scheduler.provider(),
         device: device.clone(),

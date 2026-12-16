@@ -46,7 +46,7 @@ fn prepare(
 ) -> (Ready, Arc<DevelopedSource>) {
     let id = document.project.sources[0].id;
     let ready = prepare_source(
-        document.source_input(id, &Default::default()).unwrap(),
+        document.source_input(id).unwrap(),
         &source_loading::SourceLoader::new(),
         Some(cache.clone()),
     );
@@ -145,12 +145,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
         let source = document.project.source(id).unwrap();
         let path = document.source_path(id).unwrap();
         let image_key = thumbnails::ImageKey {
-            source: thumbnails::SourceKey::new(
-                source,
-                thumbnails::FileKey::new(&path),
-                crate::photo_acquisition::development_request(&document.project.input).mode,
-                &document.development_metadata,
-            ),
+            source: thumbnails::SourceKey::for_document(source, &document),
             target: OutputTarget::DisplayP3,
             version: Version::Camera,
         };
@@ -215,12 +210,7 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
         let source = document.project.source(id).unwrap();
         let path = document.source_path(id).unwrap();
         let image_key = thumbnails::ImageKey {
-            source: thumbnails::SourceKey::new(
-                source,
-                thumbnails::FileKey::new(&path),
-                crate::photo_acquisition::development_request(&document.project.input).mode,
-                &document.development_metadata,
-            ),
+            source: thumbnails::SourceKey::for_document(source, &document),
             target: OutputTarget::DisplayP3,
             version: Version::Camera,
         };
@@ -276,12 +266,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
         let path = document.source_path(id).unwrap();
         let expected = document.project.source(id).unwrap();
         let key = ImageKey {
-            source: thumbnails::SourceKey::new(
-                expected,
-                FileKey::new(&path),
-                crate::photo_acquisition::development_request(&document.project.input).mode,
-                &document.development_metadata,
-            ),
+            source: thumbnails::SourceKey::for_document(expected, &document),
             target: OutputTarget::Srgb,
             version: Version::Camera,
         };
@@ -350,14 +335,8 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
         thumbnails = thumbnails.with_sources(document.cache.clone());
         let image_key = |index: usize| {
             let source = &document.project.sources[index];
-            let path = document.source_path(source.id).unwrap();
             ImageKey {
-                source: thumbnails::SourceKey::new(
-                    source,
-                    FileKey::new(&path),
-                    crate::photo_acquisition::development_request(&document.project.input).mode,
-                    &document.development_metadata,
-                ),
+                source: thumbnails::SourceKey::for_document(source, &document),
                 target: OutputTarget::Srgb,
                 version: Version::Camera,
             }

@@ -754,12 +754,9 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                 let path = directory.path().join("local.ARW");
                 let id = add_source(editor, path.clone());
 
-                let source_key = SourceKey::new(
-                    editor.document.state.project.source(id).unwrap(),
-                    FileKey::new(&path),
-                    crate::photo_acquisition::development_request(&editor.document.project.input)
-                        .mode,
-                    &editor.document.development_metadata,
+                let source_key = SourceKey::for_document(
+                    editor.document.project.source(id).unwrap(),
+                    &editor.document,
                 );
                 let retained = editor
                     .document

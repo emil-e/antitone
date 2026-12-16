@@ -91,5 +91,10 @@ fn inverse_neutral(display: f64) -> f64 {
     a + (value(low + 1) - a) * (index - low as f64)
 }
 
+// Part of the disk thumbnail key, not the project format.
+pub const CACHE_REVISION: u32 = 1;
+
+#[cfg(all(test, feature = "project"))]
+mod persistence;
 #[cfg(test)]
 mod tests;

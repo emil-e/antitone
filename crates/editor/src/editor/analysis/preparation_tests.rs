@@ -70,7 +70,6 @@ fn detect(
         Arc::new(document.clone()),
         scheduler.provider(),
         Default::default(),
-        Arc::default(),
         Default::default(),
         |_| {},
     ))
@@ -112,15 +111,12 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
     );
     let before = document.project.clone();
     let (loader, count) = observed();
-    let initialization = Arc::new(crate::photo_acquisition::Initialization::default());
-    let retained =
-        crate::editor::source_sampling::SamplingInputs::for_document(&document, &initialization);
+    let retained = crate::editor::source_sampling::SamplingInputs::for_document(&document);
     let sampler = retained.access();
     let prepared = pollster::block_on(crate::editor::spatial::preparation::prepare(
         Arc::new(document.clone()),
         loader.provider(),
         sampler.clone(),
-        initialization.clone(),
         Default::default(),
         |_| {},
     ))
@@ -131,12 +127,11 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
     assert_eq!(count.load(Ordering::Relaxed), 2);
     loader.close();
     for id in document.project.source_ids() {
-        let key = document.source_key_with(id, &initialization).unwrap();
+        let key = document.source_key(id).unwrap();
         let cached = retained.get(id, &key).unwrap();
         let samples = pollster::block_on(sampler.acquire(
             &document,
             id,
-            &initialization,
             loader.provider(),
             &Cancellation::default(),
         ))

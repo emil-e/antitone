@@ -701,7 +701,7 @@ fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geomet
     );
 
     let mut current = graded.clone();
-    let mut development = graded.source.development.resolved().unwrap().clone();
+    let mut development = graded.source.development().unwrap().clone();
     development.white_balance[0] *= 2.;
     current.source.set_test_development(development.clone());
     assert!(
@@ -718,7 +718,8 @@ fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geomet
     assert!(!current.can_show_previous(&graded));
 
     let mut other = graded.clone();
-    other.source.file = FileKey::new(std::path::Path::new("changed-source.ARW"));
+    Arc::make_mut(&mut other.source.facts).file =
+        FileKey::new(std::path::Path::new("changed-source.ARW"));
     assert!(!other.can_show_previous(&graded));
     other = graded.clone();
     other.source.id = SourceId(id.0 + 1);

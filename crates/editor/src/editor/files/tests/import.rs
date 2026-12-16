@@ -428,9 +428,14 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
     with_application(e, |app| {
         app.enter(|e, cx| e.add_raws(vec![added], cx));
         app.pump();
-        // Deliver a genuinely acquired source through its production completion boundary,
-        // after Import captured its private document and before it can publish.
-        app.enter(|e, _| crate::editor::source::testing::complete(e, Ok(Box::new(ready))));
+        // Acquire against the reopened registration after Import captured its edit.
+        app.enter(|e, _| {
+            let loader = crate::source::SourceLoader::new();
+            let ready =
+                crate::editor::prepare_source(e.document.source_input(id).unwrap(), &loader, None);
+            loader.close();
+            crate::editor::source::testing::complete(e, Ok(Box::new(ready)));
+        });
         app.read(|e| {
             assert_eq!(
                 e.document
@@ -457,10 +462,9 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
             assert_eq!(bytemuck::bytes_of(&canvas), bytemuck::bytes_of(&card));
         });
         app.enter(|e, _| {
-            let mut changed = Document::open(saved.path.as_deref().unwrap()).unwrap();
+            let original = e.document.capture();
+            let mut changed = original.clone();
             changed.project.input = crate::processing::InputSettings::Digital {};
-
-            serde_json::to_value(&changed.project).unwrap();
             e.document.install(changed);
             assert_eq!(
                 e.document
@@ -469,8 +473,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
                 glam::DMat3::IDENTITY,
                 "a changed development must not reuse viewing facts from another basis"
             );
-            let original = Document::open(saved.path.as_deref().unwrap()).unwrap();
-            e.document.install(original.clone());
+            e.document.install(original);
             assert_eq!(
                 e.document
                     .source_preview(e.document.project.source(id).unwrap())
@@ -478,7 +481,9 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
                 expected,
                 "runtime viewing facts survive metadata publications independently of snapshots"
             );
-            e.document = e.document.replacement(original);
+            e.document = e
+                .document
+                .replacement(Document::open(saved.path.as_deref().unwrap()).unwrap());
             assert_eq!(
                 e.document
                     .source_preview(e.document.project.source(id).unwrap())

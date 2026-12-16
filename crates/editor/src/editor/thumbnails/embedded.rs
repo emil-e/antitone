@@ -1,5 +1,5 @@
 use super::*;
-use crate::{development_metadata::resolve_development, source::SourceFile};
+use crate::{photo_acquisition::resolve_development, source::SourceFile};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(test)]
@@ -44,11 +44,14 @@ async fn load_preview(request: Request, cancelled: Arc<AtomicBool>) -> Completio
         return Completion::Stopped;
     };
 
-    let development = match resolve_development(sources.as_ref(), &key.development).await {
+    let development = match resolve_development(sources.as_ref(), &key.facts, key.mode).await {
         Ok(development) => development,
         Err(error) => return Completion::Image(Err(error.to_string())),
     };
-    let native = NativeKey::from_file(SourceFile::new(locator, key.file), development);
+    let native = NativeKey::from_file(
+        SourceFile::new(locator, key.facts.file.clone()),
+        development,
+    );
     let preview = sources.load_preview(native).await;
     match crate::background::run(move |_| {
         if cancelled.load(Ordering::Relaxed) {
@@ -176,7 +179,7 @@ impl EmbeddedPreviews {
         };
         let [width, height] = texture.size();
         std::mem::size_of::<SourceKey>()
-            + key.file.retained_path_bytes()
+            + key.facts.file.retained_path_bytes()
             + 1024
             + width * height * 4
     }
@@ -214,12 +217,11 @@ impl EmbeddedPreviews {
         &mut self,
         document: &Document,
         sources: Option<Arc<dyn crate::source::SourceProvider>>,
-        initialization: &crate::photo_acquisition::Initialization,
         context: &egui::Context,
         cx: &UiContext<'scope, T>,
         publish: impl FnOnce(UiContext<'scope, T>, Finished) + 'scope,
     ) {
-        let Some((request, cancelled)) = self.begin(document, sources, initialization) else {
+        let Some((request, cancelled)) = self.begin(document, sources) else {
             return;
         };
 
@@ -269,7 +271,6 @@ impl EmbeddedPreviews {
         &mut self,
         document: &Document,
         sources: Option<Arc<dyn crate::source::SourceProvider>>,
-        initialization: &crate::photo_acquisition::Initialization,
     ) -> Option<(Request, Arc<AtomicBool>)> {
         if self.pending.is_some() || !self.enabled {
             return None;
@@ -280,8 +281,7 @@ impl EmbeddedPreviews {
         let retained = self.byte_len();
         let id = candidates.into_iter().find_map(|id| {
             let source = document.project.source(id).ok()?;
-            let path = document.source_path(id).ok()?;
-            let key = SourceKey::for_document(source, document.file_key(&path), document);
+            let key = SourceKey::for_document(source, document);
             match self.entries.iter().find(|(candidate, _)| candidate == &key) {
                 None => Some(id),
                 Some((_, CameraImage::Evicted { bytes }))
@@ -294,12 +294,8 @@ impl EmbeddedPreviews {
             }
         })?;
 
-        let (file, development) = document.source_development(id, initialization).ok()?;
-        let key = SourceKey {
-            id,
-            file: file.key,
-            development,
-        };
+        let key = SourceKey::for_document(document.project.source(id).ok()?, document);
+        let locator = document.source_path(id).ok()?;
         let cancelled = Arc::new(AtomicBool::new(false));
         self.pending = Some(Pending {
             cancelled: cancelled.clone(),
@@ -308,7 +304,7 @@ impl EmbeddedPreviews {
         Some((
             Request {
                 key,
-                locator: file.locator,
+                locator,
                 sources,
             },
             cancelled,
@@ -402,10 +398,7 @@ fn current(key: &SourceKey, document: &Document) -> bool {
         .project
         .source(key.id)
         .ok()
-        .zip(document.source_path(key.id).ok())
-        .is_some_and(|(source, path)| {
-            SourceKey::for_document(source, document.file_key(&path), document) == *key
-        })
+        .is_some_and(|source| SourceKey::for_document(source, document) == *key)
 }
 
 fn colour_image(preview: &crate::embedded_preview::Preview) -> Result<egui::ColorImage, String> {

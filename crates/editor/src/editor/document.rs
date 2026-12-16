@@ -1,9 +1,11 @@
-//! Project metadata snapshots, captured source facts and persistence.
+//! Project versions share a photograph's discoveries until persistence takes a snapshot.
 #[cfg(test)]
 use super::{Editor, history};
 use crate::{
     Error,
+    photo_acquisition::{PhotoFacts, development_request},
     project::{Project, Save, Source, SourceId},
+    source::{Development, FileKey, SourceKey},
 };
 
 use std::{
@@ -26,12 +28,10 @@ pub(super) struct Document {
     pub(super) ids: ids::Ids,
     pub path: Option<PathBuf>,
     pub spatial_metadata: Arc<crate::spatial_metadata::Metadata>,
-    pub exposure_metadata: Arc<crate::exposure_metadata::Metadata>,
-    pub development_metadata: Arc<crate::development_metadata::Metadata>,
     saved: super::editing::ProjectVersion,
 
     // Keep identities for undo; each record locator follows project-path rebasing on Save As.
-    source_files: std::collections::HashMap<SourceId, (PathBuf, crate::source::FileKey)>,
+    source_files: std::collections::HashMap<SourceId, (PathBuf, Arc<PhotoFacts>)>,
     #[cfg(test)]
     pub(super) fixture_directory: Option<Arc<tempfile::TempDir>>,
     #[cfg(test)]
@@ -47,8 +47,6 @@ impl Default for Document {
             ids: Default::default(),
             path: None,
             spatial_metadata: Arc::default(),
-            exposure_metadata: Arc::default(),
-            development_metadata: Arc::default(),
             source_files: Default::default(),
             #[cfg(test)]
             fixture_directory: None,
@@ -67,22 +65,41 @@ impl Document {
 
     /// Geometry for test fixtures, including explicitly inspected cold RAWs.
     pub(super) fn fixture_area(&self, id: SourceId) -> [u32; 4] {
-        self.development_metadata
-            .entries
-            .iter()
-            .find(|entry| entry.source == id)
-            .map(|entry| entry.development.layout.active_area)
-            .unwrap_or_else(|| {
-                let physical = self.source_input(id, &Default::default()).unwrap();
-                pollster::block_on(
-                    physical
-                        .development()
-                        .acquire(&crate::source::SourceLoader::new()),
-                )
+        let facts = self.photo_facts(self.project.source(id).unwrap());
+        let mode = development_request(&self.project.input).mode;
+        let alternate = if self.project.input.is_negative() {
+            crate::source::DevelopmentWhiteBalance::AsShot
+        } else {
+            crate::source::DevelopmentWhiteBalance::Unity
+        };
+        facts
+            .development(mode)
+            .or_else(|_| facts.development(alternate))
+            .map(|value| value.layout.active_area)
+            .unwrap_or_else(|_| {
+                pollster::block_on(crate::photo_acquisition::resolve_development(
+                    &crate::source::SourceLoader::new(),
+                    &facts,
+                    mode,
+                ))
                 .unwrap()
                 .layout
                 .active_area
             })
+    }
+
+    pub(super) fn inspect_fixture(
+        &self,
+        id: SourceId,
+        provider: &dyn crate::source::SourceProvider,
+    ) {
+        let facts = self.photo_facts(self.project.source(id).unwrap());
+        pollster::block_on(crate::photo_acquisition::resolve_development(
+            provider,
+            &facts,
+            development_request(&self.project.input).mode,
+        ))
+        .unwrap();
     }
 
     /// Register a fixture with its declared development.
@@ -107,7 +124,8 @@ impl Document {
 }
 
 impl Document {
-    pub fn file_key(&self, path: &Path) -> crate::source::FileKey {
+    #[cfg(test)]
+    pub fn file_key(&self, path: &Path) -> FileKey {
         self.project
             .sources
             .iter()
@@ -115,51 +133,38 @@ impl Document {
                 self.source_path(source.id)
                     .is_ok_and(|resolved| resolved == path)
             })
-            .and_then(|source| {
-                self.source_files
-                    .get(&source.id)
-                    .filter(|(locator, _)| *locator == source.path)
-            })
-            .map(|(_, file)| file.clone())
-            .unwrap_or_else(|| crate::source::FileKey::from_locator(path))
+            .map(|source| self.photo_facts(source).file.clone())
+            .unwrap_or_else(|| FileKey::from_locator(path))
     }
 
-    #[cfg(test)]
-    pub fn source_key(&self, id: SourceId) -> Result<crate::source::SourceKey> {
-        self.source_key_with(id, &Default::default())
-    }
-
-    pub(super) fn source_key_with(
-        &self,
-        id: SourceId,
-        initialization: &crate::photo_acquisition::Initialization,
-    ) -> Result<crate::source::SourceKey> {
-        let (file, capture) = self.source_development(id, initialization)?;
-        Ok(crate::source::SourceKey::from_file(
-            file,
-            capture.resolved()?.clone(),
+    pub(super) fn photo_facts(&self, source: &Source) -> Arc<PhotoFacts> {
+        if let Some((locator, facts)) = self.source_files.get(&source.id)
+            && *locator == source.path
+        {
+            return facts.clone();
+        }
+        let path = self
+            .source_path(source.id)
+            .unwrap_or_else(|_| source.path.clone());
+        Arc::new(PhotoFacts::new(
+            FileKey::from_locator(&path),
+            source.starting_ev,
         ))
     }
 
-    pub(super) fn source_development(
-        &self,
-        id: SourceId,
-        initialization: &crate::photo_acquisition::Initialization,
-    ) -> Result<(
-        crate::source::SourceFile,
-        crate::development_metadata::Capture,
-    )> {
-        let source = self.project.source(id)?;
-        let path = self.source_path(id)?;
-        let file = self.file_key(&path);
-        let mode = crate::photo_acquisition::development_request(&self.project.input).mode;
-        let capture = initialization.developments.request(
-            source,
-            file.path(),
-            mode,
-            &self.development_metadata,
-        );
-        Ok((crate::source::SourceFile::new(path, file), capture))
+    pub(super) fn known_development(&self, id: SourceId) -> Result<Development> {
+        self.photo_facts(self.project.source(id)?)
+            .development(development_request(&self.project.input).mode)
+            .cloned()
+    }
+
+    pub(super) fn source_key(&self, id: SourceId) -> Result<SourceKey> {
+        let facts = self.photo_facts(self.project.source(id)?);
+        Ok(SourceKey::for_load(
+            &self.source_path(id)?,
+            facts.file.clone(),
+            facts.development(development_request(&self.project.input).mode)?,
+        ))
     }
 
     pub(super) fn capture_source_files(&mut self) -> Result<()> {
@@ -168,14 +173,33 @@ impl Document {
             .sources
             .iter()
             .map(|source| {
-                let path = self.source_path(source.id)?;
-                Ok((
-                    source.id,
-                    (source.path.clone(), crate::source::FileKey::new(&path)),
-                ))
+                let file = FileKey::new(&self.source_path(source.id)?);
+                let facts = match self.source_files.get(&source.id) {
+                    Some((_, known)) if known.file == file => known.clone(),
+                    // A relocated project can supply a new physical identity for the same saved photo.
+                    previous => {
+                        let facts = PhotoFacts::new(file, source.starting_ev);
+                        if let Some(reference) =
+                            previous.and_then(|(_, known)| known.reference.get())
+                        {
+                            let _ = facts.reference.set(reference.clone());
+                        }
+                        Arc::new(facts)
+                    }
+                };
+                Ok((source.id, (source.path.clone(), facts)))
             })
             .collect::<Result<_>>()?;
         Ok(())
+    }
+
+    /// Save owns the facts known at dispatch, not discoveries made while the writer waits.
+    pub(super) fn freeze_for_save(&mut self) {
+        for source in &self.project.sources {
+            if let Some((_, facts)) = self.source_files.get_mut(&source.id) {
+                Arc::make_mut(facts);
+            }
+        }
     }
 
     fn rebase_source_files(&mut self, old: Option<&Path>, new: Option<&Path>) {
@@ -194,88 +218,34 @@ impl Document {
 
     pub(super) fn image_recipe(&self, id: SourceId) -> Result<crate::image_recipe::ImageRecipe> {
         let source = self.project.source(id)?;
-        let origin = self.exposure_origin(id).expect("registered photo locator");
-        let development = crate::development_metadata::Capture::for_source(
-            source,
-            &origin,
-            crate::photo_acquisition::development_request(&self.project.input).mode,
-            &self.development_metadata,
-        );
-
+        let facts = self.photo_facts(source);
         self.project.image_recipe_with_reference(
             source,
-            development.binding()?,
-            self.reference_exposure(source).cloned(),
-            Some(development.orientation(source)?),
+            facts.binding(development_request(&self.project.input).mode)?,
+            facts.reference.get().cloned(),
+            facts.initial_orientation(),
         )
     }
 
     pub(super) fn source_input(
         &self,
         id: SourceId,
-        initialization: &crate::photo_acquisition::Initialization,
     ) -> Result<crate::photo_acquisition::CapturedInput> {
-        let path = self.source_path(id)?;
-        let file = self.file_key(&path);
-        initialization.input(&self.project, id, path, file, &self.development_metadata)
+        let source = self.project.source(id)?;
+        Ok(crate::photo_acquisition::CapturedInput::photo(
+            self.source_path(id)?,
+            &self.project.input,
+            source.clone(),
+            self.photo_facts(source),
+        ))
     }
 
-    pub(super) fn exposure_origin(&self, id: SourceId) -> Option<PathBuf> {
-        self.source_path(id)
-            .ok()
-            .map(|path| self.file_key(&path).path().to_path_buf())
-    }
-
+    #[cfg(test)]
     pub(super) fn exposure_slot(
         &self,
-        initialization: &crate::photo_acquisition::Initialization,
         id: SourceId,
-    ) -> Arc<std::sync::OnceLock<crate::exposure_reference::ReferenceExposure>> {
-        initialization.exposures.memo(
-            id,
-            &self.exposure_origin(id).expect("registered photo locator"),
-        )
-    }
-
-    pub(super) fn capture_initialization(
-        &mut self,
-        initialization: &crate::photo_acquisition::Initialization,
-    ) {
-        let mut metadata = self.exposure_metadata.as_ref().clone();
-        for entry in initialization
-            .exposures
-            .snapshot(&self.project, |id| self.exposure_origin(id))
-            .entries
-        {
-            metadata
-                .entries
-                .retain(|existing| existing.source != entry.source);
-            metadata.entries.push(entry);
-        }
-        self.exposure_metadata = Arc::new(metadata.for_project(&self.project));
-        let snapshot = initialization
-            .developments
-            .snapshot(&self.project, |id| self.exposure_origin(id));
-        let developments = &mut Arc::make_mut(&mut self.development_metadata).entries;
-        developments.retain(|entry| self.project.contains_source(entry.source));
-        for entry in snapshot.entries {
-            developments.retain(|existing| {
-                existing.source != entry.source
-                    || existing.development.mode != entry.development.mode
-            });
-            developments.push(entry);
-        }
-    }
-
-    pub(super) fn reference_exposure(
-        &self,
-        source: &Source,
-    ) -> Option<&crate::exposure_reference::ReferenceExposure> {
-        self.exposure_metadata
-            .entries
-            .iter()
-            .find(|entry| entry.source == source.id)
-            .map(|entry| &entry.reference)
+    ) -> &std::sync::OnceLock<crate::exposure_reference::ReferenceExposure> {
+        &self.source_files.get(&id).unwrap().1.reference
     }
 
     pub fn dirty(&self) -> bool {
@@ -283,27 +253,16 @@ impl Document {
     }
 
     pub fn spatial_inputs(&self) -> Vec<crate::spatial_metadata::Input> {
-        self.spatial_inputs_with(&Default::default())
-    }
-
-    pub fn spatial_inputs_with(
-        &self,
-        initialization: &crate::photo_acquisition::Initialization,
-    ) -> Vec<crate::spatial_metadata::Input> {
         self.project
             .sources
             .iter()
             .filter_map(|source| {
+                let facts = self.photo_facts(source);
                 Some(crate::spatial_metadata::Input {
                     source: source.id,
-                    source_path: self
-                        .file_key(&self.source_path(source.id).ok()?)
-                        .path()
-                        .to_path_buf(),
-                    development: self
-                        .source_input(source.id, initialization)
-                        .ok()?
-                        .known_development()
+                    source_path: facts.file.path().to_path_buf(),
+                    development: facts
+                        .development(development_request(&self.project.input).mode)
                         .ok()?
                         .clone(),
                     correction: None,
@@ -348,25 +307,19 @@ impl Document {
 
     pub fn open(path: &Path) -> Result<Self> {
         let path = absolute(path)?;
-        let mut project = Project::load(&path)?;
-        let exposure_metadata = crate::exposure_metadata::Metadata::take_from_project(&mut project);
-        let ids = ids::Ids::opened(&project);
-        let project = super::editing::ProjectVersion::from(project);
+        let project = Project::load(&path)?;
         let mut document = Self {
-            saved: project.clone(),
-            project,
-            ids,
+            ids: ids::Ids::opened(&project),
+            project: project.into(),
             path: Some(path),
-            spatial_metadata: Arc::default(),
-            exposure_metadata: Arc::new(exposure_metadata),
-            development_metadata: Arc::default(),
-            source_files: Default::default(),
-            #[cfg(test)]
-            fixture_directory: None,
-            #[cfg(test)]
-            write_observer: None,
+            ..Default::default()
         };
         document.capture_source_files()?;
+        // Recorded exposure belongs to the registration, not to the editable history.
+        for source in &mut document.project.sources {
+            source.starting_ev = None;
+        }
+        document.saved = document.project.clone();
         Ok(document)
     }
 
@@ -426,30 +379,41 @@ impl Document {
         source: SourceId,
         development: crate::source::Development,
     ) {
-        let origin = self
-            .exposure_origin(source)
-            .expect("registered source locator");
-        let entries = &mut Arc::make_mut(&mut self.development_metadata).entries;
-        entries
-            .retain(|entry| entry.source != source || entry.development.mode != development.mode);
-        entries.push(crate::development_metadata::Entry {
+        let previous = self.photo_facts(self.project.source(source).unwrap());
+        let facts = PhotoFacts::new(previous.file.clone(), None);
+        if let Some(reference) = previous.reference.get() {
+            facts.reference.set(reference.clone()).unwrap();
+        }
+        use crate::source::DevelopmentWhiteBalance::{AsShot, Unity};
+        for mode in [Unity, AsShot] {
+            if mode != development.mode
+                && let Ok(value) = previous.development(mode)
+            {
+                facts.bind(value.clone()).unwrap();
+            }
+        }
+        facts.bind(development).unwrap();
+        self.source_files.insert(
             source,
-            origin,
-            development,
-            initial_photo: None,
-        });
+            (
+                self.project.source(source).unwrap().path.clone(),
+                Arc::new(facts),
+            ),
+        );
     }
 
-    pub fn register(&mut self, source: Source) -> Result<SourceId> {
+    pub fn register(&mut self, mut source: Source) -> Result<SourceId> {
         let id = self.ids.source(&self.project)?;
+        let starting_ev = source.starting_ev.take();
         self.project.add_source_with_id(id, source)?;
-        self.ids.registered(self.project.source(id)?);
-        let path = self.source_path(id)?;
+        let source = self.project.source(id)?;
+        self.ids.registered(source);
+        let file = FileKey::new(&self.source_path(id)?);
         self.source_files.insert(
             id,
             (
-                self.project.source(id)?.path.clone(),
-                crate::source::FileKey::new(&path),
+                source.path.clone(),
+                Arc::new(PhotoFacts::new(file, starting_ev)),
             ),
         );
         Ok(id)
@@ -485,9 +449,9 @@ impl Document {
             }
         }
 
-        let metadata = self.ready_spatial_metadata();
-        let mut snapshot = candidate.project.clone();
-        self.apply_acquired_facts(&mut snapshot);
+        candidate.spatial_metadata = Arc::new(self.ready_spatial_metadata());
+        candidate.rebase_source_files(self.path.as_deref(), Some(&path));
+        let snapshot = candidate.persisted_project();
         #[cfg(test)]
         if let Some(observer) = &self.write_observer {
             observer(super::save::WritePhase::BeforeWrite);
@@ -497,23 +461,22 @@ impl Document {
         if let Some(observer) = &self.write_observer {
             observer(super::save::WritePhase::Published);
         }
-        candidate.spatial_metadata = Arc::new(metadata);
-        candidate.rebase_source_files(self.path.as_deref(), Some(&path));
+
         candidate.path = Some(path);
         candidate.saved = candidate.project.clone();
         Ok(candidate)
     }
 
-    pub(super) fn apply_acquired_facts(&self, project: &mut Project) {
-        for entry in &self.development_metadata.entries {
-            if let Some(initial) = entry.initial_photo
-                && self.exposure_origin(entry.source).as_ref() == Some(&entry.origin)
-                && let Ok(source) = project.source_mut(entry.source)
-            {
-                initial.initialize_orientation(source);
+    pub(super) fn persisted_project(&self) -> super::editing::ProjectVersion {
+        let mut project = self.project.clone();
+        for source in &mut project.sources {
+            let facts = self.photo_facts(source);
+            source.orientation = source.orientation.or_else(|| facts.initial_orientation());
+            if let Some(reference) = facts.reference.get() {
+                source.starting_ev = Some(reference.ev());
             }
         }
-        self.exposure_metadata.apply_to_project(project);
+        project
     }
 }
 

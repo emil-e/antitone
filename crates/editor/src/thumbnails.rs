@@ -296,57 +296,55 @@ impl Processed {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct SourceKey {
     pub(crate) id: SourceId,
-    pub(crate) file: FileKey,
-    pub(crate) development: crate::development_metadata::Capture,
+    pub(crate) facts: Arc<crate::photo_acquisition::PhotoFacts>,
+    pub(crate) mode: crate::source::DevelopmentWhiteBalance,
+}
+
+// A header becoming available does not change the identity of an outstanding request.
+impl PartialEq for SourceKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.facts.file == other.facts.file && self.mode == other.mode
+    }
 }
 
 impl SourceKey {
-    #[cfg(test)]
-    pub(crate) fn test_development(
-        id: SourceId,
-        file: &FileKey,
-        development: crate::source::Development,
-    ) -> crate::development_metadata::Capture {
-        use crate::development_metadata::{Capture, Entry, Metadata};
-        let mut photo = crate::project::Source::new(file.path().to_owned());
-        photo.id = id;
-        let mode = development.mode;
-        let metadata = Metadata {
-            entries: vec![Entry {
-                source: id,
-                origin: file.path().to_owned(),
-                development,
-                initial_photo: None,
-            }],
-        };
-        Capture::for_source(&photo, file.path(), mode, &metadata)
+    pub(crate) fn development(&self) -> Result<&crate::source::Development, crate::Error> {
+        self.facts.development(self.mode)
     }
 
     #[cfg(test)]
     pub(crate) fn set_test_development(&mut self, development: crate::source::Development) {
-        self.development = Self::test_development(self.id, &self.file, development);
+        self.mode = development.mode;
+        self.facts = Arc::new(crate::photo_acquisition::PhotoFacts::new(
+            self.facts.file.clone(),
+            None,
+        ));
+        self.facts.bind(development).unwrap();
     }
 
     pub(crate) fn store_key_at(&self, path: &std::path::Path) -> Option<NativeKey> {
-        let development = self.development.resolved().ok()?;
-        Some(NativeKey::for_load(path, self.file.clone(), development))
+        let development = self.development().ok()?;
+        Some(NativeKey::for_load(
+            path,
+            self.facts.file.clone(),
+            development,
+        ))
     }
 
     pub(crate) fn store_key(&self) -> Option<NativeKey> {
-        self.store_key_at(self.file.path())
+        self.store_key_at(self.facts.file.path())
     }
 
     fn same_raster(&self, other: &Self) -> bool {
         self.id == other.id
-            && self.file == other.file
+            && self.facts.file == other.facts.file
             && self
-                .development
-                .resolved()
+                .development()
                 .ok()
-                .zip(other.development.resolved().ok())
+                .zip(other.development().ok())
                 .is_some_and(|(a, b)| a.layout.active_area == b.layout.active_area)
     }
 
@@ -356,22 +354,6 @@ impl SourceKey {
                 .store_key()
                 .zip(other.store_key())
                 .is_some_and(|(a, b)| a == b)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn new(
-        source: &crate::project::Source,
-        file: FileKey,
-        mode: crate::source::DevelopmentWhiteBalance,
-        metadata: &crate::development_metadata::Metadata,
-    ) -> Self {
-        let development =
-            crate::development_metadata::Capture::for_source(source, file.path(), mode, metadata);
-        Self {
-            id: source.id,
-            file,
-            development,
-        }
     }
 }
 
@@ -469,7 +451,7 @@ impl ImageKey {
 
     pub(crate) fn retained_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
-            + self.source.file.retained_path_bytes()
+            + self.source.facts.file.retained_path_bytes()
             + match &self.version {
                 Version::Graded(recipe) => recipe.retained_bytes(),
                 Version::Unavailable(reason) => reason.capacity(),

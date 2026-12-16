@@ -216,7 +216,7 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     options.precision = ExrPrecision::Full;
     let request = editor.capture_export(&options).unwrap();
     assert!(matches!(request.photos[0].input, Input::Acquire(_)));
-    assert!(physical.development().resolved().is_err());
+    assert!(physical.known_development().is_err());
     assert!(reads.lock().unwrap().is_empty());
 
     editor.document.project.source_mut(id).unwrap().crop = None;

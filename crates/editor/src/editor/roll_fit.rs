@@ -142,7 +142,6 @@ pub(super) struct Resources {
     pub hold_correction: Option<super::correction::testing::Hold>,
     pub sources: Arc<dyn SourceProvider>,
     pub sampling_inputs: super::source_sampling::Sampler,
-    pub initialization: Arc<crate::photo_acquisition::Initialization>,
 }
 
 struct FitFrame {
@@ -174,7 +173,7 @@ impl CapturedRoll {
     pub(super) async fn acquire(
         evaluation: evaluation::Context,
         queue: crate::gpu::submission::Queue,
-        mut request: Request,
+        request: Request,
         resources: Resources,
         cancelled: &Cancellation,
     ) -> Result<Option<Self>, Error> {
@@ -184,7 +183,6 @@ impl CapturedRoll {
             hold_correction,
             sources,
             sampling_inputs,
-            initialization,
         } = resources;
         let correction = futures_lite::future::or(
             async {
@@ -217,13 +215,7 @@ impl CapturedRoll {
         let mut frames = Vec::with_capacity(project.sources.len());
         for source in project.source_ids() {
             let Some(samples) = sampling_inputs
-                .acquire(
-                    &request.document,
-                    source,
-                    &initialization,
-                    sources.clone(),
-                    cancelled,
-                )
+                .acquire(&request.document, source, sources.clone(), cancelled)
                 .await?
             else {
                 return Ok(None);
@@ -239,7 +231,6 @@ impl CapturedRoll {
             });
         }
 
-        request.document.capture_initialization(&initialization);
         verify(&request)?;
         Ok(Some(Self {
             evaluation,

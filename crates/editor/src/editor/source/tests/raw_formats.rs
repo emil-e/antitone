@@ -35,7 +35,6 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
         .unwrap();
     assert!(document.project.input.is_negative());
     let loader = source_loading::SourceLoader::new();
-    let initialization = crate::photo_acquisition::Initialization::default();
     for input in [InputSettings::Digital {}, InputSettings::default()] {
         document.project.input = input.clone();
         assert_eq!(document.project.input, input);
@@ -46,7 +45,7 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
             .iter()
             .zip([[2048., 1024., 1536.], [4096., 1024., 2048.]])
         {
-            let physical = document.source_input(source.id, &initialization).unwrap();
+            let physical = document.source_input(source.id).unwrap();
             let acquired =
                 pollster::block_on(physical.source(&loader, Priority::Foreground)).unwrap();
             let scan = acquired.developed();
@@ -58,7 +57,7 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
             assert_eq!(scan.white_balance(), expected);
             assert_eq!(
                 document
-                    .source_key_with(source.id, &initialization)
+                    .source_key(source.id)
                     .unwrap()
                     .development()
                     .white_balance,

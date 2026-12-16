@@ -44,10 +44,7 @@ impl<'a> Inputs<'a> {
 
     fn spatial_matches(&self) -> bool {
         *self.spatial_current.get_or_init(|| {
-            let inputs = self
-                .document
-                .state
-                .spatial_inputs_with(&self.document.initialization);
+            let inputs = self.document.state.spatial_inputs();
             self.spatial.matches_inputs(&self.document.project, &inputs)
         })
     }
@@ -60,8 +57,7 @@ impl<'a> Inputs<'a> {
             .and_then(|photo| photo.loaded.as_ref());
         loaded.is_none_or(|loaded| {
             self.document
-                .source_input(id)
-                .and_then(|input| input.known_development().cloned())
+                .known_development(id)
                 .is_ok_and(|development| {
                     loaded.development == &development
                         && loaded.area == Rect::from(development.layout.active_area)
@@ -71,8 +67,11 @@ impl<'a> Inputs<'a> {
     }
 
     fn file(&self, id: SourceId) -> Result<FileKey, Error> {
-        let path = self.document.source_path(id)?;
-        Ok(self.document.file_key(&path))
+        Ok(self
+            .document
+            .photo_facts(self.document.project.source(id)?)
+            .file
+            .clone())
     }
 }
 
@@ -100,11 +99,7 @@ impl Entry {
             .spatial
             .source(id)
             .ok_or(Error::UnusableSample("no prepared picture regions"))?;
-        let development = inputs
-            .document
-            .source_input(id)?
-            .known_development()?
-            .clone();
+        let development = inputs.document.known_development(id)?;
         if regions.input.development != development || file.path() != regions.input.source_path {
             return Err(Error::UnusableSample(
                 "shared picture regions are out of date",
@@ -137,8 +132,7 @@ impl Entry {
                 .is_none_or(|photo| photo.id != self.source || photo.effective_crop == self.before)
             && inputs
                 .document
-                .source_input(self.source)
-                .and_then(|input| input.known_development().cloned())
+                .known_development(self.source)
                 .is_ok_and(|development| development == self.development)
     }
 
@@ -191,7 +185,6 @@ impl Entry {
 struct PreviewEvidence {
     project: Arc<Project>,
     path: Option<std::path::PathBuf>,
-    developments: Arc<crate::development_metadata::Metadata>,
     current: bool,
 }
 
@@ -266,8 +259,6 @@ impl Draft {
         if let Some(known) = memo.as_ref()
             && Arc::ptr_eq(&known.project, &project)
             && known.path == document.path
-            && (Arc::ptr_eq(&known.developments, &document.development_metadata)
-                || known.developments == document.development_metadata)
         {
             return known.current;
         }
@@ -275,7 +266,6 @@ impl Draft {
         *memo = Some(PreviewEvidence {
             project,
             path: document.path.clone(),
-            developments: document.development_metadata.clone(),
             current,
         });
         current
@@ -465,8 +455,7 @@ mod tests {
         );
 
         let foreign_file = FileKey::from_locator(std::path::Path::new("foreign.ARW"));
-        let physical = document.source_input(target).unwrap();
-        let development = physical.known_development().unwrap();
+        let development = &document.known_development(target).unwrap();
         let selected = SelectedPhoto {
             id: target,
             effective_crop: None,

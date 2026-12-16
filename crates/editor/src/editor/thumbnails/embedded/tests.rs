@@ -92,7 +92,6 @@ fn visible_jpeg_pass_keeps_recent_navigation_feedback_until_budget_pressure() {
         .begin(
             &document.state,
             Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-            &document.initialization,
         )
         .unwrap();
     previews.request_visible(&wanted);
@@ -101,7 +100,6 @@ fn visible_jpeg_pass_keeps_recent_navigation_feedback_until_budget_pressure() {
             .begin(
                 &document.state,
                 Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-                &document.initialization
             )
             .is_none(),
         "only one current JPEG demand"
@@ -112,7 +110,6 @@ fn visible_jpeg_pass_keeps_recent_navigation_feedback_until_budget_pressure() {
         .begin(
             &document.state,
             Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-            &document.initialization,
         )
         .unwrap();
     complete(&mut previews, second, &document, &context, true);
@@ -146,7 +143,6 @@ fn camera_feedback_for_a_36_shot_roll_survives_scrolling_and_shares_the_image_bu
             .begin(
                 &document.state,
                 Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-                &document.initialization,
             )
             .unwrap();
         assert!(thumbnails.embedded.complete(
@@ -173,7 +169,6 @@ fn camera_feedback_for_a_36_shot_roll_survives_scrolling_and_shares_the_image_bu
                 .begin(
                     &document.state,
                     Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-                    &document.initialization
                 )
                 .is_none(),
             "warm scrolling must not extract JPEGs again"
@@ -224,7 +219,6 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
         .begin(
             &document.state,
             Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-            &document.initialization,
         )
         .unwrap();
     complete(&mut previews, request, &document, &context, false);
@@ -234,7 +228,6 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
             .begin(
                 &document.state,
                 Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-                &document.initialization
             )
             .is_none(),
         "missing preview does not loop on each frame"
@@ -245,7 +238,6 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
         .begin(
             &document.state,
             Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-            &document.initialization,
         )
         .unwrap();
     previews.cancel();
@@ -255,7 +247,6 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
             .begin(
                 &document.state,
                 Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-                &document.initialization
             )
             .is_none(),
         "cancellation cannot add another pending demand"
@@ -267,7 +258,6 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
         .begin(
             &document.state,
             Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-            &document.initialization,
         )
         .unwrap();
     let (request, identity) = request;
@@ -310,7 +300,6 @@ fn critical_pressure_cancels_jpeg_installation_but_preserves_visible_textures() 
         .begin(
             &document.state,
             Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-            &document.initialization,
         )
         .unwrap();
     thumbnails.apply_test_budgets(memory::CacheBudgets {
@@ -343,7 +332,6 @@ fn retired_document_source_and_development_reject_previews() {
             .begin(
                 &document.state,
                 Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
-                &document.initialization,
             )
             .unwrap();
         match stale {
@@ -364,14 +352,10 @@ fn a_replacement_rejects_completion_even_when_requesting_the_same_source() {
     let document: crate::editor::document_scope::DocumentScope = fixture().into();
     let context = egui::Context::default();
     let mut original = state();
-    let (request, identity) = original
-        .begin(&document.state, None, &document.initialization)
-        .unwrap();
+    let (request, identity) = original.begin(&document.state, None).unwrap();
     let mut replacement = original.for_document();
     drop(original);
-    let successor = replacement
-        .begin(&document.state, None, &document.initialization)
-        .unwrap();
+    let successor = replacement.begin(&document.state, None).unwrap();
     assert_eq!(request.key, successor.0.key);
 
     assert!(!replacement.complete(

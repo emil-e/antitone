@@ -11,7 +11,7 @@ mod admission;
 
 fn acquired_source(document: &Document, id: SourceId) -> Arc<crate::scan::DevelopedSource> {
     let loader = crate::source::SourceLoader::new();
-    let physical = document.source_input(id, &Default::default()).unwrap();
+    let physical = document.source_input(id).unwrap();
     let scan = pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground))
         .unwrap()
         .developed()
@@ -206,11 +206,10 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
         .unwrap();
     let document: crate::editor::document_scope::DocumentScope = document.into();
     let id = document.project.sources[0].id;
-    let header = document.source_input(id).unwrap().development();
-    assert!(header.resolved().is_err());
+    assert!(document.known_development(id).is_err());
     let loader = crate::source::SourceLoader::new();
     let sources = loader.provider(Some(document.cache.clone()));
-    pollster::block_on(header.acquire(sources.as_ref())).unwrap();
+    document.inspect_fixture(id, sources.as_ref());
     let preview = document.source_preview(document.project.source(id).unwrap());
     assert_ne!(
         preview.transform(SourceWhiteBalance::AsShot),

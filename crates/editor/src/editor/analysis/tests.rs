@@ -854,7 +854,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             hold_correction: None,
             sources: editor.source_provider().unwrap(),
             sampling_inputs: editor.document.sampling_inputs.access(),
-            initialization: editor.document.initialization.clone(),
+
         };
         let gpu = editor.gpu.as_ref().unwrap();
         let captured = fit::Fit::acquire(

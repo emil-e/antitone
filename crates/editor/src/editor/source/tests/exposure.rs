@@ -8,6 +8,35 @@ use std::sync::{
 use crate::exposure_fixture as preview_fixture;
 
 #[test]
+fn an_edit_in_progress_observes_discovery_without_republishing_or_copying_facts() {
+    let raw = preview_fixture::neutral_dng(1.3);
+    let mut document = Document::default();
+    document.project.input = InputSettings::Digital {};
+    let id = document
+        .register(crate::project::Source::new(raw.path().to_owned()))
+        .unwrap();
+    let mut scope: DocumentScope = document.into();
+    let candidate = scope.capture();
+    assert!(candidate.image_recipe(id).is_err());
+    let loader = source_loading::SourceLoader::new();
+    let acquired = pollster::block_on(
+        scope
+            .source_input(id)
+            .unwrap()
+            .source(&loader, source_loading::Priority::Foreground),
+    )
+    .unwrap();
+    drop(acquired);
+    loader.close();
+    let recipe = candidate.image_recipe(id).unwrap();
+    assert!((recipe.neutral.reference.as_ref().unwrap().ev() - 1.3).abs() < 0.03);
+    scope.install(candidate);
+    assert_eq!(scope.image_recipe(id).unwrap(), recipe);
+    assert_eq!(scope.project.source(id).unwrap().orientation, None);
+    assert_eq!(scope.project.source(id).unwrap().starting_ev, None);
+}
+
+#[test]
 fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_other_photos_lazy() {
     let first = preview_fixture::neutral_dng(1.3);
     let second = preview_fixture::neutral_dng(0.6);
@@ -252,7 +281,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
         let id = document.project.sources[0].id;
 
         document
-            .exposure_slot(&document.initialization, id)
+            .exposure_slot(id)
             .set(ReferenceExposure::Matched(StartingExposure {
                 ev: reference_ev,
                 samples: 1024,

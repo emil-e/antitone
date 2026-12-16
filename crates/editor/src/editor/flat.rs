@@ -415,8 +415,7 @@ impl Change {
             }
             editor.document.flat_correction = None;
             match result {
-                Ok((mut document, correction)) => {
-                    document.capture_initialization(&editor.document.initialization);
+                Ok((document, correction)) => {
                     self.edit.replace_snapshot(Arc::new(document));
                     editor.commit_document(self.edit).expect("current document edit");
                     editor.document.correction = correction.into();

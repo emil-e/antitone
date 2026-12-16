@@ -34,10 +34,7 @@ struct Basis {
 }
 
 impl Basis {
-    fn new(
-        document: &Document,
-        initialization: &crate::photo_acquisition::Initialization,
-    ) -> Option<Self> {
+    fn new(document: &Document) -> Option<Self> {
         let input = &document.project.input;
         let InputInterpretation::Film(interpretation) = input.interpretation() else {
             return None;
@@ -45,7 +42,7 @@ impl Basis {
         let mut sources: Vec<_> = document
             .project
             .source_ids()
-            .map(|id| (id, document.source_key_with(id, initialization).ok()))
+            .map(|id| (id, document.source_key(id).ok()))
             .collect();
         sources.sort_unstable_by_key(|(id, _)| id.0);
         Some(Self {
@@ -156,12 +153,8 @@ pub(super) struct Analysis {
 pub(super) struct Access(Rc<RefCell<State>>);
 
 impl Analysis {
-    pub(super) fn retain(
-        &self,
-        document: &Document,
-        init: &crate::photo_acquisition::Initialization,
-    ) {
-        let sources = Basis::new(document, init).map(|basis| basis.sources);
+    pub(super) fn retain(&self, document: &Document) {
+        let sources = Basis::new(document).map(|basis| basis.sources);
         let mut state = self.state.borrow_mut();
         if sources == state.sources {
             return;
@@ -203,8 +196,7 @@ impl Access {
             return Ok(None);
         }
         roll_fit::verify(&request).map_err(|error| error.to_string())?;
-        let basis = Basis::new(&request.document, &resources.initialization)
-            .ok_or("photo analysis requires Film input")?;
+        let basis = Basis::new(&request.document).ok_or("photo analysis requires Film input")?;
         let mut areas = request.areas.clone();
         areas.entries.sort_unstable_by_key(|entry| entry.source.0);
         let input = Input {
@@ -308,8 +300,7 @@ impl Editor {
     ) -> Option<TurnWork> {
         let negative = self.auto_orient_inversion()?;
         let document = self.document.capture();
-        let initialization = self.document.initialization.clone();
-        let mut basis = Basis::new(&document, &initialization)?;
+        let mut basis = Basis::new(&document)?;
         #[cfg(test)]
         if let Some(programmed) = self.document.photo_analysis.programmed.take() {
             return Some(
@@ -331,7 +322,6 @@ impl Editor {
             hold_correction: None,
             sources: self.source_provider()?,
             sampling_inputs: self.document.sampling_inputs.access(),
-            initialization,
         };
         let cache = self
             .document
@@ -379,8 +369,7 @@ impl Editor {
     }
 
     pub(super) fn photo_turns_current(&self, turns: &Turns) -> bool {
-        Basis::new(&self.document.capture(), &self.document.initialization)
-            .is_some_and(|basis| basis == turns.basis)
+        Basis::new(&self.document.capture()).is_some_and(|basis| basis == turns.basis)
     }
 
     #[cfg(test)]

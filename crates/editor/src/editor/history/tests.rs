@@ -427,7 +427,7 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     let restored = document.file_key(&document.source_path(removed).unwrap());
     assert_eq!(restored, identity);
     let loader = crate::source::SourceLoader::new();
-    let physical = document.source_input(removed, &Default::default()).unwrap();
+    let physical = document.source_input(removed).unwrap();
     let acquired =
         pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground)).unwrap();
     assert_eq!(
@@ -869,21 +869,20 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         editor.document.visit.current_source = Some(id);
         assert!(editor.source_services.is_none() && editor.developments.is_none());
         let physical = editor.document.source_input(id).unwrap();
-        assert!(physical.development().resolved().is_err());
+        assert!(physical.known_development().is_err());
         if resolved {
             let loader = crate::source::SourceLoader::new();
             assert!(
                 pollster::block_on(editor.document.sampling_inputs.access().acquire(
                     &editor.document.state,
                     id,
-                    &editor.document.initialization,
                     Arc::new(loader.clone()),
                     &Default::default(),
                 ))
                 .unwrap()
                 .is_some()
             );
-            assert!(physical.development().resolved().is_ok());
+            assert!(physical.known_development().is_ok());
             loader.close();
         }
         let before = editor.history_snapshot();
@@ -949,12 +948,12 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     let id = state.project.sources[0].id;
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
-    let registered = editor.document.state.development_metadata.clone();
+    let registered = editor.document.project.clone();
+    assert!(editor.document.known_development(id).is_err());
     let loader = SourceLoader::new();
     let samples = pollster::block_on(editor.document.sampling_inputs.access().acquire(
         &editor.document.state,
         id,
-        &editor.document.initialization,
         Arc::new(loader.clone()),
         &Default::default(),
     ))
@@ -963,10 +962,8 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     loader.close();
     let key = samples.key;
     let grid = samples.grid;
-    assert_eq!(
-        editor.document.state.development_metadata, registered,
-        "alternate development belongs to live initialization, not the document snapshot"
-    );
+    assert_eq!(editor.document.project, registered);
+    assert_eq!(editor.document.source_key(id).unwrap(), key);
     let before = editor.history_snapshot();
     set_photo_exposure(&mut editor, id, 0.75);
     editor.record_edit(before, "Exposure", None);
@@ -990,7 +987,8 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
                 &grid,
                 &editor.document.sampling_inputs.get(id, &key).unwrap()
             ));
-            assert_eq!(editor.document.state.development_metadata, registered);
+            assert_eq!(editor.document.project, registered);
+            assert_eq!(editor.document.source_key(id).unwrap(), key);
         });
     });
 }

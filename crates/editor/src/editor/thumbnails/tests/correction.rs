@@ -63,7 +63,7 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
         gpu_bytes: budgets.images as u64,
     });
     let path = editor.document.source_path(id).unwrap();
-    let key = editor.thumbnail_key(&source, &path);
+    let key = editor.thumbnail_key(&source);
     assert!(matches!(key.version, Version::Camera));
     let job = service_job(&editor.document.thumbnails, key, path, true);
     complete_service_request(&mut editor.document.thumbnails, &editor.document.state, job);
@@ -125,7 +125,7 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
     let correction = editor.correction();
     assert!(correction.pending());
     let path = editor.document.source_path(id).unwrap();
-    let key = editor.thumbnail_key(&source, &path);
+    let key = editor.thumbnail_key(&source);
     assert!(matches!(key.version, Version::Camera));
     let job = service_job(&editor.document.thumbnails, key.clone(), path, true);
     complete_service_request(&mut editor.document.thumbnails, &editor.document.state, job);
@@ -191,7 +191,7 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
     let correction = editor.correction();
     assert!(correction.pending());
     let path = editor.document.source_path(id).unwrap();
-    let key = editor.thumbnail_key(&source, &path);
+    let key = editor.thumbnail_key(&source);
     assert_eq!(key.field(), Some(&map));
     assert!(matches!(key.version, Version::Graded(_)));
     let worker = thumbnails.processed.services.clone().unwrap();
@@ -243,12 +243,7 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
         drop(tasks);
         corrected
     });
-    let job = service_job(
-        &thumbnails,
-        editor.thumbnail_key(&source, &path),
-        path,
-        true,
-    );
+    let job = service_job(&thumbnails, editor.thumbnail_key(&source), path, true);
     let uncorrected = run_service_request(&thumbnails, job)
         .unwrap()
         .image

@@ -101,6 +101,13 @@ impl Source {
         }
     }
 
+    /// An explicit orientation, including identity, takes precedence over the capture pose.
+    pub fn require_orientation(&self, initial: Option<Orientation>) -> Result<Orientation> {
+        self.orientation.or(initial).ok_or(Error::UnusableSample(
+            "photo orientation has not been acquired",
+        ))
+    }
+
     fn validate(&self) -> Result<()> {
         require(!self.path.as_os_str().is_empty(), "empty source path")?;
 

@@ -440,30 +440,19 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         project.rendering.grain.enabled = false;
         project.rendering.halation.enabled = false;
         let source = ready.record.clone().source;
-        let metadata = crate::development_metadata::Metadata {
-            entries: vec![crate::development_metadata::Entry {
-                initial_photo: None,
-                source: source.id,
-                origin: ready.developed.path().to_owned(),
-                development: ready.record.development.clone(),
-            }],
-        };
-        let development = crate::development_metadata::Capture::for_source(
-            &source,
-            ready.developed.path(),
-            ready.record.development.mode,
-            &metadata,
-        );
         let mut recipe = project
             .image_recipe_with_reference(
                 &source,
-                development.binding().unwrap(),
+                crate::image_recipe::SourceBinding::from_file(
+                    ready.record.development.clone(),
+                    ready.developed.path(),
+                ),
                 ready.reference.clone().or(Some(
                     crate::exposure_reference::ReferenceExposure::Unavailable(
                         crate::exposure_reference::UnavailableReference::NoUsablePreview,
                     ),
                 )),
-                Some(development.orientation(&source).unwrap()),
+                source.orientation,
             )
             .unwrap();
         recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());

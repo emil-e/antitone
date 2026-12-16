@@ -317,13 +317,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
                 .save(&directory.path().join("known.antitone"), Save::New)
                 .unwrap();
             let cold: DocumentScope = Document::open(saved.path.as_ref().unwrap()).unwrap().into();
-            assert!(
-                cold.source_input(id)
-                    .unwrap()
-                    .development()
-                    .resolved()
-                    .is_err()
-            );
+            assert!(cold.known_development(id).is_err());
             let provider = loader.provider(Some(cold.cache.clone()));
             camera_thumbnail_proxy(&cold, id, provider.as_ref());
             assert_eq!(

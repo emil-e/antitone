@@ -718,7 +718,7 @@ impl Editor {
         let project = &self.document.state.project;
         let registered = project.source(id)?;
         let physical = self.document.source_input(id)?;
-        let development = physical.development();
+        let facts = self.document.photo_facts(registered);
         let ready = (self.document.visit.current_source == Some(id))
             .then(|| self.document.visit.canvas.ready.as_ref())
             .flatten()
@@ -739,19 +739,14 @@ impl Editor {
             recipe: RecipeCapture {
                 project: project.snapshot(),
                 id,
-                file: self
-                    .document
-                    .state
-                    .exposure_origin(id)
-                    .ok_or(Error::UnusableSample("photo has no resolved locator"))?,
-                initial_orientation: development
-                    .initial_photo()
-                    .and_then(|photo| photo.orientation),
+                file: facts.file.path().to_owned(),
+                initial_orientation: facts.initial_orientation(),
                 #[cfg(test)]
-                known_development: development.resolved().ok().cloned(),
-                reference: self
-                    .document
-                    .exposure_value(registered)
+                known_development: self.document.known_development(id).ok(),
+                reference: facts
+                    .reference
+                    .get()
+                    .cloned()
                     .or_else(|| ready.and_then(|ready| ready.reference.clone())),
             },
             path,

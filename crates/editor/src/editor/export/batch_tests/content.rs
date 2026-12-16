@@ -38,19 +38,19 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
         );
     });
     let ids = editor.document.project.source_ids().collect::<Vec<_>>();
-    let first = editor
-        .document
-        .exposure_slot(&editor.document.initialization, ids[0]);
-    let second = editor
-        .document
-        .exposure_slot(&editor.document.initialization, ids[1]);
+    let [first, second] = [ids[0], ids[1]].map(|id| {
+        editor
+            .document
+            .photo_facts(editor.document.project.source(id).unwrap())
+    });
     let first_ev = first
+        .reference
         .get()
         .expect("selected source has resolved exposure")
         .ev();
     assert!((first_ev - 0.7).abs() < 0.06);
     assert!(
-        second.get().is_none(),
+        second.reference.get().is_none(),
         "second photo must require cold acquisition"
     );
 
@@ -84,8 +84,8 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
     assert_eq!((summary.exported(), summary.failed()), (2, 0));
-    assert_eq!(first.get().unwrap().ev(), first_ev);
-    assert!((second.get().unwrap().ev() - 1.3).abs() < 0.06);
+    assert_eq!(first.reference.get().unwrap().ev(), first_ev);
+    assert!((second.reference.get().unwrap().ev() - 1.3).abs() < 0.06);
     for (path, ev) in paths.iter().zip([0.7_f64, 1.3]) {
         let expected = 6000. / 65535. * ev.exp2();
         assert!((center_pixel(path) / expected - 1.).abs().max_element() < 0.05);

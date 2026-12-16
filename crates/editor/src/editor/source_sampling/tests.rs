@@ -67,44 +67,30 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
     document.project.input = InputSettings::Digital {};
     let id = document.project.sources[0].id;
     document.project.source_mut(id).unwrap().orientation = None;
-    for entry in &mut Arc::make_mut(&mut document.development_metadata).entries {
-        entry.initial_photo = None;
-    }
-    let initialization = Initialization::default();
-    let (_, capture) = document.source_development(id, &initialization).unwrap();
-    assert!(capture.resolved().is_err());
-    let retained = SamplingInputs::for_document(&document, &initialization);
+    let facts = document.photo_facts(document.project.source(id).unwrap());
+    assert!(document.known_development(id).is_err());
+    let retained = SamplingInputs::for_document(&document);
     let provider = Arc::new(NativeOnly::default());
     let sampler = retained.access();
     let cancelled = Cancellation::default();
     cancelled.cancel();
     assert!(
-        block_on(sampler.acquire(&document, id, &initialization, provider.clone(), &cancelled))
+        block_on(sampler.acquire(&document, id, provider.clone(), &cancelled))
             .unwrap()
             .is_none()
     );
-    assert!(capture.resolved().is_err());
+    assert!(document.known_development(id).is_err());
     assert_eq!(provider.inspections.load(Ordering::Relaxed), 0);
     assert_eq!(provider.loads.load(Ordering::Relaxed), 0);
 
     let acquire = || {
-        block_on(sampler.acquire(
-            &document,
-            id,
-            &initialization,
-            provider.clone(),
-            &Cancellation::default(),
-        ))
-        .unwrap()
-        .unwrap()
+        block_on(sampler.acquire(&document, id, provider.clone(), &Cancellation::default()))
+            .unwrap()
+            .unwrap()
     };
     let sample = acquire();
     assert_eq!(sample.key.development().white_balance, [2., 1., 3., 1.]);
-    assert!(
-        capture
-            .orientation(document.project.source(id).unwrap())
-            .is_err()
-    );
+    assert!(facts.initial_orientation().is_none());
     assert_eq!(
         sample.capture_orientation,
         Some(Orientation {
@@ -126,17 +112,12 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
     assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
 
     document.project.input = InputSettings::default();
-    retained.retain(&document, &initialization);
+    retained.retain(&document);
     assert_eq!(retained.retained_bytes(), 0);
-    let changed = block_on(sampler.acquire(
-        &document,
-        id,
-        &initialization,
-        provider.clone(),
-        &Cancellation::default(),
-    ))
-    .unwrap()
-    .unwrap();
+    let changed =
+        block_on(sampler.acquire(&document, id, provider.clone(), &Cancellation::default()))
+            .unwrap()
+            .unwrap();
     assert_eq!(changed.key.development().white_balance, [1.; 4]);
     assert_eq!(provider.loads.load(Ordering::Relaxed), 2);
     assert!(!Arc::ptr_eq(&sample.photo_grid, &changed.photo_grid));
@@ -148,15 +129,13 @@ fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
     let editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     let mut document = editor.document.capture();
     let id = document.project.sources[0].id;
-    let initialization = Initialization::default();
-    let inputs = SamplingInputs::for_document(&document, &initialization);
+    let inputs = SamplingInputs::for_document(&document);
     let sampler = inputs.access();
     let loader = source::SourceLoader::new();
     let acquire = |document: &Document| {
         block_on(sampler.acquire(
             document,
             id,
-            &initialization,
             loader.provider(None),
             &Cancellation::default(),
         ))
@@ -165,7 +144,7 @@ fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
     };
     let input = acquire(&document);
     document.project.input.film_baseline_mut().unwrap().exposure = 2.;
-    inputs.retain(&document, &initialization);
+    inputs.retain(&document);
     loader.close();
     let reused = acquire(&document);
     assert!(Arc::ptr_eq(&input.grid, &reused.grid));
@@ -173,7 +152,7 @@ fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
 
     document.project.source_mut(id).unwrap().path = "unavailable.dng".into();
     assert!(document.source_key(id).is_err());
-    inputs.retain(&document, &initialization);
+    inputs.retain(&document);
     assert_eq!(inputs.retained_bytes(), 0);
 }
 
@@ -187,7 +166,6 @@ fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
     let samples = block_on(job.acquire(
         &captured,
         id,
-        &editor.document.initialization,
         loader.provider(None),
         &Cancellation::default(),
     ))
@@ -214,7 +192,6 @@ fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
     let late = block_on(job.acquire(
         &captured,
         id,
-        &editor.document.initialization,
         loader.provider(None),
         &Cancellation::default(),
     ))
@@ -234,12 +211,11 @@ fn unrelated_document_publication_keeps_a_pending_grid_eligible_for_retention() 
     let mut editor = authored_fixture(&["roll-0.dng"]);
     let id = editor.document.project.sources[0].id;
     let captured = editor.document.capture();
-    let initialization = editor.document.initialization.clone();
     let sampler = editor.document.sampling_inputs.access();
     let loader = source::SourceLoader::new();
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
     let cancelled = Cancellation::default();
-    let sampling = sampler.acquire(&captured, id, &initialization, provider, &cancelled);
+    let sampling = sampler.acquire(&captured, id, provider, &cancelled);
     let mut pending = std::pin::pin!(sampling);
     assert!(block_on(poll_once(&mut pending)).is_none());
     let held = control.wait(Duration::from_secs(5));
@@ -270,16 +246,14 @@ fn cacheless_waiters_share_acquisition_and_both_grids_when_one_cancels() {
     let mut document = Document::default();
     document.import(&[raw.path().into()]).unwrap();
     let id = document.project.sources[0].id;
-    let initialization = Initialization::default();
-    let retained = SamplingInputs::for_document(&document, &initialization);
+    let retained = SamplingInputs::for_document(&document);
     let sampler = retained.access();
     let loader = source::SourceLoader::new();
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
 
     let first_stop = Cancellation::default();
     let keep_going = Cancellation::default();
-    let acquire =
-        |cancelled| sampler.acquire(&document, id, &initialization, provider.clone(), cancelled);
+    let acquire = |cancelled| sampler.acquire(&document, id, provider.clone(), cancelled);
     let mut first = std::pin::pin!(acquire(&first_stop));
     let mut second = std::pin::pin!(acquire(&keep_going));
     let mut third = std::pin::pin!(acquire(&keep_going));

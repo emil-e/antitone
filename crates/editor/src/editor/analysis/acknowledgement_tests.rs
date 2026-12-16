@@ -70,13 +70,7 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
                 Box::pin(async move {
                     let id = request.document.project.sources[0].id;
                     let samples = Sampler::default()
-                        .acquire(
-                            &request.document,
-                            id,
-                            &Default::default(),
-                            provider,
-                            &stopped,
-                        )
+                        .acquire(&request.document, id, provider, &stopped)
                         .await
                         .map_err(|error| error.to_string())?
                         .expect("authored RAW supplies a sample grid");

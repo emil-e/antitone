@@ -863,7 +863,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     });
     editor
         .document
-        .exposure_slot(&editor.document.initialization, id)
+        .exposure_slot(id)
         .set(baseline.clone())
         .unwrap();
     editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
