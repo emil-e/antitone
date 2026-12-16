@@ -133,12 +133,14 @@ fn cold_export_renders_finite_out_of_range_roll_and_effect_amounts() {
 
 #[test]
 fn unavailable_reproduction_blocks_display_but_not_scene_linear_export() {
+    use crate::colour_treatments::reproduction::Reproduction;
+
     let (mut editor, reads) = cold_editor(Default::default());
     let directory = tempfile::tempdir().unwrap();
     let mut options = draft(directory.path());
     options.kind = Kind::Tiff;
     let project = &mut editor.document.state.project;
-    project.rendering.reproduction = Some(crate::project::Reproduction::ColourPrint {
+    project.rendering.reproduction = Some(Reproduction::ColourPrint {
         negative: None,
         paper: "retired_paper".into(),
     });

@@ -1,21 +1,11 @@
 use super::*;
-use crate::{
-    colour_treatments::{frontier, monochrome, reproduction::Selection, spektrafilm},
-    project::Reproduction,
+use crate::colour_treatments::{
+    frontier, monochrome,
+    reproduction::{Reproduction, Selection},
+    spektrafilm,
 };
 
 impl Editor {
-    pub(in crate::editor) fn unavailable_reproduction(&self) -> Option<String> {
-        let record = self.document.project.rendering.reproduction.as_ref()?;
-        if let Err(error) = record.resolve() {
-            return Some(error.to_string());
-        }
-        self.source_services
-            .as_ref()?
-            .display
-            .reproduction_error(record)
-    }
-
     pub(in crate::editor) fn select_reproduction(&mut self, selection: Option<Selection>) {
         if !self.treatment_request_allowed() || self.dialogs.is_open() {
             return;
@@ -55,8 +45,11 @@ impl Editor {
                     default_open: Some(true),
                 },
                 |ui| {
-                    if let Some(reason) = self.unavailable_reproduction() {
-                        ui::ContextualStatus::new(ui::StatusLevel::Warning, reason).compact(ui);
+                    if let Some(crate::rendering::preview::DisplayIssue::Reproduction(error)) =
+                        self.project_display_issue()
+                    {
+                        ui::ContextualStatus::new(ui::StatusLevel::Warning, error.to_string())
+                            .compact(ui);
                     }
                     let process = current.map(Process::of);
                     if let Some(choice) = dropdown(

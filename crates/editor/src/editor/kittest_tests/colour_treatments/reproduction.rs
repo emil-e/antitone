@@ -20,7 +20,7 @@ pub(super) fn choose_component(harness: &mut Harness<'_, Editor>, label: &str, v
     click_component(harness, label, value);
     paint_until(harness, positive_ready);
     harness.read(|editor| {
-        assert!(editor.unavailable_reproduction().is_none());
+        assert!(editor.project_display_issue().is_none());
         if editor.document.project.rendering.reproduction.is_some() {
             applied_reproduction(editor);
         }
@@ -101,7 +101,10 @@ fn rapid_process_and_parameter_edits_are_individually_undoable_before_preview() 
 
 #[test]
 fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_medium() {
-    use crate::{colour_treatments::frontier, editor::history::Direction, project::Reproduction};
+    use crate::{
+        colour_treatments::{frontier, reproduction::Reproduction},
+        editor::history::Direction,
+    };
     fixture_editor(|mut h, _| {
         let stock = Negative::from_id("kodak_portra_400").unwrap();
         let print = Selection {
@@ -161,13 +164,30 @@ fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_me
                     e.document.project.rendering.reproduction.as_ref(),
                     Some(&record)
                 );
-                assert!(e.unavailable_reproduction().is_some());
+                let (status, error) = e
+                    .preview_status()
+                    .expect("displayed fallback must be explained");
+                assert_eq!(status.level, ui::StatusLevel::Warning);
+                assert!(error.to_string().contains("catalogue"));
                 let view = e.document.visit.working_view.displayed.as_ref().unwrap();
                 assert!(view.look_resources().is_empty());
             });
+            assert!(
+                h.query_by_label_contains("Reproduction unavailable")
+                    .is_some()
+            );
+            // The footer describes the painted capture while the inspector already
+            // reflects an edit that will replace those pixels.
+            h.update(|e| {
+                e.document.state.project.rendering.reproduction = None;
+                assert!(e.project_display_issue().is_none());
+                assert!(e.preview_status().is_some());
+                e.document.state.project.rendering.reproduction = Some(record.clone());
+            });
             choose_component(&mut h, field, replacement);
             h.read(|e| {
-                assert!(e.unavailable_reproduction().is_none());
+                assert!(e.project_display_issue().is_none());
+                assert!(e.preview_status().is_none());
                 assert_eq!(selected_reproduction(e), Some(repaired));
             });
         }

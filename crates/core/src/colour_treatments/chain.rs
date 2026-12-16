@@ -1,4 +1,6 @@
 //! Photographic choices and ordered numeric LUTs have different identities.
+#[cfg(feature = "project")]
+use super::reproduction::Reproduction;
 use super::{LutAsset, LutId};
 use std::sync::Arc;
 
@@ -7,7 +9,7 @@ use std::sync::Arc;
 #[derive(Clone, Debug, Default)]
 pub struct Treatments {
     pub lut: Option<Arc<LutAsset>>,
-    pub reproduction: Option<crate::project::Reproduction>,
+    pub reproduction: Option<Reproduction>,
 }
 
 #[cfg(feature = "project")]
@@ -21,19 +23,10 @@ impl PartialEq for Treatments {
 #[cfg(feature = "project")]
 impl Treatments {
     pub fn retained_bytes(&self) -> usize {
-        use crate::project::Reproduction;
-        let parameters = match &self.reproduction {
-            Some(
-                Reproduction::ColourPrint { negative, paper }
-                | Reproduction::BlackAndWhitePrint { negative, paper }
-                | Reproduction::Frontier {
-                    negative,
-                    variant: paper,
-                },
-            ) => negative.as_ref().map_or(0, String::capacity) + paper.capacity(),
-            None => 0,
-        };
-        parameters + self.lut.as_ref().map_or(0, |asset| asset.retained_bytes())
+        self.reproduction
+            .as_ref()
+            .map_or(0, Reproduction::retained_bytes)
+            + self.lut.as_ref().map_or(0, |asset| asset.retained_bytes())
     }
 
     /// Conservative storage for the LUT buffers and one intermediate per operation.

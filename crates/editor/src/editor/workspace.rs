@@ -178,15 +178,8 @@ impl Editor {
                     ui.add(egui::Label::new(&modal.title).truncate());
                 } else if let Some(hint) = self.scan_drop_hint(ui.ctx()) {
                     ui.add(egui::Label::new(hint).truncate());
-                } else if let Some((status, error)) = self.preview_failure_status() {
+                } else if let Some((status, error)) = self.preview_status() {
                     status.compact(ui).on_hover_text(error.to_string());
-                } else if let Some(reason) = self.unavailable_reproduction() {
-                    ui::ContextualStatus::new(
-                        ui::StatusLevel::Warning,
-                        "Reproduction unavailable — preview omits it",
-                    )
-                    .compact(ui)
-                    .on_hover_text(reason);
                 } else {
                     ui.add(egui::Label::new(&self.status).truncate())
                         .on_hover_text(&self.status);

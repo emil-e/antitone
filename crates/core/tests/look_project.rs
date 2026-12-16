@@ -4,12 +4,12 @@ use antitone::{
     colour_treatments::{
         Lut3D, LutAsset,
         frontier::{self, Variant},
-        reproduction::Selection,
+        reproduction::{Reproduction, Selection},
         spektrafilm::{self, Negative, Paper},
         storage::StandaloneLook,
     },
     photographic::stages::{grain::GrainPreset, halation::HalationSettings},
-    project::{Project, Reproduction, Save},
+    project::{Project, Save},
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -255,12 +255,14 @@ fn malformed_imports_and_obsolete_fields_are_rejected() {
         assert!(serde_json::from_value::<Project>(bad).is_err());
     }
 
-    let mut bad = value;
-    bad["rendering"]["reproduction"]["variant"] = "invalid/path".into();
-    let bad: Project = serde_json::from_value(bad).unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("bad.antitone");
-    assert!(bad.save(&path, Save::New).is_err());
-    std::fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
-    assert!(Project::load(&path).is_err());
+    for field in ["variant", "negative"] {
+        let mut bad = value.clone();
+        bad["rendering"]["reproduction"][field] = "invalid/path".into();
+        let bad: Project = serde_json::from_value(bad).unwrap();
+        let path = directory.path().join(format!("bad-{field}.antitone"));
+        assert!(bad.save(&path, Save::New).is_err());
+        std::fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert!(Project::load(&path).is_err());
+    }
 }

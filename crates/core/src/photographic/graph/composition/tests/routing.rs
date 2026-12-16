@@ -177,7 +177,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                         &recipe.luts,
                         &renderer.looks,
                         renderer.drt.get(target),
-                        super::super::Output::Export,
+                        super::super::Fidelity::RequireAll,
                     ))
                     .unwrap(),
                     display,

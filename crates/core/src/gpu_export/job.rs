@@ -60,7 +60,7 @@ async fn calculation(
                 &recipe.luts,
                 looks,
                 targets.get(target),
-                composition::Output::Export,
+                composition::Fidelity::RequireAll,
             )
             .await?
         }

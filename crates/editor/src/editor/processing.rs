@@ -59,6 +59,15 @@ pub(super) fn recipe_stages(
 }
 
 impl Editor {
+    pub(super) fn project_display_issue(&self) -> Option<crate::rendering::preview::DisplayIssue> {
+        crate::rendering::preview::PreviewRenderer::display_issue(
+            self.source_services
+                .as_ref()
+                .map(|services| services.display.as_ref()),
+            &self.document.project.rendering.luts(),
+        )
+    }
+
     #[cfg(test)]
     pub(super) fn neutral_source_signature(
         &self,

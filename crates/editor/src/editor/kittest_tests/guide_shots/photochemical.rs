@@ -67,7 +67,7 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
                 selection.map(ReproductionSelection::record),
                 "requested {name} material was not accepted",
             );
-            assert!(e.unavailable_reproduction().is_none());
+            assert!(e.project_display_issue().is_none());
             assert!(!e.dialogs.is_open());
         });
         harness
@@ -145,7 +145,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
         harness.update(|e| e.select_reproduction(Some(colour.into())));
         settle_view(&mut harness);
         harness.read(|e| {
-            assert!(e.unavailable_reproduction().is_none());
+            assert!(e.project_display_issue().is_none());
             assert!(!e.dialogs.is_open());
             assert_eq!(
                 e.document.project.rendering.reproduction,

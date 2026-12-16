@@ -35,11 +35,7 @@ impl Looks {
         }
     }
 
-    pub(crate) async fn reproduction(
-        &self,
-        record: &crate::project::Reproduction,
-    ) -> Result<Arc<Lut>, Error> {
-        let selection = record.resolve()?;
+    pub(crate) async fn reproduction(&self, selection: Selection) -> Result<Arc<Lut>, Error> {
         let flight = {
             let mut cache = self.reproductions.lock().unwrap();
             cache.entries.retain(|(_, entry)| match entry {
@@ -123,7 +119,7 @@ mod tests {
         let selection = Selection::BlackAndWhitePrint(
             crate::colour_treatments::monochrome::Paper::default().into(),
         );
-        let record = selection.record();
+
         let work = || {
             let cache = looks.reproductions.lock().unwrap();
             let [(key, Entry::Baking(bake))] = &cache.entries[..] else {
@@ -134,10 +130,10 @@ mod tests {
         };
 
         let pause = crate::background::testing::pause();
-        let mut first = Box::pin(looks.reproduction(&record));
+        let mut first = Box::pin(looks.reproduction(selection));
         assert!(looks.reproductions.lock().unwrap().entries.is_empty());
         assert!(first.as_mut().now_or_never().is_none());
-        let mut second = Box::pin(looks.reproduction(&record));
+        let mut second = Box::pin(looks.reproduction(selection));
         let bake = work().unwrap();
         assert!(second.as_mut().now_or_never().is_none());
         assert!(work().unwrap().ptr_eq(&bake));
@@ -150,12 +146,16 @@ mod tests {
             "a withdrawn request must not pin the worker"
         );
 
-        let mut next = Box::pin(looks.reproduction(&record));
+        let mut next = Box::pin(looks.reproduction(selection));
         assert!(next.as_mut().now_or_never().is_none());
         drop(pause);
         let lut = pollster::block_on(next).unwrap();
         let lease = Arc::downgrade(&lut);
-        let warm = looks.reproduction(&record).now_or_never().unwrap().unwrap();
+        let warm = looks
+            .reproduction(selection)
+            .now_or_never()
+            .unwrap()
+            .unwrap();
         assert!(Arc::ptr_eq(&warm, &lut));
         drop(lut);
         drop(warm);

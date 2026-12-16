@@ -109,7 +109,10 @@ fn prepared_export_needs_display_targets_only_for_display_output() {
 
 #[test]
 fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_never_waits_for_it() {
-    use crate::colour_treatments::{monochrome, reproduction::Selection};
+    use crate::colour_treatments::{
+        monochrome,
+        reproduction::{Reproduction, Selection},
+    };
     use crate::photographic::stages::look::applied_luts;
     use futures_util::FutureExt;
 
@@ -131,8 +134,10 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
         .unwrap()
         .unwrap();
     assert!(applied_luts(&linear.definition).is_empty());
+    assert!(PreviewRenderer::display_issue(Some(&renderer), &recipe.luts).is_none());
     let mut export = Box::pin(display().calculation(&source, &recipe));
     assert!(export.as_mut().now_or_never().is_none());
+    assert!(PreviewRenderer::display_issue(Some(&renderer), &recipe.luts).is_none());
     project.rendering.reproduction = None;
     let plain = project.image_recipe_for_native(id, &source, None).unwrap();
     let unlooked = display()
@@ -153,12 +158,16 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
     assert!(Arc::ptr_eq(&resources[0], &applied_luts(&preview)[0]));
     assert!(rendered.definition.same_definition(&preview));
 
-    project.rendering.reproduction = Some(crate::project::Reproduction::ColourPrint {
+    project.rendering.reproduction = Some(Reproduction::ColourPrint {
         negative: None,
         paper: "retired".into(),
     });
     let missing = project.image_recipe_for_native(id, &source, None).unwrap();
-    assert!(pollster::block_on(display().calculation(&source, &missing)).is_err());
+    let issue = PreviewRenderer::display_issue(None, &missing.luts).unwrap();
+    let failure = pollster::block_on(display().calculation(&source, &missing))
+        .err()
+        .unwrap();
+    assert_eq!(&failure, issue.cause());
     let fallback = pollster::block_on(renderer.display_output(
         renderer.processed_originals(&source, &missing).unwrap(),
         &missing.luts,

@@ -90,7 +90,7 @@ impl PhotographRequest {
                     &recipe.luts,
                     looks,
                     target,
-                    composition::Output::Preview,
+                    composition::Fidelity::AllowOmissions,
                 )
                 .await
             }

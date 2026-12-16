@@ -64,7 +64,7 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
     editor.select_reproduction(Some(print));
     let accepted = editor.document.project.clone();
     assert_eq!(accepted.rendering.reproduction, Some(print.record()));
-    assert!(editor.unavailable_reproduction().is_none());
+    assert!(editor.project_display_issue().is_none());
 
     let id = accepted.source_ids().next().unwrap();
     let recipe = Arc::new(editor.document.image_recipe(id).unwrap());
@@ -74,7 +74,7 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
         glam::DMat3::IDENTITY,
     )
     .unwrap();
-    let display = &editor.source_services.as_ref().unwrap().display;
+    let display = editor.source_services.as_ref().unwrap().display.clone();
     let frame = display
         .render_thumbnail(
             pollster::block_on(display.camera_thumbnail(&proxy, recipe, OutputTarget::Srgb))
@@ -86,17 +86,21 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
     let applied = frame.look_resources();
     assert_eq!(applied.len(), 1);
     assert_eq!(applied[0].id(), imported.id());
-    assert!(
-        editor
-            .unavailable_reproduction()
-            .unwrap()
-            .contains("limits")
+    let issue = display.preview_issue(&frame).expect("degraded preview");
+    assert_eq!(
+        editor.project_display_issue().unwrap().cause(),
+        issue.cause()
     );
+    assert!(issue.cause().to_string().contains("limits"));
     assert_eq!(editor.document.project, accepted);
     assert_eq!(editor.history_label(Direction::Undo), Some("Reproduction"));
 
     editor.select_reproduction(None);
-    assert!(editor.unavailable_reproduction().is_none());
+    assert!(editor.project_display_issue().is_none());
+    assert_eq!(
+        display.preview_issue(&frame).unwrap().cause(),
+        issue.cause()
+    );
     scheduler.close();
 }
 

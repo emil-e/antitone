@@ -708,33 +708,75 @@ pub(crate) fn inspection_view(
     )
     .map_err(Into::into)
 }
+
 #[cfg(all(feature = "render", feature = "project"))]
 #[derive(Clone, Copy)]
-pub(crate) enum Output {
-    Preview,
+pub(crate) enum Fidelity {
+    AllowOmissions,
     #[cfg(any(test, feature = "export"))]
-    Export,
+    RequireAll,
+}
+
+/// A setting that cannot be applied, but can be omitted from a preview.
+#[cfg(all(feature = "render", feature = "project"))]
+#[derive(Debug)]
+pub enum DisplayIssue {
+    Reproduction(Error),
+}
+
+#[cfg(all(feature = "render", feature = "project"))]
+impl DisplayIssue {
+    pub fn summary(&self) -> &'static str {
+        match self {
+            Self::Reproduction(_) => "Reproduction unavailable",
+        }
+    }
+
+    pub fn cause(&self) -> &Error {
+        match self {
+            Self::Reproduction(error) => error,
+        }
+    }
+}
+
+/// Catalogue failures are intrinsic to the settings. Preparation failures are
+/// stable for the device and selection, so a captured frame can report its own
+/// omission without repeating preparation or consulting the latest edits.
+#[cfg(all(feature = "render", feature = "project"))]
+pub(crate) fn display_issue(
+    treatments: &crate::colour_treatments::Treatments,
+    looks: Option<&crate::photographic::stages::look::Looks>,
+) -> Option<DisplayIssue> {
+    let record = treatments.reproduction.as_ref()?;
+    let error = match record.resolve() {
+        Err(error) => error,
+        Ok(selection) => looks?.cached_reproduction(selection)?.err()?,
+    };
+    Some(DisplayIssue::Reproduction(error))
 }
 
 /// Assemble the display suffix only for calculations that actually use it.
-/// An unavailable process is a warned preview fallback, never an export fallback.
 #[cfg(all(feature = "render", feature = "project"))]
 pub(crate) async fn display(
     mut image: Value,
     treatments: &crate::colour_treatments::Treatments,
     looks: &crate::photographic::stages::look::Looks,
     target: &crate::photographic::stages::display_rendering::Target,
-    output: Output,
+    fidelity: Fidelity,
 ) -> Result<Value, Error> {
     use crate::photographic::stages::look::Looks;
     if let Some(asset) = &treatments.lut {
         image = Looks::apply_lut(image, looks.resource(asset.lut())?);
     }
     if let Some(record) = &treatments.reproduction {
-        match looks.reproduction(record).await {
+        let result = match record.resolve() {
+            Ok(selection) => looks.reproduction(selection).await,
+            Err(error) => Err(error),
+        };
+        match result {
             Ok(lut) => image = Looks::apply_lut(image, lut),
             Err(Error::Cancelled) => return Err(Error::Cancelled),
-            Err(_) if matches!(output, Output::Preview) => {}
+            Err(_) if matches!(fidelity, Fidelity::AllowOmissions) => {}
             Err(error) => return Err(error),
         }
     }

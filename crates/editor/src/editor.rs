@@ -370,12 +370,12 @@ impl Editor {
         if let Some(id) = selected.or_else(|| self.document.project.source_ids().next()) {
             self.browse_photo(id, cx);
         }
-        if let Some(reason) = self.unavailable_reproduction() {
+        if let Some(issue) = self.project_display_issue() {
             drop(self.dialogs.report(dialogs::Message {
                 severity: ui::Severity::Warning,
-                title: "Reproduction unavailable",
-                explanation: "The project opened without applying this treatment. Its selection was kept. Choose another treatment or reset Reproduction to export a display image.".into(),
-                details: reason,
+                title: issue.summary(),
+                explanation: "The project opened with all settings intact. Preview omits the unavailable effect. Change or reset it before exporting a display image.".into(),
+                details: issue.cause().to_string(),
             }));
         }
     }

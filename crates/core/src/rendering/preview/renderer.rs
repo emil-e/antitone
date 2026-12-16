@@ -110,11 +110,20 @@ impl PreviewRenderer {
         )
     }
 
-    pub fn reproduction_error(&self, record: &crate::project::Reproduction) -> Option<String> {
-        self.looks
-            .cached_reproduction(record.resolve().ok()?)?
-            .err()
-            .map(|error| error.to_string())
+    /// Check what is already known, including projects opened without a device.
+    pub fn display_issue(
+        renderer: Option<&Self>,
+        treatments: &crate::colour_treatments::Treatments,
+    ) -> Option<super::DisplayIssue> {
+        crate::photographic::graph::composition::display_issue(
+            treatments,
+            renderer.map(|renderer| renderer.looks.as_ref()),
+        )
+    }
+
+    /// Source inspection has no display effects. A positive may still show an earlier edit.
+    pub fn preview_issue(&self, frame: &super::DisplayFrame) -> Option<super::DisplayIssue> {
+        Self::display_issue(Some(self), &frame.capture().recipe()?.luts)
     }
 
     /// Numeric identities available for shared-storage estimates without starting a bake.
@@ -122,14 +131,7 @@ impl PreviewRenderer {
         &self,
         treatments: &crate::colour_treatments::Treatments,
     ) -> impl Iterator<Item = crate::colour_treatments::LutId> + use<> {
-        let imported = treatments.lut.as_ref().map(|lut| lut.id());
-        let process = treatments.reproduction.as_ref().and_then(|record| {
-            self.looks
-                .cached_reproduction(record.resolve().ok()?)?
-                .ok()
-                .map(|lut| lut.id())
-        });
-        imported.into_iter().chain(process)
+        self.looks.known_ids(treatments)
     }
 
     pub async fn display_output(
@@ -143,7 +145,7 @@ impl PreviewRenderer {
             luts,
             &self.looks,
             self.targets()?.get(target),
-            crate::photographic::graph::composition::Output::Preview,
+            crate::photographic::graph::composition::Fidelity::AllowOmissions,
         )
         .await
     }

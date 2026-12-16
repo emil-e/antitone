@@ -158,7 +158,8 @@ impl Lut3D {
     }
 }
 
-pub(crate) fn valid_material_id(id: &str) -> bool {
+#[cfg(feature = "project")]
+fn valid_material_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
         && id

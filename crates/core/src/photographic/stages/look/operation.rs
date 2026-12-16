@@ -47,6 +47,20 @@ impl Looks {
         })
     }
 
+    #[cfg(feature = "project")]
+    pub(crate) fn known_ids(
+        &self,
+        treatments: &crate::colour_treatments::Treatments,
+    ) -> impl Iterator<Item = crate::colour_treatments::LutId> + use<> {
+        let imported = treatments.lut.as_ref().map(|lut| lut.id());
+        let process = treatments.reproduction.as_ref().and_then(|record| {
+            self.cached_reproduction(record.resolve().ok()?)?
+                .ok()
+                .map(|lut| lut.id())
+        });
+        imported.into_iter().chain(process)
+    }
+
     pub(crate) fn apply_lut(image: Value, look: Arc<Lut>) -> Value {
         Value::from_operation(image.domain(), Some(image), LookOperation { look })
     }

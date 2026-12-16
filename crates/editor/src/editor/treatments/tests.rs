@@ -548,15 +548,15 @@ fn opening_retains_an_imported_lut_that_exceeds_device_limits() {
 
 #[test]
 fn open_keeps_catalogue_intent_and_only_warns_for_unavailable_records_before_rendering() {
+    use crate::colour_treatments::reproduction::{Reproduction, Selection};
+
     let directory = tempfile::tempdir().unwrap();
     let mut project = crate::project::Project::default();
     let imported = asset(0.35);
     project.rendering.lut = Some(imported.clone());
     let paper = crate::colour_treatments::monochrome::Paper::default();
-    let supported =
-        crate::colour_treatments::reproduction::Selection::BlackAndWhitePrint(paper.into())
-            .record();
-    let unknown = crate::project::Reproduction::ColourPrint {
+    let supported = Selection::BlackAndWhitePrint(paper.into()).record();
+    let unknown = Reproduction::ColourPrint {
         negative: None,
         paper: "retired_paper".into(),
     };
@@ -574,10 +574,11 @@ fn open_keeps_catalogue_intent_and_only_warns_for_unavailable_records_before_ren
                 assert_eq!(captured.lut.as_ref(), Some(&imported));
                 assert_eq!(captured.reproduction.as_ref(), Some(&record));
                 if available {
-                    assert!(e.unavailable_reproduction().is_none());
+                    assert!(e.project_display_issue().is_none());
                     assert!(!e.dialogs.is_open());
                 } else {
-                    assert!(e.unavailable_reproduction().unwrap().contains("catalogue"));
+                    let issue = e.project_display_issue().unwrap();
+                    assert!(issue.cause().to_string().contains("catalogue"));
                     assert_eq!(
                         e.dialogs.message().unwrap().title,
                         "Reproduction unavailable"

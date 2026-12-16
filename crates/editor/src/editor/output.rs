@@ -652,10 +652,12 @@ impl Editor {
         if matches!(
             options.plan.target(),
             crate::export::RenderTarget::Display(_)
-        ) && let Some(reason) = self.unavailable_reproduction()
+        ) && let Some(issue) = self.project_display_issue()
         {
             return Err(Error::Export(format!(
-                "{reason} Choose another reproduction process or reset the section before exporting."
+                "{}: {} Change or reset the unavailable effect before exporting.",
+                issue.summary(),
+                issue.cause()
             )));
         }
         let mut protected = self

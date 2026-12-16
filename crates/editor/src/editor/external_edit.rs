@@ -361,7 +361,7 @@ mod tests {
             app.read(|editor| {
                 let project = &editor.document.project;
                 assert_eq!(project.rendering.reproduction.as_ref(), Some(&record));
-                assert!(editor.unavailable_reproduction().is_none());
+                assert!(editor.project_display_issue().is_none());
                 assert!(!editor.dialogs.is_open());
             });
         });

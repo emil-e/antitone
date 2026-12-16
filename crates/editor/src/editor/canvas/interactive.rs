@@ -866,6 +866,25 @@ pub(in crate::editor) async fn prepare_images(
 }
 
 impl Editor {
+    pub(in crate::editor) fn preview_status(&self) -> Option<(ui::ContextualStatus, Error)> {
+        if let Some((status, error)) = self.preview_failure_status() {
+            return Some((status, error.clone()));
+        }
+        let issue = match &self.canvas_frame.displayed {
+            Some(frame) => self
+                .source_services
+                .as_ref()?
+                .display
+                .preview_issue(frame.view()),
+            None => self.project_display_issue(),
+        }?;
+        let message = format!("{} — preview omits it", issue.summary());
+        Some((
+            ui::ContextualStatus::new(ui::StatusLevel::Warning, message),
+            issue.cause().clone(),
+        ))
+    }
+
     pub(in crate::editor) fn preview_failure_status(
         &self,
     ) -> Option<(ui::ContextualStatus, &Error)> {
