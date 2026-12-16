@@ -462,7 +462,6 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                     .ready
                     .as_ref()
                     .unwrap()
-                    .source
                     .path,
                 fixture("bare-light.dng")
             );
@@ -477,7 +476,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                     .as_ref()
                     .unwrap()
                     .source
-                    .area
+                    .area()
             );
             assert_ne!(
                 shown_area,
@@ -836,7 +835,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .as_ref()
                         .unwrap()
                         .source
-                        .area,
+                        .area(),
                 )
                 .unwrap()
         });
@@ -852,7 +851,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .as_ref()
                         .unwrap()
                         .source
-                        .area,
+                        .area(),
                 )
                 .unwrap()
         });
@@ -885,7 +884,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .as_ref()
                         .unwrap()
                         .source
-                        .area,
+                        .area(),
                 )
                 .unwrap()
         });

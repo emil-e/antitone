@@ -106,7 +106,17 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
             .await
             .unwrap();
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
-        let (ready, scan) = crate::editor::prepare_source(path.clone(), None, None, None).unwrap();
+        let mut editor = Editor::state();
+        let id = editor
+            .document
+            .register(crate::project::Source::new(path.clone()))
+            .unwrap();
+        let ready = crate::editor::prepare_source(
+            editor.document.source_input(id).unwrap(),
+            &crate::source::SourceLoader::new(),
+            None,
+        );
+        let scan = ready.developed.clone();
         let region = Coverage::rectangle(Rect {
             x: 16,
             y: 16,
@@ -115,17 +125,12 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
         });
         let expected = crate::sampling::camera::reference_coverage(&scan, None, region).unwrap();
         let lease = Arc::downgrade(&scan);
-        let mut editor = Editor::state();
+
         editor.gpu = Some(GpuHandles {
             evaluation: renderers.evaluation().clone(),
             queue,
         });
-        editor.document.visit.current_source = Some(
-            editor
-                .document
-                .register_resolved(ready.record.clone())
-                .unwrap(),
-        );
+        editor.document.visit.current_source = Some(id);
         editor.set_dmin(Some(expected * 1.05));
         editor.document.visit.canvas.ready = Some(ready);
 

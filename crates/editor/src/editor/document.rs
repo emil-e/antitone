@@ -77,7 +77,6 @@ impl Document {
                 pollster::block_on(
                     physical
                         .development()
-                        .unwrap()
                         .acquire(&crate::source::SourceLoader::new()),
                 )
                 .unwrap()

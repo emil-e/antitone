@@ -502,7 +502,7 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                 let requested = editor.document.visit.source.requested_file().unwrap();
                 assert_eq!(requested.path(), changed);
                 assert!(
-                    editor.document.source_input(id).unwrap().record().is_err(),
+                    editor.document.source_key(id).is_err(),
                     "the mismatched seed is not a resolved development"
                 );
             });

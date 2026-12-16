@@ -178,77 +178,18 @@ impl Ready {
 
 #[cfg(test)]
 fn prepare_source(
-    path: PathBuf,
-    wb: Option<[f64; 4]>,
-    expected: Option<&Source>,
-    correction: Option<&Arc<Correction>>,
-) -> Result<(Ready, Arc<DevelopedSource>), Error> {
-    prepare_source_cached(path, wb, expected, correction, None)
-}
-
-#[cfg(test)]
-fn prepare_source_cached(
-    path: PathBuf,
-    wb: Option<[f64; 4]>,
-    expected: Option<&Source>,
-    correction: Option<&Arc<Correction>>,
-    cache: Option<(&Arc<crate::source::SourceCache>, thumbnails::FileKey)>,
-) -> Result<(Ready, Arc<DevelopedSource>), Error> {
-    prepare_source_scheduled(
-        path,
-        wb,
-        expected,
-        correction,
-        cache,
-        &source_loading::SourceLoader::new(),
-        &|| false,
-    )
-}
-
-#[cfg(test)]
-fn prepare_source_scheduled(
-    path: PathBuf,
-    wb: Option<[f64; 4]>,
-    expected: Option<&Source>,
-    correction: Option<&Arc<Correction>>,
-    cache: Option<(&Arc<crate::source::SourceCache>, thumbnails::FileKey)>,
-    developments: &source_loading::SourceLoader,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<(Ready, Arc<DevelopedSource>), Error> {
-    let file = cache
-        .as_ref()
-        .map_or_else(|| thumbnails::FileKey::new(&path), |(_, file)| file.clone());
-    let input = crate::processing::InputInterpretation::default();
-    let physical = match expected {
-        Some(source) => crate::photo_acquisition::CapturedInput::photo(
-            path,
-            file.clone(),
-            input,
-            source.clone(),
-            crate::development_metadata::Capture::for_source(
-                source,
-                file.path(),
-                crate::photo_acquisition::development_request(input).mode,
-                &Default::default(),
-            ),
-        ),
-        None => crate::photo_acquisition::CapturedInput::reference(
-            path,
-            file,
-            crate::photo_acquisition::development_request(input).with_white_balance(wb),
-            input,
-            Arc::default(),
-        ),
-    };
-    let developed = source::Request {
-        source: physical,
-        correction: correction.cloned().into(),
-        sources: Some(developments.provider(cache.map(|(cache, _)| cache.clone()))),
+    input: crate::photo_acquisition::CapturedInput,
+    loader: &source_loading::SourceLoader,
+    cache: Option<Arc<crate::source::SourceCache>>,
+) -> Ready {
+    source::Request {
+        source: input,
+        correction: Default::default(),
+        sources: Some(loader.provider(cache)),
     }
-    .load(developments, cancelled)?;
-    let ready = developed.into_ready();
-    let source = ready.developed.clone();
-    Ok((ready, source))
+    .load(loader, &|| false)
+    .unwrap()
+    .into_ready()
 }
 
 #[derive(Clone)]

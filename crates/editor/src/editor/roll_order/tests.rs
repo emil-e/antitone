@@ -253,12 +253,7 @@ fn header_completion_does_not_change_order_without_a_sort_command() {
         .unwrap();
     let file = editor.document.state.file_key(&path);
     let cache = editor.document.cache.clone();
-    let header = editor
-        .document
-        .source_input(last)
-        .unwrap()
-        .development()
-        .unwrap();
+    let header = editor.document.source_input(last).unwrap().development();
     let sorted = by_name(&editor.document.project, false);
     let sources = editor.source_provider().unwrap();
     crate::application::test_support::with_application(editor, |app| {

@@ -45,11 +45,13 @@ fn prepare(
     cache: &Arc<crate::source::SourceCache>,
 ) -> (Ready, Arc<DevelopedSource>) {
     let id = document.project.sources[0].id;
-    let path = document.source_path(id).unwrap();
-    let expected = document.project.source(id).unwrap();
-    let wb = wb(document);
-    let file = document.file_key(&path);
-    prepare_source_cached(path, wb, Some(expected), None, Some((cache, file))).unwrap()
+    let ready = prepare_source(
+        document.source_input(id, &Default::default()).unwrap(),
+        &source_loading::SourceLoader::new(),
+        Some(cache.clone()),
+    );
+    let scan = ready.developed.clone();
+    (ready, scan)
 }
 
 #[test]
@@ -290,22 +292,11 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             let background = held.wait_in(app, Duration::from_secs(5));
             assert_eq!(background.key, key.source.store_key().unwrap());
             thumbnails.processed.cancel();
-            let cache = &document.cache;
-            let file = document.file_key(&path);
-            let white_balance = wb(&document);
+            let input = document.source_input(id).unwrap();
+            let cache = document.cache.clone();
             std::thread::scope(|scope| {
-                let foreground = scope.spawn(|| {
-                    prepare_source_scheduled(
-                        path.clone(),
-                        white_balance,
-                        Some(expected),
-                        None,
-                        Some((cache, file.clone())),
-                        &developments,
-                        &|| false,
-                    )
-                });
-                let (_, scan) = foreground.join().unwrap().unwrap();
+                let foreground = scope.spawn(|| prepare_source(input, &developments, Some(cache)));
+                let scan = foreground.join().unwrap().developed;
                 assert!(!background.is_retired());
                 assert!(background.resume());
                 let expected_proxy = Proxy::from_source(&scan).unwrap();
@@ -400,97 +391,6 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
             assert!(eager.proper && eager.image.unwrap().is_none());
         });
     });
-}
-
-#[test]
-fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stage_policy() {
-    let file = raw_fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
-    let mut editor = Editor::state();
-    editor.document.import(&[file.path().into()]).unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let fresh = directory.path().join("new-reference.dng");
-    std::fs::copy(file.path(), &fresh).unwrap();
-    let provider = source_loading::SourceLoader::new().provider(None);
-    let as_shot = DevelopedSource::open(&fresh, None).unwrap().white_balance();
-    assert_ne!(as_shot, crate::source::UNITY_WB);
-    for digital in [false, true] {
-        if digital {
-            editor.document.project.input = crate::processing::InputSettings::Digital {};
-        }
-        for request in [
-            editor.reference_preview_input(fresh.clone()),
-            editor.reference_request(fresh.clone()),
-        ] {
-            assert!(request.source.development().is_none());
-            let actual = pollster::block_on(
-                request
-                    .source
-                    .source(provider.as_ref(), source_loading::Priority::Foreground),
-            )
-            .unwrap();
-            assert_eq!(
-                actual.developed().white_balance(),
-                if digital {
-                    as_shot
-                } else {
-                    crate::source::UNITY_WB
-                },
-            );
-        }
-        for request in [
-            editor.reference_preview_input(file.path().to_owned()),
-            editor.reference_request(file.path().to_owned()),
-        ] {
-            let development = request.source.development().expect("registered photo");
-            assert_eq!(
-                development.mode(),
-                if digital {
-                    crate::source::DevelopmentWhiteBalance::AsShot
-                } else {
-                    crate::source::DevelopmentWhiteBalance::Unity
-                }
-            );
-            if digital {
-                assert!(
-                    development.resolved().is_err(),
-                    "capture does not pre-resolve a new interpretation"
-                );
-            } else {
-                assert_eq!(
-                    development.resolved().unwrap().white_balance,
-                    crate::source::UNITY_WB
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn registered_flat_reference_carries_its_document_native_reuse_key() {
-    let file = raw_fixture::bayer_dng();
-    let document = document(file.path());
-    let mut editor = Editor::state();
-    let expected_key = key(&document);
-    let scan = DevelopedSource::open(file.path(), wb(&document)).unwrap();
-    document
-        .cache
-        .publish_source(expected_key.clone(), scan.clone())
-        .unwrap();
-    editor.document = document;
-    editor.developments = Some(source_loading::SourceLoader::new());
-    let request = editor.reference_preview_input(file.path().to_owned());
-    assert_eq!(request.source.cached_key().unwrap(), expected_key);
-    let sources = request
-        .sources
-        .as_ref()
-        .expect("registered reference has an acquisition provider");
-    let reused = pollster::block_on(
-        request
-            .source
-            .source(sources.as_ref(), source_loading::Priority::Foreground),
-    )
-    .unwrap();
-    assert!(Arc::ptr_eq(&reused.developed().clone(), &scan));
 }
 
 #[test]

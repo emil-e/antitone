@@ -287,13 +287,11 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             let services = e.source_services.as_ref().unwrap();
             let ready = e.document.visit.canvas.ready.as_ref().unwrap();
             let cold = crate::editor::display::DisplayFixture::for_device(&services.device);
-            let (uncorrected, _) = crate::editor::prepare_source(
-                ready.path.clone(),
-                e.document.project.acquisition_wb(),
-                Some(&ready.record.source),
+            let uncorrected = crate::editor::prepare_source(
+                e.document.source_input(ready.record.source.id).unwrap(),
+                &crate::source::SourceLoader::new(),
                 None,
-            )
-            .unwrap();
+            );
             let proxy = cold
                 .renderer(&services.queue)
                 .developed_proxy(&uncorrected.developed, crate::editor::canvas::PROXY_EDGE)

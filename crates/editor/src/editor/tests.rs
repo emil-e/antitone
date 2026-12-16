@@ -206,7 +206,6 @@ pub(super) fn inspect_fixture_headers(editor: &mut Editor) {
         pollster::block_on(
             physical
                 .development()
-                .unwrap()
                 .acquire(&crate::source::SourceLoader::new()),
         )
         .unwrap();
@@ -602,7 +601,8 @@ pub(super) fn paused_reference_fixture(
 ) {
     let mut view = super::canvas::SourceView::default();
     view.ready = Some(canvas::ReferenceImage {
-        source: reference,
+        path: reference.path,
+        source: reference.developed,
         proxy: editor
             .document
             .visit
@@ -612,7 +612,6 @@ pub(super) fn paused_reference_fixture(
             .expect("drawable reference fixture"),
     });
     editor.document.set_flat_edit(Some(FlatEdit {
-        services: editor.source_services.clone(),
         view,
         region: region.map(Coverage::rectangle),
         task: None,

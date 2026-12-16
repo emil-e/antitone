@@ -234,7 +234,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         assert_eq!(acquired_matrices[0] != acquired_matrices[1], mixed_matrices);
         scope.state.capture_initialization(&scope.initialization);
         for (id, matrix) in scope.project.source_ids().zip(&acquired_matrices) {
-            let resolved = scope.source_input(id).unwrap().development().unwrap();
+            let resolved = scope.source_input(id).unwrap().development();
             assert_eq!(
                 glam::DMat3::from_cols_array_2d(&resolved.resolved().unwrap().camera_to_ap1),
                 *matrix,

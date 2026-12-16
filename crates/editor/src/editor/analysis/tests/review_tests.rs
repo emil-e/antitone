@@ -288,19 +288,17 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 .document
                 .register_resolved(crate::photo_acquisition::ResolvedSource {
                     source: other,
-                    development,
+                    development: development.clone(),
                 })
                 .unwrap();
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             prepared(editor, cx);
             let before = editor.document.state.project.clone();
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
-            let record = editor
-                .document
-                .source_input(other)
-                .unwrap()
-                .record()
-                .unwrap();
+            let record = crate::photo_acquisition::ResolvedSource {
+                source: editor.document.project.source(other).unwrap().clone(),
+                development,
+            };
             let ready = Ready {
                 reference: None,
                 developed: crate::editor::tests::developed_fixture(),

@@ -371,28 +371,6 @@ impl Editor {
         }
     }
 
-    pub(super) fn reference_request(&self, path: PathBuf) -> Request {
-        let source = self
-            .document
-            .find_source(&path)
-            .map(|id| {
-                self.document
-                    .source_input(id)
-                    .expect("registered source input")
-            })
-            .unwrap_or_else(|| {
-                let input = self.input().interpretation();
-                crate::photo_acquisition::CapturedInput::reference(
-                    path.clone(),
-                    self.document.file_key(&path),
-                    crate::photo_acquisition::development_request(input),
-                    input,
-                    Arc::default(),
-                )
-            });
-        self.request(source)
-    }
-
     fn request(&self, source: crate::photo_acquisition::CapturedInput) -> Request {
         Request {
             source,

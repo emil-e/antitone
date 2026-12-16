@@ -166,10 +166,8 @@ fn batch_selection_uses_filmstrip_order_and_excludes_removed_sources() {
 fn per_photo_acquisition_failure_does_not_discard_later_success() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
-    let mut request = editor.capture_export(&draft(directory.path())).unwrap();
-    let mut unavailable = editor.reference_request(directory.path().join("missing.dng"));
-    unavailable.sources = None;
-    request.photos[0].input = Input::Acquire(Box::new(unavailable));
+    editor.document.project.sources[0].path = directory.path().join("missing/roll-0.dng");
+    let request = editor.capture_export(&draft(directory.path())).unwrap();
     let services = editor.output_services.take().unwrap();
     drop(editor);
     let summary =
@@ -186,15 +184,13 @@ fn per_photo_acquisition_failure_does_not_discard_later_success() {
 fn skipping_an_existing_destination_does_not_require_its_original() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
+    editor.document.project.sources[0].path = directory.path().join("missing/roll-0.dng");
     let mut settings = draft(directory.path());
     settings.collision = Collision::Skip;
     let mut request = editor.capture_export(&settings).unwrap();
     request.photos.truncate(1);
     let path = request.photos[0].path.clone();
     std::fs::write(&path, b"existing destination").unwrap();
-    let mut unavailable = editor.reference_request(directory.path().join("missing.dng"));
-    unavailable.sources = None;
-    request.photos[0].input = Input::Acquire(Box::new(unavailable));
     let services = editor.output_services.take().unwrap();
     drop(editor);
     let summary =

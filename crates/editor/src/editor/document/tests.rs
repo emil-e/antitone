@@ -206,7 +206,7 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
         .unwrap();
     let document: crate::editor::document_scope::DocumentScope = document.into();
     let id = document.project.sources[0].id;
-    let header = document.source_input(id).unwrap().development().unwrap();
+    let header = document.source_input(id).unwrap().development();
     assert!(header.resolved().is_err());
     let loader = crate::source::SourceLoader::new();
     let sources = loader.provider(Some(document.cache.clone()));

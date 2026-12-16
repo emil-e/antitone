@@ -314,13 +314,14 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             .project
             .source(document.project.sources[2].id)
             .unwrap();
-        let (ready, native) = prepare_source(
-            paths[2].clone(),
-            document.project.acquisition_wb(),
-            Some(source),
+        let ready = prepare_source(
+            document
+                .source_input(source.id, &Default::default())
+                .unwrap(),
+            &source_loading::SourceLoader::new(),
             None,
-        )
-        .unwrap();
+        );
+        let native = ready.developed.clone();
         let directory = tempfile::tempdir().unwrap();
         let mut seeded = Thumbnails::with_disk(
             device.clone(),

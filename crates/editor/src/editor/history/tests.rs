@@ -869,7 +869,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         editor.document.visit.current_source = Some(id);
         assert!(editor.source_services.is_none() && editor.developments.is_none());
         let physical = editor.document.source_input(id).unwrap();
-        assert!(physical.development().unwrap().resolved().is_err());
+        assert!(physical.development().resolved().is_err());
         if resolved {
             let loader = crate::source::SourceLoader::new();
             assert!(
@@ -883,7 +883,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
                 .unwrap()
                 .is_some()
             );
-            assert!(physical.development().unwrap().resolved().is_ok());
+            assert!(physical.development().resolved().is_ok());
             loader.close();
         }
         let before = editor.history_snapshot();

@@ -60,51 +60,6 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
 }
 
 #[test]
-fn removed_reference_preview_does_not_reuse_a_deleted_record() {
-    use crate::{
-        source::DevelopmentWhiteBalance,
-        source::{Priority, SourceLoader},
-    };
-
-    let file = crate::raw_fixture::bayer_dng_with_as_shot([350, 600, 450], [2, 1, 3]);
-    let path = file.path().to_str().unwrap();
-    let mut editor = Editor::state();
-    let removed = editor.document.register(record(path)).unwrap();
-    editor
-        .document
-        .project
-        .remove_from_filmstrip(removed)
-        .unwrap();
-    assert!(editor.document.project.source(removed).is_err());
-    let provider = SourceLoader::new().provider(None);
-    let acquire = |editor: &Editor| {
-        let request = editor.reference_preview_input(file.path().to_owned());
-        assert!(request.source.development().is_none());
-        pollster::block_on(
-            request
-                .source
-                .source(provider.as_ref(), Priority::Foreground),
-        )
-        .unwrap()
-        .into_parts()
-        .1
-    };
-
-    editor.document.project.input = crate::processing::InputSettings::Digital {};
-    let digital = acquire(&editor);
-    assert_eq!(digital.development.mode, DevelopmentWhiteBalance::AsShot);
-
-    editor.document.project.input = crate::project::Project::default().input;
-    let negative = acquire(&editor);
-    assert_eq!(negative.development.mode, DevelopmentWhiteBalance::Unity);
-    assert_eq!(negative.development.white_balance, crate::source::UNITY_WB);
-    assert_ne!(
-        digital.development.white_balance,
-        negative.development.white_balance
-    );
-}
-
-#[test]
 fn correction_provenance_does_not_register_or_retain_photos() {
     let mut document = Document::default();
     let photo = document.register(record("photo.ARW")).unwrap();
@@ -234,7 +189,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
 
 #[test]
 fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
-    let mut editor = Editor::state();
+    let mut editor = super::super::tests::authored_fixture(&[]);
     super::super::tests::add_ready_fixture(&mut editor);
     editor.set_dmin(Some(DVec3::splat(0.2)));
     editor.document.source = false;
@@ -292,19 +247,33 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     let original = editor.document.state.project.clone();
     let viewport = editor.document.visit.canvas.viewport;
     let working_layout = editor.document.visit.canvas.last_layout;
-    let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
-    let area = ready.area;
-    let mut reference = ready.clone();
-    reference.record.source.path = "light.ARW".into();
-    reference.path = reference.record.source.path.clone();
-    reference.file = thumbnails::FileKey::new(&reference.path);
+    let reference = crate::dng_fixture::Fixture {
+        side: 640,
+        orientation: 6,
+        ..Default::default()
+    }
+    .write();
+    let (image, _) = pollster::block_on(preview(
+        reference.path().into(),
+        editor.source_provider().unwrap().as_ref(),
+        editor.source_services.as_ref().unwrap().display.clone(),
+    ))
+    .unwrap();
+    let area = image.source.area();
+    assert!(area.x > 0 && area.y > 0);
     let region = Rect {
-        x: 37,
-        y: 26,
+        x: area.x + 25,
+        y: area.y + 19,
         width: 540,
         height: 320,
     };
-    super::super::tests::paused_reference_fixture(&mut editor, reference, Some(region));
+    let mut view = canvas::SourceView::default();
+    view.ready = Some(image);
+    editor.document.set_flat_edit(Some(FlatEdit {
+        view,
+        region: Some(Coverage::rectangle(region)),
+        task: None,
+    }));
     let context = egui::Context::default();
     let mut output = context.run_ui(
         egui::RawInput {
@@ -372,7 +341,11 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
             );
             assert_eq!(e.document.visit.canvas.viewport, viewport);
             assert!(!e.document.source && e.document.flat_edit().is_none());
-            assert_eq!(e.normal_canvas_composition(area).unwrap(), composition);
+            let working_area = e.document.visit.canvas.ready.as_ref().unwrap().area;
+            assert_eq!(
+                e.normal_canvas_composition(working_area).unwrap(),
+                composition
+            );
             assert!(
                 e.canvas_frame.layout.is_none(),
                 "retirement cannot leave reference navigation metadata"

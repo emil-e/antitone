@@ -244,8 +244,8 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
     let before = scope.project.clone();
     let first = scope.source_input(id).unwrap();
     let second = scope.source_input(id).unwrap();
-    assert!(first.development().unwrap().resolved().is_err());
-    assert!(second.development().unwrap().resolved().is_err());
+    assert!(first.development().resolved().is_err());
+    assert!(second.development().resolved().is_err());
     let starts = Arc::new(AtomicUsize::new(0));
     let observed = starts.clone();
     let loader = source_loading::SourceLoader::new();
@@ -260,12 +260,7 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
     let scan = acquired.developed().clone();
     assert_eq!(scan.white_balance(), [2., 1., 3., 1.]);
     assert_eq!(
-        second
-            .development()
-            .unwrap()
-            .resolved()
-            .unwrap()
-            .white_balance,
+        second.development().resolved().unwrap().white_balance,
         scan.white_balance()
     );
     let proxy = camera_thumbnail_proxy(&scope, id, provider.as_ref());

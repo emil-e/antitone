@@ -126,7 +126,7 @@ impl Editor {
         self.source_preview_parameters(self.document.source_preview(source), exposure)
     }
 
-    pub(in crate::editor) fn source_preview_parameters(
+    fn source_preview_parameters(
         &self,
         preview: crate::raw::SourcePreview,
         exposure: f64,

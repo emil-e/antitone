@@ -152,11 +152,11 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
         let mut reference = canvas::SourceView::default();
         let input = &editor.document.visit.canvas;
         reference.ready = Some(canvas::ReferenceImage {
-            source: input.ready.clone().unwrap(),
+            path: input.ready.as_ref().unwrap().path.clone(),
+            source: input.ready.as_ref().unwrap().developed.clone(),
             proxy: input.developed_proxy.clone().unwrap(),
         });
         editor.document.set_flat_edit(Some(flat::FlatEdit {
-            services: None,
             view: reference,
             region: None,
             task: None,

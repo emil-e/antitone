@@ -718,7 +718,7 @@ impl Editor {
         let project = &self.document.state.project;
         let registered = project.source(id)?;
         let physical = self.document.source_input(id)?;
-        let development = physical.development().expect("registered source capture");
+        let development = physical.development();
         let ready = (self.document.visit.current_source == Some(id))
             .then(|| self.document.visit.canvas.ready.as_ref())
             .flatten()

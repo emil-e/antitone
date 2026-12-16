@@ -23,7 +23,7 @@ impl InspectionRequest {
         }
     }
 
-    /// Capture the identity of a file not already registered with the document.
+    /// Resolve a locator and its file identity on a blocking worker.
     pub async fn capture(locator: PathBuf, development: DevelopmentRequest) -> Result<Self, Error> {
         crate::run_blocking(move || {
             let locator = if locator.is_absolute() {

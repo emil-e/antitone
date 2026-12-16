@@ -1,13 +1,9 @@
 //! Resolve physical inputs and attach the captured photo's starting exposure.
 use super::ResolvedSource;
-use crate::source::{
-    Development, DevelopmentRequest, FileKey, InspectionRequest, Priority, SourceFile, SourceKey,
-    SourceProvider,
-};
+use crate::source::{Development, FileKey, Priority, SourceFile, SourceKey, SourceProvider};
 use crate::{
     Error, development_metadata::Capture, exposure_reference::ReferenceExposure,
-    geometry::Orientation, photo_preparation::PreparedSource, processing::InputInterpretation,
-    project::Source,
+    photo_preparation::PreparedSource, processing::InputInterpretation, project::Source,
 };
 use std::{
     path::{Path, PathBuf},
@@ -15,25 +11,11 @@ use std::{
 };
 
 #[derive(Clone, Debug)]
-enum Definition {
-    Photo(Arc<Photograph>),
-    Reference {
-        development: DevelopmentRequest,
-        reference: Arc<OnceLock<ReferenceExposure>>,
-    },
-}
-
-#[derive(Debug)]
-struct Photograph {
-    pub record: Source,
-    pub development: Capture,
-}
-
-#[derive(Clone, Debug)]
 pub struct CapturedInput {
     file: SourceFile,
     input: InputInterpretation,
-    definition: Definition,
+    record: Arc<Source>,
+    development: Capture,
 }
 
 pub struct Acquired {
@@ -63,126 +45,34 @@ impl CapturedInput {
         Self {
             file: SourceFile::new(path, file),
             input: input.into(),
-            definition: Definition::Photo(Arc::new(Photograph {
-                record,
-                development,
-            })),
-        }
-    }
-
-    pub fn reference(
-        path: PathBuf,
-        file: FileKey,
-        development: DevelopmentRequest,
-        input: impl Into<InputInterpretation>,
-        reference: Arc<OnceLock<ReferenceExposure>>,
-    ) -> Self {
-        Self {
-            file: SourceFile::new(path, file),
-            input: input.into(),
-            definition: Definition::Reference {
-                development,
-                reference,
-            },
+            record: Arc::new(record),
+            development,
         }
     }
 
     pub fn same_request(&self, other: &Self) -> bool {
         self.file == other.file
             && self.input.is_negative() == other.input.is_negative()
-            && match (&self.definition, &other.definition) {
-                (Definition::Photo(a), Definition::Photo(b)) => a.development == b.development,
-                (
-                    Definition::Reference { development: a, .. },
-                    Definition::Reference { development: b, .. },
-                ) => a == b,
-                _ => false,
-            }
+            && self.development == other.development
     }
 
     pub fn path(&self) -> &Path {
         &self.file.locator
     }
-    pub fn reference_exposure(&self) -> Arc<OnceLock<ReferenceExposure>> {
-        match &self.definition {
-            Definition::Photo(photo) => photo.development.reference_slot(),
-            Definition::Reference { reference, .. } => reference.clone(),
-        }
-    }
 
-    pub fn development(&self) -> Option<Capture> {
-        match &self.definition {
-            Definition::Photo(photo) => Some(photo.development.clone()),
-            Definition::Reference { .. } => None,
-        }
-    }
-
-    pub fn record(&self) -> Result<ResolvedSource, Error> {
-        match &self.definition {
-            Definition::Photo(photo) => {
-                let development = photo.development.resolved()?.clone();
-                let mut source = photo.record.clone();
-                if let Some(initial) = photo.development.initial_photo() {
-                    initial.initialize_orientation(&mut source);
-                }
-                Ok(ResolvedSource {
-                    source,
-                    development,
-                })
-            }
-            Definition::Reference { .. } => {
-                Err(Error::UnusableSample("source is not a registered photo"))
-            }
-        }
+    pub fn development(&self) -> Capture {
+        self.development.clone()
     }
 
     pub fn cached_key(&self) -> Option<SourceKey> {
-        match &self.definition {
-            Definition::Photo(photo) => Some(SourceKey::from_file(
-                self.file.clone(),
-                photo.development.resolved().ok()?.clone(),
-            )),
-            Definition::Reference { .. } => None,
-        }
+        Some(SourceKey::from_file(
+            self.file.clone(),
+            self.development.resolved().ok()?.clone(),
+        ))
     }
 
     pub fn known_development(&self) -> Result<&Development, Error> {
-        match &self.definition {
-            Definition::Photo(photo) => photo.development.resolved(),
-            Definition::Reference { .. } => {
-                Err(Error::UnusableSample("source is not a registered photo"))
-            }
-        }
-    }
-
-    async fn inspect(
-        &self,
-        provider: &dyn SourceProvider,
-    ) -> Result<(SourceKey, Orientation), Error> {
-        match &self.definition {
-            Definition::Photo(photo) => {
-                let development = photo.development.acquire(provider).await?;
-                let orientation = photo.development.orientation(&photo.record)?;
-                Ok((
-                    SourceKey::from_file(self.file.clone(), development),
-                    orientation,
-                ))
-            }
-            Definition::Reference { development, .. } => {
-                let request =
-                    InspectionRequest::capture(self.path().to_owned(), *development).await?;
-                let header = provider.inspect(request).await.map_err(|error| {
-                    Error::Project(format!("{}: {error}", self.path().display()))
-                })?;
-                let orientation = header
-                    .capture_flip
-                    .clone()
-                    .map_err(Error::from)
-                    .and_then(crate::raw::photo_orientation_from_libraw_flip)
-                    .map_err(|error| Error::Project(error.to_string()))?;
-                Ok((header.into_key(), orientation))
-            }
-        }
+        self.development.resolved()
     }
 
     pub async fn source(
@@ -190,32 +80,25 @@ impl CapturedInput {
         provider: &dyn SourceProvider,
         priority: Priority,
     ) -> Result<Acquired, Error> {
-        let (key, orientation) = self
-            .inspect(provider)
+        let development = self
+            .development
+            .acquire(provider)
             .await
             .map_err(|error| Error::Raw(format!("{}: {error}", self.path().display())))?;
-        self.load_source(provider, key, orientation, priority).await
-    }
-
-    async fn load_source(
-        &self,
-        provider: &dyn SourceProvider,
-        key: SourceKey,
-        orientation: Orientation,
-        priority: Priority,
-    ) -> Result<Acquired, Error> {
+        let orientation = self
+            .development
+            .orientation(&self.record)
+            .map_err(|error| Error::Raw(format!("{}: {error}", self.path().display())))?;
+        let key = SourceKey::from_file(self.file.clone(), development);
         let prepared = load_photo(
             provider,
             key.clone(),
             priority,
             self.input,
-            self.reference_exposure(),
+            self.development.reference_slot(),
         )
         .await?;
-        let mut source = match &self.definition {
-            Definition::Photo(photo) => photo.record.clone(),
-            Definition::Reference { .. } => Source::new(key.path().to_owned()),
-        };
+        let mut source = self.record.as_ref().clone();
         source.orientation = Some(orientation);
         let record = ResolvedSource {
             source,
@@ -233,7 +116,7 @@ impl CapturedInput {
             && self
                 .known_development()
                 .is_ok_and(|expected| expected == &record.development)
-            && self.cached_key().is_some_and(|key| key.file() == file)
+            && &self.file.key == file
     }
 }
 
@@ -287,38 +170,39 @@ mod tests {
 
     #[test]
     fn explicit_development_is_loaded_before_checking_negative_compatibility() {
-        use crate::source::DevelopmentWhiteBalance;
+        use crate::source::{DevelopmentWhiteBalance, InspectionRequest};
 
         let raw = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
         let loader = SourceLoader::new();
         let negative = InputSettings::default().interpretation();
-        let reference = |development| {
-            CapturedInput::reference(
+        let inspect = |input| {
+            let request = InspectionRequest::new(
                 raw.path().to_owned(),
                 FileKey::new(raw.path()),
-                development,
+                development_request(input),
+            );
+            block_on(loader.inspect(request)).unwrap().into_key()
+        };
+        let prepare = |key| {
+            block_on(load_photo(
+                &loader,
+                key,
+                Priority::Foreground,
                 negative,
                 Arc::default(),
-            )
+            ))
         };
 
-        // The physical request is honored even when it cannot supply a negative.
-        let as_shot = reference(development_request(InputInterpretation::Digital));
-        let (key, _) = block_on(as_shot.inspect(&loader)).unwrap();
+        let key = inspect(InputInterpretation::Digital);
         assert_eq!(key.development().mode, DevelopmentWhiteBalance::AsShot);
         assert_eq!(key.development().white_balance, [2., 1., 3., 1.]);
-        let developed = block_on(loader.load_source(key, Priority::Foreground)).unwrap();
+        let developed = block_on(loader.load_source(key.clone(), Priority::Foreground)).unwrap();
         assert_eq!(developed.white_balance(), [2., 1., 3., 1.]);
-        let result = block_on(as_shot.source(&loader, Priority::Foreground));
-        assert!(matches!(result, Err(Error::Raw(message))
+        assert!(matches!(prepare(key), Err(Error::Raw(message))
             if message == "source white balance differs from input interpretation"));
 
-        let unity = reference(development_request(negative));
-        let prepared = block_on(unity.source(&loader, Priority::Foreground)).unwrap();
-        assert_eq!(
-            prepared.developed().white_balance(),
-            crate::source::UNITY_WB
-        );
+        let prepared = prepare(inspect(negative)).unwrap();
+        assert_eq!(prepared.source.white_balance(), crate::source::UNITY_WB);
         loader.close();
     }
 

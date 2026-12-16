@@ -321,7 +321,6 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
                 cold.source_input(id)
                     .unwrap()
                     .development()
-                    .unwrap()
                     .resolved()
                     .is_err()
             );

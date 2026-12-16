@@ -908,7 +908,8 @@ impl Editor {
 
 /// Reference tools admit a drawable reference from their own independent acquisition.
 pub(super) struct ReferenceImage {
-    pub source: Ready,
+    pub path: PathBuf,
+    pub source: Arc<crate::scan::DevelopedSource>,
     pub proxy: crate::rendering::preview::GpuProxy,
 }
 
@@ -923,10 +924,9 @@ pub(super) struct SourceView {
 
 impl SourceView {
     pub fn source(&self) -> Option<source::Context> {
-        let ready = &self.ready.as_ref()?.source;
         Some(source::Context {
-            source: ready.developed.clone(),
-            reference: ready.reference.clone(),
+            source: self.ready.as_ref()?.source.clone(),
+            reference: None,
             correction: Default::default(),
         })
     }
@@ -944,23 +944,17 @@ impl SourceView {
         canvas: &mut Canvas<'_>,
         layout: CanvasLayout,
         editor: &mut Editor,
-        services: Option<&source::Services>,
         cx: &UiContext<'_, Editor>,
     ) -> bool {
-        let Some(ReferenceImage {
-            source: ready,
-            proxy,
-        }) = &self.ready
-        else {
+        let Some(ReferenceImage { source, proxy, .. }) = &self.ready else {
             return false;
         };
-        let preview = ready
-            .developed
-            .metadata()
-            .source_preview(ready.developed.white_balance());
-        let capture = match editor
-            .source_preview_parameters(preview, editor.source_exposure)
-            .and_then(PhotographRequest::inspection)
+        let preview = source.metadata().source_preview(source.white_balance());
+        let capture = match crate::photographic::parameters::ProcessingParameters::source_preview(
+            editor.source_exposure,
+            preview.transform(editor.source_white_balance),
+        )
+        .and_then(PhotographRequest::inspection)
         {
             Ok(capture) => capture,
             Err(error) => {
@@ -984,6 +978,7 @@ impl SourceView {
             composition,
             source: self.source().expect("prepared source"),
         });
+        let services = editor.source_services.as_ref();
         if let Some(services) = services {
             self.original
                 .request_with(Some(services), &mut editor.status, canvas.ui.ctx(), cx);

@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
     application::test_support::with_application,
+    cancellation::Cancellation,
     editor::{
         correction::testing::Hold,
         export::{Draft, Kind, Scope},

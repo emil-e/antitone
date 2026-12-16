@@ -1133,19 +1133,13 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
                 height: 32,
             })));
             let current = editor.document.visit.current_source.unwrap();
-            let source_path = editor.document.source_path(current).unwrap();
-            let request = editor.reference_request(source_path);
+            let request = editor.document.source_input(current).unwrap();
             editor.browse_photo(second, cx);
             assert_eq!(editor.document.visit.current_source, Some(second));
             editor.browse_photo(current, cx);
             let selected = editor.document.visit.current_source.unwrap();
             assert_eq!(selected, current);
-            assert!(
-                request
-                    .source
-                    .same_request(&editor.document.source_input(selected).unwrap())
-            );
-            assert!(request.source.development().is_some());
+            assert!(request.same_request(&editor.document.source_input(selected).unwrap()));
             assert_eq!(editor.document.state.project, before);
             assert!(!editor.document.dirty());
         });
