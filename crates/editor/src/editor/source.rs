@@ -3,7 +3,7 @@
 use super::{
     ActivityOptions, Document, Editor, NativePhoto, SelectionTiming, UiContext, source_loading,
 };
-use crate::{Error, scan::DevelopedSource};
+use crate::{Error, photo_acquisition::Photos, scan::DevelopedSource};
 #[cfg(test)]
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -107,11 +107,10 @@ type NativeResult = Result<(NativePhoto, Option<Arc<crate::scan::CameraPixels>>)
 pub(super) fn acquire(
     document: &Document,
     id: crate::project::SourceId,
-    provider: Arc<dyn source_loading::SourceProvider>,
+    sources: Arc<dyn source_loading::SourceProvider>,
 ) -> Result<impl Future<Output = NativeResult> + use<>, Error> {
     let source = document.project.source(id)?;
-    Ok(crate::photo_acquisition::acquire(
-        provider,
+    Ok(Photos { sources }.acquire(
         document.source_path(id)?,
         document.photo_facts(source),
         &document.project.input,

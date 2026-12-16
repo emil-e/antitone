@@ -4,7 +4,7 @@ use crate::{
     Error, background,
     cancellation::Cancellation,
     geometry::Orientation,
-    photo_acquisition::{PhotoFacts, development_request, resolve_development},
+    photo_acquisition::{PhotoFacts, Photos, development_request},
     project::SourceId,
     scan::{AnalysisInput, DevelopedSource},
     source::{DevelopmentWhiteBalance, Priority, SourceKey, SourceProvider},
@@ -188,7 +188,7 @@ impl Sampler {
         &self,
         document: &Document,
         id: SourceId,
-        provider: Arc<dyn SourceProvider>,
+        sources: Arc<dyn SourceProvider>,
         cancelled: &Cancellation,
     ) -> Result<Option<SourceSamples>, Error> {
         if cancelled.is_cancelled() {
@@ -196,25 +196,26 @@ impl Sampler {
         }
         let facts = document.photo_facts(document.project.source(id)?);
         let mode = development_request(&document.project.input).mode;
-        let development = futures_lite::future::or(
+        let photos = Photos { sources };
+        let key = futures_lite::future::or(
             async {
                 cancelled.wait().await;
                 Ok(None)
             },
             async {
-                resolve_development(provider.as_ref(), &facts, mode)
+                photos
+                    .source_key(&document.source_path(id)?, &facts, mode)
                     .await
                     .map(Some)
             },
         )
         .await?;
-        let Some(development) = development else {
+        let Some(key) = key else {
             return Ok(None);
         };
-        let key = SourceKey::for_load(&document.source_path(id)?, facts.file.clone(), &development);
         let request = match self.retained.upgrade() {
-            Some(retained) => retained.lock().unwrap().request(id, &key, provider),
-            None => Sampling::Pending(load_samples(key.clone(), provider).boxed().shared()),
+            Some(retained) => retained.lock().unwrap().request(id, &key, photos.sources),
+            None => Sampling::Pending(load_samples(key.clone(), photos.sources).boxed().shared()),
         };
         match request {
             Sampling::Ready(samples) => {

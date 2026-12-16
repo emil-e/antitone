@@ -37,6 +37,13 @@ mod facts;
 mod input;
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
-pub use facts::{PhotoFacts, inspect_development, resolve_development};
+pub use facts::PhotoFacts;
 #[cfg(all(feature = "gpu", feature = "raw"))]
-pub use input::{NativePhoto, acquire};
+pub use input::NativePhoto;
+
+/// Photographic acquisition over the caller's physical source and retention policy.
+#[cfg(all(feature = "gpu", feature = "raw"))]
+#[derive(Clone)]
+pub struct Photos {
+    pub sources: std::sync::Arc<dyn crate::source::SourceProvider>,
+}

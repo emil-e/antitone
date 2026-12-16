@@ -262,7 +262,7 @@ fn header_completion_does_not_change_order_without_a_sort_command() {
     let sources = editor.source_provider().unwrap();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| e.sort_photos(Sort::NameAscending, cx));
-        captured.inspect_fixture(last, sources.as_ref());
+        captured.inspect_fixture(last, sources.clone());
         std::fs::remove_file(path).unwrap();
         assert_eq!(
             pollster::block_on(cache.capture_time(file)).unwrap(),

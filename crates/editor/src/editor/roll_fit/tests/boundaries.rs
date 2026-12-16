@@ -243,9 +243,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         captured.document = editor.document.capture();
         if !warm {
             for id in captured.document.project.source_ids() {
-                captured
-                    .document
-                    .inspect_fixture(id, loader.provider().as_ref());
+                captured.document.inspect_fixture(id, loader.provider());
             }
         }
         captured.document.spatial_metadata =

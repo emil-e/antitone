@@ -204,14 +204,14 @@ fn replacing_the_document_retires_the_input_continuation_but_not_its_unanswered_
 fn camera_thumbnail_proxy(
     document: &DocumentScope,
     id: SourceId,
-    provider: &dyn crate::source::SourceProvider,
+    sources: Arc<dyn crate::source::SourceProvider>,
 ) -> Arc<crate::source::CameraPixels> {
     let key =
         crate::thumbnails::SourceKey::for_document(document.project.source(id).unwrap(), document);
     pollster::block_on(crate::thumbnails::prepare_proxy(
         &key,
         &document.source_path(id).unwrap(),
-        provider,
+        &crate::photo_acquisition::Photos { sources },
         source_loading::Priority::Visible,
         None,
         None,
@@ -254,7 +254,7 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
         second.known_development(id).unwrap().white_balance,
         scan.white_balance()
     );
-    let proxy = camera_thumbnail_proxy(&scope, id, provider.as_ref());
+    let proxy = camera_thumbnail_proxy(&scope, id, provider);
     assert!(proxy.dimensions().into_iter().all(|side| side > 0));
     assert_eq!(
         starts.load(Ordering::SeqCst),

@@ -205,7 +205,7 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
     assert!(document.known_development(id).is_err());
     let loader = crate::source::SourceLoader::new();
     let sources = loader.provider(Some(document.cache.clone()));
-    document.inspect_fixture(id, sources.as_ref());
+    document.inspect_fixture(id, sources.clone());
     let preview = document.source_preview(document.project.source(id).unwrap());
     assert_ne!(
         preview.transform(SourceWhiteBalance::AsShot),

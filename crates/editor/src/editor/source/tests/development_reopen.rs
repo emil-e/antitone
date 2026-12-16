@@ -23,13 +23,11 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     let mode = crate::photo_acquisition::development_request(&opened.input).mode;
     let facts =
         crate::photo_acquisition::PhotoFacts::new(crate::source::FileKey::new(raw.path()), None);
-    let development = pollster::block_on(crate::photo_acquisition::resolve_development(
-        &crate::source::SourceLoader::new(),
-        &facts,
-        mode,
-    ))
-    .unwrap();
-    let area = crate::geometry::SourceRegion::from(development.layout.active_area);
+    let photos = crate::photo_acquisition::Photos {
+        sources: crate::source::SourceLoader::new().provider(None),
+    };
+    let key = pollster::block_on(photos.source_key(raw.path(), &facts, mode)).unwrap();
+    let area = crate::geometry::SourceRegion::from(key.development().layout.active_area);
     opened.source_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(
         [area.x + 8, area.y + 8, 24, 16].into(),
     ));

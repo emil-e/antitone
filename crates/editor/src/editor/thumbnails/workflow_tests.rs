@@ -197,12 +197,14 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let accepted = editor.thumbnail_key(&source);
     let loader = source_loading::SourceLoader::new();
     let cache = Arc::new(crate::source::SourceCache::new(1 << 20));
-    let provider = loader.provider(Some(cache.clone()));
+    let photos = crate::photo_acquisition::Photos {
+        sources: loader.provider(Some(cache.clone())),
+    };
     let priority = source_loading::Priority::Visible;
     let unity = pollster::block_on(crate::thumbnails::prepare_proxy(
         &accepted.source,
         raw.path(),
-        provider.as_ref(),
+        &photos,
         priority,
         None,
         None,
@@ -220,7 +222,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let acquired = pollster::block_on(crate::thumbnails::prepare_proxy(
         &cold.source,
         raw.path(),
-        provider.as_ref(),
+        &photos,
         priority,
         None,
         None,
@@ -243,7 +245,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let proxy = pollster::block_on(crate::thumbnails::prepare_proxy(
         &key.source,
         raw.path(),
-        provider.as_ref(),
+        &photos,
         priority,
         Some(acquired),
         Some(recipe),

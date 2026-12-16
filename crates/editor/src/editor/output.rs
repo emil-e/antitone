@@ -4,6 +4,7 @@ use crate::{
     cancellation::Cancellation,
     export::{FileFormat, Overwrite, Plan},
     image_recipe::ImageRecipe,
+    photo_acquisition::Photos,
     scan::DevelopedSource,
 };
 use std::{collections::HashSet, ops::ControlFlow, path::Path};
@@ -166,18 +167,18 @@ impl Services {
                 Input::Ready(pixels) => pixels,
                 Input::Acquire(locator) => {
                     let backend = self.sources.clone();
-                    let provider = match photo.source_cache.upgrade() {
+                    let sources = match photo.source_cache.upgrade() {
                         Some(cache) => cache.provider_without_pixel_retention(backend),
                         None => backend,
                     };
-                    let (native, _) = crate::photo_acquisition::acquire(
-                        provider,
-                        locator,
-                        photo.facts.clone(),
-                        &photo.project.input,
-                        source.orientation,
-                    )
-                    .await?;
+                    let (native, _) = Photos { sources }
+                        .acquire(
+                            locator,
+                            photo.facts.clone(),
+                            &photo.project.input,
+                            source.orientation,
+                        )
+                        .await?;
                     native.developed
                 }
             };
@@ -406,12 +407,10 @@ impl Photo {
     pub(in crate::editor) fn test_recipe(&self) -> Result<ImageRecipe, Error> {
         let mode = crate::photo_acquisition::development_request(&self.project.input).mode;
         if self.facts.development(mode).is_err() {
-            let loader = crate::source::SourceLoader::new();
-            pollster::block_on(crate::photo_acquisition::resolve_development(
-                &loader,
-                &self.facts,
-                mode,
-            ))?;
+            let photos = Photos {
+                sources: crate::source::SourceLoader::new().provider(None),
+            };
+            pollster::block_on(photos.source_key(self.facts.file.path(), &self.facts, mode))?;
         }
         document::registered_recipe(&self.project, self.project.source(self.id)?, &self.facts)
     }

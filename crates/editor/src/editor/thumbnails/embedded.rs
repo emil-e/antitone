@@ -1,5 +1,5 @@
 use super::*;
-use crate::{photo_acquisition::resolve_development, source::SourceFile};
+use crate::photo_acquisition::Photos;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(test)]
@@ -44,15 +44,12 @@ async fn load_preview(request: Request, cancelled: Arc<AtomicBool>) -> Completio
         return Completion::Stopped;
     };
 
-    let development = match resolve_development(sources.as_ref(), &key.facts, key.mode).await {
-        Ok(development) => development,
+    let photos = Photos { sources };
+    let native = match photos.source_key(&locator, &key.facts, key.mode).await {
+        Ok(native) => native,
         Err(error) => return Completion::Image(Err(error.to_string())),
     };
-    let native = NativeKey::from_file(
-        SourceFile::new(locator, key.facts.file.clone()),
-        development,
-    );
-    let preview = sources.load_preview(native).await;
+    let preview = photos.sources.load_preview(native).await;
     match crate::background::run(move |_| {
         if cancelled.load(Ordering::Relaxed) {
             return Ok(None);

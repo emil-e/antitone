@@ -203,7 +203,7 @@ pub(super) fn inspect_fixture_headers(editor: &mut Editor) {
     for id in editor.document.project.source_ids() {
         editor
             .document
-            .inspect_fixture(id, &crate::source::SourceLoader::new());
+            .inspect_fixture(id, crate::source::SourceLoader::new().provider(None));
     }
 }
 

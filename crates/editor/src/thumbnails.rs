@@ -325,12 +325,7 @@ impl SourceKey {
     }
 
     pub(crate) fn store_key_at(&self, path: &std::path::Path) -> Option<NativeKey> {
-        let development = self.development().ok()?;
-        Some(NativeKey::for_load(
-            path,
-            self.facts.file.clone(),
-            development,
-        ))
+        self.facts.known_key(path, self.mode).ok()
     }
 
     pub(crate) fn store_key(&self) -> Option<NativeKey> {

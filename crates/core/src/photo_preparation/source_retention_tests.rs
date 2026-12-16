@@ -111,13 +111,14 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
         key.file().clone(),
         None,
     ));
-    let (photo, _) = block_on(crate::photo_acquisition::acquire(
-        provider,
-        file.path().into(),
-        facts,
-        &InputSettings::Digital {},
-        None,
-    ))
+    let (photo, _) = block_on(
+        crate::photo_acquisition::Photos { sources: provider }.acquire(
+            file.path().into(),
+            facts,
+            &InputSettings::Digital {},
+            None,
+        ),
+    )
     .unwrap();
     assert!(photo.reference.is_some());
 

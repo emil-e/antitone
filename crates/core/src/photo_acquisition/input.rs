@@ -1,12 +1,12 @@
 //! Native pixels for a photograph, independent of edits and display resources.
-use super::{PhotoFacts, development_request, resolve_development};
+use super::{PhotoFacts, Photos, development_request};
 use crate::{
     Error,
     exposure_reference::ReferenceExposure,
     geometry::Orientation,
     processing::InputSettings,
     scan::{CameraPixels, DevelopedSource},
-    source::{Priority, SourceFile, SourceKey, SourceProvider},
+    source::{Priority, SourceKey},
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -23,64 +23,63 @@ impl NativePhoto {
     }
 }
 
-/// Capture only the photographic choices that affect acquisition. A proxy already
-/// available or needed for metering can be retained separately from the native lease.
-pub fn acquire(
-    provider: Arc<dyn SourceProvider>,
-    locator: PathBuf,
-    facts: Arc<PhotoFacts>,
-    input: &InputSettings,
-    orientation: Option<Orientation>,
-) -> impl Future<Output = Result<(NativePhoto, Option<Arc<CameraPixels>>), Error>> + use<> {
-    let request = development_request(input);
-    let meter = !input.is_negative();
-    async move {
-        let at_source = |error| Error::Raw(format!("{}: {error}", locator.display()));
-        let development = resolve_development(provider.as_ref(), &facts, request.mode)
-            .await
-            .map_err(at_source)?;
-        crate::project::require_orientation(orientation, facts.initial_orientation())
-            .map_err(at_source)?;
-        let key = SourceKey::from_file(SourceFile::new(locator, facts.file.clone()), development);
-        let developed = provider
-            .load_source(key.clone(), Priority::Foreground)
-            .await?;
-        if !key.matches(&developed) {
-            return Err(Error::Project(
-                "prepared source differs from requested development".into(),
-            ));
-        }
-        super::require_compatible_white_balance(request, developed.white_balance())?;
+impl Photos {
+    /// Capture only the photographic choices that affect acquisition. A proxy already
+    /// available or needed for metering can be retained separately from the native lease.
+    pub fn acquire(
+        &self,
+        locator: PathBuf,
+        facts: Arc<PhotoFacts>,
+        input: &InputSettings,
+        orientation: Option<Orientation>,
+    ) -> impl Future<Output = Result<(NativePhoto, Option<Arc<CameraPixels>>), Error>> + use<> {
+        let photos = self.clone();
+        let request = development_request(input);
+        let meter = !input.is_negative();
+        async move {
+            let at_source = |error| Error::Raw(format!("{}: {error}", locator.display()));
+            let key = photos
+                .source_key(&locator, &facts, request.mode)
+                .await
+                .map_err(at_source)?;
+            crate::project::require_orientation(orientation, facts.initial_orientation())
+                .map_err(at_source)?;
+            let developed = photos
+                .sources
+                .load_source(key.clone(), Priority::Foreground)
+                .await?;
+            if !key.matches(&developed) {
+                return Err(Error::Project(
+                    "prepared source differs from requested development".into(),
+                ));
+            }
+            super::require_compatible_white_balance(request, developed.white_balance())?;
 
-        let proxy = provider.available_proxy(&key);
-        let (reference, proxy) = if meter {
-            let (value, proxy) = crate::photo_preparation::starting_exposure(
-                provider.as_ref(),
-                &key,
-                facts,
+            let proxy = photos.sources.available_proxy(&key);
+            let (reference, proxy) = if meter {
+                let (value, proxy) = photos
+                    .starting_exposure(&key, facts, proxy, Priority::Foreground)
+                    .await?;
+                (Some(value), proxy)
+            } else {
+                (None, proxy)
+            };
+            Ok((
+                NativePhoto {
+                    key,
+                    developed,
+                    reference,
+                },
                 proxy,
-                Priority::Foreground,
-            )
-            .await?;
-            (Some(value), proxy)
-        } else {
-            (None, proxy)
-        };
-        Ok((
-            NativePhoto {
-                key,
-                developed,
-                reference,
-            },
-            proxy,
-        ))
+            ))
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::{Development, FileKey, SourceLoader};
+    use crate::source::{Development, FileKey, SourceLoader, SourceProvider};
     use futures_lite::future::block_on;
 
     #[test]
@@ -96,25 +95,17 @@ mod tests {
             .bind(Development::from_developed(&pixels, Unity).unwrap())
             .unwrap();
         let input = InputSettings::default();
-        let result = block_on(acquire(
-            loader.provider(None),
-            raw.path().into(),
-            facts,
-            &input,
-            Some(Default::default()),
-        ));
+        let photos = Photos {
+            sources: loader.provider(None),
+        };
+        let result =
+            block_on(photos.acquire(raw.path().into(), facts, &input, Some(Default::default())));
         assert!(matches!(result, Err(Error::Raw(message))
             if message == "source white balance differs from input interpretation"));
 
         let facts = Arc::new(PhotoFacts::new(FileKey::new(raw.path()), None));
-        let (photo, _) = block_on(acquire(
-            loader.provider(None),
-            raw.path().into(),
-            facts.clone(),
-            &input,
-            None,
-        ))
-        .unwrap();
+        let (photo, _) =
+            block_on(photos.acquire(raw.path().into(), facts.clone(), &input, None)).unwrap();
         assert_eq!(photo.developed.white_balance(), crate::source::UNITY_WB);
         assert!(facts.reference.get().is_none());
         loader.close();
@@ -155,13 +146,17 @@ mod tests {
         });
         let facts = Arc::new(PhotoFacts::new(key.file().clone(), None));
         facts.bind(development).unwrap();
-        let result = block_on(acquire(
-            provider.clone(),
-            file.path().into(),
-            facts,
-            &InputSettings::Digital {},
-            Some(Default::default()),
-        ));
+        let result = block_on(
+            Photos {
+                sources: provider.clone(),
+            }
+            .acquire(
+                file.path().into(),
+                facts,
+                &InputSettings::Digital {},
+                Some(Default::default()),
+            ),
+        );
         assert!(matches!(result, Err(Error::Project(_))));
         assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
     }

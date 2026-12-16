@@ -17,34 +17,36 @@ use crate::{
 };
 use std::sync::{Arc, OnceLock};
 
-/// Use the same Digital baseline for native and proxy consumers. Only a
-/// usable preview needs camera samples; warm hits require no worker dispatch.
 #[cfg(feature = "gpu")]
-pub async fn starting_exposure(
-    provider: &dyn crate::source::SourceProvider,
-    key: &crate::source::SourceKey,
-    facts: Arc<crate::photo_acquisition::PhotoFacts>,
-    mut proxy: Option<Arc<CameraPixels>>,
-    priority: crate::source::Priority,
-) -> Result<(ReferenceExposure, Option<Arc<CameraPixels>>), Error> {
-    if let Some(value) = facts.reference.get() {
-        return Ok((value.clone(), proxy));
+impl crate::photo_acquisition::Photos {
+    /// Use the same Digital baseline for native and proxy consumers. Only a
+    /// usable preview needs camera samples; warm hits require no worker dispatch.
+    pub async fn starting_exposure(
+        &self,
+        key: &crate::source::SourceKey,
+        facts: Arc<crate::photo_acquisition::PhotoFacts>,
+        mut proxy: Option<Arc<CameraPixels>>,
+        priority: crate::source::Priority,
+    ) -> Result<(ReferenceExposure, Option<Arc<CameraPixels>>), Error> {
+        if let Some(value) = facts.reference.get() {
+            return Ok((value.clone(), proxy));
+        }
+        let preview = self.sources.load_preview(key.clone()).await;
+        if let Some(value) = facts.reference.get() {
+            return Ok((value.clone(), proxy));
+        }
+        if proxy.is_none() && matches!(preview, Ok(Some(_))) {
+            proxy = Some(self.sources.load_proxy(key.clone(), priority).await?);
+        }
+        crate::background::run(move |_| {
+            let value = meter(&facts.reference, preview, || {
+                Ok(proxy.clone().expect("usable preview has camera samples"))
+            });
+            (value, proxy)
+        })
+        .await
+        .map_err(|_| Error::UnusableSample("source preparation panicked"))
     }
-    let preview = provider.load_preview(key.clone()).await;
-    if let Some(value) = facts.reference.get() {
-        return Ok((value.clone(), proxy));
-    }
-    if proxy.is_none() && matches!(preview, Ok(Some(_))) {
-        proxy = Some(provider.load_proxy(key.clone(), priority).await?);
-    }
-    crate::background::run(move |_| {
-        let value = meter(&facts.reference, preview, || {
-            Ok(proxy.clone().expect("usable preview has camera samples"))
-        });
-        (value, proxy)
-    })
-    .await
-    .map_err(|_| Error::UnusableSample("source preparation panicked"))
 }
 
 fn meter(

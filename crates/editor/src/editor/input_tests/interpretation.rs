@@ -281,7 +281,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
         app.read(|editor| {
             let document = &editor.document;
             let provider = loader.provider(Some(document.cache.clone()));
-            camera_thumbnail_proxy(document, id, provider.as_ref());
+            camera_thumbnail_proxy(document, id, provider);
         });
         let (header, development) = crate::source::Development::read_header(
             raw.path(),
@@ -317,7 +317,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
             let cold: DocumentScope = Document::open(saved.path.as_ref().unwrap()).unwrap().into();
             assert!(cold.known_development(id).is_err());
             let provider = loader.provider(Some(cold.cache.clone()));
-            camera_thumbnail_proxy(&cold, id, provider.as_ref());
+            camera_thumbnail_proxy(&cold, id, provider);
             assert_eq!(
                 cold.source_preview(cold.project.source(id).unwrap())
                     .transform(crate::raw::SourceWhiteBalance::AsShot),

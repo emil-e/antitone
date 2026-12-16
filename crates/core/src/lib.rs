@@ -76,7 +76,7 @@ pub mod photo_acquisition;
 #[cfg(feature = "photo-inference")]
 pub mod photo_inference;
 #[cfg(all(feature = "raw", feature = "project", any(feature = "gpu", test)))]
-pub mod photo_preparation;
+mod photo_preparation;
 pub mod photographic;
 #[cfg(all(test, feature = "project"))]
 #[path = "../../../tests/support/recipe.rs"]

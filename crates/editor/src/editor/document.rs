@@ -88,25 +88,25 @@ impl Document {
             .or_else(|_| facts.development(alternate))
             .map(|value| value.layout.active_area)
             .unwrap_or_else(|_| {
-                pollster::block_on(crate::photo_acquisition::resolve_development(
-                    &crate::source::SourceLoader::new(),
-                    &facts,
-                    mode,
-                ))
-                .unwrap()
-                .layout
-                .active_area
+                let photos = crate::photo_acquisition::Photos {
+                    sources: crate::source::SourceLoader::new().provider(None),
+                };
+                pollster::block_on(photos.source_key(facts.file.path(), &facts, mode))
+                    .unwrap()
+                    .development()
+                    .layout
+                    .active_area
             })
     }
 
     pub(super) fn inspect_fixture(
         &self,
         id: SourceId,
-        provider: &dyn crate::source::SourceProvider,
+        sources: Arc<dyn crate::source::SourceProvider>,
     ) {
         let facts = self.photo_facts(self.project.source(id).unwrap());
-        pollster::block_on(crate::photo_acquisition::resolve_development(
-            provider,
+        pollster::block_on(crate::photo_acquisition::Photos { sources }.source_key(
+            &self.source_path(id).unwrap(),
             &facts,
             development_request(&self.project.input).mode,
         ))
@@ -168,11 +168,10 @@ impl Document {
 
     pub(super) fn source_key(&self, id: SourceId) -> Result<SourceKey> {
         let facts = self.photo_facts(self.project.source(id)?);
-        Ok(SourceKey::for_load(
+        facts.known_key(
             &self.source_path(id)?,
-            facts.file.clone(),
-            facts.development(development_request(&self.project.input).mode)?,
-        ))
+            development_request(&self.project.input).mode,
+        )
     }
 
     pub(super) fn capture_source_files(&mut self) -> Result<()> {
