@@ -106,15 +106,21 @@ impl Selection {
         } else {
             "Already-positive AP1, fixed linear Rec.709/D65 basis and neutral-calibrated soft-log readout"
         };
+        let mut attribution = format!(
+            "Smoothed AP1 response derived from Fujifilm Frontier350/370 parameter data. {input}; native response with shared grey anchors. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",
+            spektrafilm::ATTRIBUTION
+        );
+        if let Some(source) = self.negative.and_then(spektrafilm::Negative::source) {
+            attribution.push_str(" Antitone reconstruction from ");
+            attribution.push_str(source);
+            attribution.push('.');
+        }
         Provenance::Renderer {
             renderer: self.variant.id().into(),
             negative: self.negative.map(|stock| stock.id().into()),
             revision: self.revision().into(),
             generator: self.fingerprint(),
-            attribution: format!(
-                "Smoothed AP1 response derived from Fujifilm Frontier350/370 parameter data. {input}; native response with shared grey anchors. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",
-                spektrafilm::ATTRIBUTION
-            ),
+            attribution,
         }
     }
 

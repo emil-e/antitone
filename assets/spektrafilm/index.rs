@@ -2,6 +2,7 @@
 pub(super) const FILES: &[(&str, &[u8])] = &[
     ("catalog.json.z", include_bytes!("catalog.json.z")),
     ("fujifilm_crystal_archive_typeii-scan.cct.z", include_bytes!("fujifilm_crystal_archive_typeii-scan.cct.z")),
+    ("fujifilm_fujiflex-scan.cct.z", include_bytes!("fujifilm_fujiflex-scan.cct.z")),
     ("input_gamut_D55.f64.z", include_bytes!("input_gamut_D55.f64.z")),
     ("input_gamut_T.f64.z", include_bytes!("input_gamut_T.f64.z")),
     ("irradiance_xy_tc.f16.z", include_bytes!("irradiance_xy_tc.f16.z")),
@@ -10,6 +11,7 @@ pub(super) const FILES: &[(&str, &[u8])] = &[
     ("kodak_ektacolor_edge-scan.cct.z", include_bytes!("kodak_ektacolor_edge-scan.cct.z")),
     ("kodak_endura_premier-scan.cct.z", include_bytes!("kodak_endura_premier-scan.cct.z")),
     ("kodak_portra_endura-scan.cct.z", include_bytes!("kodak_portra_endura-scan.cct.z")),
+    ("kodak_pro_image_ii-scan.cct.z", include_bytes!("kodak_pro_image_ii-scan.cct.z")),
     ("kodak_supra_endura-scan.cct.z", include_bytes!("kodak_supra_endura-scan.cct.z")),
     ("kodak_ultra_endura-scan.cct.z", include_bytes!("kodak_ultra_endura-scan.cct.z")),
 ];

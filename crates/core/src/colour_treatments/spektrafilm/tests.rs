@@ -160,6 +160,44 @@ fn native_formation_and_spectral_projection_match_executed_upstream() {
 }
 
 #[test]
+fn exr_uses_shared_negative_dir_without_replacing_its_neutral_response() {
+    let cancel = AtomicBool::new(false);
+    let vision = Negative::from_id("kodak_vision3_50d").unwrap();
+    let shared = &data::catalog().negative[vision.0].dir_matrix;
+    assert!(shared[0][1] > 0.);
+    let stock = Negative::from_id("kodak_exr_50d_5245").unwrap();
+    let formation = Formation::new(stock, &cancel).unwrap();
+    let profile = formation.profile;
+    assert_eq!(&profile.dir_matrix, shared);
+    for (&log_exposure, &fitted) in profile.log_exposure.iter().zip(&profile.density_curves) {
+        let gray = DVec3::splat(0.18 * 10_f64.powf(log_exposure));
+        let formed = formation.density(gray);
+        assert!(
+            (formed - fitted).abs().max_element() < 0.005,
+            "EXR 50D neutral at log H {log_exposure}: {formed:?} vs {fitted:?}"
+        );
+    }
+}
+
+#[test]
+fn exr_formation_separates_highlights_then_rolls_off_before_the_table_ends() {
+    let cancel = AtomicBool::new(false);
+    let stock = Negative::from_id("kodak_exr_50d_5245").unwrap();
+    let formation = Formation::new(stock, &cancel).unwrap();
+    let neutral = |ev: f64| formation.density(DVec3::splat(0.18 * ev.exp2()));
+    let scene_highlights = neutral(5.) - neutral(4.);
+    let extreme_highlights = neutral(12.) - neutral(11.);
+    assert!(
+        scene_highlights.min_element() > 0.02,
+        "{scene_highlights:?}"
+    );
+    assert!(
+        extreme_highlights.max_element() < 0.1 * scene_highlights.min_element(),
+        "{extreme_highlights:?}"
+    );
+}
+
+#[test]
 fn every_media_reference_preserves_gray_and_allows_colour_dependent_luminance() {
     for paper in Paper::all() {
         let model = Model::new(

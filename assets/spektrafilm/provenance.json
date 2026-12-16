@@ -1,8 +1,9 @@
 {
+  "schema": 2,
   "source": "https://github.com/andreavolpato/spektrafilm",
   "author": "Andrea Volpato",
   "revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
-  "modification": "Antitone factors the nonspatial model, uses a common wide-reference CAM16-UCS finish without separate lightness rolloff, and calibrates print time on neutral0.18 toY0.1. Paper-only uses calibrated pre/post matrices around the shared forward characteristic, peak-normalized signed250D effective dyes, fixed neutral filtration/reciprocal lamp scaling, and fixed per-medium printing. The matrices fit standardized colours jointly through three papers, not photographs. The hypothetical negative is a rendering reference, not recovered negative-film chemistry. Spektrafilm data derivatives CC BY-SA4.0; native algorithm ports GPLv3.",
+  "modification": "Antitone factors the nonspatial model, uses a common wide-reference CAM16-UCS finish without separate lightness rolloff, and calibrates print time on neutral 0.18 to Y=0.1. Spektrafilm data derivatives CC BY-SA 4.0; native algorithm ports GPLv3.",
   "source_code_sha256": {
     "src/spektrafilm/__init__.py": "c042866a99e58250654195a34fb60dfed397325b9e2515d7f0cf386d1026250d",
     "src/spektrafilm/config.py": "d090b6401431e44b8c9ea31c980728ceec6ed1f5468415fbfa8200454add7d0d",
@@ -97,97 +98,17 @@
     "colour-science": "0.4.7",
     "OpenColorIO": "2.6.0"
   },
-  "generator_sha256": "a908fd7c87c5cb49cb46f5be727322ec53b56e73d1a0da937cf090a60226618e",
-  "positive_driver_sha256": "82e325217bb6b7013a198067e8b4d1264fa9f85132cc7c5feb18cbbe27450009",
-  "reference_driver_sha256": "ad41b8468ec6da876e0b6b1246bd59906cc9a4634b8ca475a008c51d992eb69f",
+  "generator_sha256": "a66e455c8480dcfff09baebbeced71a9ebb98d0e81af70ced9f2d2b10bca4d2b",
   "characteristic_sha256": "45b0784723093edfb0715e88fa1f74c8fb5b51491b5ec0f0100c562cd86c9d4d",
   "characteristic_definition_sha256": "efdca4026d604ea042019778730ffaf6bb3e47f03f3f5160db2e78f91c11cc5b",
-  "paper_reference": {
-    "definition_sha256": "b13c9e02d3eca5e01118d392f85b92a9a90d285a6e26f10d025fd1b8c1dd53fc",
-    "calibration_sha256": "d25d0e49ab3d3aef46d9dbb0f587ae13e3d4378798c889a54743fc42858f6c37",
-    "negative": "kodak_vision3_250d",
-    "formation": "A AP1 chooses exposure records; shared F develops them; g B maps into peak-normalized effective dye coordinates. Source base and signed spectra retained.",
-    "printing": "Fixed neutral filtration with reciprocal lamp scaling; fixed per-medium exposure/balance at AP1 gray. No per-input or photographic calibration.",
-    "physical_scope": "Passive spectral-filter realization over the authored input cube; not negative-film chemistry or actual-negative recovery."
-  },
-  "positive_drivers": {
-    "fujifilm_crystal_archive_typeii": {
-      "negative": "kodak_vision3_250d",
-      "paper": "fujifilm_crystal_archive_typeii",
-      "print_log_h": [
-        0.23329669588303265,
-        0.15180232564179597,
-        0.12349425089232197
-      ]
-    },
-    "kodak_2383": {
-      "negative": "kodak_vision3_250d",
-      "paper": "kodak_2383",
-      "print_log_h": [
-        0.24294125394326344,
-        0.15090938473767013,
-        0.13619751518691478
-      ]
-    },
-    "kodak_2393": {
-      "negative": "kodak_vision3_250d",
-      "paper": "kodak_2393",
-      "print_log_h": [
-        0.24906717403621095,
-        0.15053464584830828,
-        0.1331468570279279
-      ]
-    },
-    "kodak_ektacolor_edge": {
-      "negative": "kodak_vision3_250d",
-      "paper": "kodak_ektacolor_edge",
-      "print_log_h": [
-        0.2454582305619571,
-        0.1465902311962744,
-        0.1265159194367747
-      ]
-    },
-    "kodak_endura_premier": {
-      "negative": "kodak_vision3_250d",
-      "paper": "kodak_endura_premier",
-      "print_log_h": [
-        0.24916609571046844,
-        0.1490940182079655,
-        0.12291457852667517
-      ]
-    },
-    "kodak_portra_endura": {
-      "negative": "kodak_vision3_250d",
-      "paper": "kodak_portra_endura",
-      "print_log_h": [
-        0.2395864247132422,
-        0.14740009281771707,
-        0.12304084586518853
-      ]
-    },
-    "kodak_supra_endura": {
-      "negative": "kodak_vision3_250d",
-      "paper": "kodak_supra_endura",
-      "print_log_h": [
-        0.23650811309787917,
-        0.1495706584301172,
-        0.12428472589056391
-      ]
-    },
-    "kodak_ultra_endura": {
-      "negative": "kodak_vision3_250d",
-      "paper": "kodak_ultra_endura",
-      "print_log_h": [
-        0.2530657504137206,
-        0.1481593675663772,
-        0.12147781642808031
-      ]
-    }
-  },
   "paper_output_validation": {
     "fujifilm_crystal_archive_typeii": {
       "nodes": 274625,
       "max_reference_roundtrip": 2.5775706643804686e-06
+    },
+    "fujifilm_fujiflex": {
+      "nodes": 274625,
+      "max_reference_roundtrip": 2.1306811243126944e-06
     },
     "kodak_2383": {
       "nodes": 274625,
@@ -209,6 +130,10 @@
       "nodes": 274625,
       "max_reference_roundtrip": 2.3955565185973526e-06
     },
+    "kodak_pro_image_ii": {
+      "nodes": 274625,
+      "max_reference_roundtrip": 2.354332547471749e-06
+    },
     "kodak_supra_endura": {
       "nodes": 274625,
       "max_reference_roundtrip": 2.7647889150883564e-06
@@ -216,6 +141,565 @@
     "kodak_ultra_endura": {
       "nodes": 274625,
       "max_reference_roundtrip": 1.933499701012309e-06
+    }
+  },
+  "local_materials": {
+    "producer_sha256": "ca7d97120cac5618f444b71424029427cdecc5c8a765a4f00eba2ef95cea9204",
+    "source_sha256": {
+      "assets/spektrafilm/sources/densitometry.json": "191779d94ef219689a2a19e68c30b43b571fede691f5a59aaef91de93a1c73a1",
+      "assets/spektrafilm/sources/fujifilm_fujiflex.json": "5305e099fad00318ba09e50e533b08a464e6ee734ef9a520725333aa81d0d7a2",
+      "assets/spektrafilm/sources/kodak_exr_50d_5245.json": "c7f5f2e091251701af1a46927fb991cbf0dc76a73663d9097c76d03a8aec16bc",
+      "assets/spektrafilm/sources/kodak_pro_image_ii.json": "2ae0cdf5a60bc289c8c9a6ac63f209026e4f08aee1e43758128278a11d51ef1b"
+    },
+    "reconstruction": {
+      "fujifilm_fujiflex": {
+        "origin_logH": -0.3477007529879647,
+        "max_net_density_error": 0.00048483272225841034,
+        "minimum_status_density": [
+          0.09919999999999997,
+          0.12670000000000006,
+          0.12669999999999992
+        ],
+        "minimum_status_density_error": [
+          -2.7755575615628914e-17,
+          5.551115123125783e-17,
+          -8.326672684688674e-17
+        ],
+        "fitted_max_net_density_error": 0.017002912729642716,
+        "fitted_rms_net_density_error": 0.004237915280801762,
+        "curve_model": {
+          "reference": "fujifilm_crystal_archive_typeii",
+          "amplitudes": [
+            [
+              0.9956856991779341,
+              1.0267913308650265,
+              0.6696310320842087
+            ],
+            [
+              2.1653040314369343,
+              0.21336577330881804,
+              0.3566337931494736
+            ],
+            [
+              0.15970609652836762,
+              1.4773048949155623,
+              0.526070533985592
+            ]
+          ],
+          "centers": [
+            [
+              -0.021312683165884447,
+              0.09253038633975118,
+              0.1968417978595108
+            ],
+            [
+              0.03654191362415378,
+              0.10153755523326313,
+              0.23259370623419517
+            ],
+            [
+              -0.1512136036379102,
+              0.04880086083105005,
+              0.23848714460624956
+            ]
+          ],
+          "sigmas": [
+            [
+              0.20356058620509146,
+              0.31808833500148115,
+              0.1145049159068017
+            ],
+            [
+              0.24702203326743646,
+              0.10710444902916035,
+              0.07556571278085548
+            ],
+            [
+              0.09874536607698385,
+              0.2958303271690691,
+              0.1800542369766388
+            ]
+          ]
+        }
+      },
+      "kodak_exr_50d_5245": {
+        "origin_logH": -0.7011,
+        "max_net_density_error": 0.0027072736446836776,
+        "minimum_status_density": [
+          0.1668221027565029,
+          0.5616697648999879,
+          0.9088033889655762
+        ],
+        "minimum_status_density_error": [
+          -0.0464778972434971,
+          -0.04403023510001214,
+          -0.07619661103442377
+        ],
+        "fitted_max_net_density_error": 0.021791819050822836,
+        "fitted_rms_net_density_error": 0.006662902803340784,
+        "curve_model": {
+          "reference": "kodak_vision3_50d",
+          "amplitudes": [
+            [
+              0.49660073181696085,
+              0.5220900157356863,
+              0.517909533451816
+            ],
+            [
+              0.568843691608777,
+              0.6402298619225149,
+              0.6263987763509303
+            ],
+            [
+              0.7308102742762483,
+              0.8317734365695785,
+              0.8132934047288908
+            ]
+          ],
+          "centers": [
+            [
+              -0.8073435937792844,
+              0.18652680115405848,
+              1.183626383129206
+            ],
+            [
+              -0.684882723330162,
+              0.3912776321525901,
+              1.4158209827769788
+            ],
+            [
+              -0.6960768341907346,
+              0.508501617237088,
+              1.6342421660349369
+            ]
+          ],
+          "sigmas": [
+            [
+              0.41426664075508507,
+              0.5284839735096548,
+              0.5550535403027885
+            ],
+            [
+              0.4399571509585158,
+              0.5554832392086255,
+              0.5858585594159579
+            ],
+            [
+              0.46341524150715474,
+              0.584258536128247,
+              0.6165013979779973
+            ]
+          ]
+        }
+      },
+      "kodak_pro_image_ii": {
+        "origin_logH": -1.3384533649724926,
+        "max_net_density_error": 0.001375443883450539,
+        "minimum_status_density": [
+          0.11909000000000011,
+          0.12012999999999989,
+          0.07938999999999996
+        ],
+        "minimum_status_density_error": [
+          1.1102230246251565e-16,
+          -1.1102230246251565e-16,
+          -4.163336342344337e-17
+        ],
+        "fitted_max_net_density_error": 0.008591826294954252,
+        "fitted_rms_net_density_error": 0.0017664499943422425,
+        "curve_model": {
+          "reference": "kodak_ektacolor_edge",
+          "amplitudes": [
+            [
+              2.156201847286719,
+              0.3952982391448319,
+              0.14334032224394566
+            ],
+            [
+              0.8979890181181127,
+              0.8518181778171167,
+              0.3816318823184684
+            ],
+            [
+              0.5644082240690454,
+              0.5724622038103451,
+              0.7578729046039647
+            ]
+          ],
+          "centers": [
+            [
+              0.013488003689523085,
+              0.037510885052317144,
+              0.6014485804555451
+            ],
+            [
+              -0.0699467988843394,
+              0.047854492337488015,
+              0.0743614836360609
+            ],
+            [
+              -0.13903221815748482,
+              0.05861909867037984,
+              0.07119327588562122
+            ]
+          ],
+          "sigmas": [
+            [
+              0.2510314671816867,
+              0.1267847891824738,
+              0.6387735180507887
+            ],
+            [
+              0.2556986589885472,
+              0.22322748279501808,
+              0.1278200048884042
+            ],
+            [
+              0.20468993408489772,
+              0.3304550460937291,
+              0.1771556579707578
+            ]
+          ]
+        }
+      }
+    },
+    "pair_calibration": {
+      "kodak_exr_50d_5245/fujifilm_crystal_archive_typeii": {
+        "filter_cc": [
+          0.0,
+          46.30288560106222,
+          44.4767187674354
+        ],
+        "log_time": 0.08589122212977503
+      },
+      "fujifilm_c200/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          79.76530517046073,
+          116.45515048618743
+        ],
+        "log_time": -0.010378503701434361
+      },
+      "fujifilm_pro_400h/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          42.93934535970127,
+          58.90531148336002
+        ],
+        "log_time": -0.007797291610976482
+      },
+      "fujifilm_xtra_400/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          80.82284877752652,
+          118.2271330378881
+        ],
+        "log_time": -0.009856089249488628
+      },
+      "kodak_ektar_100/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          79.71164548019667,
+          90.22260780608777
+        ],
+        "log_time": -0.010243714735866476
+      },
+      "kodak_exr_50d_5245/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          47.370201917566575,
+          59.46984036030481
+        ],
+        "log_time": -0.007692632887451713
+      },
+      "kodak_gold_200/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          67.43168375933999,
+          88.33142242702465
+        ],
+        "log_time": -0.008730058670951979
+      },
+      "kodak_portra_160/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          67.88028183939018,
+          82.94239514758607
+        ],
+        "log_time": -0.008545004001214022
+      },
+      "kodak_portra_400/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          61.963154801256316,
+          83.00137297670136
+        ],
+        "log_time": -0.008767316472450593
+      },
+      "kodak_portra_800/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          74.36063417014812,
+          96.49998158990292
+        ],
+        "log_time": -0.00864574997631571
+      },
+      "kodak_portra_800_push1/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          74.6661567479324,
+          98.31209073156643
+        ],
+        "log_time": -0.011573315773542845
+      },
+      "kodak_portra_800_push2/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          74.96675714099703,
+          99.69906254413546
+        ],
+        "log_time": -0.015216091329372721
+      },
+      "kodak_ultramax_400/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          68.24108759218845,
+          91.06998252989902
+        ],
+        "log_time": -0.008573023765818245
+      },
+      "kodak_verita_200d/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          73.03397682539277,
+          96.11386883505148
+        ],
+        "log_time": -0.0076191416771671724
+      },
+      "kodak_vision3_200t/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          44.38035631885385,
+          68.82576658108479
+        ],
+        "log_time": -0.007413650148209804
+      },
+      "kodak_vision3_250d/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          49.850742310422895,
+          69.643087741821
+        ],
+        "log_time": -0.008682875505073982
+      },
+      "kodak_vision3_500t/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          44.097004061445524,
+          71.16829850799745
+        ],
+        "log_time": -0.008290079946942357
+      },
+      "kodak_vision3_50d/fujifilm_fujiflex": {
+        "filter_cc": [
+          0.0,
+          49.396910762946895,
+          73.22772498444158
+        ],
+        "log_time": -0.00786037342394272
+      },
+      "kodak_exr_50d_5245/kodak_2383": {
+        "filter_cc": [
+          0.0,
+          45.168778725591864,
+          41.62329251118637
+        ],
+        "log_time": 0.0909218640518785
+      },
+      "kodak_exr_50d_5245/kodak_2393": {
+        "filter_cc": [
+          0.0,
+          55.506006706155205,
+          53.740917550313796
+        ],
+        "log_time": 0.07190800212842487
+      },
+      "kodak_exr_50d_5245/kodak_ektacolor_edge": {
+        "filter_cc": [
+          0.0,
+          40.8503122517223,
+          29.345766454473356
+        ],
+        "log_time": 0.07944763453882803
+      },
+      "kodak_exr_50d_5245/kodak_endura_premier": {
+        "filter_cc": [
+          0.0,
+          48.157553365216266,
+          36.4308399778938
+        ],
+        "log_time": 0.06512535838298952
+      },
+      "kodak_exr_50d_5245/kodak_portra_endura": {
+        "filter_cc": [
+          0.0,
+          35.71359780452078,
+          23.27008733766978
+        ],
+        "log_time": 0.0927509314697075
+      },
+      "fujifilm_c200/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          59.18633746738459,
+          107.39881565114607
+        ],
+        "log_time": -0.019699151341090654
+      },
+      "fujifilm_pro_400h/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          21.106555081937973,
+          47.755194046226485
+        ],
+        "log_time": -0.016398285589622884
+      },
+      "fujifilm_xtra_400/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          61.0928519717792,
+          109.48204662328043
+        ],
+        "log_time": -0.018725185351042038
+      },
+      "kodak_ektar_100/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          58.382136814410366,
+          79.53590049687261
+        ],
+        "log_time": -0.0191444865855886
+      },
+      "kodak_exr_50d_5245/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          25.482466651454544,
+          48.09853479182702
+        ],
+        "log_time": -0.01614073933084264
+      },
+      "kodak_gold_200/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          43.52429939508254,
+          75.38582444678225
+        ],
+        "log_time": -0.01752209697893112
+      },
+      "kodak_portra_160/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          44.23990710565202,
+          73.08508343015232
+        ],
+        "log_time": -0.017287171901578052
+      },
+      "kodak_portra_400/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          36.568896862337795,
+          73.0645644266002
+        ],
+        "log_time": -0.017804360521043398
+      },
+      "kodak_portra_800/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          50.303107661666665,
+          85.18613804965491
+        ],
+        "log_time": -0.017496957666763208
+      },
+      "kodak_portra_800_push1/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          50.55236468316867,
+          87.22165332493222
+        ],
+        "log_time": -0.0208087417554328
+      },
+      "kodak_portra_800_push2/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          50.81635719953055,
+          88.77885521637992
+        ],
+        "log_time": -0.024941115681246167
+      },
+      "kodak_ultramax_400/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          43.82942385319002,
+          79.12459078196235
+        ],
+        "log_time": -0.017418478139631682
+      },
+      "kodak_verita_200d/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          47.302377446745844,
+          86.37661217238713
+        ],
+        "log_time": -0.016512425367986798
+      },
+      "kodak_vision3_200t/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          20.012791163863863,
+          59.027815581826246
+        ],
+        "log_time": -0.016186522348790703
+      },
+      "kodak_vision3_250d/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          26.107701495956125,
+          59.13608834054505
+        ],
+        "log_time": -0.0176785932351914
+      },
+      "kodak_vision3_500t/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          19.67430001479279,
+          61.29516382941016
+        ],
+        "log_time": -0.017345611687642436
+      },
+      "kodak_vision3_50d/kodak_pro_image_ii": {
+        "filter_cc": [
+          0.0,
+          25.780392480937103,
+          62.48870358774282
+        ],
+        "log_time": -0.016607391820189808
+      },
+      "kodak_exr_50d_5245/kodak_supra_endura": {
+        "filter_cc": [
+          0.0,
+          34.228695269288394,
+          25.868095291088544
+        ],
+        "log_time": 0.08461987101227356
+      },
+      "kodak_exr_50d_5245/kodak_ultra_endura": {
+        "filter_cc": [
+          0.0,
+          43.56022756982918,
+          30.628098557966215
+        ],
+        "log_time": 0.06863412506152815
+      }
     }
   },
   "output_finishing": {
@@ -243,20 +727,24 @@
   "source_lut_sha256": "52f90c724811f5fab80769f8548bf24d08a521eb09e65ab6e016893258d2a783",
   "files": {
     "catalog.json.z": {
-      "bytes": 665434,
-      "sha256": "98974c8a4f006eed4874f66867b198ebb697db018ffc4aab3734cfec7fc577d5"
+      "bytes": 745031,
+      "sha256": "b478445ff9ed75f0933ec9c4288ba1b55cd0d3f77594e5b04c8aacb6e140170f"
     },
     "conformance.json": {
-      "bytes": 394542,
-      "sha256": "1b1835dbfc40cf0bcc234b01d533718a58bae3e30285c658a3acaab93d5f839e"
+      "bytes": 447837,
+      "sha256": "e73a10266eb5120c95ac55db981c69a435466f1232970efb1a81ead6ad65d599"
     },
     "fujifilm_crystal_archive_typeii-scan.cct.z": {
       "bytes": 2790285,
       "sha256": "017aaaf84128a497d188f7bea49ddc56c45adc538fa53b930dbbd915679d09a3"
     },
+    "fujifilm_fujiflex-scan.cct.z": {
+      "bytes": 2786019,
+      "sha256": "b5b663053d5dcd0fac19844aa6477f8d5463616a2df61e1dea41788581de2465"
+    },
     "index.rs": {
-      "bytes": 1076,
-      "sha256": "3ea08659602e35cb35aa121353d45020f8dee4d7d5345e2a3780fed1f1b656ef"
+      "bytes": 1250,
+      "sha256": "e97f39656fe7181414e8d5541e9940738d40e0ce676c7d4fb598012832b2bc4d"
     },
     "input_gamut_D55.f64.z": {
       "bytes": 534815,
@@ -290,6 +778,10 @@
       "bytes": 2783421,
       "sha256": "e9f1ef6b38fa7ee3dde8404b2f3af0b67b0965e1454c2bdd35cb3bc6ed770386"
     },
+    "kodak_pro_image_ii-scan.cct.z": {
+      "bytes": 2792433,
+      "sha256": "fd5bca81e7f3215f1348472d10413246a6899a3a1cda3d9337611c29addc7dfb"
+    },
     "kodak_supra_endura-scan.cct.z": {
       "bytes": 2785337,
       "sha256": "6cd77280c62678027a3248406a60bc36c42025b2c47da54085f18d2970e58aca"
@@ -299,8 +791,8 @@
       "sha256": "36238db4e2f4bb7c2fa97ef2e1901da4a754aec2a529bcb3dd6ac355f962bbaf"
     },
     "selection.json": {
-      "bytes": 2124,
-      "sha256": "85f9a7e3a09cba879bf8cadab199575a2c357b665551645e26e9176776f3ab60"
+      "bytes": 2769,
+      "sha256": "41df290dc8d68387c3a09da9adf52efb78756861519d5ddf8d2bb778b70eb3a0"
     }
   }
 }

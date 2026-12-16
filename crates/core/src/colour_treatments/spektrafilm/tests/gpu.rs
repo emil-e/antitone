@@ -33,8 +33,16 @@ fn native_treatment_matches_source_and_reports_final_bake_approximation() {
             let model = Model::new(selection, &cancel).unwrap();
             let input = case.input;
             let targets = case.reference_rgb;
+            let exr_comparison = matches!(
+                (negative.id(), selection.paper.id()),
+                (
+                    "kodak_exr_50d_5245",
+                    "kodak_2383" | "fujifilm_fujiflex" | "kodak_pro_image_ii"
+                ) | ("kodak_vision3_50d", "kodak_2383")
+            );
             let representative_negative = negative.id() == "kodak_portra_400"
-                || (selection.paper == Paper::default() && negative.id() == "kodak_ektar_100");
+                || (selection.paper == Paper::default() && negative.id() == "kodak_ektar_100")
+                || exr_comparison;
             let baked = if representative_negative {
                 baked_count += 1;
                 let asset = model
@@ -98,8 +106,8 @@ fn native_treatment_matches_source_and_reports_final_bake_approximation() {
         );
         assert_eq!(
             baked_count,
-            Paper::all().len() + 1,
-            "every medium must exercise selected-negative production-size baking"
+            Paper::all().len() + 5,
+            "each medium plus the Ektar and four EXR comparison bakes"
         );
         let actual = reference
             .apply(&device, &queue, false, &baked_scene)

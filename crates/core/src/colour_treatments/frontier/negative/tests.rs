@@ -30,7 +30,16 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_accepted_control
         "../../../../../../tests/fixtures/frontier/negative-controls.json"
     ))
     .unwrap();
-    assert_eq!(fixture.stocks.len(), spektrafilm::Negative::all().len());
+    let expected: std::collections::BTreeSet<_> = spektrafilm::Negative::all()
+        .filter(|stock| stock.source().is_none())
+        .map(|stock| stock.id())
+        .collect();
+    let actual = fixture
+        .stocks
+        .iter()
+        .map(|stock| stock.id.as_str())
+        .collect();
+    assert_eq!(expected, actual);
     assert_eq!(fixture.inputs.len(), 49);
     let cancel = AtomicBool::new(false);
     for stock in fixture.stocks {
@@ -104,6 +113,25 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_accepted_control
             .to_string()
             .contains("cancelled")
         );
+    }
+}
+
+#[test]
+fn exr_negative_has_exposure_and_color_response_in_both_frontier_variants() {
+    let negative = spektrafilm::Negative::from_id("kodak_exr_50d_5245").unwrap();
+    let cancel = AtomicBool::new(false);
+    for variant in Variant::all() {
+        let selection = Selection {
+            negative: Some(negative),
+            variant,
+        };
+        let model = Model::new(selection, &cancel).unwrap();
+        let measure = |rgb| model.ap1(rgb).unwrap();
+        assert!((measure(DVec3::splat(0.36)) - measure(DVec3::splat(0.09))).min_element() > 0.1);
+        let red = measure(DVec3::new(0.32, 0.12, 0.12));
+        let blue = measure(DVec3::new(0.12, 0.12, 0.32));
+        assert!(red.x > blue.x && red.z < blue.z);
+        assert!(format!("{:?}", selection.provenance()).contains("H-1-5245t"));
     }
 }
 
@@ -242,7 +270,8 @@ fn catalogue_black_matches_approved_native_controls_without_an_output_override()
         .position(|&v| v == DVec3::ZERO)
         .unwrap();
     let mut blacks = Vec::new();
-    for stock in spektrafilm::Negative::all() {
+    for control in fixture.stocks {
+        let stock = spektrafilm::Negative::from_id(&control.id).unwrap();
         for variant in Variant::all() {
             let model = Model::new(
                 Selection {
@@ -252,7 +281,6 @@ fn catalogue_black_matches_approved_native_controls_without_an_output_override()
                 &AtomicBool::new(false),
             )
             .unwrap();
-            let control = fixture.stocks.iter().find(|s| s.id == stock.id()).unwrap();
             blacks.push((
                 stock.id(),
                 variant,

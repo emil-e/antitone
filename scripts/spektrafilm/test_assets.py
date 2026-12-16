@@ -1,12 +1,11 @@
 """Source identities and current packed components, independent of the Rust reader."""
 
-import hashlib
 import json
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+
 from . import monochrome
 from .check import ROOT, validate
 
@@ -18,12 +17,18 @@ class Components(unittest.TestCase):
         self.assertGreater(result["print_media"], 1)
         self.assertEqual(result["pairs"], result["negative_profiles"] * result["print_media"])
 
-    def test_monochrome_bytes_survive_windows_checkout_conversion(self):
+    def test_material_source_bytes_survive_windows_checkout_conversion(self):
+        colour = ROOT / "assets/spektrafilm"
+        local = json.loads((colour / "provenance.json").read_bytes())["local_materials"]
+        colour_paths = [ROOT / key for key in local["source_sha256"]]
+        colour_paths.append(ROOT / "scripts/spektrafilm/source_materials.py")
         paths = [*monochrome.PRODUCERS, *monochrome.ASSETS.iterdir(), monochrome.FIXTURE]
-        files = {path.relative_to(ROOT).as_posix(): path.read_bytes() for path in paths}
+        files = {
+            path.relative_to(ROOT).as_posix(): path.read_bytes() for path in paths + colour_paths
+        }
         (ROOT / ".cache").mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(
-            prefix="monochrome-checkout-", dir=ROOT / ".cache"
+            prefix="material-checkout-", dir=ROOT / ".cache"
         ) as temporary:
             checkout = Path(temporary)
             git = ["git", "-C", temporary, "-c", "core.autocrlf=true", "-c", "core.safecrlf=false"]
@@ -48,17 +53,16 @@ class Components(unittest.TestCase):
                     actual = subprocess.check_output([*git, "cat-file", "--filters", ":" + name])
                     self.assertEqual(actual, expected, "checkout changed provenance-bound bytes")
 
-    def test_published_manifest_exception_is_not_available_to_fresh_candidates(self):
-        manifest = b'{"paper_reference":{}}'
-        published_digest = hashlib.sha256(manifest).hexdigest()
+    def test_a_candidate_with_stale_measurements_is_rejected(self):
+        folder = ROOT / "assets/spektrafilm"
+        provenance = json.loads((folder / "provenance.json").read_bytes())
+        sources = provenance["local_materials"]["source_sha256"]
+        sources[next(iter(sources))] = "0" * 64
         (ROOT / ".cache").mkdir(exist_ok=True)
-        with (
-            tempfile.TemporaryDirectory(dir=ROOT / ".cache") as temporary,
-            patch(f"{validate.__module__}.PUBLISHED_MANIFEST", published_digest),
-        ):
+        with tempfile.TemporaryDirectory(dir=ROOT / ".cache") as temporary:
             candidate = Path(temporary)
-            (candidate / "provenance.json").write_bytes(manifest)
-            with self.assertRaisesRegex(ValueError, "unsupported generator provenance"):
+            (candidate / "provenance.json").write_text(json.dumps(provenance))
+            with self.assertRaisesRegex(ValueError, "colour material source identity changed"):
                 validate(candidate)
 
     def test_corruption_is_rejected_without_mutating_any_asset(self):

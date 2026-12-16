@@ -38,6 +38,9 @@ impl Negative {
     pub fn name(self) -> &'static str {
         &data::labels().negative[self.0].name
     }
+    pub(super) fn source(self) -> Option<&'static str> {
+        data::labels().negative[self.0].source.as_deref()
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Paper(usize);
@@ -80,12 +83,24 @@ impl Selection {
     }
 
     pub fn provenance(self) -> Provenance {
+        let attribution = [
+            self.negative.and_then(Negative::source),
+            data::labels().paper[self.paper.0].source.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(ATTRIBUTION.to_owned(), |mut attribution, source| {
+            attribution.push_str(" Antitone reconstruction from ");
+            attribution.push_str(source);
+            attribution.push('.');
+            attribution
+        });
         Provenance::Photochemical {
             negative: self.negative.map(|v| v.id().into()),
             paper: self.paper.id().into(),
             revision: REVISION.into(),
             generator: self.fingerprint().into(),
-            attribution: ATTRIBUTION.into(),
+            attribution,
         }
     }
 
