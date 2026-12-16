@@ -91,7 +91,9 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
 #[test]
 fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
     use crate::project::{Project, Save, Source};
-    let raw = crate::exposure_fixture::neutral_dng(1.3);
+    let base = crate::raw_fixture::bayer_dng_with_rgb([6000; 3]);
+    let raw =
+        crate::preview_fixture::append(base.path(), [32, 32], &[128; 32 * 32 * 3], true, Some(2));
     let mut editor = Editor::state();
     editor.document.project.input = crate::processing::InputSettings::Digital {};
     let id = editor
@@ -106,10 +108,16 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
         let hold = crate::background::testing::pause();
         app.enter(|e, cx| e.save_project(first.clone(), Save::New, None, cx));
         app.pump();
-        app.read(|e| {
+        let measured = app.read(|e| {
             assert!(e.document.write.pending());
-            crate::editor::prepare_source(&e.document, id, &loader, None);
+            let photo = crate::editor::prepare_source(&e.document, id, &loader, None);
             assert!(e.document.image_recipe(id).is_ok());
+            let Some(crate::exposure_reference::ReferenceExposure::Matched(exposure)) =
+                photo.reference
+            else {
+                panic!("expected a measured starting exposure");
+            };
+            exposure.ev
         });
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
@@ -124,7 +132,7 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
         let after = Project::load(&next).unwrap();
         let photo = after.source(id).unwrap();
         assert!(photo.orientation.is_some());
-        assert!((photo.starting_ev.unwrap() - 1.3).abs() < 0.03);
+        assert_eq!(photo.starting_ev, Some(measured));
     });
     loader.close();
 }
