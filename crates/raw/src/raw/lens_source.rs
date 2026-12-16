@@ -26,38 +26,57 @@ pub(super) fn reconstruct(
         .checked_mul(size[1] as usize)
         .filter(|&n| n <= isize::MAX as usize / size_of::<[f32; 3]>())
         .ok_or_else(|| Error::Raw("corrected image exceeds addressable storage".into()))?;
-    let mut pixels = Vec::new();
+    let mut pixels = Vec::<[f32; 3]>::new();
     pixels
         .try_reserve_exact(count)
         .map_err(|_| Error::Raw("cannot allocate the corrected image".into()))?;
-    pixels.resize(count, [0.; 3]);
+    let output_width = size[0] as usize;
+    let slots = &mut pixels.spare_capacity_mut()[..count];
     let rows = (size[1] as usize).div_ceil(threads.clamp(1, 8));
     std::thread::scope(|scope| -> Result<(), Error> {
         let mut jobs = Vec::new();
-        for (chunk, output) in pixels.chunks_mut(rows * size[0] as usize).enumerate() {
+        for (chunk, output) in slots.chunks_mut(rows * output_width).enumerate() {
             jobs.push(scope.spawn(move || -> Result<(), Error> {
-                let start_y = chunk * rows;
-                for (i, pixel) in output.iter_mut().enumerate() {
-                    let x = (i % size[0] as usize) as u32;
-                    let y = (start_y + i / size[0] as usize) as u32;
+                // Adjacent footprints and colour channels often use the same source sites.
+                // Tag each gain by the full source index so collisions only cost a miss.
+                let mut gains = [[(usize::MAX, 0.); 64]; 16];
+                let mut reconstruct_pixel = |x, y| -> Result<[f32; 3], Error> {
+                    let mut pixel = [0.; 3];
                     for (c, point) in geometry.sample_positions(x, y)?.into_iter().enumerate() {
                         let left = point.x.floor() as u32;
                         let top = point.y.floor() as u32;
                         let right = point.x.ceil() as u32;
                         let bottom = point.y.ceil() as u32;
-                        let sample = |x: u32, y: u32| {
+                        let mut sample = |x: u32, y: u32| {
                             let index = y as usize * width as usize + x as usize;
                             let value = match continuous {
                                 Some(pixels) => pixels[index][c],
                                 None => f32::from(codes[index * 4 + c]),
                             };
-                            f64::from(value * sample_scale) * geometry.source_gain(x, y)
+                            let entry = &mut gains[y as usize % 16][x as usize % 64];
+                            if entry.0 != index {
+                                *entry = (index, geometry.source_gain(x, y));
+                            }
+                            f64::from(value * sample_scale) * entry.1
                         };
                         let u = point.x - left as f64;
                         let v = point.y - top as f64;
                         let a = sample(left, top) * (1. - u) + sample(right, top) * u;
                         let b = sample(left, bottom) * (1. - u) + sample(right, bottom) * u;
                         pixel[c] = (a * (1. - v) + b * v) as f32;
+                    }
+                    Ok(pixel)
+                };
+
+                // Short tiles reuse gains vertically before a full row evicts them.
+                for (band, strip) in output.chunks_mut(8 * output_width).enumerate() {
+                    for left in (0..output_width).step_by(32) {
+                        for (dy, row) in strip.chunks_mut(output_width).enumerate() {
+                            let y = chunk * rows + band * 8 + dy;
+                            for (dx, slot) in row[left..].iter_mut().take(32).enumerate() {
+                                slot.write(reconstruct_pixel((left + dx) as u32, y as u32)?);
+                            }
+                        }
                     }
                 }
                 Ok(())
@@ -69,6 +88,10 @@ pub(super) fn reconstruct(
         }
         Ok(())
     })?;
+    // SAFETY: successful joins mean every strip was completed. Its 32-column
+    // slices partition each row, including the final partial tile. Errors and
+    // panics leave the length at zero rather than exposing unwritten pixels.
+    unsafe { pixels.set_len(count) };
     Ok(CorrectedImage { pixels, size })
 }
 
@@ -117,6 +140,24 @@ mod tests {
                 image.size[0] as usize * image.size[1] as usize
             );
             assert!(image.pixels.iter().all(|&p| p == [100., 200., 300.]));
+        }
+    }
+
+    #[test]
+    fn tiled_shading_matches_each_source_site_across_cache_collisions_and_partial_tiles() {
+        let geometry = EmbeddedLensGeometry::new(
+            EmbeddedLensProfile::from_knots(&[], &[], &[1., 0.9, 0.75]).unwrap(),
+            Rect::from([0, 0, 98, 54]),
+        )
+        .unwrap();
+        let input: Vec<_> = (0..98 * 54).flat_map(|i| [i, i + 1, i + 2, 0]).collect();
+        for threads in [1, 3, 8] {
+            let image = reconstruct(&input, [98, 54], &geometry, threads).unwrap();
+            assert_eq!(image.size, [98, 54]);
+            for (i, &pixel) in image.pixels.iter().enumerate() {
+                let gain = geometry.source_gain((i % 98) as u32, (i / 98) as u32);
+                assert_eq!(pixel, [i, i + 1, i + 2].map(|v| (v as f64 * gain) as f32));
+            }
         }
     }
 

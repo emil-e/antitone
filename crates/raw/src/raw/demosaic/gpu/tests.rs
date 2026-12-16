@@ -44,10 +44,13 @@ fn image(w: u32, h: u32, pattern: [u8; 4], base: [u16; 3]) -> Vec<[u16; 4]> {
 
 #[test]
 fn working_admission_counts_readback_and_upload_and_respects_device_limits() {
-    let frame = Layout::new(100, 101, 10100, PATTERNS[0]).unwrap();
+    let frame = Layout::new(101, 101, 10201, PATTERNS[0]).unwrap();
+    // The final storage word has only one measured site; readback is still RGBG16.
+    assert_eq!(frame.sizes[0], 5101 * 4);
+    assert_eq!(frame.image_bytes, 10201 * 8);
     assert_eq!(
         frame.working_bytes,
-        frame.sizes.iter().sum::<u64>() + 2 * frame.image_bytes + 32
+        frame.sizes.iter().sum::<u64>() + frame.image_bytes + frame.sizes[0] + 32
     );
     let mut limits = wgpu::Limits {
         max_storage_buffers_per_shader_stage: 10,
@@ -61,7 +64,8 @@ fn working_admission_counts_readback_and_upload_and_respects_device_limits() {
     assert!(frame.admit(&limits, u64::MAX).is_err());
     assert!(Layout::new(u32::MAX, u32::MAX, 1, PATTERNS[0]).is_err());
 
-    let full_size = Layout::new(8704, 6144, 8704 * 6144, PATTERNS[0]).unwrap();
+    let full_size = Layout::new(10000, 8000, 10000 * 8000, PATTERNS[0]).unwrap();
+    assert!(full_size.sizes[0] > TRANSFER_BYTES);
     let transfer_allowance = full_size.working_bytes - full_size.sizes.iter().sum::<u64>() - 32;
     assert_eq!(transfer_allowance, full_size.image_bytes + TRANSFER_BYTES);
 }
@@ -92,6 +96,14 @@ fn transfer_splits_preserve_full_frame_pixels() {
             .unwrap();
         assert_ne!(whole, input);
         assert_eq!(split, whole);
+        // Split and whole uploads must both preserve every original measured code,
+        // even where an odd row crosses a packed word or a staging boundary.
+        for (i, pixel) in split.iter().enumerate() {
+            let x = i % width as usize;
+            let y = i / width as usize;
+            let channel = pattern[(y % 2) * 2 + x % 2] as usize;
+            assert_eq!(pixel[channel], input[i][channel], "site {x},{y}");
+        }
     }
 }
 

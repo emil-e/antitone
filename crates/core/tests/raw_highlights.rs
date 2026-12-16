@@ -159,6 +159,22 @@ fn distant_clipping_does_not_change_colour_below_the_common_balanced_white() {
 }
 
 #[test]
+fn unchanged_green_clipping_admits_blend_for_distant_unclipped_colour() {
+    // Only green reaches sensor white, where both other channels remain below
+    // common balanced white. Farther away only red exceeds balanced white.
+    let file = fixture::bayer_dng_with_as_shot_samples([2, 1, 2], |x, _| {
+        let red = if x >= 40 { 55000 } else { 16000 };
+        let green = if x < 12 { 65535 } else { 40000 };
+        [red, green, 16000]
+    });
+    let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
+    let image = raw.develop_camera([1.; 4]).unwrap();
+    assert!(image.is_continuous());
+    assert_eq!(image.pixel(6, 32).unwrap().y, 1.);
+    assert!(image.pixel(52, 32).unwrap().x < 54000. / 65535.);
+}
+
+#[test]
 fn blend_reaches_dht_clipping_deficits_in_both_wb_bases() {
     let file = fixture::bayer_dng_with_as_shot_samples([2, 1, 2], |x, y| {
         [if x == 32 && y == 32 { 56600 } else { 60000 }, 65535, 60000]

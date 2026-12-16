@@ -17,7 +17,7 @@ struct Ranges {
 @group(0) @binding(0)
 var<uniform> args: Parameters;
 @group(0) @binding(1)
-var<storage, read> original: array<vec2u>;
+var<storage, read> original: array<u32>;
 @group(0) @binding(2)
 var<storage, read_write> ma: array<f32>;
 @group(0) @binding(3)
@@ -55,9 +55,8 @@ fn inside(p: vec2u) -> bool {
     return all(p >= vec2u(4)) && p.x < args.dims.x + 4u && p.y < args.dims.y + 4u;
 }
 fn real_sample(p: vec2i) -> u32 {
-    let c = colour(p);
-    let words = original[u32(p.y) * args.dims.x + u32(p.x)];
-    return (words[c / 2u] >> ((c & 1u) * 16u)) & 65535u;
+    let i = u32(p.y) * args.dims.x + u32(p.x);
+    return (original[i / 2u] >> ((i & 1u) * 16u)) & 65535u;
 }
 fn distance(a: f32, b: f32) -> f32 {
     if a > b {
