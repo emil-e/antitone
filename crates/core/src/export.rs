@@ -75,54 +75,38 @@ impl Plan {
     pub fn format(self) -> FileFormat {
         self.format
     }
+}
 
+pub(crate) fn write_tiles(
+    Plan { target, format }: Plan,
+    (path, overwrite): (&Path, Overwrite),
+    size: ImageSize,
+    layout: (BlockOrder, [u32; 2]),
+    tile: impl FnMut([u32; 2], [u32; 2]) -> Result<Samples>,
+    before_publish: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    size.count()?;
+    let mut band = tile_bands(size, layout, tile);
+    let mut rows = Scanlines::new(size, &mut band);
     #[cfg(test)]
-    fn write_blocks(
-        self,
-        destination: (&Path, Overwrite),
-        size: ImageSize,
-        tiles: (BlockOrder, [u32; 2]),
-        tile: impl FnMut([u32; 2], [u32; 2]) -> Result<Samples>,
-        before_publish: impl FnOnce() -> Result<()>,
-    ) -> Result<()> {
-        self.write(
-            destination,
-            size,
-            tile_bands(size, tiles, tile),
-            before_publish,
-        )
-    }
-
-    pub(crate) fn write(
-        self,
-        (path, overwrite): (&Path, Overwrite),
-        size: ImageSize,
-        mut band: impl FnMut() -> Result<Samples>,
-        before_publish: impl FnOnce() -> Result<()>,
-    ) -> Result<()> {
-        size.count()?;
-        let mut rows = Scanlines::new(size, &mut band);
-        #[cfg(test)]
-        let before_publish = {
-            let mut before_publish = Some(before_publish);
-            if let (RenderTarget::Display(target), Layout::Rgb16) =
-                (self.target, self.format.layout())
-                && let Some(result) =
-                    crate::export_timing::pixels::intercept(size, target, &mut rows, || {
-                        before_publish.take().expect("one completion check")()
-                    })
-            {
-                return result;
-            }
-            before_publish.expect("uncaptured completion check")
-        };
-        atomic_file(
-            path,
-            overwrite,
-            |file| self.format.encode(file, size, self.target, &mut rows),
-            before_publish,
-        )
-    }
+    let before_publish = {
+        let mut before_publish = Some(before_publish);
+        if let (RenderTarget::Display(target), Layout::Rgb16) = (target, format.layout())
+            && let Some(result) =
+                crate::export_timing::pixels::intercept(size, target, &mut rows, || {
+                    before_publish.take().expect("one completion check")()
+                })
+        {
+            return result;
+        }
+        before_publish.expect("uncaptured completion check")
+    };
+    atomic_file(
+        path,
+        overwrite,
+        |file| format.encode(file, size, target, &mut rows),
+        before_publish,
+    )
 }
 
 #[derive(Debug, Clone, Copy, Default)]

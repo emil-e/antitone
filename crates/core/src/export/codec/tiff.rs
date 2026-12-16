@@ -4,7 +4,7 @@ use crate::{
     Error,
     export::{
         BlockOrder, CALLBACK_BLOCK, FileFormat, ImageSize, Overwrite, Plan, RenderTarget, Result,
-        Samples, Scanlines, failure, tile_bands,
+        Samples, Scanlines, failure, write_tiles,
     },
     export_timing::timed,
     profiles,
@@ -195,13 +195,12 @@ pub(crate) fn tiff_encoded_checked(
     mut block: impl FnMut([u32; 2], [u32; 2]) -> Result<Vec<[u16; 3]>>,
     before_publish: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-    let bands = tile_bands(size, layout, |origin, extent| {
-        block(origin, extent).map(Samples::Rgb16)
-    });
-    Plan::new(RenderTarget::Display(target), FileFormat::Tiff)?.write(
+    write_tiles(
+        Plan::new(RenderTarget::Display(target), FileFormat::Tiff)?,
         (path, overwrite),
         size,
-        bands,
+        layout,
+        |origin, extent| block(origin, extent).map(Samples::Rgb16),
         before_publish,
     )
 }
