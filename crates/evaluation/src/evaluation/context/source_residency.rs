@@ -53,7 +53,7 @@ impl EvaluationRun {
                     source,
                     |layout| {
                         let demand = evaluation.region();
-                        admitted(layout, demand) && needs_source(&scope, root, demand.bounds)
+                        admitted(layout, demand) && needs_source(&scope, root, demand.bounds, layout)
                     },
                     self.retain_source,
                     cancelled,
@@ -133,8 +133,13 @@ fn clipped_footprint(demand: Region, source: CellRegion) -> Option<u64> {
     Some(span(0) * span(1))
 }
 
-fn needs_source(scope: &Materializations, root: &Value, region: CellRegion) -> bool {
-    // Admission is advisory. Follow declared reads, stopping at stored inputs.
+fn needs_source(
+    scope: &Materializations,
+    root: &Value,
+    region: CellRegion,
+    layout: ImageLayout,
+) -> bool {
+    // Follow declared reads only as far as the first stored input.
     // Unavailable descriptions or a large probe can keep the ordinary plan.
     let mut pending = vec![(root, region)];
     for _ in 0..value::MAX_UNIT_VALUES {
@@ -142,6 +147,11 @@ fn needs_source(scope: &Materializations, root: &Value, region: CellRegion) -> b
             break;
         };
         match super::super::materialized::Stored::find(Some(scope), &[], node, region) {
+            // Claim a matching texture for this run even on a hit: reserving output
+            // buffers can evict it before the first source tile is evaluated.
+            Ok(Some(stored)) if node.source().is_some() && stored.is_single_image(layout) => {
+                return true;
+            }
             Ok(Some(_)) | Err(_) => continue,
             Ok(None) if node.source().is_some() => return true,
             Ok(None) => {}

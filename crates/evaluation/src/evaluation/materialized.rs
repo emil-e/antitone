@@ -174,6 +174,10 @@ impl Stored {
         Ok(None)
     }
 
+    pub(super) fn is_single_image(&self, layout: ImageLayout) -> bool {
+        matches!(self.parts.as_slice(), [part] if part.layout == layout)
+    }
+
     pub(super) fn raster(
         &self,
         f: &mut Fragment,

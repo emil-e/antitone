@@ -1029,7 +1029,6 @@ impl Executor {
             executor: self,
             plan,
             preparation,
-            relevance: None,
         })
     }
 
@@ -1260,17 +1259,11 @@ pub struct Recorded {
     executor: Executor,
     plan: Plan,
     pub(super) preparation: WorkCounts,
-    relevance: Option<super::materializations::Relevance>,
 }
 
 impl Recorded {
     pub(super) fn scheduled_bytes(&self) -> u64 {
         self.plan.scheduled_bytes()
-    }
-
-    pub(super) fn with_request(mut self, value: &value::Value, region: CellRegion) -> Self {
-        self.relevance = Some(super::materializations::Relevance::new(value, region));
-        self
     }
 
     #[cfg(test)]
@@ -1484,9 +1477,6 @@ impl Recorded {
     }
 
     pub fn submitted(&self) {
-        if let Some(relevance) = &self.relevance {
-            self.executor.scope.refresh(relevance);
-        }
         self.executor.submitted();
     }
 

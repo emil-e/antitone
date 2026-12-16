@@ -16,8 +16,8 @@ use wgpu::util::DeviceExt;
 
 mod lookup;
 mod phase_inputs;
+mod recency;
 mod recorded_values;
-mod relevance;
 mod retention;
 
 fn buffer(device: &wgpu::Device, value: f32) -> wgpu::Buffer {

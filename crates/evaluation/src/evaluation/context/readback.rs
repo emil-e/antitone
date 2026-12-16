@@ -22,12 +22,6 @@ impl Context {
         if cancelled() {
             return Ok(None);
         }
-        evaluation
-            .job
-            .materializations()
-            .cloned()
-            .unwrap_or_else(|| self.materializations())
-            .requested(evaluation.job.image(), evaluation.job.region());
         self.read_in(
             queue,
             evaluation,

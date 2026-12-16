@@ -198,9 +198,7 @@ impl Context {
                 "record-only execution requires one bounded tile",
             ));
         }
-        Ok(Executor::with_scope(self.programs.clone(), scope)
-            .prepare(&self.device, plan)?
-            .with_request(evaluation.job.image(), evaluation.job.region()))
+        Executor::with_scope(self.programs.clone(), scope).prepare(&self.device, plan)
     }
 
     pub fn prewarm_texture(&self, image: Value, write: TextureWrite) -> Result<(), Error> {
@@ -252,9 +250,7 @@ impl Context {
             .with_supplied(supplied.into())
             .with_materializations(scope.clone());
         let plan = evaluation.job.texture_plan(texture, write)?;
-        Ok(Executor::with_scope(self.programs.clone(), scope)
-            .prepare(&self.device, plan)?
-            .with_request(evaluation.job.image(), evaluation.job.region()))
+        Executor::with_scope(self.programs.clone(), scope).prepare(&self.device, plan)
     }
 
     pub(crate) fn record_work(
@@ -341,7 +337,6 @@ impl Context {
             .materializations()
             .cloned()
             .unwrap_or_else(|| self.materializations());
-        scope.requested(evaluation.job.image(), evaluation.job.region());
         let mut executor = Executor::with_scope(self.programs.clone(), scope);
         let mut total = WorkCounts::default();
         let mut plans = evaluation.plans();

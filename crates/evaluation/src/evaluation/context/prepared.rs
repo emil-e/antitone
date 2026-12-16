@@ -209,10 +209,7 @@ impl Preparation {
             PreparedWork::Gpu(plan) => {
                 let root = self.evaluation.job.image();
                 let region = self.evaluation.job.region();
-                let commands = context
-                    .executor()
-                    .prepare(context.device(), plan)?
-                    .with_request(root, region);
+                let commands = context.executor().prepare(context.device(), plan)?;
                 let pixels = BufferImage::recorded(root, region, output_buffer(context, region)?)?;
                 Ok(RecordedImage::new(context, pixels, Some(commands)))
             }
@@ -376,7 +373,6 @@ impl Context {
         let region = evaluation.job.region();
         let layout = self.prepared_layout(&evaluation)?;
         let limits = self.device.limits();
-        self.products.requested(root, region);
         let cached = root.output(region)?.identity().and_then(|key| {
             self.products
                 .ready::<ImageLayout>(key)
