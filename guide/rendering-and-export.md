@@ -31,7 +31,8 @@ Choose a **Process** to apply it to the whole project:
 - **None** bypasses reproduction. This is the starting setting.
 - **Colour print** and **Black & white print** start with a default **Paper**.
   Choose another paper to compare prints.
-- **Frontier** starts with **Variant** A. Try B for a different minilab response.
+- **Frontier** starts with **Standard**. Set **Variant** to **Soft** for more open
+  shadows and gentler midtone contrast.
 
 Leave **Simulated negative** at **None** to work directly from the positive, or choose
 a film stock. This setting doesn't affect film-scan inversion. Switching between Colour
@@ -47,7 +48,7 @@ clears the stock. **Undo** restores the whole previous selection.
   Antitone reconstructs the film and paper response curves from those sources. The
   film names include the developer and time because the published curves are specific
   to those development conditions.
-- **Frontier A / B** are [minilab-inspired renderings](../assets/frontier/README.md)
+- **Frontier Standard** and **Frontier Soft** are [minilab-inspired renderings](../assets/frontier/README.md)
   derived from Fujifilm Frontier 350/370 software parameters, rather than measured
   profiles of a particular scanner or print.
 

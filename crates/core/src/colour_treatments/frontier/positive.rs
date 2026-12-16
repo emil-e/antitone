@@ -59,6 +59,7 @@ impl Compression {
 struct Definition {
     codes_per_log: f64,
     neutral_rows: Banks<DVec3>,
+    native_black_codes: Banks<DVec3>,
     compression: Compression,
 }
 impl Definition {
@@ -92,31 +93,54 @@ impl Definition {
 }
 
 pub(super) struct Entry {
-    definition: &'static Definition,
-    readout: &'static Readout,
-    neutral: DVec3,
-    grey_coordinate: f64,
+    compression: Compression,
+    black: DVec3,
+    scale: DVec3,
+    curves: [characteristic::Characteristic; 3],
 }
+
 impl Entry {
     pub(super) fn new(variant: Variant) -> Result<Self, Error> {
         let readout = Readout::get(variant)?;
         let definition = Definition::get()?;
+        let black = *definition.native_black_codes.get(variant);
+        let scale =
+            definition.codes_per_log * readout.gains * *definition.neutral_rows.get(variant);
+        require(
+            black.min_element() >= 0. && black.cmplt(readout.grey_codes).all(),
+            "invalid positive Frontier black anchor",
+        )?;
+
+        // Solve the soft-log knee per channel so changing the straight-line
+        // slope leaves both native anchors fixed.
+        let reference = characteristic::reference();
+        let grey = (readout.grey_codes - black) / scale;
+        let knees = grey.map(|delta| {
+            readout.scene_grey / (reference.toe * delta).exp_m1().powf(1. / reference.toe)
+        });
+        require(
+            knees.is_finite() && knees.min_element() > 0.,
+            "invalid positive Frontier input knee",
+        )?;
+        let curves = knees
+            .to_array()
+            .map(|knee| characteristic::Characteristic { knee, ..*reference });
         Ok(Self {
-            definition,
-            readout,
-            neutral: *definition.neutral_rows.get(variant),
-            grey_coordinate: characteristic::reference().coordinate(readout.scene_grey),
+            compression: definition.compression,
+            black,
+            scale,
+            curves,
         })
     }
+
     pub(super) fn coordinates(&self, rgb: DVec3) -> Result<DVec3, Error> {
         let mixed = AP1_TO_LINEAR_REC709 * rgb;
         require(mixed.is_finite(), "nonfinite positive Frontier drive")?;
-        let shaped = self.definition.compression.apply(mixed);
-        let coordinate = shaped.map(|x| characteristic::reference().coordinate(x));
-        let delta = self.neutral * (coordinate - DVec3::splat(self.grey_coordinate));
-        readout::coordinates(
-            self.readout.grey_codes + self.definition.codes_per_log * self.readout.gains * delta,
-        )
+        let shaped = self.compression.apply(mixed);
+        let delta = DVec3::from_array(std::array::from_fn(|c| {
+            self.curves[c].coordinate(shaped[c])
+        }));
+        readout::coordinates(self.black + self.scale * delta)
     }
 }
 

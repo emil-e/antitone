@@ -81,7 +81,7 @@ fn saved_colour_treatments_preserve_unusable_labels_and_their_processing_data() 
     let asset = imported();
     let selection = Selection::Frontier(frontier::Selection {
         negative: None,
-        variant: Variant::A,
+        variant: Variant::Standard,
     });
     let mut project = Project::default();
     project.rendering.lut = Some(asset.clone());
@@ -127,11 +127,11 @@ fn reproduction_saves_only_the_process_and_catalogue_ids() {
         (Selection::BlackAndWhitePrint(antitone::colour_treatments::monochrome::Paper::default().into()), json!({
             "process": "black_and_white_print", "paper": "ilford_multigrade_rc_deluxe_filter_2"
         })),
-        (Selection::Frontier(frontier::Selection { negative: stock, variant: Variant::B }), json!({
-            "process": "frontier", "negative": "kodak_portra_400", "variant": "frontier_b"
+        (Selection::Frontier(frontier::Selection { negative: stock, variant: Variant::Soft }), json!({
+            "process": "frontier", "negative": "kodak_portra_400", "variant": "frontier_soft"
         })),
-        (Selection::Frontier(frontier::Selection { negative: None, variant: Variant::A }), json!({
-            "process": "frontier", "variant": "frontier_a"
+        (Selection::Frontier(frontier::Selection { negative: None, variant: Variant::Standard }), json!({
+            "process": "frontier", "variant": "frontier_standard"
         })),
     ].into_iter().enumerate() {
         let mut project = Project::default();
@@ -153,10 +153,10 @@ fn imported_samples_stay_embedded_alongside_the_corresponding_reproduction_selec
     let directory = tempfile::tempdir().unwrap();
     for (index, archived) in [
         include_str!("../../../tests/fixtures/spektrafilm/supra-original.json"),
-        include_str!("../../../tests/fixtures/frontier/legacy-none-a.json"),
-        include_str!("../../../tests/fixtures/frontier/legacy-none-b.json"),
-        include_str!("../../../tests/fixtures/frontier/legacy-portra-a.json"),
-        include_str!("../../../tests/fixtures/frontier/legacy-portra-b.json"),
+        include_str!("../../../tests/fixtures/frontier/legacy-none-standard.json"),
+        include_str!("../../../tests/fixtures/frontier/legacy-none-soft.json"),
+        include_str!("../../../tests/fixtures/frontier/legacy-portra-standard.json"),
+        include_str!("../../../tests/fixtures/frontier/legacy-portra-soft.json"),
     ]
     .into_iter()
     .enumerate()
@@ -216,7 +216,7 @@ fn malformed_imports_and_obsolete_fields_are_rejected() {
     project.rendering.reproduction = Some(
         Selection::Frontier(frontier::Selection {
             negative: None,
-            variant: Variant::A,
+            variant: Variant::Standard,
         })
         .record(),
     );
@@ -245,10 +245,10 @@ fn malformed_imports_and_obsolete_fields_are_rejected() {
     assert!(serde_json::from_value::<Project>(bad).is_err());
 
     for old_shape in [
-        json!({"process":"frontier","variant":"frontier_a","name":"Arbitrary"}),
-        json!({"process":"colour_print","variant":"frontier_a"}),
-        json!({"name": "Frontier A", "selection": {"kind": "frontier", "variant": "frontier_a"}}),
-        json!({"name": "Frontier A", "model": {"kind": "renderer", "renderer": "frontier_a"}}),
+        json!({"process":"frontier","variant":"frontier_standard","name":"Arbitrary"}),
+        json!({"process":"colour_print","variant":"frontier_standard"}),
+        json!({"name": "Frontier Standard", "selection": {"kind": "frontier", "variant": "frontier_standard"}}),
+        json!({"name": "Frontier Standard", "model": {"kind": "renderer", "renderer": "frontier_standard"}}),
     ] {
         let mut bad = value.clone();
         bad["rendering"]["reproduction"] = old_shape;

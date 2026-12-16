@@ -11,7 +11,8 @@ fn positive_entry_matches_independent_controls() {
     .unwrap();
     let inputs = fixture["inputs"].as_array().unwrap();
     assert_eq!(inputs.len(), 151);
-    for (variant, key) in [(Variant::A, "A"), (Variant::B, "B")] {
+    for variant in Variant::all() {
+        let key = variant.id();
         let model = Model::new(
             Selection {
                 negative: None,
@@ -20,7 +21,6 @@ fn positive_entry_matches_independent_controls() {
             &AtomicBool::new(false),
         )
         .unwrap();
-        let native = density::load(variant).unwrap();
         let outputs = &fixture["outputs"][key];
         assert_eq!(inputs.len(), outputs["codes"].as_array().unwrap().len());
         for (index, input) in inputs.iter().enumerate() {
@@ -37,10 +37,7 @@ fn positive_entry_matches_independent_controls() {
                     < 1e-10,
                 "{key}/{index}/codes"
             );
-            let reference = match variant {
-                Variant::A => native.sample(codes),
-                Variant::B => serde_json::from_value(outputs["AP1"][index].clone()).unwrap(),
-            };
+            let reference: DVec3 = serde_json::from_value(outputs["AP1"][index].clone()).unwrap();
             assert!(
                 (model.ap1(rgb).unwrap() - reference).abs().max_element() < 2e-13,
                 "{key}/{index}"
@@ -71,13 +68,11 @@ fn preparation_uses_shared_grid_and_explicit_encoded_ap1_output() {
             "../../../../../tests/fixtures/frontier/positive-controls.json"
         ))
         .unwrap();
-        let key = if variant == Variant::A { "A" } else { "B" };
-        if variant == Variant::B {
-            assert_eq!(
-                default.id().to_string(),
-                fixture["outputs"][key]["lut_identity"].as_str().unwrap()
-            );
-        }
+        let key = variant.id();
+        assert_eq!(
+            default.id().to_string(),
+            fixture["outputs"][key]["lut_identity"].as_str().unwrap()
+        );
         for row in fixture["outputs"][key]["baked_black_controls"]
             .as_array()
             .unwrap()
@@ -89,9 +84,7 @@ fn preparation_uses_shared_grid_and_explicit_encoded_ap1_output() {
                 .sample_encoded(input.map(look::encode))
                 .unwrap();
             assert!((encoded - expected_encoded).abs().max_element() < 2e-15);
-            if variant == Variant::B {
-                assert!(default.lut().apply(input).unwrap().min_element() > 0.);
-            }
+            assert!(default.lut().apply(input).unwrap().min_element() > 0.);
         }
         super::super::sampling::assert_material_vertices(default.lut(), |rgb| {
             Ok(model.ap1(rgb)?.map(look::encode))
@@ -111,20 +104,50 @@ fn preparation_uses_shared_grid_and_explicit_encoded_ap1_output() {
 
 #[cfg(feature = "ocio-reference")]
 #[test]
-fn frontier_a_positive_toe_eases_into_black_without_another_edge() {
+fn positive_banks_share_neutral_black_and_grey_but_keep_distinct_midtone_contrast() {
+    use crate::{ocio::CpuRenderer, rendering::OutputTarget};
+
+    let assets = [Variant::Standard, Variant::Soft].map(|variant| {
+        Selection {
+            negative: None,
+            variant,
+        }
+        .prepare(&AtomicBool::new(false))
+        .unwrap()
+    });
+    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
+        let renderer = CpuRenderer::new(target).unwrap();
+        let [standard, soft] = assets.each_ref().map(|asset| {
+            let inputs =
+                [0., 0.09, 0.18, 0.36].map(|x| asset.lut().apply(DVec3::splat(x)).unwrap());
+            let rendered = renderer.render(&inputs).unwrap();
+            let codes = target.encode_u16(&rendered).unwrap();
+            for channel in codes[0] {
+                assert!(channel.abs_diff(4 * 257) < 10, "{target:?}: {codes:?}");
+            }
+            codes
+        });
+        assert_eq!(standard[2], soft[2]);
+        for channel in 0..3 {
+            assert!(standard[1][channel] < soft[1][channel]);
+            assert!(standard[3][channel] > soft[3][channel]);
+        }
+    }
+}
+
+#[cfg(feature = "ocio-reference")]
+#[test]
+fn frontier_standard_preserves_shadow_separation_on_positive_input() {
     use crate::{color::AP1_TO_XYZ, ocio::CpuRenderer, rendering::OutputTarget};
 
     let asset = Selection {
         negative: None,
-        variant: Variant::A,
+        variant: Variant::Standard,
     }
     .prepare(&AtomicBool::new(false))
     .unwrap();
     let target = OutputTarget::DisplayP3;
     let renderer = CpuRenderer::new(target).unwrap();
-    let black = asset.lut().apply(DVec3::ZERO).unwrap();
-    let black = renderer.render(&[black]).unwrap();
-    assert_eq!(target.encode_u16(&black).unwrap(), [[0; 3]]);
 
     let render_codes = |inputs: &[DVec3]| {
         let ap1: Vec<_> = inputs
@@ -154,7 +177,8 @@ fn frontier_a_positive_toe_eases_into_black_without_another_edge() {
     const FIRST: i32 = -550;
     let fur = DVec3::new(0.01751902, 0.02497499, 0.02721024);
     for (name, ray, max_dip) in [
-        ("neutral", DVec3::ONE, 0.5),
+        // Allow less than half a code of lost separation across the half-stop window.
+        ("neutral", DVec3::ONE, 1.),
         ("cool", fur, 0.65),
         ("warm", DVec3::new(2.4, 1.05, 0.62), 3.),
         ("saturated red", DVec3::new(3., 0.56, 0.23), 4.5),
@@ -165,7 +189,7 @@ fn frontier_a_positive_toe_eases_into_black_without_another_edge() {
             .collect();
         let codes = render_codes(&inputs);
         // A half-stop contrast window distinguishes a visible shelf from
-        // interpolation-cell wiggles. Test the toe, not the later midtones.
+        // interpolation-cell wiggles in the shadows.
         let contrast: Vec<_> = (-500..=-142)
             .map(|step| {
                 let i = (step - FIRST) as usize;
@@ -177,8 +201,8 @@ fn frontier_a_positive_toe_eases_into_black_without_another_edge() {
         assert!(peak_to_trough(&codes) < 0.04, "{name}: brightness reversal");
         if ray == DVec3::ONE {
             let at = |step| codes[(step - FIRST) as usize];
-            assert!((at(-250) - 14.43).abs() < 0.35, "preserve the upper toe");
-            assert!(at(-350) > 6., "keep separation in the lower toe");
+            assert!((at(-250) - 10.58).abs() < 0.35, "shadow level at −2.5 EV");
+            assert!(at(-350) > 4.9, "keep separation above the lifted black");
         }
     }
     let signed = DVec3::new(-0.010289, 0.01379815, 0.02189772);
@@ -203,12 +227,12 @@ fn formation_selects_the_native_bank_without_an_output_black_override() {
             };
             let black = model.ap1(DVec3::ZERO).unwrap();
             assert_eq!(black, density::load(variant).unwrap().sample(codes));
-            if variant == Variant::A && negative.is_none() {
+            if variant == Variant::Standard && negative.is_none() {
                 assert_eq!(
                     density::load(variant).unwrap().sample(DVec3::ZERO),
                     DVec3::ZERO
                 );
-            } else if variant == Variant::B {
+            } else if variant == Variant::Soft {
                 assert!(black.min_element() > 0.);
             }
         }
@@ -250,17 +274,16 @@ fn density_source_interpolation_reproduces_nonseparable_affine_data() {
 }
 
 #[test]
-
 fn both_input_adapters_use_the_same_native_response_revision() {
     let portra = spektrafilm::Negative::from_id("kodak_portra_400");
     for (variant, bytes) in [
         (
-            Variant::A,
-            include_bytes!("../../../../../assets/frontier/density-a.f32.z").as_slice(),
+            Variant::Standard,
+            include_bytes!("../../../../../assets/frontier/density-standard.f32.z").as_slice(),
         ),
         (
-            Variant::B,
-            include_bytes!("../../../../../assets/frontier/density-b.f32.z").as_slice(),
+            Variant::Soft,
+            include_bytes!("../../../../../assets/frontier/density-soft.f32.z").as_slice(),
         ),
     ] {
         for negative in [None, portra] {
@@ -279,7 +302,7 @@ fn captured_renderer_metadata_keeps_optional_negative_without_reinterpreting_unk
     let cancel = AtomicBool::new(false);
     let selection = Selection {
         negative: None,
-        variant: Variant::A,
+        variant: Variant::Standard,
     };
     let asset = Model::new(selection, &cancel)
         .unwrap()

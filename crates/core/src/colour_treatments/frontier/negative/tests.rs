@@ -1,5 +1,5 @@
 use super::*;
-use crate::colour_treatments::frontier::{Model, Selection, density};
+use crate::colour_treatments::frontier::{Model, Selection};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -35,7 +35,7 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_accepted_control
     let cancel = AtomicBool::new(false);
     for stock in fixture.stocks {
         let negative = spektrafilm::Negative::from_id(&stock.id).unwrap();
-        let entry = Entry::new(negative, Variant::A, &cancel).unwrap();
+        let entry = Entry::new(negative, Variant::Standard, &cancel).unwrap();
         for (index, &input) in fixture.inputs.iter().enumerate() {
             assert!(
                 (entry.scanner.formation.density(input) - stock.density[index])
@@ -54,14 +54,14 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_accepted_control
                 stock.id
             );
         }
-        for (variant, key) in [(Variant::A, "A"), (Variant::B, "B")] {
+        for variant in Variant::all() {
+            let key = variant.id();
             let selection = Selection {
                 negative: Some(negative),
                 variant,
             };
             let model = Model::new(selection, &cancel).unwrap();
             let entry = Entry::new(negative, variant, &cancel).unwrap();
-            let native = density::load(variant).unwrap();
             let expected = &stock.outputs[key];
             for (index, &input) in fixture.inputs.iter().enumerate() {
                 assert!(
@@ -72,25 +72,22 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_accepted_control
                     "{}/{key}/codes/{index}",
                     stock.id
                 );
-                let carrier = match variant {
-                    Variant::A => native.sample(expected.codes[index]),
-                    Variant::B => expected.ap1[index],
-                };
                 assert!(
-                    (model.ap1(input).unwrap() - carrier).abs().max_element() < 2e-10,
+                    (model.ap1(input).unwrap() - expected.ap1[index])
+                        .abs()
+                        .max_element()
+                        < 2e-10,
                     "{}/{key}/AP1/{index}",
                     stock.id
                 );
             }
-            if variant == Variant::B {
-                let baked = selection.prepare(&cancel).unwrap();
-                assert_eq!(
-                    baked.id().to_string(),
-                    expected.lut_identity,
-                    "{}/{key}/65LUT",
-                    stock.id
-                );
-            }
+            let baked = selection.prepare(&cancel).unwrap();
+            assert_eq!(
+                baked.id().to_string(),
+                expected.lut_identity,
+                "{}/{key}/65LUT",
+                stock.id
+            );
             assert!(model.ap1(DVec3::splat(f64::NAN)).is_err());
             assert!(model.ap1(DVec3::splat(f64::INFINITY)).is_err());
         }
@@ -98,7 +95,7 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_accepted_control
             Model::new(
                 Selection {
                     negative: Some(negative),
-                    variant: Variant::A
+                    variant: Variant::Standard
                 },
                 &AtomicBool::new(true)
             )
@@ -177,23 +174,27 @@ fn stock_entries_share_readout_characterization_and_native_anchors() {
 fn bank_readouts_are_affine_with_the_recorded_neutral_slope_relationship() {
     let stock = spektrafilm::Negative::from_id("kodak_portra_400").unwrap();
     let cancel = AtomicBool::new(false);
-    let a = Entry::new(stock, Variant::A, &cancel).unwrap();
-    let b = Entry::new(stock, Variant::B, &cancel).unwrap();
-    let sa = a.neutral;
-    let sb = b.neutral;
+    let standard = Entry::new(stock, Variant::Standard, &cancel).unwrap();
+    let soft = Entry::new(stock, Variant::Soft, &cancel).unwrap();
+    let slope_ratio = soft.neutral / standard.neutral;
     let x = DVec3::new(0.1, 0.5, 0.9);
     let y = DVec3::new(0.8, 0.2, 1.2);
     let t = 0.37;
-    for entry in [&a, &b] {
+    for entry in [&standard, &soft] {
         assert_eq!(entry.raw_codes(entry.grey), entry.readout.grey_codes);
         let interpolated = entry.raw_codes(x * (1. - t) + y * t);
         let expected = entry.raw_codes(x) * (1. - t) + entry.raw_codes(y) * t;
         assert!((interpolated - expected).abs().max_element() < 1e-12);
     }
     for density in [DVec3::ZERO, x, y, DVec3::splat(4.)] {
-        let ca = a.raw_codes(density) - a.readout.grey_codes;
-        let cb = b.raw_codes(density) - b.readout.grey_codes;
-        assert!((cb - ca * (sb / sa)).abs().max_element() < 2e-12);
+        let standard_delta = standard.raw_codes(density) - standard.readout.grey_codes;
+        let soft_delta = soft.raw_codes(density) - soft.readout.grey_codes;
+        assert!(
+            (soft_delta - standard_delta * slope_ratio)
+                .abs()
+                .max_element()
+                < 2e-12
+        );
     }
 }
 
@@ -229,7 +230,7 @@ fn uniform_scanner_od_scaling_retains_centred_code_span_strength() {
 
 #[cfg(feature = "ocio-reference")]
 #[test]
-fn frontier_b_stock_black_matches_the_native_controls_in_both_targets() {
+fn catalogue_black_matches_approved_native_controls_without_an_output_override() {
     use crate::{ocio::CpuRenderer, rendering::OutputTarget};
     let fixture: Fixture = serde_json::from_str(include_str!(
         "../../../../../../tests/fixtures/frontier/negative-controls.json"
@@ -242,23 +243,26 @@ fn frontier_b_stock_black_matches_the_native_controls_in_both_targets() {
         .unwrap();
     let mut blacks = Vec::new();
     for stock in spektrafilm::Negative::all() {
-        let model = Model::new(
-            Selection {
-                negative: Some(stock),
-                variant: Variant::B,
-            },
-            &AtomicBool::new(false),
-        )
-        .unwrap();
-        let control = fixture.stocks.iter().find(|s| s.id == stock.id()).unwrap();
-        blacks.push((
-            stock.id(),
-            model.ap1(DVec3::ZERO).unwrap(),
-            control.outputs["B"].ap1[zero],
-        ));
+        for variant in Variant::all() {
+            let model = Model::new(
+                Selection {
+                    negative: Some(stock),
+                    variant,
+                },
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            let control = fixture.stocks.iter().find(|s| s.id == stock.id()).unwrap();
+            blacks.push((
+                stock.id(),
+                variant,
+                model.ap1(DVec3::ZERO).unwrap(),
+                control.outputs[variant.id()].ap1[zero],
+            ));
+        }
     }
-    let carriers: Vec<_> = blacks.iter().map(|(_, black, _)| *black).collect();
-    let controls: Vec<_> = blacks.iter().map(|(_, _, black)| *black).collect();
+    let carriers: Vec<_> = blacks.iter().map(|(_, _, black, _)| *black).collect();
+    let controls: Vec<_> = blacks.iter().map(|(_, _, _, black)| *black).collect();
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let renderer = CpuRenderer::new(target).unwrap();
         let rendered = renderer.render(&carriers).unwrap();
@@ -266,9 +270,23 @@ fn frontier_b_stock_black_matches_the_native_controls_in_both_targets() {
         let expected = target
             .encode_u16(&renderer.render(&controls).unwrap())
             .unwrap();
-        for (((stock, _, _), codes), reference) in blacks.iter().zip(encoded).zip(expected) {
-            assert_eq!(codes, reference, "{stock}/{target:?}");
-            assert!(codes.iter().all(|v| *v > 0), "{stock}/{target:?}");
+        for (((stock, variant, _, _), codes), reference) in blacks.iter().zip(encoded).zip(expected)
+        {
+            assert_eq!(codes, reference, "{stock}/{variant:?}/{target:?}");
+            match variant {
+                Variant::Standard => {
+                    if *stock == "kodak_portra_400" {
+                        assert!(
+                            codes[0] > codes[1] && codes[0] > codes[2],
+                            "{target:?}/warm floor"
+                        );
+                    }
+                }
+                Variant::Soft => assert!(
+                    codes.iter().all(|v| *v > 0),
+                    "{stock}/{variant:?}/{target:?}"
+                ),
+            }
         }
     }
 }
@@ -277,7 +295,7 @@ fn frontier_b_stock_black_matches_the_native_controls_in_both_targets() {
 fn scanner_balances_base_flux_and_only_grey_chroma_for_stocks() {
     let cancel = AtomicBool::new(false);
     for stock in spektrafilm::Negative::all() {
-        let entry = Entry::new(stock, Variant::A, &cancel).unwrap();
+        let entry = Entry::new(stock, Variant::Standard, &cancel).unwrap();
         assert_eq!(entry.scanner.attenuation(entry.scanner.base), DVec3::ZERO);
         let mass = entry
             .scanner

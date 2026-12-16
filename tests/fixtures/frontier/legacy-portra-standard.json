@@ -1,13 +1,13 @@
 {
   "contract": "acescct-ap1-d60-tetrahedral-v1",
-  "name": "Kodak Portra 400 · Frontier A",
+  "name": "Kodak Portra 400 · Frontier Standard",
   "origin": {
     "kind": "renderer",
-    "renderer": "frontier_a",
+    "renderer": "frontier_standard",
     "negative": "kodak_portra_400",
     "revision": "11b4f0823c37ffc5e7ecc59ae3cdb941404b360fbc663bb1d68c1783a57b9e70",
     "generator": "4e040158f27ac90ed0c7fee666f7a3a06b4e253d5e3cce03c1032d911b426be5",
-    "attribution": "Smoothed density/AP1 response derived from Fujifilm Frontier350/370 parameter data. Fixed-exposure colour negative, SP3000-inspired spectral readout and shared affine A calibration; source-mode B origin. Not factory scanner or physical-print calibration. Derived from spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm. Profile/LUT data licensed CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. Modified by Antitone contributors: nonspatial factorization, neutral calibration and inverse authoring DRT."
+    "attribution": "Smoothed density/AP1 response derived from Fujifilm Frontier350/370 parameter data. Fixed-exposure colour negative, SP3000-inspired spectral readout and shared affine Standard calibration; Soft source-mode origin. Not factory scanner or physical-print calibration. Derived from spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm. Profile/LUT data licensed CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. Modified by Antitone contributors: nonspatial factorization, neutral calibration and inverse authoring DRT."
   },
   "size": 3,
   "domain_min": [

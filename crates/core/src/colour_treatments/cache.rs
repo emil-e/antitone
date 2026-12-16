@@ -202,7 +202,7 @@ mod tests {
 
         let positive = frontier::Selection {
             negative: None,
-            variant: frontier::Variant::A,
+            variant: frontier::Variant::Standard,
         };
         let colour = spektrafilm::Selection {
             negative: None,

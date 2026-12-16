@@ -114,7 +114,7 @@ mod tests {
             },
             Reproduction::Frontier {
                 negative: Some(mono.into()),
-                variant: frontier::Variant::A.id().into(),
+                variant: frontier::Variant::Standard.id().into(),
             },
         ] {
             assert!(record.resolve().is_err());

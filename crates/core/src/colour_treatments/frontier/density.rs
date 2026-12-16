@@ -77,15 +77,15 @@ impl Asset {
     }
 }
 fn asset(variant: Variant) -> &'static Asset {
-    static A: Asset = Asset::new(include_bytes!(
-        "../../../../../assets/frontier/density-a.f32.z"
+    static STANDARD: Asset = Asset::new(include_bytes!(
+        "../../../../../assets/frontier/density-standard.f32.z"
     ));
-    static B: Asset = Asset::new(include_bytes!(
-        "../../../../../assets/frontier/density-b.f32.z"
+    static SOFT: Asset = Asset::new(include_bytes!(
+        "../../../../../assets/frontier/density-soft.f32.z"
     ));
     match variant {
-        Variant::A => &A,
-        Variant::B => &B,
+        Variant::Standard => &STANDARD,
+        Variant::Soft => &SOFT,
     }
 }
 pub(super) fn revision(variant: Variant) -> &'static str {

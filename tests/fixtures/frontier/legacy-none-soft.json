@@ -1,12 +1,12 @@
 {
   "contract": "acescct-ap1-d60-tetrahedral-v1",
-  "name": "Frontier B",
+  "name": "Frontier Soft",
   "origin": {
     "kind": "renderer",
-    "renderer": "frontier_b",
+    "renderer": "frontier_soft",
     "revision": "4ab83982012bffc0c4f5f2ac147649b1872c539c8ed5aa85ce3802795ef10a43",
     "generator": "e94bd5ebe7c14582e404a6f0aed46e50363977a382f93bf2caafc03d6c31f411",
-    "attribution": "Smoothed density/AP1 response derived from Fujifilm Frontier350/370 parameter data. Antitone forward density toe; A calibrated against Fuji TypeII, shared relative formation with source-mode code origins. Not a factory scanner or physical-print calibration."
+    "attribution": "Smoothed density/AP1 response derived from Fujifilm Frontier350/370 parameter data. Antitone forward density curve; Standard calibrated against Fuji TypeII, shared relative formation with source-mode code origins. Not a factory scanner or physical-print calibration."
   },
   "size": 3,
   "domain_min": [

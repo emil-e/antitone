@@ -46,8 +46,8 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
         let mut ids = Vec::new();
         for variant in Variant::all() {
             match variant {
-                Variant::A => choose_component(&mut h, "Process", "Frontier"),
-                Variant::B => choose_component(&mut h, "Variant", "B"),
+                Variant::Standard => choose_component(&mut h, "Process", "Frontier"),
+                Variant::Soft => choose_component(&mut h, "Variant", "Soft"),
             }
             assert!(h.query_by_label("Paper").is_none());
             h.read(|e| {
@@ -78,8 +78,8 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
             save_capture(
                 &h.render().unwrap(),
                 match variant {
-                    Variant::A => "frontier-a",
-                    Variant::B => "frontier-b",
+                    Variant::Standard => "frontier-standard",
+                    Variant::Soft => "frontier-soft",
                 },
             );
         }
@@ -221,38 +221,43 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         choose_component(&mut h, "Process", "Colour print");
         choose_component(&mut h, "Simulated negative", portra.name());
         choose_component(&mut h, "Process", "Frontier");
-        h.read(|e| assert_state(e, Some(portra), Variant::A));
+        h.read(|e| assert_state(e, Some(portra), Variant::Standard));
         h.event(egui::Event::PointerGone);
         h.step();
-        save_capture(&h.render().unwrap(), "frontier-negative-a");
-        let (a, a_id) = h.read(|e| {
+        save_capture(&h.render().unwrap(), "frontier-negative-standard");
+        let (standard, standard_id) = h.read(|e| {
             (
                 e.document.project.rendering.reproduction.clone().unwrap(),
                 e.document.project.reproduction_asset().unwrap().id(),
             )
         });
-        choose_component(&mut h, "Variant", "B");
-        h.read(|e| assert_state(e, Some(portra), Variant::B));
+        choose_component(&mut h, "Variant", "Soft");
+        h.read(|e| assert_state(e, Some(portra), Variant::Soft));
         h.event(egui::Event::PointerGone);
         h.step();
-        save_capture(&h.render().unwrap(), "frontier-negative-b");
-        let (b, b_id) = h.read(|e| {
+        save_capture(&h.render().unwrap(), "frontier-negative-soft");
+        let (soft, soft_id) = h.read(|e| {
             (
                 e.document.project.rendering.reproduction.clone().unwrap(),
                 e.document.project.reproduction_asset().unwrap().id(),
             )
         });
-        assert_ne!(a_id, b_id);
+        assert_ne!(standard_id, soft_id);
         let ektar = Negative::from_id("kodak_ektar_100").unwrap();
         choose_component(&mut h, "Simulated negative", ektar.name());
-        h.read(|e| assert_state(e, Some(ektar), Variant::B));
+        h.read(|e| assert_state(e, Some(ektar), Variant::Soft));
         assert_ne!(
             h.read(|e| e.document.project.reproduction_asset().unwrap().id()),
-            b_id
+            soft_id
         );
         choose_component(&mut h, "Simulated negative", "None");
+        let positive: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/frontier/positive-controls.json"
+        )))
+        .unwrap();
         h.read(|e| {
-            assert_state(e, None, Variant::B);
+            assert_state(e, None, Variant::Soft);
             assert_eq!(
                 e.document
                     .project
@@ -260,18 +265,25 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
                     .unwrap()
                     .id()
                     .to_string(),
-                "d291a5d512263f1759ae2145925060263dc12973fe04f31571363cd5045de849"
+                positive["outputs"]["frontier_soft"]["lut_identity"]
+                    .as_str()
+                    .unwrap()
             );
         });
         let none = h.read(|e| e.document.project.rendering.reproduction.clone());
         choose_component(&mut h, "Simulated negative", portra.name());
-        h.read(|e| assert_eq!(e.document.project.rendering.reproduction.as_ref(), Some(&b)));
+        h.read(|e| {
+            assert_eq!(
+                e.document.project.rendering.reproduction.as_ref(),
+                Some(&soft)
+            )
+        });
         h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         paint_until(&mut h, positive_ready);
         h.read(|e| assert_eq!(e.document.project.rendering.reproduction, none));
         h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Redo, cx));
         paint_until(&mut h, positive_ready);
-        h.read(|e| assert_state(e, Some(portra), Variant::B));
+        h.read(|e| assert_state(e, Some(portra), Variant::Soft));
 
         choose_component(&mut h, "Process", "Colour print");
         h.read(|e| {
@@ -284,7 +296,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
             )
         });
         choose_component(&mut h, "Process", "Frontier");
-        h.read(|e| assert_state(e, Some(portra), Variant::A));
+        h.read(|e| assert_state(e, Some(portra), Variant::Standard));
 
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("frontier-negative.antitone");
@@ -292,7 +304,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         wait_for(&mut h, |e| !e.interaction_blocked());
         h.read(|e| assert!(!e.dialogs.is_open() && !e.document.dirty()));
         let saved = crate::project::Project::load(&path).unwrap();
-        assert_eq!(saved.rendering.reproduction.as_ref(), Some(&a));
+        assert_eq!(saved.rendering.reproduction.as_ref(), Some(&standard));
         assert_eq!(saved.rendering.lut, before.rendering.lut);
         let export = |h: &mut Harness<'_, Editor>, name: &str| {
             let output = directory.path().join(name);
@@ -326,8 +338,11 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         });
         paint_until(&mut h, positive_ready);
         h.read(|e| {
-            assert_state(e, Some(portra), Variant::A);
-            assert_eq!(e.document.project.rendering.reproduction.as_ref(), Some(&a));
+            assert_state(e, Some(portra), Variant::Standard);
+            assert_eq!(
+                e.document.project.rendering.reproduction.as_ref(),
+                Some(&standard)
+            );
             assert!(e.document.reproduction.pending.is_none());
         });
         assert_eq!(export(&mut h, "reopened.tif"), treated);

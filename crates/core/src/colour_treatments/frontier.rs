@@ -16,17 +16,17 @@ mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variant {
-    A,
-    B,
+    Standard,
+    Soft,
 }
 impl Variant {
     pub fn all() -> impl Iterator<Item = Self> {
-        [Self::A, Self::B].into_iter()
+        [Self::Standard, Self::Soft].into_iter()
     }
     pub fn name(self) -> &'static str {
         match self {
-            Self::A => "Frontier A",
-            Self::B => "Frontier B",
+            Self::Standard => "Standard",
+            Self::Soft => "Soft",
         }
     }
     pub fn from_id(id: &str) -> Option<Self> {
@@ -35,8 +35,8 @@ impl Variant {
 
     pub fn id(self) -> &'static str {
         match self {
-            Self::A => "frontier_a",
-            Self::B => "frontier_b",
+            Self::Standard => "frontier_standard",
+            Self::Soft => "frontier_soft",
         }
     }
 }
@@ -49,8 +49,8 @@ pub struct Selection {
 impl Selection {
     pub fn name(self) -> String {
         self.negative.map_or_else(
-            || self.variant.name().into(),
-            |stock| format!("{} · {}", stock.name(), self.variant.name()),
+            || format!("Frontier {}", self.variant.name()),
+            |stock| format!("{} · Frontier {}", stock.name(), self.variant.name()),
         )
     }
     pub(super) fn revision(self) -> &'static str {
@@ -112,7 +112,7 @@ impl Selection {
             revision: self.revision().into(),
             generator: self.fingerprint(),
             attribution: format!(
-                "Smoothed AP1 response derived from Fujifilm Frontier350/370 parameter data. {input}; native A/B response with shared grey anchors. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",
+                "Smoothed AP1 response derived from Fujifilm Frontier350/370 parameter data. {input}; native response with shared grey anchors. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",
                 spektrafilm::ATTRIBUTION
             ),
         }

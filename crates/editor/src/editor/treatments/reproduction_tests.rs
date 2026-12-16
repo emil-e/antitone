@@ -15,14 +15,14 @@ fn pending_frontier_component_edits_keep_the_last_colour_stock_and_variant() {
         let ektar = Negative::from_id("kodak_ektar_100").unwrap();
         let expected = FrontierSelection {
             negative: Some(ektar),
-            variant: Variant::B,
+            variant: Variant::Soft,
         };
         app.enter(|e, cx| {
             for (negative, variant) in [
-                (None, Variant::A),
-                (Some(portra), Variant::A),
-                (Some(portra), Variant::B),
-                (Some(ektar), Variant::B),
+                (None, Variant::Standard),
+                (Some(portra), Variant::Standard),
+                (Some(portra), Variant::Soft),
+                (Some(ektar), Variant::Soft),
             ] {
                 let choice =
                     ReproductionSelection::Frontier(FrontierSelection { negative, variant });

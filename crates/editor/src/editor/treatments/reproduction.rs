@@ -114,7 +114,7 @@ impl Process {
             }
             Self::Frontier => Selection::Frontier(frontier::Selection {
                 negative,
-                variant: frontier::Variant::A,
+                variant: frontier::Variant::Standard,
             }),
         }
     }
@@ -173,20 +173,12 @@ fn parameters(ui: &mut egui::Ui, record: &Reproduction) -> Option<Selection> {
                 Negative::all(),
                 Negative::name,
             );
-            let variant_changed = choose_medium(
-                ui,
-                "Variant",
-                &mut response,
-                Variant::all(),
-                |variant| match variant {
-                    Variant::A => "A",
-                    Variant::B => "B",
-                },
-            );
+            let variant_changed =
+                choose_medium(ui, "Variant", &mut response, Variant::all(), Variant::name);
             (stock_changed || variant_changed).then(|| {
                 Selection::Frontier(frontier::Selection {
                     negative: stock,
-                    variant: response.unwrap_or(Variant::A),
+                    variant: response.unwrap_or(Variant::Standard),
                 })
             })
         }
