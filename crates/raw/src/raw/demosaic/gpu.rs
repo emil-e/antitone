@@ -69,8 +69,11 @@ impl Layout {
         let gx = pitch.div_ceil(16);
         let gy = rows.div_ceil(16);
         let image_bytes = length as u64 * 8;
+        // The shader only reads the measured channel. Two consecutive Bayer sites
+        // share a storage word, including across row boundaries for odd widths.
+        let mosaic_bytes = (length as u64).div_ceil(2) * 4;
         let sizes = [
-            image_bytes,
+            mosaic_bytes,
             count * 4,
             count * 4,
             count * 4,
@@ -82,7 +85,7 @@ impl Layout {
             32,
         ];
         let working_bytes =
-            sizes.iter().sum::<u64>() + image_bytes + image_bytes.min(TRANSFER_BYTES) + 32;
+            sizes.iter().sum::<u64>() + image_bytes + mosaic_bytes.min(TRANSFER_BYTES) + 32;
         Ok(Self {
             parameters: [
                 width as u32,
@@ -103,6 +106,42 @@ impl Layout {
             working_bytes,
             dispatch: [gx as u32, gy as u32],
         })
+    }
+
+    fn pack_mosaic(
+        &self,
+        image: &[[u16; 4]],
+        mut first: usize,
+        samples: wgpu::WriteOnly<'_, [[u8; 2]]>,
+    ) {
+        let [width, _, _, _, pattern, ..] = self.parameters;
+        let width = width as usize;
+        let count = samples.len().min(image.len() - first);
+        let (mut remaining, mut padding) = samples.split_at(count);
+        padding.fill([0; 2]);
+
+        // A staging batch may start partway through a row. Keep division and CFA
+        // row selection outside the per-pixel loop and write directly into staging.
+        while !remaining.is_empty() {
+            let x = first % width;
+            let y = first / width;
+            let phase = pattern >> ((y & 1) * 4);
+            let n = remaining.len().min(width - x);
+            let (row, rest) = remaining.split_at(n);
+            let channels = [(phase & 3) as usize, ((phase >> 2) & 3) as usize];
+            let a = channels[x & 1];
+            let b = channels[(x + 1) & 1];
+            let (pairs, tail) = image[first..first + n].as_chunks::<2>();
+            let (out, last) = row.into_chunks::<2>();
+            for (dst, [left, right]) in out.into_iter().zip(pairs) {
+                dst.write([left[a].to_le_bytes(), right[b].to_le_bytes()]);
+            }
+            for (dst, pixel) in last.into_iter().zip(tail) {
+                dst.write(pixel[a].to_le_bytes());
+            }
+            first += n;
+            remaining = rest;
+        }
     }
 
     fn admit(&self, limits: &wgpu::Limits, working_bytes: u64) -> Result<(), String> {
@@ -307,9 +346,8 @@ impl Demosaicer {
             readback,
             mapping: false,
         };
-        let input = bytemuck::cast_slice::<_, u8>(image);
         self.transfer_batches(
-            layout.image_bytes,
+            buffers[0].size(),
             transfer_bytes,
             |encoder, offset, size| {
                 // Explicit staging keeps this copy off wgpu's pending-write list, where it could
@@ -320,11 +358,17 @@ impl Demosaicer {
                     usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
                     mapped_at_creation: true,
                 });
-                staging
-                    .slice(..)
-                    .get_mapped_range_mut()
-                    .map_err(|error| error.to_string())?
-                    .copy_from_slice(&input[offset as usize..(offset + size) as usize]);
+                {
+                    let mut mapped = staging
+                        .slice(..)
+                        .get_mapped_range_mut()
+                        .map_err(|error| error.to_string())?;
+                    layout.pack_mosaic(
+                        image,
+                        offset as usize / 2,
+                        mapped.slice(..).into_chunks().0,
+                    );
+                }
                 staging.unmap();
                 encoder.copy_buffer_to_buffer(&staging, 0, &buffers[0], offset, size);
                 Ok(())

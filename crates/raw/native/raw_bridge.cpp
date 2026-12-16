@@ -16,7 +16,6 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <vector>
 #if defined(_WIN32)
 #include <windows.h>
 #endif
@@ -73,7 +72,31 @@ class PreviewRaw : public LibRaw {
     }
 
 public:
-    std::vector<float> highlight_rgb;
+    std::unique_ptr<float[]> highlight_rgb;
+
+    void scale_colors_loop(float mul[4]) override {
+        // LibRaw's zero-black branch is independent per site. Keep any residual
+        // channel or repeating-pattern subtraction in LibRaw.
+        const auto *black = imgdata.color.cblack;
+        if (std::any_of(black, black + 6, [](auto value) { return value != 0; })) {
+            LibRaw::scale_colors_loop(mul);
+            return;
+        }
+        const int64_t count = int64_t(imgdata.sizes.iwidth) * imgdata.sizes.iheight;
+        auto *image = imgdata.image;
+#pragma omp parallel for schedule(static)
+        for (int64_t i = 0; i < count; ++i) {
+            for (int c = 0; c < 4; ++c)
+                image[i][c] = std::clamp(int(image[i][c] * mul[c]), 0, 65535);
+        }
+    }
+
+    void convert_to_rgb_loop(float matrix[3][4]) override {
+        // For raw camera output LibRaw 0.22 only fills its writer histogram here.
+        // We borrow the pixels directly and never ask LibRaw to encode them.
+        if (imgdata.params.output_color != 0 || !libraw_internal_data.internal_output_params.raw_color)
+            LibRaw::convert_to_rgb_loop(matrix);
+    }
 
     bool used_custom_demosaic() const {
         return custom_demosaic;
@@ -180,31 +203,39 @@ public:
         if (!repair.supported())
             return;
         const size_t count = size_t(d.sizes.width) * d.sizes.height;
-        bool clipped = false;
-#pragma omp parallel for schedule(static) num_threads(threads) reduction(|| : clipped)
-        for (int64_t i = 0; i < static_cast<int64_t>(count); ++i) {
-            const std::array<float, 3> pixel = {float(d.image[i][0]), float(d.image[i][1]),
-                                                float(d.image[i][2])};
-            clipped |= repair.clipped(pixel);
-        }
-        if (!clipped)
-            return;
-        bool changed = false;
-#pragma omp parallel for schedule(static) num_threads(threads) reduction(|| : changed)
+        // A changed clipped site proves both frame admission and the need for
+        // float storage. Otherwise a different, unclipped site may still change.
+        bool clipped = false, changed = false;
+#pragma omp parallel for schedule(static) num_threads(threads) reduction(|| : clipped, changed)
         for (int64_t i = 0; i < static_cast<int64_t>(count); ++i) {
             std::array<float, 3> pixel = {float(d.image[i][0]), float(d.image[i][1]),
                                           float(d.image[i][2])};
-            changed |= repair.apply(pixel);
+            if (!changed && repair.clipped(pixel)) {
+                clipped = true;
+                changed = repair.apply(pixel);
+            }
         }
-        if (!changed)
+        if (!clipped)
             return;
-        highlight_rgb.resize(count * 3);
+        if (!changed) {
+#pragma omp parallel for schedule(static) num_threads(threads) reduction(|| : changed)
+            for (int64_t i = 0; i < static_cast<int64_t>(count); ++i) {
+                std::array<float, 3> pixel = {float(d.image[i][0]), float(d.image[i][1]),
+                                              float(d.image[i][2])};
+                changed = changed || repair.apply(pixel);
+            }
+            if (!changed)
+                return;
+        }
+
+        // Every component is written below; avoid a serial zero-fill first.
+        highlight_rgb.reset(new float[count * 3]);
 #pragma omp parallel for schedule(static) num_threads(threads)
         for (int64_t i = 0; i < static_cast<int64_t>(count); ++i) {
             std::array<float, 3> pixel = {float(d.image[i][0]), float(d.image[i][1]),
                                           float(d.image[i][2])};
             repair.apply(pixel);
-            std::copy(pixel.begin(), pixel.end(), highlight_rgb.data() + i * 3);
+            std::copy(pixel.begin(), pixel.end(), highlight_rgb.get() + i * 3);
         }
         // Continuous source replaces RGB16; repeated development still starts from rawdata.
         free_image();
@@ -389,7 +420,9 @@ extern "C" uint64_t antitone_raw_freeze(void *handle) {
     for (size_t i = 0; i < LIBRAW_AFDATA_MAXCOUNT; ++i)
         blocks[11 + i] = d.makernotes.common.afdata[i].AFInfoData;
     const auto &owner = static_cast<PreviewRaw &>(raw);
-    uint64_t total = owner.highlight_rgb.capacity() * sizeof(float) + owner.unpack_retained_bytes();
+    uint64_t total = owner.unpack_retained_bytes();
+    if (owner.highlight_rgb)
+        total += uint64_t(d.sizes.width) * d.sizes.height * 3 * sizeof(float);
     for (size_t i = 0; i < blocks.size(); ++i) {
         const auto *block = blocks[i];
         if (!block || std::find(blocks.begin(), blocks.begin() + i, block) != blocks.begin() + i)
@@ -414,7 +447,7 @@ extern "C" uint64_t antitone_raw_freeze(void *handle) {
 extern "C" void antitone_raw_free_image(void *handle) {
     auto &raw = *static_cast<PreviewRaw *>(static_cast<LibRaw *>(handle));
     raw.free_image();
-    std::vector<float>().swap(raw.highlight_rgb);
+    raw.highlight_rgb.reset();
 }
 
 extern "C" const char *antitone_raw_version() {
@@ -636,7 +669,7 @@ extern "C" int antitone_raw_develop_with_demosaic(void *handle, const double *wb
         return -1;
     ThreadBudget budget(threads);
     auto &raw = *static_cast<PreviewRaw *>(static_cast<LibRaw *>(handle));
-    std::vector<float>().swap(raw.highlight_rgb);
+    raw.highlight_rgb.reset();
     auto &p = raw.imgdata.params;
     for (int c = 0; c < 4; ++c)
         p.user_mul[c] = static_cast<float>(wb[c]);
@@ -678,7 +711,7 @@ extern "C" int antitone_raw_develop_with_demosaic(void *handle, const double *wb
     if (output_color == 0)
         raw.repair_highlights(threads, black);
     view->pixels = reinterpret_cast<const uint16_t *>(d.image);
-    view->rgb = raw.highlight_rgb.empty() ? nullptr : raw.highlight_rgb.data();
+    view->rgb = raw.highlight_rgb.get();
     view->width = d.sizes.width;
     view->height = d.sizes.height;
     view->maximum = d.color.maximum;
