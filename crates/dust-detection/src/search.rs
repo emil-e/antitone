@@ -79,17 +79,19 @@ impl FindDust {
         }
 
         let area = source.area();
-        let camera = source.camera_image().map_err(|error| error.to_string())?;
         let margins = strand::scores(
             self.models(),
             [area.width, area.height],
             crop,
             &candidates,
-            |[x, y]| {
-                camera
-                    .pixel(area.x + x, area.y + y)
-                    .map(|rgb| rgb.to_array())
-                    .map_err(|error| error.to_string())
+            || {
+                let camera = source.camera_image().map_err(|error| error.to_string())?;
+                Ok(move |[x, y]: [u32; 2]| {
+                    camera
+                        .pixel(area.x + x, area.y + y)
+                        .map(|rgb| rgb.to_array())
+                        .map_err(|error| error.to_string())
+                })
             },
             &cancelled,
         )?;
@@ -101,6 +103,7 @@ impl FindDust {
             .map(|(candidate, margin)| (candidate.point, margin))
             .collect();
         let order = ranked_locations(&spots, strands);
+        let camera = source.camera_image().map_err(|error| error.to_string())?;
         group(order, area, repaired, &cancelled, |point| {
             camera.pixel(point[0], point[1]).map_or(f32::NAN, |rgb| {
                 rgb.to_array()

@@ -1,4 +1,5 @@
 use super::*;
+use rayon::prelude::*;
 
 pub(super) struct Pixels {
     width: usize,
@@ -11,11 +12,11 @@ pub(super) struct Views {
     pub(super) context: Pixels,
 }
 impl Views {
-    pub(super) fn prepare(
+    pub(super) fn prepare<R: Fn([u32; 2]) -> Result<[f64; 3], String>>(
         size: [u32; 2],
         crop: [[f64; 2]; 4],
-        read: impl Fn([u32; 2]) -> Result<[f64; 3], String>,
-        cancelled: &impl Fn() -> bool,
+        reader: impl Fn() -> Result<R, String> + Sync,
+        cancelled: &(impl Fn() -> bool + Sync),
     ) -> Result<Self, String> {
         let bounds = |axis: usize, limit: u32| {
             let v = crop.map(|p| p[axis]);
@@ -37,12 +38,14 @@ impl Views {
         if w == 0 || h == 0 {
             return Err("Empty strand search window".into());
         }
-        let log_rgb = |u, v| read([x + u, y + v]).map(|p| p.map(|c| c.max(1e-8).ln()));
+        // The source is shared, but each native camera view stays on the thread that acquired it.
+        let log_rgb = |read: &R, u, v| read([x + u, y + v]).map(|p| p.map(|c| c.max(1e-8).ln()));
+        let read = reader()?;
         let mut samples: [Vec<f64>; 3] = Default::default();
         for v in (0..h).step_by(37) {
             check(cancelled)?;
             for u in (0..w).step_by(37) {
-                for (s, c) in samples.iter_mut().zip(log_rgb(u, v)?) {
+                for (s, c) in samples.iter_mut().zip(log_rgb(&read, u, v)?) {
                     s.push(c)
                 }
             }
@@ -53,36 +56,45 @@ impl Views {
             (lo, (s[s.len() * 199 / 200] - lo).max(0.1))
         });
         let (w, h) = (w as usize, h as usize);
-        let mut rgb = Vec::with_capacity(w * h);
-        for v in 0..h {
-            check(cancelled)?;
-            for u in 0..w {
-                let sample = log_rgb(u as u32, v as u32)?;
-                rgb.push(std::array::from_fn(|k| {
-                    let (lo, span) = limits[k];
-                    255 - (((sample[k] - lo) / span).clamp(0., 1.) * 255.).round() as u8
-                }));
-            }
-        }
+        let mut rgb = vec![[0; 3]; w * h];
+        rgb.par_chunks_mut(w)
+            .enumerate()
+            .try_for_each(|(v, row)| -> Result<(), String> {
+                check(cancelled)?;
+                let read = reader()?;
+                for (u, pixel) in row.iter_mut().enumerate() {
+                    let sample = log_rgb(&read, u as u32, v as u32)?;
+                    *pixel = std::array::from_fn(|k| {
+                        let (lo, span) = limits[k];
+                        255 - (((sample[k] - lo) / span).clamp(0., 1.) * 255.).round() as u8
+                    });
+                }
+                Ok(())
+            })?;
+
         // Quarter-size context uses the same rounded, inverted RGB samples as the detail view.
         let cw = (w / 4).max(1);
         let ch = (h / 4).max(1);
-        let mut small = Vec::with_capacity(cw * ch);
-        for v in 0..ch {
-            check(cancelled)?;
-            for u in 0..cw {
-                let mut sum = [0u32; 3];
-                for dy in 0..4 {
-                    for dx in 0..4 {
-                        let pixel = rgb[(v * 4 + dy).min(h - 1) * w + (u * 4 + dx).min(w - 1)];
-                        for c in 0..3 {
-                            sum[c] += u32::from(pixel[c]);
+        let mut small = vec![[0; 3]; cw * ch];
+        small
+            .par_chunks_mut(cw)
+            .enumerate()
+            .try_for_each(|(v, row)| -> Result<(), String> {
+                check(cancelled)?;
+                for (u, output) in row.iter_mut().enumerate() {
+                    let mut sum = [0u32; 3];
+                    for dy in 0..4 {
+                        for dx in 0..4 {
+                            let pixel = rgb[(v * 4 + dy).min(h - 1) * w + (u * 4 + dx).min(w - 1)];
+                            for c in 0..3 {
+                                sum[c] += u32::from(pixel[c]);
+                            }
                         }
                     }
+                    *output = sum.map(|v| ((v + 7) / 16) as u8);
                 }
-                small.push(sum.map(|v| ((v + 7) / 16) as u8));
-            }
-        }
+                Ok(())
+            })?;
         Ok(Self {
             origin: [x, y],
             detail: Pixels {
@@ -151,6 +163,51 @@ impl Pixels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offset_crop_keeps_row_order_and_averages_complete_context_blocks() {
+        // The only normalization sample is the upper left: 1 maps to white, 2 to black.
+        let views = Views::prepare(
+            [20, 20],
+            [[3., 5.], [12., 5.], [12., 14.], [3., 14.]],
+            || {
+                Ok(|[x, y]: [u32; 2]| {
+                    let red = if x < 7 { 1. } else { 2. };
+                    let green = if y < 9 { 1. } else { 2. };
+                    let blue = if y == 6 { 2. } else { 1. };
+                    Ok([red, green, blue])
+                })
+            },
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(views.origin, [3, 5]);
+        assert_eq!(views.detail.rgb.len(), 81);
+        assert_eq!(views.detail.at(8, 1), [0, 255, 0]);
+        assert_eq!(views.detail.at(0, 8), [255, 0, 255]);
+        assert_eq!(
+            views.context.rgb,
+            [[255, 255, 191], [0, 255, 191], [255, 0, 255], [0, 0, 255]]
+        );
+    }
+
+    #[test]
+    fn detail_row_failure_aborts_view_preparation() {
+        let result = Views::prepare(
+            [8, 8],
+            [[0., 0.], [8., 0.], [8., 8.], [0., 8.]],
+            || {
+                Ok(|point| {
+                    if point == [3, 5] {
+                        return Err("unavailable pixel".into());
+                    }
+                    Ok([1.; 3])
+                })
+            },
+            &|| false,
+        );
+        assert_eq!(result.err().as_deref(), Some("unavailable pixel"));
+    }
 
     #[test]
     fn edge_crops_keep_the_local_bgr_and_resized_rgb_layouts() {

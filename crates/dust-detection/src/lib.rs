@@ -59,20 +59,23 @@ pub fn candidates(
         return Ok(Vec::new());
     }
     let local = corners.map(|c| [c[0] - f64::from(origin[0]), c[1] - f64::from(origin[1])]);
-    let mut green = Vec::with_capacity(w.checked_mul(h).ok_or("Dust search raster too large")?);
-    let mut row = vec![[0.; 3]; w];
-    for y in 0..h {
-        if cancelled() {
-            return Err("Cancelled".into());
-        }
-        read([origin[0], origin[1] + y as u32], &mut row)?;
-        for rgb in &row {
-            if !rgb.iter().all(|v| v.is_finite()) {
-                return Err("Nonfinite dust search input".into());
+    let mut green = vec![0.; w.checked_mul(h).ok_or("Dust search raster too large")?];
+    green.par_chunks_mut(w).enumerate().try_for_each_init(
+        || vec![[0.; 3]; w],
+        |row, (y, output)| -> Result<(), String> {
+            if cancelled() {
+                return Err("Cancelled".into());
             }
-            green.push((rgb[1] * 65535.).clamp(1., 65535.).ln());
-        }
-    }
+            read([origin[0], origin[1] + y as u32], row)?;
+            for (value, rgb) in output.iter_mut().zip(row) {
+                if !rgb.iter().all(|v| v.is_finite()) {
+                    return Err("Nonfinite dust search input".into());
+                }
+                *value = (rgb[1] * 65535.).clamp(1., 65535.).ln();
+            }
+            Ok(())
+        },
+    )?;
     let peaks = peaks::nominate(green, [w, h], local, &cancelled)?;
     peaks
         .into_par_iter()
@@ -197,6 +200,24 @@ mod tests {
         assert_eq!(scored.len(), 3);
         assert_eq!(scored[0].point, sites[0]);
         assert!(scored[0].score > scored[1].score);
+    }
+
+    #[test]
+    fn cancellation_during_transmission_read_stops_nomination() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let stop = AtomicBool::new(false);
+        let result = candidates(
+            [256, 256],
+            [[0., 0.], [256., 0.], [256., 256.], [0., 256.]],
+            |_, row| {
+                row.fill([0.3; 3]);
+                stop.store(true, Ordering::Relaxed);
+                Ok(())
+            },
+            || stop.load(Ordering::Relaxed),
+        );
+        assert_eq!(result.err().as_deref(), Some("Cancelled"));
     }
 
     #[test]

@@ -38,20 +38,20 @@ fn check(cancelled: &impl Fn() -> bool) -> Result<(), String> {
 
 /// Read active-relative, native-resolution linear camera RGB, not display pixels.
 /// The crop and nominees use the same coordinates as [crate::candidates].
-pub fn scores(
+pub fn scores<R: Fn([u32; 2]) -> Result<[f64; 3], String>>(
     predictor: &impl Predictor,
     size: [u32; 2],
     crop: [[f64; 2]; 4],
     nominees: &[Candidate],
-    read: impl Fn([u32; 2]) -> Result<[f64; 3], String>,
-    cancelled: impl Fn() -> bool,
+    reader: impl Fn() -> Result<R, String> + Sync,
+    cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Vec<f64>, String> {
     if nominees.is_empty() {
         return Ok(vec![]);
     }
 
     check(&cancelled)?;
-    let views = pixels::Views::prepare(size, crop, read, &cancelled)?;
+    let views = pixels::Views::prepare(size, crop, reader, &cancelled)?;
     let points = nominees
         .iter()
         .map(|p| {
@@ -193,7 +193,7 @@ mod tests {
             [32, 8],
             [[0., 0.], [32., 0.], [32., 8.], [0., 8.]],
             &nominees,
-            |_| Ok([0.3; 3]),
+            || Ok(|_| Ok([0.3; 3])),
             || false,
         )
         .unwrap();
