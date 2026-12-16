@@ -2,7 +2,6 @@
 
 use super::view_source::SourceRequest;
 use super::*;
-use crate::colour_treatments::LutChain;
 use crate::image_recipe::{
     ImageRecipe,
     quality::{PreviewQuality, Quality},
@@ -14,11 +13,6 @@ use crate::photographic::stages::{display_rendering as drt, look::Looks};
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::scan::DevelopedSource;
-
-static NO_LUTS: LutChain = LutChain {
-    lut: None,
-    reproduction: None,
-};
 
 #[derive(Clone, PartialEq)]
 pub enum PhotographRequest {
@@ -83,39 +77,30 @@ impl PhotographRequest {
         }
     }
 
-    pub fn luts(&self) -> &LutChain {
-        match self {
-            Self::Recipe(recipe) => &recipe.luts,
-            Self::Inspection(_, _) => &NO_LUTS,
-            #[cfg(test)]
-            Self::Fixture(input) => input.luts(),
-        }
-    }
-
-    #[cfg(all(
-        test,
-        feature = "gpu",
-        feature = "raw",
-        feature = "project",
-        feature = "render",
-        feature = "ocio-reference"
-    ))]
-    pub(crate) fn look_id(&self) -> Option<crate::colour_treatments::LutId> {
-        self.luts().id()
-    }
-}
-
-impl PhotographRequest {
-    pub(crate) fn display(
+    pub(crate) async fn display(
         &self,
         image: Value,
         looks: &Looks,
         target: &drt::Target,
     ) -> Result<Value, Error> {
-        display_output(image, self.luts(), looks, target)
+        match self {
+            Self::Recipe(recipe) => {
+                composition::display(
+                    image,
+                    &recipe.luts,
+                    looks,
+                    target,
+                    composition::Fidelity::AllowOmissions,
+                )
+                .await
+            }
+            Self::Inspection(..) => target.apply(image),
+            #[cfg(test)]
+            Self::Fixture(input) => display_output(image, input.luts(), looks, target),
+        }
     }
 
-    pub(crate) fn original(
+    pub(crate) async fn original(
         &self,
         device: &wgpu::Device,
         corrections: &crate::photographic::stages::flat_field::resources::Cache,
@@ -145,7 +130,7 @@ impl PhotographRequest {
                 );
             }
         };
-        self.display(photograph, looks, target)
+        self.display(photograph, looks, target).await
     }
 
     pub(crate) fn input_transform(
@@ -448,7 +433,7 @@ impl PhotographRequest {
         Ok(image)
     }
 
-    pub(crate) fn resident_output(
+    pub(crate) async fn resident_output(
         &self,
         limits: &wgpu::Limits,
         source: &ProcessingSource,
@@ -462,9 +447,10 @@ impl PhotographRequest {
             looks,
             target,
         )
+        .await
     }
 
-    pub(crate) fn proxy_output(
+    pub(crate) async fn proxy_output(
         &self,
         limits: &wgpu::Limits,
         source: &ProcessingSource,
@@ -475,7 +461,7 @@ impl PhotographRequest {
     ) -> Result<Value, Error> {
         self.require_sampled(Some(&spec.identity))?;
         let processed = self.proxy_processed(limits, source, field, spec.frame())?;
-        self.display(processed, looks, target)
+        self.display(processed, looks, target).await
     }
 
     pub(crate) fn proxy_processed(
@@ -508,7 +494,7 @@ impl PhotographRequest {
         Ok(processed)
     }
 
-    pub(crate) fn preview_output(
+    pub(crate) async fn preview_output(
         &self,
         device: &wgpu::Device,
         corrections: &crate::photographic::stages::flat_field::resources::Cache,
@@ -551,7 +537,7 @@ impl PhotographRequest {
                 Self::filtered_fixture(spec, source, input)?
             }
         };
-        self.display(image, looks, target)
+        self.display(image, looks, target).await
     }
 }
 

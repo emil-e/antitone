@@ -593,7 +593,10 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
                 .unwrap()
                 .clone()
         });
-        assert_eq!(view.capture().luts().id(), Some(look.id()));
+        assert_eq!(
+            view.look_resources().first().map(|lut| lut.id()),
+            Some(look.id())
+        );
         let scope_binding = h.read(|editor| editor.scope_request().unwrap());
         let scope = scope_binding.view().clone();
         assert!(Arc::ptr_eq(&scope, &view));

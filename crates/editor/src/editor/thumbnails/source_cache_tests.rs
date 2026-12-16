@@ -284,6 +284,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             version: Version::Camera,
         };
         let job = tests::service_job(&thumbnails, key.clone(), path.clone(), true);
+        thumbnails.processed.pending = Some((job.ticket.clone(), job.key.clone()));
         crate::application::test_support::with_application(Vec::new(), |app| {
             let _task = tests::start_service_request(&thumbnails, job, &app.access());
             let background = held.wait_in(app, Duration::from_secs(5));
@@ -371,6 +372,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
             }
         };
         let job = tests::service_job(&thumbnails, image_key(0), path_a.clone(), false);
+        thumbnails.processed.pending = Some((job.ticket.clone(), job.key.clone()));
         crate::application::test_support::with_application(Vec::new(), |app| {
             let _eager = tests::start_service_request(&thumbnails, job, &app.access());
             let background = held.wait_in(app, Duration::from_secs(5));

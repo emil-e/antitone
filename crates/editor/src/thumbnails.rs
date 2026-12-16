@@ -1,8 +1,11 @@
 //! Processed thumbnails: image retention, preparation and worker execution.
 use crate::{
+    photographic::SharedAllocation,
     project::SourceId,
     rendering::OutputTarget,
-    rendering::preview::{CameraCalculation, DisplayFrame, DisplayTexture, PreviewRenderer},
+    rendering::preview::{
+        CameraCalculation, DisplayFrame, DisplayTexture, PreviewRenderer, ThumbnailCalculation,
+    },
     source::{self as source_loading, FileKey, SourceKey as NativeKey},
 };
 use std::{path::PathBuf, sync::Arc};
@@ -46,37 +49,27 @@ pub(crate) struct Processed {
     pub(crate) attempted_sources: Vec<SourceKey>,
     pub(crate) gpu: Option<Arc<PreviewRenderer>>,
     pub(crate) services: Option<Services>,
-    pub(crate) generation: Arc<std::sync::atomic::AtomicU64>,
-    pub(crate) pending: Option<(u64, ImageKey)>,
+    pub(crate) pending: Option<(Ticket, ImageKey)>,
 }
 
 impl Processed {
     pub(crate) fn new(budget: usize) -> Self {
         Self {
             cache: Cache::new(budget, |key: &ImageKey, value: &CachedProduct| {
-                key.retained_bytes()
-                    - key
-                        .luts()
-                        .assets()
-                        .map(|asset| asset.numeric_bytes())
-                        .sum::<usize>()
-                    + match value {
-                        Ok(product) => {
-                            product.byte_len()
-                                - product
-                                    .look_resources()
-                                    .iter()
-                                    .map(|lut| lut.byte_len() as usize)
-                                    .sum::<usize>()
-                        }
-                        Err(reason) => 1024 + reason.capacity(),
-                    }
+                let product = match value {
+                    Ok(product) => product.byte_len(),
+                    Err(reason) => 1024 + reason.capacity(),
+                };
+                let shared = shared_allocations(key, value)
+                    .map(|a| a.bytes)
+                    .sum::<usize>();
+                key.retained_bytes() + product - shared
             })
-            .with_shared_weight(shared_look_bytes),
+            .with_shared_weight(shared_bytes),
             attempted_sources: Vec::new(),
             gpu: None,
             services: None,
-            generation: Arc::default(),
+
             pending: None,
         }
     }
@@ -107,8 +100,7 @@ impl Processed {
             self.mark_unavailable(std::slice::from_ref(&key));
             return None;
         };
-        let generation = self.generation.clone();
-        let ticket = generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let ticket = Ticket::default();
         let previous = render
             .then(|| {
                 self.source_product(&key)
@@ -118,20 +110,19 @@ impl Processed {
         let cancelled = crate::cancellation::Cancellation::default();
         let retire = cancelled.cancel_on_drop();
         let job = Job {
-            generation: generation.clone(),
             cancelled,
-            ticket,
+            ticket: ticket.clone(),
             key: key.clone(),
             locator,
             render,
             priority,
             previous,
         };
-        self.pending = Some((ticket, key.clone()));
+        self.pending = Some((ticket.clone(), key.clone()));
         Some((
             async move { services.process(job, sources).await },
             Dispatch {
-                id: Ticket { ticket, generation },
+                id: ticket,
                 key,
                 retire,
             },
@@ -205,11 +196,7 @@ impl Processed {
         {
             self.attempted_sources.push(outcome.key.source.clone());
         }
-        if !matching
-            || !source_current
-            || self.generation.load(std::sync::atomic::Ordering::Relaxed) != outcome.ticket
-            || !recipe_current(&outcome.key)
-        {
+        if !matching || !source_current || !recipe_current(&outcome.key) {
             return false;
         }
         match outcome.image {
@@ -230,24 +217,17 @@ impl Processed {
         let Some(mut extra) = key.estimated_product_bytes() else {
             return false;
         };
-        for look in key.luts().assets() {
-            if self.cache.entries.iter().any(|(old, _)| {
-                old.luts()
-                    .assets()
-                    .any(|old| old.allocation() == look.allocation())
-            }) {
-                extra -= look.numeric_bytes();
-            }
-            if self.cache.entries.iter().any(|(_, product)| {
-                product.as_ref().ok().is_some_and(|product| {
-                    product
-                        .look_resources()
-                        .iter()
-                        .any(|old| old.id() == look.id())
-                })
-            }) {
-                // The renderer reuses a live immutable GPU LUT by content identity.
-                extra -= look.gpu_bytes() as usize;
+        if let Some(recipe) = key.version.recipe() {
+            let device = self
+                .gpu
+                .iter()
+                .flat_map(|gpu| gpu.reusable_allocations(recipe));
+            for allocation in recipe.shared_allocations().chain(device) {
+                if self.cache.entries.iter().any(|(key, value)| {
+                    shared_allocations(key, value).any(|held| held == allocation)
+                }) {
+                    extra -= allocation.bytes;
+                }
             }
         }
         self.cache.can_retain(extra)
@@ -297,12 +277,12 @@ impl Processed {
     }
 
     pub(crate) fn cancel(&mut self) {
-        self.pending = None;
-        self.generation
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let Some((ticket, _)) = self.pending.take() {
+            ticket.0.cancel();
+        }
     }
 
-    pub(crate) fn stopped(&mut self, ticket: u64, key: ImageKey) {
+    pub(crate) fn stopped(&mut self, ticket: Ticket, key: ImageKey) {
         self.services = None;
         if self
             .pending
@@ -460,10 +440,10 @@ impl Product {
             }
     }
 
-    pub(crate) fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
+    fn shared_allocations(&self) -> Vec<SharedAllocation> {
         match self {
-            Self::Camera(image) => image.look_resources(),
-            Self::Graded(frame) => frame.look_resources(),
+            Self::Camera(image) => image.shared_allocations(),
+            Self::Graded(frame) => frame.shared_allocations(),
         }
     }
 
@@ -485,12 +465,6 @@ impl ImageKey {
     #[cfg(test)]
     pub(crate) fn field(&self) -> Option<&Arc<crate::flat_field::FlatField>> {
         self.version.recipe()?.neutral.correction.as_ref()
-    }
-
-    pub(crate) fn luts(&self) -> crate::colour_treatments::LutChain {
-        self.version
-            .recipe()
-            .map_or_else(Default::default, |recipe| recipe.luts.clone())
     }
 
     pub(crate) fn retained_bytes(&self) -> usize {
@@ -522,18 +496,10 @@ impl ImageKey {
         let mut bytes =
             256_u64 * 256 * if positive { 64 } else { 48 } + Product::overhead(positive) as u64;
         if let Some(recipe) = recipe {
-            if recipe.grain.enabled {
-                bytes = bytes.checked_add(256 * 256 * 16)?;
-            }
-            for look in recipe.luts.assets() {
-                bytes = bytes
-                    .checked_add(256 * 256 * 16)?
-                    .checked_add(look.gpu_bytes())?;
-            }
-            bytes = bytes.checked_add(
-                2 * (crate::photographic::stages::grading::Grading::byte_len_for(&recipe.grade)
-                    + recipe.grade.retained_bytes() as u64),
-            )?;
+            bytes = bytes.checked_add(ThumbnailCalculation::estimated_bytes(
+                recipe,
+                256 * 256 * 16,
+            )?)?;
         }
         usize::try_from(bytes)
             .ok()?
@@ -545,38 +511,54 @@ pub(crate) use crate::scan::CameraPixels as Proxy;
 
 pub(crate) type CachedProduct = Result<Arc<Product>, String>;
 
-pub(crate) fn shared_look_bytes(
-    entries: &std::collections::VecDeque<(ImageKey, CachedProduct)>,
-) -> usize {
-    let mut cpu = std::collections::HashSet::new();
-    let mut gpu = std::collections::HashSet::new();
-    let mut bytes = 0;
-    for (key, product) in entries {
-        for asset in key.luts().assets() {
-            if cpu.insert(asset.allocation()) {
-                bytes += asset.numeric_bytes();
-            }
-        }
-        if let Ok(product) = product {
-            for lut in product.look_resources() {
-                if gpu.insert(Arc::as_ptr(&lut)) {
-                    bytes += lut.byte_len() as usize;
-                }
-            }
-        }
-    }
-    bytes
+fn shared_allocations<'a>(
+    key: &'a ImageKey,
+    product: &'a CachedProduct,
+) -> impl Iterator<Item = SharedAllocation> + 'a {
+    let intent = key
+        .version
+        .recipe()
+        .into_iter()
+        .flat_map(|recipe| recipe.shared_allocations());
+    let rendered = product
+        .iter()
+        .flat_map(|product| product.shared_allocations());
+    intent.chain(rendered)
 }
 
-#[derive(Clone)]
-pub(crate) struct Ticket {
-    pub(crate) ticket: u64,
-    generation: Arc<std::sync::atomic::AtomicU64>,
+pub(crate) fn shared_bytes(
+    entries: &std::collections::VecDeque<(ImageKey, CachedProduct)>,
+) -> usize {
+    let mut seen = std::collections::HashSet::new();
+    entries
+        .iter()
+        .flat_map(|(key, product)| shared_allocations(key, product))
+        .filter(|allocation| seen.insert(*allocation))
+        .map(|allocation| allocation.bytes)
+        .sum()
+}
+
+/// One GPU demand. Superseding it wakes graph waiters without cancelling
+/// useful document-owned camera acquisition and disk publication.
+#[derive(Clone, Default)]
+pub(crate) struct Ticket(Arc<crate::cancellation::Cancellation>);
+
+impl Ticket {
+    pub(crate) fn retired(&self) -> bool {
+        self.0.is_cancelled()
+    }
 }
 
 impl PartialEq for Ticket {
     fn eq(&self, other: &Self) -> bool {
-        self.ticket == other.ticket && Arc::ptr_eq(&self.generation, &other.generation)
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[cfg(test)]
+impl std::fmt::Debug for Ticket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Ticket({:p})", Arc::as_ptr(&self.0))
     }
 }
 

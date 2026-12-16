@@ -178,7 +178,7 @@ impl Editor {
                     ui.add(egui::Label::new(&modal.title).truncate());
                 } else if let Some(hint) = self.scan_drop_hint(ui.ctx()) {
                     ui.add(egui::Label::new(hint).truncate());
-                } else if let Some((status, error)) = self.preview_failure_status() {
+                } else if let Some((status, error)) = self.preview_status() {
                     status.compact(ui).on_hover_text(error.to_string());
                 } else {
                     ui.add(egui::Label::new(&self.status).truncate())

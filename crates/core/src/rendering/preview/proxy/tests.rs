@@ -58,9 +58,9 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
     let spec = SourceRequest::inspection(frame).unwrap();
     let make = |target, parameters| {
         let capture = PhotographRequest::Fixture(AuthoredPhotograph::from(parameters));
-        let request = proxy
-            .preview(kernels.clone(), &capture, spec.clone(), target)
-            .unwrap();
+        let request =
+            pollster::block_on(proxy.preview(kernels.clone(), &capture, spec.clone(), target))
+                .unwrap();
         let image = request.ready().expect("small resident proxy").remove(0);
         DisplayFrame::from_image(&device, image, capture, target).unwrap()
     };
@@ -144,14 +144,13 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
         let map = Arc::new(FlatField::from_nodes(area, [2, 2], vec![gain; 4]).unwrap());
         let field = proxy.0.corrections.gpu(Some(&map)).unwrap().unwrap();
         let lifetime = Arc::downgrade(&field);
-        let work = proxy
-            .request_frame(
-                kernels.clone(),
-                frame,
-                capture.clone().with_inspection_correction(Some(map)),
-                OutputTarget::Srgb,
-            )
-            .unwrap();
+        let work = pollster::block_on(proxy.request_frame(
+            kernels.clone(),
+            frame,
+            capture.clone().with_inspection_correction(Some(map)),
+            OutputTarget::Srgb,
+        ))
+        .unwrap();
         let product = pollster::block_on(work.produce(&queue))
             .unwrap()
             .unwrap()
@@ -277,14 +276,13 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
     let invalid =
         AuthoredPhotograph::from(ProcessingParameters::source_preview(0., DMat3::ZERO).unwrap());
     assert!(
-        proxy
-            .preview(
-                kernels.clone(),
-                &crate::photographic::graph::request::PhotographRequest::Fixture(invalid),
-                spec.clone(),
-                OutputTarget::Srgb,
-            )
-            .is_err()
+        pollster::block_on(proxy.preview(
+            kernels.clone(),
+            &crate::photographic::graph::request::PhotographRequest::Fixture(invalid),
+            spec.clone(),
+            OutputTarget::Srgb,
+        ))
+        .is_err()
     );
     assert_eq!(
         count.load(Ordering::Relaxed),
@@ -292,14 +290,13 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
         "a late downstream error must not leave native work submitted"
     );
     let valid = AuthoredPhotograph::from(ProcessingParameters::source());
-    let request = proxy
-        .preview(
-            kernels,
-            &crate::photographic::graph::request::PhotographRequest::Fixture(valid.clone()),
-            spec,
-            OutputTarget::Srgb,
-        )
-        .unwrap();
+    let request = pollster::block_on(proxy.preview(
+        kernels,
+        &crate::photographic::graph::request::PhotographRequest::Fixture(valid.clone()),
+        spec,
+        OutputTarget::Srgb,
+    ))
+    .unwrap();
     assert_eq!(count.load(Ordering::Relaxed), 0);
     let source = request.ready().expect("small resident proxy").remove(0);
     assert!(source.has_pending_work());

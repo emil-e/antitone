@@ -122,7 +122,8 @@ fn raf_import_reopen_view_and_bounded_exports() {
 
 pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
     let (device, queue) = gpu();
-    let renderer = crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue);
+    let display = crate::editor::display::DisplayFixture::for_device(&device);
+    let renderer = display.renderer(&queue);
     let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
     let directory = tempfile::tempdir_in(
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(".cache"),
@@ -224,9 +225,13 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let photograph =
                 PhotographRequest::Recipe(Arc::new(document.image_recipe(id).unwrap()));
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-                let work = proxy
-                    .request_frame(kernels.clone(), frame, photograph.clone(), target)
-                    .unwrap();
+                let work = pollster::block_on(proxy.request_frame(
+                    kernels.clone(),
+                    frame,
+                    photograph.clone(),
+                    target,
+                ))
+                .unwrap();
                 let view = pollster::block_on(work.produce(&queue))
                     .unwrap()
                     .unwrap()
@@ -323,15 +328,20 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 ("exr", Format::Exr(FloatPrecision::Full)),
             ] {
                 let output = output_root.join(format!("{index}-{mode}.{extension}"));
-                PreparedExport::new(&renderer, format.plan())
-                    .unwrap()
-                    .write(
-                        &reopened_scan,
-                        &export_recipe,
-                        (&output, Overwrite::Refuse),
-                        &|| false,
-                    )
-                    .unwrap();
+                let request = pollster::block_on(
+                    PreparedExport::new(&renderer, format.plan())
+                        .unwrap()
+                        .calculation(&reopened_scan, &export_recipe),
+                )
+                .unwrap();
+                crate::gpu_export::write(
+                    display.evaluation(),
+                    &queue,
+                    request,
+                    &output,
+                    Overwrite::Refuse,
+                )
+                .unwrap();
                 assert_encoded_pixels(&output, crop.size(), format);
             }
             reload.close();

@@ -14,15 +14,15 @@ fn open_component(h: &mut Harness<'_, Editor>, label: &str) {
     h.step();
 }
 
-fn prepared_bw(editor: &Editor) -> Option<BwSelection> {
-    match editor.document.project.resolved_reproduction()? {
+fn selected_bw(editor: &Editor) -> Option<BwSelection> {
+    match selected_reproduction(editor)? {
         ReproductionSelection::BlackAndWhitePrint(selection) => Some(selection),
         _ => None,
     }
 }
 
 #[test]
-fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_choices() {
+fn named_bw_paper_persists_exports_and_only_admits_supported_material_choices() {
     fixture_editor(|mut h, _| {
         let paper = MonochromePaper::default();
         let before = h.read(|e| e.document.project.clone());
@@ -111,7 +111,7 @@ fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_c
         h.step();
         h.read(|e| {
             assert_eq!(
-                prepared_colour(e).unwrap().negative,
+                selected_colour(e).unwrap().negative,
                 Negative::from_id("kodak_portra_400")
             )
         });
@@ -128,7 +128,7 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
         choose_component(&mut h, "Simulated negative", first.name());
         h.read(|e| {
             assert_eq!(
-                prepared_bw(e),
+                selected_bw(e),
                 Some(BwSelection {
                     negative: Some(first),
                     paper: MonochromePaper::default(),
@@ -156,7 +156,7 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
                         negative: Some(negative),
                         paper,
                     };
-                    assert_eq!(prepared_bw(e), Some(selection));
+                    assert_eq!(selected_bw(e), Some(selection));
 
                     assert_eq!(e.document.project.input, input);
                     assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
@@ -180,7 +180,7 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
             persisted.negative.unwrap().name(),
         );
         h.read(|e| {
-            assert_eq!(prepared_bw(e), Some(persisted));
+            assert_eq!(selected_bw(e), Some(persisted));
         });
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("bw-negative-and-paper.antitone");
@@ -197,7 +197,7 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
         );
         choose_component(&mut h, "Simulated negative", "None");
         h.read(|e| {
-            assert_eq!(prepared_bw(e).unwrap().negative, None);
+            assert_eq!(selected_bw(e).unwrap().negative, None);
         });
         choose_component(&mut h, "Process", "None");
         h.read(|e| assert!(e.document.project.rendering.reproduction.is_none()));
@@ -231,7 +231,7 @@ fn process_switch_replaces_incompatible_stock_and_paper_in_one_undoable_edit() {
             let output = &e.document.project.rendering;
             assert_eq!(output.lut.as_ref(), Some(&imported));
             assert_eq!(
-                prepared_colour(e),
+                selected_colour(e),
                 Some(Selection {
                     negative: None,
                     paper: Paper::default()
@@ -249,7 +249,7 @@ fn process_switch_replaces_incompatible_stock_and_paper_in_one_undoable_edit() {
         choose_component(&mut h, "Process", "Black & white print");
         h.read(|e| {
             assert!(!e.dialogs.is_open());
-            assert_eq!(prepared_bw(e), Some(MonochromePaper::default().into()));
+            assert_eq!(selected_bw(e), Some(MonochromePaper::default().into()));
             assert_eq!(e.document.project.rendering.lut.as_ref(), Some(&imported));
         });
     });

@@ -14,7 +14,7 @@ fn save_as_keeps_its_written_asset_baseline_when_preparation_accepts_before_or_a
         let chosen = tests::asset(0.7);
         editor.document.project.rendering.lut = Some(accepted.clone());
         with_application(editor, |app| {
-            let call = pending(app, Slot::Lut, Source::Loaded(chosen.clone()));
+            let call = pending(app, Source::Loaded(chosen.clone()));
             let hold = crate::background::testing::pause();
             app.enter(|editor, cx| {
                 assert!(editor.application_menu_state().enabled(Action::SaveAs));
@@ -95,7 +95,7 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
         let before = editor.capture_export(&draft).unwrap();
         let before_path = before.photos[0].path.clone();
         let (captured, captured_path, after, after_path) = with_application(editor, |app| {
-            let call = pending(app, Slot::Lut, Source::Loaded(chosen.clone()));
+            let call = pending(app, Source::Loaded(chosen.clone()));
             app.update(|editor| {
                 assert!(editor.application_menu_state().enabled(Action::Export));
                 editor.open_export_dialog();

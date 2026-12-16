@@ -14,6 +14,7 @@ use std::{panic::AssertUnwindSafe, sync::Arc};
 #[cfg(test)]
 use std::rc::Rc;
 
+#[derive(Clone)]
 pub(in crate::editor) struct PreviewDemand {
     pub proxy: GpuProxy,
     pub frame: FrameRaster,
@@ -139,13 +140,7 @@ impl Preview {
                 cx,
                 #[cfg(test)]
                 self.hold_delivery.take(),
-            )
-            .unwrap_or_else(|error| {
-                let outcome = Err(error);
-                report_failure(&outcome);
-                cx.request_repaint();
-                Task::completed(outcome)
-            });
+            );
             self.current = Some((demand, task));
         }
         self.rendered().cloned()
@@ -157,44 +152,49 @@ impl Preview {
         queue: &crate::gpu::submission::Queue,
         cx: &UiContext<'_, Editor>,
         #[cfg(test)] hold_delivery: Option<HeldDeliveryWait>,
-    ) -> Result<Task<FrameOutcome>, Error> {
-        let request = demand.proxy.request_frame(
-            kernels,
-            demand.frame,
-            demand.capture.clone(),
-            demand.target,
-        )?;
-        let ready = request.ready();
-        #[cfg(test)]
-        let ready = ready.filter(|_| hold_delivery.is_none());
-        if let Some(frame) = ready {
-            let frame = frame.display()?;
-            return Ok(Task::completed(Ok(Some(frame))));
-        }
-
+    ) -> Task<FrameOutcome> {
+        let demand = demand.clone();
         let queue = queue.clone();
-        let task = cx.spawn(move |cx| async move {
-            let prepare = async {
-                let produced = request.produce(&queue).await;
-                #[cfg(test)]
-                if let Some(hold) = hold_delivery {
-                    hold.produced.set(true);
-                    if matches!(hold.release.await, Ok(Delivery::Panic)) {
-                        panic!("injected proxy preparation panic");
-                    }
+        let prepare = async move {
+            let request = demand
+                .proxy
+                .request_frame(kernels, demand.frame, demand.capture, demand.target)
+                .await?;
+            let produced = request.produce(&queue).await;
+            #[cfg(test)]
+            if let Some(hold) = hold_delivery {
+                hold.produced.set(true);
+                if matches!(hold.release.await, Ok(Delivery::Panic)) {
+                    panic!("injected proxy preparation panic");
                 }
-                produced.and_then(|raster| raster.map(PreparedProxyFrame::display).transpose())
-            };
-            let result = AssertUnwindSafe(prepare)
-                .catch_unwind()
-                .await
-                .unwrap_or_else(|_| Err(Error::Gpu("Proxy preview preparation panicked".into())));
+            }
+            produced.and_then(|raster| raster.map(PreparedProxyFrame::display).transpose())
+        };
+        let mut prepare = AssertUnwindSafe(prepare)
+            .catch_unwind()
+            .map(|result| {
+                result.unwrap_or_else(|_| {
+                    Err(Error::Gpu("Proxy preview preparation panicked".into()))
+                })
+            })
+            .boxed_local();
+        // Keep resident images drawable in this paint. The task resumes the very same
+        // request if either graph construction or image production needs to wait.
+        if let Some(result) = prepare.as_mut().now_or_never() {
+            if result.is_err() {
+                report_failure(&result);
+                cx.request_repaint();
+            }
+            return Task::completed(result);
+        }
+        let task = cx.spawn(move |cx| async move {
+            let result = prepare.await;
             report_failure(&result);
             // The host paints on a later turn, after the task has stored its result.
             cx.request_repaint();
             result
         });
-        Ok(task.unwrap_or_else(|| Task::completed(Ok(None))))
+        task.unwrap_or_else(|| Task::completed(Ok(None)))
     }
 }
 

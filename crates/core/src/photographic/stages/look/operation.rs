@@ -11,11 +11,15 @@ use crate::evaluation::{CellRegion, Domain, Operation, Read, RetainedKey, Tiling
 
 #[cfg(feature = "render")]
 mod cache;
+#[cfg(all(feature = "project", feature = "render"))]
+mod reproduction;
 
 #[cfg(feature = "render")]
 pub struct Looks {
     device: wgpu::Device,
-    cache: Mutex<cache::Cache>,
+    cache: Arc<Mutex<cache::Cache>>,
+    #[cfg(feature = "project")]
+    reproductions: Mutex<reproduction::Reproductions>,
     #[cfg(test)]
     uploads: std::sync::atomic::AtomicU64,
 }
@@ -25,7 +29,9 @@ impl Looks {
     pub fn new(device: &wgpu::Device) -> Self {
         Self {
             device: device.clone(),
-            cache: Mutex::default(),
+            cache: Arc::default(),
+            #[cfg(feature = "project")]
+            reproductions: Mutex::default(),
             #[cfg(test)]
             uploads: std::sync::atomic::AtomicU64::new(0),
         }
@@ -37,13 +43,28 @@ impl Looks {
         chain: &crate::colour_treatments::LutChain,
     ) -> Result<Value, Error> {
         chain.assets().try_fold(image, |image, asset| {
-            let look = self.resource(asset.lut())?;
-            Ok(Value::from_operation(
-                image.domain(),
-                Some(image),
-                LookOperation { look },
-            ))
+            Ok(Self::apply_lut(image, self.resource(asset.lut())?))
         })
+    }
+
+    #[cfg(feature = "project")]
+    pub(crate) fn reusable(
+        &self,
+        treatments: &crate::colour_treatments::Treatments,
+    ) -> impl Iterator<Item = Arc<Lut>> + use<> {
+        let imported = treatments.lut.as_ref().and_then(|asset| {
+            // An optional estimate must not wait behind a device upload.
+            self.cache.try_lock().ok()?.cached(asset.id())
+        });
+        let process = treatments
+            .reproduction
+            .as_ref()
+            .and_then(|record| self.cached_reproduction(record.resolve().ok()?)?.ok());
+        imported.into_iter().chain(process)
+    }
+
+    pub(crate) fn apply_lut(image: Value, look: Arc<Lut>) -> Value {
+        Value::from_operation(image.domain(), Some(image), LookOperation { look })
     }
 
     #[cfg(test)]
@@ -181,7 +202,7 @@ pub struct Lut {
 }
 
 impl Lut {
-    /// Allocation-free admission for selection and candidate documents, before acceptance.
+    /// Validate buffer sizes before uploading an imported or generated LUT.
     pub fn require_limits(limits: &wgpu::Limits, look: &Lut3D) -> Result<(), Error> {
         let bytes = look.nodes().len() as u64 * 16;
         if bytes > limits.max_storage_buffer_binding_size || bytes > limits.max_buffer_size {
@@ -240,6 +261,11 @@ impl Lut {
     }
     pub fn id(&self) -> LutId {
         self.id
+    }
+
+    #[cfg(all(feature = "project", feature = "render"))]
+    pub(crate) fn allocation(&self) -> crate::photographic::SharedAllocation {
+        crate::photographic::SharedAllocation::new(self, self.byte_len() as usize)
     }
 
     pub fn byte_len(&self) -> u64 {

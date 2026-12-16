@@ -28,7 +28,9 @@ The GPU [DRT stage](../crates/core/src/photographic/stages/display_rendering.rs)
 
 ## Colour treatments precede output rendering
 
-Rendering owns two independently bypassable project-wide colour assets: an imported **LUT**, followed by **Reproduction**. Both execute after photographic grading and grain, before selected-output ACES. Every resolved treatment uses the same AP1/D60 LUT contract: ACEScct input coordinates and node values, tetrahedral interpolation, then decoding to linear AP1. Enabling both slots composes two image nodes in that order. Selected positive views, thumbnails, scopes and display-referred exports capture the same ordered assets. Source inspection, calibration measurements, Analyze and ungraded repair evaluation bypass them.
+Rendering applies an optional imported **LUT**, then optional **Reproduction**, after grading and grain and before selected-output ACES. Each node uses the same AP1/D60 contract: ACEScct input coordinates and node values, tetrahedral interpolation, then decoding to linear AP1.
+
+Positive views, graded thumbnails and display exports share [Reproduction preparation](../crates/core/src/photographic/stages/look/operation/reproduction.rs) by catalogue selection. The first request starts a cache lookup or bake on the blocking pool. Other requests can join; dropping the last wait requests cancellation. Calculations hold immutable GPU LUTs by numeric identity. Scopes use the displayed calculation. Source inspection, calibration measurements, Analyze and ungraded repair evaluation bypass both treatments.
 
 Import declares this working-space contract: a `.cube` cannot prove colour intent, so use a creative ACEScct/AP1 LUT rather than an output-rendering, display or camera-conversion LUT. Import checks dimensions, domain, sample layout and that the samples decode to finite scene-linear float32. Finite values outside each LUT's declared input window clip component-wise at that sampling boundary; upstream working data and stored samples remain unchanged. Reusable LUT/Display values identify ordered numeric content and output target independently of any texture attachment.
 

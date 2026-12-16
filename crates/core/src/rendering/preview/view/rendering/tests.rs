@@ -186,13 +186,12 @@ fn live_view_buffers_are_reused_without_retaining_unused_source_inputs() {
         )
         .unwrap();
         let target = crate::rendering::OutputTarget::Srgb;
-        let endpoint = capture
-            .display(
-                product.definition.clone(),
-                renderer.looks(),
-                renderer.drt(target),
-            )
-            .unwrap();
+        let endpoint = pollster::block_on(capture.display(
+            product.definition.clone(),
+            renderer.looks(),
+            renderer.drt(target),
+        ))
+        .unwrap();
         crate::rendering::preview::view::DisplayFrame::from_value(
             &device, product, capture, target, endpoint,
         )

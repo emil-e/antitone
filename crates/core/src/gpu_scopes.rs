@@ -1,5 +1,5 @@
 use crate::Error;
-use crate::colour_treatments::{LutChain, LutId};
+
 use crate::evaluation::Value;
 use crate::frame_raster::FrameRaster;
 use crate::geometry::TextureMapping;
@@ -33,7 +33,7 @@ struct Key {
     rendered_source: Option<(crate::photographic::graph::view_source::SourceRequest, bool)>,
     image: Weak<DisplayTexture>,
     calculation: Option<crate::evaluation::value::WeakValue>,
-    look: Option<LutId>,
+
     settings: Settings,
     frame: FrameRaster,
     mapping: TextureMapping,
@@ -49,7 +49,7 @@ fn accumulation_settings(mut settings: Settings) -> Settings {
 impl Key {
     fn new(
         image: &Arc<CameraCalculation>,
-        (root, luts): (&Value, &LutChain),
+        root: &Value,
         frame: FrameRaster,
         settings: Settings,
     ) -> Self {
@@ -62,7 +62,7 @@ impl Key {
             rendered_source: None,
             image: Arc::downgrade(image.texture()),
             calculation: Some(canonical.downgrade()),
-            look: luts.id(),
+
             settings: accumulation_settings(settings),
             frame,
             mapping: frame.composition.texture_mapping(
@@ -84,7 +84,7 @@ impl Key {
             rendered_source: Some((view.spec.clone(), view.capture.is_inspection())),
             image: Arc::downgrade(&view.image),
             calculation: None,
-            look: None,
+
             settings: accumulation_settings(settings),
             frame,
             mapping,
@@ -96,7 +96,6 @@ impl Key {
             && self.image.ptr_eq(&request.image)
             && self.frame == request.frame
             && self.mapping == request.mapping
-            && self.look == request.look
             && match (&self.calculation, &request.calculation) {
                 (None, None) => true,
                 (Some(a), Some(b)) => a
@@ -471,13 +470,13 @@ impl GpuScopes {
             .inspection(parameters, None)
             .and_then(|prefix| image.output(prefix, &Default::default()))
             .ok()?;
-        self.status_calculation(image, (&root, &Default::default()), frame, settings)
+        self.status_calculation(image, &root, frame, settings)
     }
 
     pub fn status_calculation(
         &self,
         image: &Arc<CameraCalculation>,
-        calculation: (&Value, &LutChain),
+        calculation: &Value,
         frame: FrameRaster,
         settings: Settings,
     ) -> Option<Result<(), String>> {
@@ -524,7 +523,6 @@ enum ScopeSource {
     Camera {
         image: Arc<CameraCalculation>,
         root: Value,
-        luts: LutChain,
     },
     #[cfg(all(feature = "raw", feature = "project"))]
     Frame {
@@ -544,13 +542,13 @@ pub struct ScopeRequest {
 impl ScopeRequest {
     pub fn camera(
         image: Arc<CameraCalculation>,
-        (root, luts): (Value, LutChain),
+        root: Value,
         frame: FrameRaster,
         settings: Settings,
     ) -> Result<Self, Error> {
-        image.require_calculation(&root, &luts)?;
+        image.require_calculation(&root)?;
         Ok(Self {
-            source: ScopeSource::Camera { image, root, luts },
+            source: ScopeSource::Camera { image, root },
             frame,
             settings,
         })
@@ -659,12 +657,12 @@ impl GpuScopes {
         wake: &(impl Fn() + Clone + Send + 'static),
     ) -> ScopeDraw {
         let (key, texture) = match &request.source {
-            ScopeSource::Camera { image, root, luts } => {
+            ScopeSource::Camera { image, root } => {
                 image
-                    .prepare_calculation(device, encoder, root, luts)
+                    .prepare_calculation(device, encoder, root)
                     .expect("validated rendering resources");
                 (
-                    Key::new(image, (root, luts), request.frame, request.settings),
+                    Key::new(image, root, request.frame, request.settings),
                     image.texture(),
                 )
             }

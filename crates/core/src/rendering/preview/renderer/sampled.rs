@@ -3,7 +3,7 @@ use crate::{
     Error,
     color::OutputTarget,
     image_recipe::ImageRecipe,
-    photographic::graph::request::PhotographRequest,
+    photographic::{SharedAllocation, graph::request::PhotographRequest},
     rendering::preview::{
         CameraCalculation,
         view::{DisplayFrame, PreparedRaster, UploadedCameraProxy, ViewKernels},
@@ -12,17 +12,44 @@ use crate::{
 };
 use std::sync::Arc;
 
+/// A complete graded thumbnail calculation and the source retained for later edits.
+pub struct ThumbnailCalculation {
+    camera: Arc<UploadedCameraProxy>,
+    definition: crate::evaluation::Value,
+    recipe: Arc<ImageRecipe>,
+    target: OutputTarget,
+}
+
+impl ThumbnailCalculation {
+    /// Conservative processing cost beyond the base camera and output rasters.
+    pub fn estimated_bytes(recipe: &ImageRecipe, image_bytes: u64) -> Option<u64> {
+        let mut bytes = recipe.luts.estimated_gpu_bytes(image_bytes)?;
+        if recipe.grain.enabled {
+            bytes = bytes.checked_add(image_bytes)?;
+        }
+        let grade = crate::photographic::stages::grading::Grading::byte_len_for(&recipe.grade)
+            + recipe.grade.retained_bytes() as u64;
+        bytes.checked_add(2 * grade)
+    }
+}
+
 impl PreviewRenderer {
-    pub fn render_camera_proxy(
+    /// Already resident allocations included in the estimate. Never start preparation.
+    pub fn reusable_allocations(
+        &self,
+        recipe: &ImageRecipe,
+    ) -> impl Iterator<Item = SharedAllocation> + use<> {
+        self.looks
+            .reusable(&recipe.luts)
+            .map(|lut| lut.allocation())
+    }
+
+    pub async fn camera_thumbnail(
         &self,
         proxy: &CameraPixels,
         recipe: Arc<ImageRecipe>,
         target: OutputTarget,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Arc<DisplayFrame>, Error> {
-        if cancelled() {
-            return Err(Error::Cancelled);
-        }
+    ) -> Result<ThumbnailCalculation, Error> {
         PhotographRequest::Recipe(recipe.clone()).require_proxy(proxy)?;
         let area = recipe
             .neutral
@@ -32,21 +59,20 @@ impl PreviewRenderer {
             .active_area
             .into();
         let camera = UploadedCameraProxy::upload(self.evaluation.device(), proxy, area)?;
-        self.render_thumbnail(camera, recipe, target, cancelled)
+        self.thumbnail(camera, recipe, target).await
     }
 
-    pub fn render_retained_proxy(
+    pub async fn retained_thumbnail(
         &self,
         frame: &DisplayFrame,
         recipe: Arc<ImageRecipe>,
         target: OutputTarget,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Arc<DisplayFrame>, Error> {
+    ) -> Result<ThumbnailCalculation, Error> {
         let camera = frame
             .product()
             .and_then(|raster| raster.thumbnail_proxy.clone())
             .ok_or(Error::InvalidParameter("no retained camera preview"))?;
-        self.render_thumbnail(camera, recipe, target, cancelled)
+        self.thumbnail(camera, recipe, target).await
     }
 
     /// Complete a background product without involving a desktop paint pass.
@@ -94,21 +120,38 @@ impl PreviewRenderer {
         })
     }
 
-    fn render_thumbnail(
+    async fn thumbnail(
         &self,
         camera: Arc<UploadedCameraProxy>,
         recipe: Arc<ImageRecipe>,
         target: OutputTarget,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Arc<DisplayFrame>, Error> {
-        if cancelled() {
-            return Err(Error::Cancelled);
-        }
+    ) -> Result<ThumbnailCalculation, Error> {
         let device = self.evaluation.device();
         let targets = self.targets()?;
         let transform = targets.get(target);
-        let definition =
-            camera.definition(device, &self.corrections, &recipe, &self.looks, transform)?;
+        let definition = camera
+            .definition(device, &self.corrections, &recipe, &self.looks, transform)
+            .await?;
+        Ok(ThumbnailCalculation {
+            camera,
+            definition,
+            recipe,
+            target,
+        })
+    }
+
+    pub fn render_thumbnail(
+        &self,
+        calculation: ThumbnailCalculation,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Arc<DisplayFrame>, Error> {
+        let ThumbnailCalculation {
+            camera,
+            definition,
+            recipe,
+            target,
+        } = calculation;
+        let device = self.evaluation.device();
         let kernels = self
             .proxy_kernels
             .get_or_init(|| pollster::block_on(ViewKernels::new(device)))

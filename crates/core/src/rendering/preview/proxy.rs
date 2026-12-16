@@ -140,7 +140,7 @@ impl GpuProxy {
         )
     }
 
-    pub fn request_frame(
+    pub async fn request_frame(
         &self,
         kernels: Arc<ViewKernels>,
         frame: FrameRaster,
@@ -148,7 +148,7 @@ impl GpuProxy {
         target: OutputTarget,
     ) -> Result<ProxyFrameWork, Error> {
         let spec = SourceRequest::for_frame(frame)?;
-        let request = self.preview(kernels, &capture, spec, target)?;
+        let request = self.preview(kernels, &capture, spec, target).await?;
         Ok(ProxyFrameWork {
             request,
             capture,
@@ -156,7 +156,7 @@ impl GpuProxy {
         })
     }
 
-    pub(crate) fn preview(
+    pub(crate) async fn preview(
         &self,
         kernels: Arc<crate::rendering::preview::view::ViewKernels>,
         request: &crate::photographic::graph::request::PhotographRequest,
@@ -177,6 +177,7 @@ impl GpuProxy {
                 ))
             }))?,
         )
+        .await
     }
 
     pub fn byte_len(&self) -> u64 {

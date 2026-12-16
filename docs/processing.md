@@ -144,7 +144,9 @@ An [image recipe](../crates/core/src/image_recipe.rs) binds a snapshot of photog
 
 Camera-preview loading and [starting-exposure preparation](../crates/core/src/photo_preparation.rs) happen before graph authoring. A file-bound Digital recipe awaiting exposure is not ready to render; an explicit unavailable result means zero starting EV. The graph validates samples and derives device resources from the recipe without reopening the RAW or filling in shared photo state. Rendering a positive validates calibration. Navigation retains complete intent while choosing a faster graph variant; scene-linear export bypasses both colour assets. Dust donor search reads the same unrepaired prefix through a [Dust source adapter](../crates/core/src/dust_repair/image_source.rs).
 
-Request equality tracks complete captured intent; graph identities determine computational compatibility. Reuse also needs available pixels on the requested grid: a fused intermediate need not have stored output. Prefix requests choose an endpoint without removing captured assets. Repair bookkeeping and disabled controls remain captured values rather than additional mathematical operation arguments.
+The recipe describes intent. [Composition](../crates/core/src/photographic/graph/composition.rs) acquires resources for the requested endpoint and returns a complete `Value`. A ready calculation can finish on the first poll during paint. If composition suspends, the consumer retains the future while the request is live. The stage owns expensive work and sharing; consumers need no effect-specific preparation sequence.
+
+Request equality tracks captured intent; graph identities determine computational compatibility. Reuse also needs available pixels on the requested grid: a fused intermediate need not have stored output. Repair bookkeeping and disabled controls remain captured values rather than mathematical operation arguments.
 
 ### Input and grading have separate contracts
 

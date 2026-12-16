@@ -38,55 +38,61 @@ impl PreviewRenderer {
         Resources::for_map(map, Some(self.corrections.clone()))
     }
 
-    /// Reconstruct and render original samples for the complete captured tool view.
-    pub fn reconstruct_original(
-        &self,
+    /// Compose the captured tool view and return its blocking reconstruction job.
+    pub async fn original_view(
+        self: &Arc<Self>,
         source: &Arc<crate::scan::DevelopedSource>,
         capture: &super::PhotographRequest,
         target: crate::rendering::OutputTarget,
         view: super::OriginalViewRequest,
-        cancelled: impl Fn() -> bool,
-    ) -> Result<Option<Arc<super::DisplayFrame>>, Error> {
-        if cancelled() {
-            return Ok(None);
-        }
+    ) -> Result<
+        impl FnOnce(
+            crate::cancellation::Cancellation,
+        ) -> Result<Option<Arc<super::DisplayFrame>>, Error>
+        + use<>,
+        Error,
+    > {
         let targets = self.targets()?;
         let device = self.evaluation.device();
-        let original = capture.original(
-            device,
-            &self.corrections,
-            source,
-            &self.looks,
-            targets.get(target),
-        )?;
-        let frame = match view.frame {
-            Some(frame) => frame,
-            None => {
-                let composition = crate::geometry::Composition::new(
-                    view.area,
-                    Default::default(),
-                    Default::default(),
-                )?;
-                let mut frame = crate::frame_raster::FrameRaster::full(composition)?;
-                frame.output = view.output;
-                frame
-            }
-        };
-        let spec = crate::photographic::graph::view_source::SourceRequest::for_frame(frame)?
-            .with_identity(crate::photographic::camera::identity::Identity::camera(
-                source.identity(),
-            ));
-        crate::refinement::refine_definition(
-            &self.evaluation,
-            device,
-            &self.queue,
-            original,
-            (target, view),
-            cancelled,
-        )
-        .map(|texture| {
-            texture
-                .map(|image| super::DisplayFrame::reference(image, spec, capture.clone(), target))
+        let original = capture
+            .original(
+                device,
+                &self.corrections,
+                source,
+                &self.looks,
+                targets.get(target),
+            )
+            .await?;
+        let renderer = self.clone();
+        let capture = capture.clone();
+        let identity = crate::photographic::camera::identity::Identity::camera(source.identity());
+        Ok(move |stop: crate::cancellation::Cancellation| {
+            let frame = match view.frame {
+                Some(frame) => frame,
+                None => {
+                    let composition = crate::geometry::Composition::new(
+                        view.area,
+                        Default::default(),
+                        Default::default(),
+                    )?;
+                    let mut frame = crate::frame_raster::FrameRaster::full(composition)?;
+                    frame.output = view.output;
+                    frame
+                }
+            };
+            let spec = crate::photographic::graph::view_source::SourceRequest::for_frame(frame)?
+                .with_identity(identity);
+            crate::refinement::refine_definition(
+                &renderer.evaluation,
+                renderer.evaluation.device(),
+                &renderer.queue,
+                original,
+                (target, view),
+                || stop.is_cancelled(),
+            )
+            .map(|texture| {
+                texture.map(|image| super::DisplayFrame::reference(image, spec, capture, target))
+            })
         })
     }
 
@@ -104,18 +110,36 @@ impl PreviewRenderer {
         )
     }
 
-    pub fn display_output(
+    /// Check what is already known, including projects opened without a device.
+    pub fn display_issue(
+        renderer: Option<&Self>,
+        treatments: &crate::colour_treatments::Treatments,
+    ) -> Option<super::DisplayIssue> {
+        crate::photographic::graph::composition::display_issue(
+            treatments,
+            renderer.map(|renderer| renderer.looks.as_ref()),
+        )
+    }
+
+    /// Source inspection has no display effects. A positive may still show an earlier edit.
+    pub fn preview_issue(&self, frame: &super::DisplayFrame) -> Option<super::DisplayIssue> {
+        Self::display_issue(Some(self), &frame.capture().recipe()?.luts)
+    }
+
+    pub async fn display_output(
         &self,
         image: crate::evaluation::Value,
-        luts: &crate::colour_treatments::LutChain,
+        luts: &crate::colour_treatments::Treatments,
         target: crate::rendering::OutputTarget,
     ) -> Result<crate::evaluation::Value, Error> {
-        crate::photographic::graph::display_output(
+        crate::photographic::graph::composition::display(
             image,
             luts,
             &self.looks,
             self.targets()?.get(target),
+            crate::photographic::graph::composition::Fidelity::AllowOmissions,
         )
+        .await
     }
 
     pub fn developed_proxy(
@@ -212,6 +236,7 @@ impl PreviewRenderer {
 }
 
 mod sampled;
+pub use sampled::ThumbnailCalculation;
 
 #[cfg(test)]
 mod tests {
@@ -249,13 +274,13 @@ mod tests {
         std::thread::scope(|scope| {
             scope.spawn(move || {
                 completed
-                    .send(renderer.reconstruct_original(
+                    .send(pollster::block_on(renderer.original_view(
                         &developed,
                         &capture,
                         OutputTarget::Srgb,
                         view,
-                        || false,
                     ))
+                    .unwrap()(Default::default()))
                     .unwrap();
             });
             submissions.recv_timeout(Duration::from_secs(15)).unwrap();

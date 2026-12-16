@@ -52,9 +52,8 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
             assert!(h.query_by_label("Paper").is_none());
             h.read(|e| {
                 assert!(!e.dialogs.is_open());
-                let asset = e.document.project.reproduction_asset().unwrap();
                 assert_eq!(
-                    e.document.project.resolved_reproduction(),
+                    selected_reproduction(e),
                     Some(crate::colour_treatments::reproduction::Selection::Frontier(
                         FrontierSelection {
                             negative: None,
@@ -62,15 +61,11 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
                         }
                     ))
                 );
-                assert_eq!(
-                    asset.lut().size(),
-                    crate::colour_treatments::authoring::DEFAULT_GRID
-                );
                 assert_eq!(e.document.project.input, before.input);
                 assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
                 assert_eq!(e.document.project.rendering.grain, before.rendering.grain);
                 assert_grade(e);
-                ids.push(asset.id());
+                ids.push(applied_reproduction(e));
                 choices.push(e.document.project.rendering.reproduction.clone().unwrap());
             });
             h.event(egui::Event::PointerGone);
@@ -212,7 +207,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
             assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
             assert_eq!(e.document.project.rendering.grain, before.rendering.grain);
             assert_eq!(
-                e.document.project.resolved_reproduction(),
+                selected_reproduction(e),
                 Some(crate::colour_treatments::reproduction::Selection::Frontier(
                     FrontierSelection { negative, variant }
                 ))
@@ -228,7 +223,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         let (standard, standard_id) = h.read(|e| {
             (
                 e.document.project.rendering.reproduction.clone().unwrap(),
-                e.document.project.reproduction_asset().unwrap().id(),
+                applied_reproduction(e),
             )
         });
         choose_component(&mut h, "Variant", "Soft");
@@ -239,17 +234,14 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         let (soft, soft_id) = h.read(|e| {
             (
                 e.document.project.rendering.reproduction.clone().unwrap(),
-                e.document.project.reproduction_asset().unwrap().id(),
+                applied_reproduction(e),
             )
         });
         assert_ne!(standard_id, soft_id);
         let ektar = Negative::from_id("kodak_ektar_100").unwrap();
         choose_component(&mut h, "Simulated negative", ektar.name());
         h.read(|e| assert_state(e, Some(ektar), Variant::Soft));
-        assert_ne!(
-            h.read(|e| e.document.project.reproduction_asset().unwrap().id()),
-            soft_id
-        );
+        assert_ne!(h.read(applied_reproduction), soft_id);
         choose_component(&mut h, "Simulated negative", "None");
         let positive: serde_json::Value = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -259,12 +251,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         h.read(|e| {
             assert_state(e, None, Variant::Soft);
             assert_eq!(
-                e.document
-                    .project
-                    .reproduction_asset()
-                    .unwrap()
-                    .id()
-                    .to_string(),
+                applied_reproduction(e).to_string(),
                 positive["outputs"]["frontier_soft"]["lut_identity"]
                     .as_str()
                     .unwrap()
@@ -288,7 +275,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         choose_component(&mut h, "Process", "Colour print");
         h.read(|e| {
             assert_eq!(
-                prepared_colour(e),
+                selected_colour(e),
                 Some(Selection {
                     negative: Some(portra),
                     paper: Paper::default(),
@@ -343,7 +330,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
                 e.document.project.rendering.reproduction.as_ref(),
                 Some(&standard)
             );
-            assert!(e.document.reproduction.pending.is_none());
+            assert_eq!(applied_reproduction(e), standard_id);
         });
         assert_eq!(export(&mut h, "reopened.tif"), treated);
     });

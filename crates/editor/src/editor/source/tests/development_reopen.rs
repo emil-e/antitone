@@ -291,7 +291,8 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
     let source =
         crate::preview_fixture::append(source.path(), [32, 32], &[128; 32 * 32 * 3], true, Some(2));
     let (device, queue) = gpu();
-    let renderer = crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue);
+    let display = crate::editor::display::DisplayFixture::for_device(&device);
+    let renderer = display.renderer(&queue);
     let directory = tempfile::tempdir().unwrap();
     for (sdk, path) in [
         (false, source.path().to_owned()),
@@ -415,15 +416,20 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             let output = directory.path().join(format!("cold-{sdk}-{digital}.tif"));
             let plan =
                 crate::export_fixture::Format::Tiff(crate::rendering::OutputTarget::Srgb).plan();
-            crate::gpu_export::PreparedExport::new(&renderer, plan)
-                .unwrap()
-                .write(
-                    &context.source,
-                    &prepared_recipe,
-                    (&output, crate::export::Overwrite::Refuse),
-                    &|| false,
-                )
-                .unwrap();
+            let request = pollster::block_on(
+                crate::gpu_export::PreparedExport::new(&renderer, plan)
+                    .unwrap()
+                    .calculation(&context.source, &prepared_recipe),
+            )
+            .unwrap();
+            crate::gpu_export::write(
+                display.evaluation(),
+                &queue,
+                request,
+                &output,
+                crate::export::Overwrite::Refuse,
+            )
+            .unwrap();
             let mut decoder =
                 tiff::decoder::Decoder::new(std::fs::File::open(output).unwrap()).unwrap();
             assert_eq!(

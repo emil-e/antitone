@@ -341,8 +341,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             )
             .unwrap();
         let photograph = PhotographRequest::Recipe(key.version.recipe().unwrap().clone());
-        let calculation = image.capture_calculation(&photograph).unwrap();
-        let luts = photograph.luts();
+        let calculation = image.capture_calculation(&photograph).await.unwrap();
         let composition = Composition::with_crop(
             ready.area,
             document.project.input.scan_orientation(),
@@ -368,7 +367,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         let scope = crate::paint::ScopePaint::with_calculation(
             gpu.clone(),
             image.clone(),
-            (calculation.clone(), luts.clone()),
+            calculation.clone(),
             scope_frame,
             settings,
             egui::Context::default(),
@@ -379,7 +378,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         scope.prepare_frame(&device, &mut encoder);
         assert!(
             !image
-                .prepare_calculation(&device, &mut encoder, &calculation, luts)
+                .prepare_calculation(&device, &mut encoder, &calculation)
                 .unwrap()
         );
         queue.submit([encoder.finish()]);
@@ -387,7 +386,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         assert_eq!(seeded.ready_count(&document, OutputTarget::DisplayP3), 1);
         wait(&device, &queue);
         assert_eq!(
-            gpu.status_calculation(&image, (&calculation, luts), scope_frame, settings),
+            gpu.status_calculation(&image, &calculation, scope_frame, settings),
             Some(Ok(()))
         );
         let pixels = crate::preview_readback::image_pixels(&device, &queue, image.texture());
@@ -427,13 +426,13 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         scope.prepare_frame(&device, &mut encoder);
         assert!(
             !image
-                .prepare_calculation(&device, &mut encoder, &calculation, luts)
+                .prepare_calculation(&device, &mut encoder, &calculation)
                 .unwrap()
         );
         queue.submit([encoder.finish()]);
         wait(&device, &queue);
         assert_eq!(
-            gpu.status_calculation(&image, (&calculation, luts), scope_frame, settings),
+            gpu.status_calculation(&image, &calculation, scope_frame, settings),
             Some(Ok(()))
         );
         assert_eq!(

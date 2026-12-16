@@ -4,7 +4,7 @@ use antitone::geometry::TextureMapping;
 use antitone::gpu::submission::Queue;
 use antitone::rendering::preview::{CameraCalculation, DisplayTexture, Draw, Presentation};
 use antitone::rendering::preview::{DisplayFrame, FrameDraw, PaintedFrame};
-use antitone::{Error, colour_treatments::LutChain, evaluation::Value};
+use antitone::{Error, evaluation::Value};
 use std::sync::Arc;
 
 pub struct ImagePaint(Image);
@@ -21,7 +21,6 @@ enum Image {
         draw: Draw,
         camera: Arc<CameraCalculation>,
         root: Value,
-        luts: LutChain,
     },
 }
 
@@ -54,15 +53,13 @@ impl ImagePaint {
         presentation: &Presentation,
         camera: Arc<CameraCalculation>,
         root: Value,
-        luts: LutChain,
         mapping: impl Into<TextureMapping>,
     ) -> Result<Self, Error> {
-        camera.require_calculation(&root, &luts)?;
+        camera.require_calculation(&root)?;
         Ok(Self(Image::Calculation {
             draw: camera.texture().draw(presentation, mapping.into())?,
             camera,
             root,
-            luts,
         }))
     }
 
@@ -86,11 +83,9 @@ impl ImagePaint {
                 let context = context.clone();
                 binding.prepare(device, queue, &move || context.request_repaint());
             }
-            Image::Calculation {
-                camera, root, luts, ..
-            } => {
+            Image::Calculation { camera, root, .. } => {
                 camera
-                    .prepare_calculation(device, encoder, root, luts)
+                    .prepare_calculation(device, encoder, root)
                     .expect("validated rendering resources");
             }
         }

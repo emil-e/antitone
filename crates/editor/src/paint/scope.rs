@@ -2,7 +2,6 @@
 
 use antitone::{
     Error,
-    colour_treatments::LutChain,
     evaluation::Value,
     frame_raster::FrameRaster,
     gpu_scopes::{GpuScopes, ScopeDraw, ScopeRequest},
@@ -46,21 +45,14 @@ impl ScopePaint {
             .inspection(parameters, None)
             .and_then(|prefix| image.output(prefix, &Default::default()))
             .expect("admitted source-view transform");
-        Self::with_calculation(
-            gpu,
-            image,
-            (calculation, Default::default()),
-            frame,
-            settings,
-            context,
-        )
-        .expect("admitted source-view storage")
+        Self::with_calculation(gpu, image, calculation, frame, settings, context)
+            .expect("admitted source-view storage")
     }
 
     pub fn with_calculation(
         gpu: Arc<GpuScopes>,
         image: Arc<CameraCalculation>,
-        calculation: (Value, LutChain),
+        calculation: Value,
         frame: FrameRaster,
         settings: Settings,
         context: egui::Context,

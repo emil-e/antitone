@@ -1,7 +1,30 @@
-//! Resolved reproduction settings. Each process owns its valid parameter types.
+//! Reproduction settings retain catalogue IDs even when the current catalogue
+//! cannot resolve them into a renderable selection.
 use super::{LutAsset, frontier, monochrome, spektrafilm};
-use crate::{Error, project::Reproduction};
+use crate::Error;
+use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "process", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Reproduction {
+    ColourPrint {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        negative: Option<String>,
+        paper: String,
+    },
+    BlackAndWhitePrint {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        negative: Option<String>,
+        paper: String,
+    },
+    /// Without a negative, use the scanner model's positive-input path.
+    Frontier {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        negative: Option<String>,
+        variant: String,
+    },
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Selection {
@@ -64,6 +87,27 @@ impl Selection {
 }
 
 impl Reproduction {
+    fn catalogue_ids(&self) -> impl Iterator<Item = &String> {
+        let (negative, medium) = match self {
+            Self::ColourPrint { negative, paper }
+            | Self::BlackAndWhitePrint { negative, paper } => (negative, paper),
+            Self::Frontier { negative, variant } => (negative, variant),
+        };
+        negative.iter().chain(std::iter::once(medium))
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), &'static str> {
+        if self.catalogue_ids().all(|id| super::valid_material_id(id)) {
+            Ok(())
+        } else {
+            Err("invalid reproduction catalogue ID")
+        }
+    }
+
+    pub(super) fn retained_bytes(&self) -> usize {
+        self.catalogue_ids().map(String::capacity).sum()
+    }
+
     pub fn resolve(&self) -> Result<Selection, Error> {
         match self {
             Self::ColourPrint { negative, paper } => {

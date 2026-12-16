@@ -305,33 +305,23 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
 
 #[test]
 fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capture() {
-    use crate::colour_treatments::{Lut3D, LutAsset, monochrome, reproduction};
+    use crate::colour_treatments::{monochrome, reproduction};
     let editor = state();
     let paper_a = monochrome::Paper::default();
     let paper_b = monochrome::Paper::from_id("foma_fomabrom_variant_glossy_filter_2").unwrap();
-    let install = |editor: &mut Editor, paper: monochrome::Paper, value| {
+    let install = |editor: &mut Editor, paper: monochrome::Paper| {
         let selection = reproduction::Selection::BlackAndWhitePrint(paper.into());
-        let asset = Arc::new(LutAsset::new(
-            selection.name(),
-            Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[value; 3]; 8]).unwrap()),
-        ));
-        let mut edit = editor.edit_document("Reproduction").unwrap();
-        edit.update(|document| {
-            document
-                .project
-                .set_reproduction(Some((selection.record(), asset.clone())))
-        });
-        editor.commit_document(edit).unwrap();
-        (selection.record(), asset.id())
+        editor.select_reproduction(Some(selection));
+        selection.record()
     };
     crate::application::test_support::with_application(editor, |app| {
-        app.update(|e| install(e, paper_a, 0.3));
+        app.update(|e| install(e, paper_a));
         let request = app.read(capture_request);
         let fitted = outcome(&request.document);
         let before_fit = request.document.project.input.film_baseline();
         let fitted_roll = fitted.grade.baseline;
         assert_ne!(before_fit, fitted_roll);
-        let (record, lut) = app.update(|e| install(e, paper_b, 0.7));
+        let record = app.update(|e| install(e, paper_b));
         app.enter(|e, cx| e.accept_analysis(&request, Ok(Some(Box::new(fitted))), false, cx));
         let assert_treatment = |e: &Editor, roll| {
             assert_eq!(e.document.project.input.film_baseline(), roll);
@@ -339,8 +329,6 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
                 e.document.project.rendering.reproduction.as_ref(),
                 Some(&record)
             );
-            assert_eq!(e.document.project.reproduction_asset().unwrap().id(), lut);
-            assert!(e.document.project.unavailable_reproduction().is_none());
         };
         app.read(|e| assert_treatment(e, fitted_roll));
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));

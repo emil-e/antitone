@@ -159,13 +159,16 @@ impl CameraCalculation {
     }
 
     #[cfg(all(feature = "raw", feature = "project"))]
-    pub fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
+    pub fn shared_allocations(&self) -> Vec<crate::photographic::SharedAllocation> {
         self.recording
             .lock()
             .unwrap()
             .as_ref()
             .map_or_else(Vec::new, |binding| {
                 crate::photographic::stages::look::applied_luts(binding.endpoint())
+                    .iter()
+                    .map(|lut| lut.allocation())
+                    .collect()
             })
     }
 
@@ -195,7 +198,7 @@ impl CameraCalculation {
         input: &AuthoredPhotograph,
     ) -> Result<bool, Error> {
         let root = self.legacy_calculation(input)?;
-        self.prepare_calculation(device, encoder, &root, input.luts())
+        self.prepare_calculation(device, encoder, &root)
     }
 
     pub fn encode(
@@ -208,7 +211,7 @@ impl CameraCalculation {
             .inspection(parameters, None)
             .and_then(|prefix| self.output(prefix, &Default::default()))
             .expect("processable source inspection");
-        self.encode_calculation(device, encoder, &root, &Default::default())
+        self.encode_calculation(device, encoder, &root)
             .expect("processable image");
     }
 
@@ -220,7 +223,7 @@ impl CameraCalculation {
         input: &AuthoredPhotograph,
     ) -> Result<(), Error> {
         let root = self.legacy_calculation(input)?;
-        self.encode_calculation(device, encoder, &root, input.luts())
+        self.encode_calculation(device, encoder, &root)
     }
 
     fn camera(&self, raster: Raster) -> Result<Value, Error> {
@@ -281,19 +284,21 @@ impl CameraCalculation {
     }
 
     #[cfg(all(feature = "raw", feature = "project"))]
-    pub fn capture_calculation(
+    pub async fn capture_calculation(
         &self,
         capture: &crate::photographic::graph::request::PhotographRequest,
     ) -> Result<Value, Error> {
         capture.require_sampled(self.identity.as_ref())?;
-        capture.resident_output(
-            &self.texture.device_limits,
-            &self.source,
-            self.texture.size(),
-            &self.corrections,
-            &self.looks,
-            &self.transform,
-        )
+        capture
+            .resident_output(
+                &self.texture.device_limits,
+                &self.source,
+                self.texture.size(),
+                &self.corrections,
+                &self.looks,
+                &self.transform,
+            )
+            .await
     }
 
     #[cfg(test)]
@@ -325,7 +330,7 @@ impl CameraCalculation {
         self.last_calculation.lock().unwrap().clone()
     }
 
-    pub fn require_calculation(&self, root: &Value, luts: &LutChain) -> Result<(), Error> {
+    pub fn require_calculation(&self, root: &Value) -> Result<(), Error> {
         if root.domain().finite()?
             != crate::evaluation::CellRegion::new([0, 0], self.texture.size())
         {
@@ -333,12 +338,7 @@ impl CameraCalculation {
                 "calculation differs from working image storage",
             ));
         }
-        for asset in luts.assets() {
-            crate::photographic::stages::look::Lut::require_limits(
-                &self.texture.device_limits,
-                asset.lut(),
-            )?;
-        }
+
         Ok(())
     }
 
@@ -348,9 +348,8 @@ impl CameraCalculation {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         root: &Value,
-        luts: &LutChain,
     ) -> Result<bool, Error> {
-        self.require_calculation(root, luts)?;
+        self.require_calculation(root)?;
         let mut previous = self.last_calculation.lock().unwrap();
         let same_pixels = previous
             .as_ref()
@@ -368,9 +367,8 @@ impl CameraCalculation {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         root: &Value,
-        luts: &LutChain,
     ) -> Result<(), Error> {
-        self.require_calculation(root, luts)?;
+        self.require_calculation(root)?;
         let mut previous = self.last_calculation.lock().unwrap();
         self.record_calculation(device, encoder, root.clone())?;
         *previous = None;

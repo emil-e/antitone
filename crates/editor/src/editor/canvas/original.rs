@@ -29,21 +29,20 @@ impl Request {
     pub async fn prepare(self, services: source::Services) -> Outcome {
         let demand = self.demand;
         demand.source.correction.clone().acquire().await?;
-        crate::background::run(move |stop| {
-            if stop.is_cancelled() {
-                return Ok(None);
-            }
-            services.display.reconstruct_original(
+        let reconstruct = services
+            .display
+            .original_view(
                 &demand.source.source,
                 &demand.capture,
                 demand.target,
                 demand.view,
-                || stop.is_cancelled(),
             )
-        })
-        .await
-        .map_err(|_| "Original reconstruction worker panicked".to_owned())?
-        .map_err(|error: crate::Error| error.to_string())
+            .await
+            .map_err(|error| error.to_string())?;
+        crate::background::run(reconstruct)
+            .await
+            .map_err(|_| "Original reconstruction worker panicked".to_owned())?
+            .map_err(|error| error.to_string())
     }
 }
 

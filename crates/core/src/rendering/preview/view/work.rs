@@ -36,25 +36,36 @@ impl ViewWork {
         frame: FrameRaster,
         transform: &drt::Target,
         previous: Option<&PreparedView>,
-    ) -> Result<Self, Error> {
-        let request = rendering::Request::photograph(
-            renderer.evaluation.clone(),
-            kernels,
-            source,
-            &renderer.corrections,
-            rendering::Intent {
+    ) -> impl Future<Output = Result<Self, Error>> + use<> {
+        // A pending graph can outlive the paint and the previous raster it refreshes.
+        let context = renderer.evaluation.clone();
+        let corrections = renderer.corrections.clone();
+        let looks = renderer.looks.clone();
+        let source = source.clone();
+        let capture = capture.clone();
+        let transform = transform.clone();
+        let previous = previous.map(|view| view.raster.spec.clone());
+        async move {
+            let request = rendering::Request::photograph(
+                context,
+                kernels,
+                &source,
+                &corrections,
+                rendering::Intent {
+                    capture: &capture,
+                    frame,
+                    looks: &looks,
+                    transform: &transform,
+                },
+                previous.as_ref(),
+            )
+            .await?;
+            Ok(Self {
+                request,
                 capture,
-                frame,
-                looks: &renderer.looks,
-                transform,
-            },
-            previous.map(|view| &view.raster.spec),
-        )?;
-        Ok(Self {
-            request,
-            capture: capture.clone(),
-            target: transform.output_target(),
-        })
+                target: transform.output_target(),
+            })
+        }
     }
 
     fn images(&self, images: Vec<Arc<PreparedRaster>>) -> ViewImages {
@@ -147,7 +158,7 @@ impl PreparedView {
         capture: &PhotographRequest,
         frame: FrameRaster,
         target: &drt::Target,
-    ) -> Result<ViewWork, Error> {
+    ) -> impl Future<Output = Result<ViewWork, Error>> + use<> {
         ViewWork::new(
             renderer,
             self.raster.kernels().clone(),

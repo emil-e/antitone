@@ -1,7 +1,9 @@
 //! Render the accepted photographic recipe for file export.
 use super::*;
+#[cfg(test)]
+use crate::dust_repair::Execution;
 use crate::photographic::stages::{display_rendering as drt, look::Looks};
-use crate::{dust_repair::Execution, image_recipe::ImageRecipe, scan::DevelopedSource};
+use crate::{image_recipe::ImageRecipe, scan::DevelopedSource};
 
 pub(crate) struct Render<'a> {
     plan: Plan,
@@ -34,25 +36,13 @@ impl<'a> Render<'a> {
     }
 }
 
-pub(crate) fn write(
+async fn calculation(
     renderer: &crate::rendering::preview::PreviewRenderer,
     source: &Arc<DevelopedSource>,
     recipe: &ImageRecipe,
     render: Render<'_>,
-    destination: (&Path, Overwrite),
-    execution: &mut Execution<'_>,
-    mut check: impl FnMut() -> Result<(), Error>,
-) -> Result<(), Error> {
-    let cancelled = execution.cancelled;
-    let mut check = || {
-        check()?;
-        if cancelled() {
-            return Err(Error::Cancelled);
-        }
-        Ok(())
-    };
-    check()?;
-
+) -> Result<Request, Error> {
+    use crate::photographic::graph::composition;
     let image = crate::photographic::graph::composition::native_originals(
         renderer.evaluation.device(),
         &renderer.corrections,
@@ -64,26 +54,52 @@ pub(crate) fn write(
             looks,
             targets,
             target,
-        }) => crate::photographic::graph::display_output(
-            image,
-            &recipe.luts,
-            looks,
-            targets.get(target),
-        )?,
+        }) => {
+            composition::display(
+                image,
+                &recipe.luts,
+                looks,
+                targets.get(target),
+                composition::Fidelity::RequireAll,
+            )
+            .await?
+        }
         None => image,
     };
-    super::area::write_calculation(
+    Ok(Request {
+        definition,
+        composition: recipe.composition,
+        plan: render.plan,
+    })
+}
+
+#[cfg(test)]
+fn write(
+    renderer: &crate::rendering::preview::PreviewRenderer,
+    source: &Arc<DevelopedSource>,
+    recipe: &ImageRecipe,
+    render: Render<'_>,
+    destination: (&Path, Overwrite),
+    execution: &mut Execution<'_>,
+    mut check: impl FnMut() -> Result<(), Error>,
+) -> Result<(), Error> {
+    let mut check = || {
+        check()?;
+        if (execution.cancelled)() {
+            return Err(Error::Cancelled);
+        }
+        Ok(())
+    };
+    check()?;
+    let request = pollster::block_on(calculation(renderer, source, recipe, render))?;
+    super::write_checked(
         &renderer.evaluation,
         &renderer.queue,
-        Request {
-            definition,
-            composition: recipe.composition,
-            plan: render.plan,
-        },
-        destination,
+        request,
+        destination.0,
+        destination.1,
         check,
     )
-    .map(|_| ())
 }
 
 /// One export plan with all required display transforms resolved before file work.
@@ -103,6 +119,15 @@ impl<'a> PreparedExport<'a> {
         Ok(Self { renderer, render })
     }
 
+    pub async fn calculation(
+        self,
+        source: &Arc<DevelopedSource>,
+        recipe: &ImageRecipe,
+    ) -> Result<Request, Error> {
+        calculation(self.renderer, source, recipe, self.render).await
+    }
+
+    #[cfg(test)]
     pub fn write(
         self,
         source: &Arc<DevelopedSource>,

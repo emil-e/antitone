@@ -11,9 +11,12 @@ pub(crate) struct Cache {
     luts: HashMap<LutId, Weak<Lut>>,
 }
 impl Cache {
+    pub(super) fn cached(&self, id: LutId) -> Option<Arc<Lut>> {
+        self.luts.get(&id).and_then(Weak::upgrade)
+    }
     pub fn get(&mut self, device: &wgpu::Device, lut: &Lut3D) -> Result<(Arc<Lut>, bool), Error> {
         self.luts.retain(|_, v| v.strong_count() != 0);
-        if let Some(value) = self.luts.get(&lut.id()).and_then(Weak::upgrade) {
+        if let Some(value) = self.cached(lut.id()) {
             return Ok((value, false));
         }
         let value = Lut::new(device, lut)?;

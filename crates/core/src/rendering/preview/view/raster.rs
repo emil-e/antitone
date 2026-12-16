@@ -45,7 +45,7 @@ impl UploadedCameraProxy {
         Ok(Arc::new(Self { spec, source }))
     }
 
-    pub(crate) fn definition(
+    pub(crate) async fn definition(
         &self,
         device: &wgpu::Device,
         corrections: &crate::photographic::stages::flat_field::resources::Cache,
@@ -63,7 +63,7 @@ impl UploadedCameraProxy {
             recipe,
             self.spec.frame(),
         )?;
-        capture.display(processed, looks, target)
+        capture.display(processed, looks, target).await
     }
 }
 

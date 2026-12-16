@@ -773,10 +773,9 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
                 );
                 assert_eq!(e.document.state.project, before);
             });
-            pollster::block_on(services.write(
-                expected,
-                Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            ))
+            pollster::block_on(
+                services.write(expected, crate::cancellation::Cancellation::default()),
+            )
             .unwrap();
             match format {
                 OutputFormat::Tiff(target) => {

@@ -203,11 +203,10 @@ impl Document {
             &self.development_metadata,
         );
 
-        self.project.image_recipe_in(
+        self.project.image_recipe_with_reference(
             source,
             development.binding()?,
             self.reference_exposure(source).cloned(),
-            self.project.reproduction_asset(),
             Some(development.orientation(source)?),
         )
     }

@@ -172,19 +172,20 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                 (
                     "display export",
                     native,
-                    display_output(
+                    pollster::block_on(super::super::display(
                         processed,
                         &recipe.luts,
                         &renderer.looks,
                         renderer.drt.get(target),
-                    )
+                        super::super::Fidelity::RequireAll,
+                    ))
                     .unwrap(),
                     display,
                 ),
                 (
                     "working",
                     physical,
-                    crate::rendering::preview::view::rendering::photograph(
+                    pollster::block_on(crate::rendering::preview::view::rendering::photograph(
                         &device,
                         &crate::photographic::stages::flat_field::resources::Cache::new(&device),
                         &scan,
@@ -195,7 +196,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                         ),
                         renderer.looks(),
                         renderer.drt(target),
-                    )
+                    ))
                     .unwrap()
                     .definition,
                     display,
@@ -203,45 +204,42 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                 (
                     "thumbnail",
                     thumbnail,
-                    thumbnail_camera
-                        .definition(
-                            &device,
-                            &corrections,
-                            &recipe,
-                            renderer.looks(),
-                            renderer.drt(target),
-                        )
-                        .unwrap(),
+                    pollster::block_on(thumbnail_camera.definition(
+                        &device,
+                        &corrections,
+                        &recipe,
+                        renderer.looks(),
+                        renderer.drt(target),
+                    ))
+                    .unwrap(),
                     display,
                 ),
                 (
                     "proxy",
                     navigation,
-                    capture
-                        .proxy_output(
-                            &device.limits(),
-                            &camera,
-                            None,
-                            &spatial,
-                            renderer.looks(),
-                            renderer.drt(target),
-                        )
-                        .unwrap(),
+                    pollster::block_on(capture.proxy_output(
+                        &device.limits(),
+                        &camera,
+                        None,
+                        &spatial,
+                        renderer.looks(),
+                        renderer.drt(target),
+                    ))
+                    .unwrap(),
                     display,
                 ),
                 (
                     "resident",
                     resident,
-                    capture
-                        .resident_output(
-                            &device.limits(),
-                            &camera,
-                            proxy.dimensions(),
-                            &corrections,
-                            renderer.looks(),
-                            renderer.drt(target),
-                        )
-                        .unwrap(),
+                    pollster::block_on(capture.resident_output(
+                        &device.limits(),
+                        &camera,
+                        proxy.dimensions(),
+                        &corrections,
+                        renderer.looks(),
+                        renderer.drt(target),
+                    ))
+                    .unwrap(),
                     display,
                 ),
             ]

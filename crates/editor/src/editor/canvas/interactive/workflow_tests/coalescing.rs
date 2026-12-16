@@ -45,10 +45,16 @@ fn fresh_pixels(
     );
     let renderer = PreviewRenderer::new(context, services.queue.clone(), services.looks.clone());
     let targets = services.display.targets().unwrap();
-    let work = wanted
-        .clone()
-        .rendering(&renderer, targets.get(wanted.target), kernels.clone(), None)
-        .unwrap();
+    let work = pollster::block_on(ViewWork::new(
+        &renderer,
+        kernels.clone(),
+        &wanted.pixels.source,
+        &wanted.capture,
+        wanted.frame,
+        targets.get(wanted.target),
+        None,
+    ))
+    .unwrap();
     let fill = work.fill();
     let images = pollster::block_on(fill.produce(&services.queue, || false))
         .unwrap()
@@ -69,6 +75,81 @@ fn assert_matching_pixels(actual: &[[f32; 4]], reference: &[[f32; 4]]) {
             "capture disagrees with fresh rendering at sample {index}: {actual:?} vs {expected:?}"
         );
     }
+}
+
+#[test]
+fn superseding_controls_retire_a_waiting_graph_before_image_production() {
+    let (editor, first) = fixture();
+    let mut latest = first.clone();
+    latest.capture = inspection(1.);
+    let (entered, observed) = futures_channel::oneshot::channel();
+    let (release, wait) = futures_channel::oneshot::channel();
+    drop(first.rendering(|| async move {
+        entered.send(()).unwrap();
+        wait.await.unwrap();
+        Err(Error::Gpu("retired graph".into()))
+    }));
+
+    with_application(editor, |app| {
+        app.enter(|editor, cx| editor.request_working(first, cx));
+        let started = app
+            .access()
+            .spawn(move |_| async move { observed.await.unwrap() })
+            .unwrap();
+        app.run_until(Duration::from_secs(15), |_| started.is_finished());
+        app.enter(|editor, cx| editor.request_working(latest.clone(), cx));
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.visit.working_view.support_ready()
+        });
+        assert!(
+            release.send(()).is_err(),
+            "the old wait must have been dropped"
+        );
+        app.update(|editor| {
+            assert!(editor.document.visit.working_view.error.is_none());
+            assert_coherent(editor, &latest);
+        });
+    });
+}
+
+#[test]
+fn suspended_support_refresh_resumes_without_another_paint_and_keeps_previous_pixels_on_failure() {
+    let (editor, first) = fixture();
+    let mut changed = first.clone();
+    changed.capture = inspection(1.);
+    let (entered, mut observed) = futures_channel::oneshot::channel();
+    let (release, wait) = futures_channel::oneshot::channel();
+    let error = Error::Gpu("graph input unavailable".into());
+    let failure = error.clone();
+    drop(changed.rendering(|| async move {
+        entered.send(()).unwrap();
+        wait.await.unwrap();
+        Err(failure)
+    }));
+
+    with_application(editor, |app| {
+        app.enter(|editor, cx| editor.request_working(first.clone(), cx));
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.visit.working_view.support_ready()
+        });
+        let before = app.update(|editor| assert_coherent(editor, &first));
+        app.enter(|editor, cx| editor.request_working(changed, cx));
+        assert_eq!(
+            observed.try_recv().unwrap(),
+            Some(()),
+            "refresh polls in the requesting paint"
+        );
+        release.send(()).unwrap();
+        app.run_until(Duration::from_secs(15), |e| {
+            let working = &e.document.visit.working_view;
+            working.task.is_none() && working.error.as_ref() == Some(&error)
+        });
+        app.read(|editor| {
+            let working = &editor.document.visit.working_view;
+            assert!(Arc::ptr_eq(working.regional().unwrap(), &before));
+            assert!(working.preview_preparation().is_none());
+        });
+    });
 }
 
 #[test]

@@ -10,7 +10,7 @@ use crate::thumbnails::{
     ImageKey, Outcome, Processed, Product, Services, SourceKey, Version, Worker, disk,
 };
 #[cfg(test)]
-use crate::thumbnails::{Job, Stopped, Submission, lru::Cache, shared_look_bytes};
+use crate::thumbnails::{Job, Stopped, Submission, lru::Cache, shared_bytes};
 const REFRESH_QUIET_PERIOD: Duration = Duration::from_millis(150);
 
 mod embedded;
@@ -96,6 +96,7 @@ fn thumbnail_renderer(
 pub(super) struct Thumbnails {
     pub(super) processed: Processed,
     work: work::ThumbnailWork,
+    composing: Vec<ResidentCalculation>,
     pub(super) sources: Arc<crate::source::SourceCache>,
     selected_key: Option<NativeKey>,
     visible_keys: Vec<NativeKey>,
@@ -123,6 +124,7 @@ impl Default for Thumbnails {
         Self {
             processed: Processed::new(budgets.images),
             work: Default::default(),
+            composing: Vec::new(),
             sources: Arc::new(crate::source::SourceCache::new(budgets.sources as u64)),
             selected_key: None,
             visible_keys: Vec::new(),
@@ -233,6 +235,7 @@ impl Thumbnails {
 
     pub(super) fn clear_visible(&mut self) {
         self.visible.clear();
+        self.composing.clear();
         self.embedded.request_visible(&[]);
         self.protect_visible(&[]);
     }
@@ -559,6 +562,27 @@ pub(super) struct ThumbnailProvider {
     wanted: Vec<ImageKey>,
     camera_previews_wanted: Vec<(usize, ImageKey, PathBuf)>,
     awaiting_correction: bool,
+    composing: Vec<ResidentCalculation>,
+}
+
+/// A resident card can be drawn in more than one roll view. Only visible requests
+/// keep their suspended graph, and both the pixels and the edits must still match.
+struct ResidentCalculation {
+    image: Arc<CameraCalculation>,
+    request: PhotographRequest,
+    graph: futures_util::future::Shared<
+        futures_util::future::LocalBoxFuture<'static, Result<crate::evaluation::Value, Error>>,
+    >,
+}
+
+struct Repaint(Arc<std::sync::OnceLock<egui::Context>>);
+
+impl std::task::Wake for Repaint {
+    fn wake(self: Arc<Self>) {
+        if let Some(ui) = self.0.get() {
+            ui.request_repaint();
+        }
+    }
 }
 
 pub(super) struct CardImage<'a> {
@@ -626,8 +650,7 @@ enum ThumbnailPixels {
     Finished(Arc<DisplayTexture>),
     Camera {
         image: Arc<CameraCalculation>,
-        request: PhotographRequest,
-        correction: Option<Arc<crate::flat_field::FlatField>>,
+        root: crate::evaluation::Value,
     },
 }
 
@@ -662,22 +685,9 @@ impl ThumbnailDraw<'_> {
                 let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
                 ImagePaint::finished_texture(presentation, &texture, mapping)
             }
-            ThumbnailPixels::Camera {
-                image,
-                request,
-                correction,
-            } => {
-                let request = if request.is_inspection() {
-                    request.with_inspection_correction(correction)
-                } else {
-                    request
-                };
+            ThumbnailPixels::Camera { image, root } => {
                 let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
-                let luts = request.luts().clone();
-                let root = image
-                    .capture_calculation(&request)
-                    .map_err(|error| error.to_string())?;
-                ImagePaint::camera_calculation(presentation, image, root, luts, mapping)
+                ImagePaint::camera_calculation(presentation, image, root, mapping)
             }
         };
         paint.map_err(|error| error.to_string())
@@ -730,6 +740,46 @@ impl ThumbnailProvider {
         Self::default()
     }
 
+    fn resident(
+        &mut self,
+        thumbnails: &Thumbnails,
+        image: &Arc<CameraCalculation>,
+        request: PhotographRequest,
+    ) -> Result<Option<ThumbnailPixels>, String> {
+        use futures_util::FutureExt;
+        use std::{
+            future::Future,
+            task::{Context, Poll, Waker},
+        };
+        let mut graph = thumbnails
+            .composing
+            .iter()
+            .find(|pending| Arc::ptr_eq(&pending.image, image) && pending.request == request)
+            .map(|pending| pending.graph.clone())
+            .unwrap_or_else(|| {
+                let image = image.clone();
+                let request = request.clone();
+                async move { image.capture_calculation(&request).await }
+                    .boxed_local()
+                    .shared()
+            });
+        let wake = Waker::from(Arc::new(Repaint(thumbnails.repaint.clone())));
+        match std::pin::Pin::new(&mut graph).poll(&mut Context::from_waker(&wake)) {
+            Poll::Ready(result) => Ok(Some(ThumbnailPixels::Camera {
+                image: image.clone(),
+                root: result.map_err(|error| error.to_string())?,
+            })),
+            Poll::Pending => {
+                self.composing.push(ResidentCalculation {
+                    image: image.clone(),
+                    request,
+                    graph,
+                });
+                Ok(None)
+            }
+        }
+    }
+
     pub(super) fn lookup<'a>(
         &mut self,
         editor: &'a Editor,
@@ -768,11 +818,11 @@ impl ThumbnailProvider {
                         } else {
                             None
                         };
-                        ThumbnailPixels::Camera {
-                            image: image.clone(),
-                            request,
-                            correction,
-                        }
+                        let request = request.with_inspection_correction(correction);
+                        let Some(pixels) = self.resident(thumbnails, image, request)? else {
+                            return Ok(None);
+                        };
+                        pixels
                     }
                 };
                 Ok(Some(ThumbnailDraw {
@@ -819,6 +869,7 @@ impl ThumbnailProvider {
         self.camera_previews_wanted
             .retain(|(_, key, _)| seen_previews.insert(key.source.id));
         self.awaiting_correction |= lower_priority.awaiting_correction;
+        self.composing.extend(lower_priority.composing);
     }
 
     pub(super) fn publish_demand(
@@ -831,7 +882,9 @@ impl ThumbnailProvider {
             wanted,
             camera_previews_wanted,
             awaiting_correction,
+            composing,
         } = self;
+        editor.document.thumbnails.composing = composing;
         editor.document.thumbnails.processed.touch_visible(&wanted);
         if awaiting_correction {
             editor.document.correction.observe(cx);
@@ -905,7 +958,6 @@ impl Editor {
             return;
         };
         let completion = task.id.clone();
-        let ticket = task.id.ticket;
         let fallback = task.key.clone();
         let Some(continuation) = cx.spawn(move |cx| async move {
             let result = request.await;
@@ -926,7 +978,7 @@ impl Editor {
                         editor.document.thumbnails.complete(outcome, &current)
                     }
                     Err(_) => {
-                        editor.document.thumbnails.processed.stopped(ticket, fallback);
+                        editor.document.thumbnails.processed.stopped(completion, fallback);
                         false
                     }
                 };
@@ -935,7 +987,7 @@ impl Editor {
                 editor.schedule_thumbnail(&cx, std::time::Instant::now(), rendered);
             });
         }) else {
-            processed.stopped(task.id.ticket, task.key);
+            processed.stopped(task.id, task.key);
             return;
         };
         self.document.thumbnails.work.track(task, continuation);

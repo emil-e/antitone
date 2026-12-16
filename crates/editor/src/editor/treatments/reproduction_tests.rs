@@ -1,120 +1,120 @@
 use super::*;
 use crate::{
     application::test_support::with_application,
-    colour_treatments::spektrafilm::{Negative, Paper},
+    colour_treatments::{
+        frontier::{self, Variant},
+        reproduction::Selection,
+        spektrafilm::Negative,
+    },
+    editor::{history::Direction, tests::fixture},
 };
-use std::time::{Duration, Instant};
 
 #[test]
-fn pending_frontier_component_edits_keep_the_last_colour_stock_and_variant() {
-    use crate::colour_treatments::frontier::{Selection as FrontierSelection, Variant};
-    let (editor, scheduler) = super::tests::editor();
+fn selection_snapshot_undo_and_redo_need_no_renderer_or_worker_turn() {
+    let mut editor = fixture();
+    editor.document.project.rendering.lut = Some(tests::asset(0.5));
+    let before = editor.document.project.clone();
+    let negative = Some(Negative::from_id("kodak_portra_400").unwrap());
+    let a = Selection::Frontier(frontier::Selection {
+        negative,
+        variant: Variant::Standard,
+    });
+    let b = Selection::Frontier(frontier::Selection {
+        negative,
+        variant: Variant::Soft,
+    });
     with_application(editor, |app| {
-        let before = app.read(|e| e.document.state.project.clone());
-        let portra = Negative::from_id("kodak_portra_400").unwrap();
-        let ektar = Negative::from_id("kodak_ektar_100").unwrap();
-        let expected = FrontierSelection {
-            negative: Some(ektar),
-            variant: Variant::Soft,
-        };
-        app.enter(|e, cx| {
-            for (negative, variant) in [
-                (None, Variant::Standard),
-                (Some(portra), Variant::Standard),
-                (Some(portra), Variant::Soft),
-                (Some(ektar), Variant::Soft),
-            ] {
-                let choice =
-                    ReproductionSelection::Frontier(FrontierSelection { negative, variant });
-                e.select_treatment(Source::Reproduction(choice), cx);
-                assert_eq!(e.pending_reproduction(), Some(choice));
-            }
-            assert!(!e.dialogs.is_open());
+        app.enter(|editor, cx| {
+            editor.select_reproduction(Some(a));
+            let captured = editor.document.capture();
+            editor.select_reproduction(Some(b));
+            assert_eq!(captured.project.rendering.reproduction, Some(a.record()));
             assert_eq!(
-                e.pending_reproduction(),
-                Some(ReproductionSelection::Frontier(expected))
+                editor.document.project.rendering.reproduction,
+                Some(b.record())
             );
-            assert!(e.document.project.rendering.reproduction.is_none());
-        });
-        app.run_until(Duration::from_secs(90), |e| {
-            e.document.reproduction.pending.is_none()
-        });
-        app.read(|e| {
-            assert_eq!(
-                e.document.project.resolved_reproduction(),
-                Some(ReproductionSelection::Frontier(expected))
-            );
-            assert_eq!(
-                e.document.project.input.film_baseline(),
-                before.input.film_baseline()
-            );
-            assert_eq!(e.document.project.sources, before.sources);
-            assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
-            assert!(!e.dialogs.is_open());
+            assert_eq!(editor.history_label(Direction::Undo), Some("Reproduction"));
+            assert!(editor.activities.view().is_none());
+
+            editor.restore_history(Direction::Undo, cx);
+            assert_eq!(editor.document.project, captured.project);
+            editor.restore_history(Direction::Undo, cx);
+            assert_eq!(editor.document.project, before);
+            editor.restore_history(Direction::Redo, cx);
+            assert_eq!(editor.document.project, captured.project);
+            assert!(!editor.dialogs.is_open());
         });
     });
+}
+
+#[test]
+fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_history() {
+    // The proxy and imported cube fit; the catalogue's 65³ float4 nodes do not.
+    let (mut editor, scheduler) = tests::editor_with_limits(wgpu::Limits {
+        max_storage_buffer_binding_size: 4 * 1024 * 1024,
+        ..Default::default()
+    });
+    crate::editor::tests::with_registered_photo(&mut editor);
+    editor.set_dmin(Some(DVec3::splat(0.8)));
+    let imported = tests::asset(0.35);
+    editor.document.project.rendering.lut = Some(imported.clone());
+    let print = Selection::BlackAndWhitePrint(
+        crate::colour_treatments::monochrome::Paper::default().into(),
+    );
+    editor.select_reproduction(Some(print));
+    let accepted = editor.document.project.clone();
+    assert_eq!(accepted.rendering.reproduction, Some(print.record()));
+    assert!(editor.project_display_issue().is_none());
+
+    let id = accepted.source_ids().next().unwrap();
+    let recipe = Arc::new(editor.document.image_recipe(id).unwrap());
+    let proxy = crate::scan::CameraPixels::from_cached(
+        [12, 8],
+        vec![[0.3, 0.2, 0.1, 0.]; 12 * 8],
+        glam::DMat3::IDENTITY,
+    )
+    .unwrap();
+    let display = editor.source_services.as_ref().unwrap().display.clone();
+    let frame = display
+        .render_thumbnail(
+            pollster::block_on(display.camera_thumbnail(&proxy, recipe, OutputTarget::Srgb))
+                .unwrap(),
+            &|| false,
+        )
+        .unwrap();
+    assert!(display.finish_frame(&frame, &|| false).unwrap());
+    let applied = frame.look_resources();
+    assert_eq!(applied.len(), 1);
+    assert_eq!(applied[0].id(), imported.id());
+    let issue = display.preview_issue(&frame).expect("degraded preview");
+    assert_eq!(
+        editor.project_display_issue().unwrap().cause(),
+        issue.cause()
+    );
+    assert!(issue.cause().to_string().contains("limits"));
+    assert_eq!(editor.document.project, accepted);
+    assert_eq!(editor.history_label(Direction::Undo), Some("Reproduction"));
+
+    editor.select_reproduction(None);
+    assert!(editor.project_display_issue().is_none());
+    assert_eq!(
+        display.preview_issue(&frame).unwrap().cause(),
+        issue.cause()
+    );
     scheduler.close();
 }
 
 #[test]
-fn on_demand_native_bakes_cache_without_the_gpu_inverse_or_upstream_runtime() {
-    pollster::block_on(async {
-        let instance = crate::gpu::instance();
-        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-        let limits = adapter.limits();
-        let directory = tempfile::tempdir().unwrap();
-        let cache = Cache::at(directory.path().into());
-        let cancel = AtomicBool::new(false);
-        for negative in [None, Negative::from_id("kodak_ektar_100")] {
-            let selection = Selection {
-                negative,
-                paper: Paper::default(),
-            };
-            let start = Instant::now();
-            let first = prepare_asset(
-                Source::Reproduction(selection.into()),
-                &cancel,
-                &limits,
-                Some(&cache),
-            )
-            .unwrap()
-            .unwrap();
-            let cold = start.elapsed();
-            let start = Instant::now();
-            let second = prepare_asset(
-                Source::Reproduction(selection.into()),
-                &cancel,
-                &limits,
-                Some(&cache),
-            )
-            .unwrap()
-            .unwrap();
-            let warm = start.elapsed();
-            assert_eq!(first, second);
-            assert_eq!(first.lut().size(), DEFAULT_GRID);
-            assert_eq!(first.name(), &selection.name());
-            println!(
-                "{} {}³ coldgenerate/cache {cold:?}, warmload {warm:?}",
-                selection.name(),
-                DEFAULT_GRID
-            );
-        }
-        cancel.store(true, Ordering::Relaxed);
-        assert!(
-            prepare_asset(
-                Source::Reproduction(
-                    Selection {
-                        negative: None,
-                        paper: Paper::default()
-                    }
-                    .into()
-                ),
-                &cancel,
-                &limits,
-                Some(&cache)
-            )
-            .unwrap()
-            .is_none()
-        );
-    });
+fn a_reproduction_edit_does_not_displace_a_live_control() {
+    let mut editor = fixture();
+    let before = editor.document.project.clone();
+    let edit = editor.edit_project("Live control").unwrap();
+    let selection = Selection::BlackAndWhitePrint(
+        crate::colour_treatments::monochrome::Paper::default().into(),
+    );
+    editor.select_reproduction(Some(selection));
+    assert_eq!(editor.document.project, before);
+    assert!(edit.preview().active());
+    assert!(editor.dialogs.is_open());
+    assert!(editor.history_label(Direction::Undo).is_none());
 }

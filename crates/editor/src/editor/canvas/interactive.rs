@@ -9,6 +9,10 @@ use crate::rendering::preview::{
 };
 
 mod navigation;
+use futures_util::{
+    FutureExt,
+    future::{BoxFuture, Shared},
+};
 use navigation::Navigation;
 use std::sync::{Mutex, OnceLock};
 
@@ -17,13 +21,15 @@ mod tests;
 #[cfg(test)]
 mod workflow_tests;
 
+type Rendering = Shared<BoxFuture<'static, Result<Arc<ViewWork>, Error>>>;
+
 /// One captured view request and the immutable pixels needed to produce it.
 pub(in crate::editor) struct Demand {
     pub frame: FrameRaster,
     pub pixels: source::Context,
     pub capture: PhotographRequest,
     pub target: OutputTarget,
-    rendering: OnceLock<Result<Arc<ViewWork>, Error>>,
+    rendering: OnceLock<Rendering>,
 }
 impl Clone for Demand {
     fn clone(&self) -> Self {
@@ -38,26 +44,13 @@ impl Clone for Demand {
 }
 
 impl Demand {
-    fn rendering(
-        &self,
-        renderer: &PreviewRenderer,
-        target: &drt::Target,
-        kernels: Arc<ViewKernels>,
-        previous: Option<&PreparedView>,
-    ) -> Result<Arc<ViewWork>, Error> {
+    // Support refresh and acquisition drive the same graph, even if its first poll suspended.
+    fn rendering<F>(&self, start: impl FnOnce() -> F) -> Rendering
+    where
+        F: Future<Output = Result<ViewWork, Error>> + Send + 'static,
+    {
         self.rendering
-            .get_or_init(|| {
-                ViewWork::new(
-                    renderer,
-                    kernels,
-                    &self.pixels.source,
-                    &self.capture,
-                    self.frame,
-                    target,
-                    previous,
-                )
-                .map(Arc::new)
-            })
+            .get_or_init(|| start().map(|work| work.map(Arc::new)).boxed().shared())
             .clone()
     }
 
@@ -382,11 +375,11 @@ impl WorkingView {
             .frame
             .as_ref()
             .is_none_or(|frame| !frame.satisfies(wanted));
-        let pending_underlay = wanted.rendering.get().is_some_and(|rendering| {
-            rendering
-                .as_ref()
-                .is_ok_and(|rendering| rendering.underlay_pending())
-        });
+        let pending_underlay = wanted
+            .rendering
+            .get()
+            .and_then(Shared::peek)
+            .is_some_and(|rendering| rendering.as_ref().is_ok_and(|work| work.underlay_pending()));
         ((missing_detail || pending_underlay)
             && self
                 .failed
@@ -497,21 +490,18 @@ impl WorkingView {
         if wanted.pixels.correction.pending() {
             return;
         }
-        let rendering = wanted
-            .rendering
-            .get_or_init(|| {
-                frame
-                    .source
-                    .refresh(
-                        &frame.renderer,
-                        &wanted.pixels.source,
-                        &wanted.capture,
-                        wanted.frame,
-                        frame.targets.get(wanted.target),
-                    )
-                    .map(Arc::new)
-            })
-            .clone();
+        let rendering = wanted.rendering(|| {
+            frame.source.refresh(
+                &frame.renderer,
+                &wanted.pixels.source,
+                &wanted.capture,
+                wanted.frame,
+                frame.targets.get(wanted.target),
+            )
+        });
+        let Some(rendering) = rendering.now_or_never() else {
+            return;
+        };
         match rendering {
             Ok(rendering) => {
                 self.frame = Some(match rendering.ready() {
@@ -713,33 +703,59 @@ pub(in crate::editor) async fn prepare_images(
         if cancelled() {
             return None;
         }
-        let correction = futures_lite::future::or(
-            async { Some(demand.pixels.correction.clone().acquire().await) },
+        // A superseded graph need not finish acquiring inputs. Once production starts,
+        // same-layout captures can still complete while newer controls coalesce.
+        let describe = async {
+            demand
+                .pixels
+                .correction
+                .clone()
+                .acquire()
+                .await
+                .map_err(Error::Gpu)?;
+            demand
+                .rendering(|| {
+                    let previous = mailbox
+                        .0
+                        .lock()
+                        .unwrap()
+                        .completed
+                        .as_ref()
+                        .map(|frame| frame.source.clone());
+                    ViewWork::new(
+                        renderer,
+                        kernels.clone(),
+                        &demand.pixels.source,
+                        &demand.capture,
+                        demand.frame,
+                        targets.get(demand.target),
+                        previous.as_ref(),
+                    )
+                })
+                .await
+        };
+        let Some(rendering) = futures_lite::future::or(
             async {
                 changed.await;
                 None
             },
+            async { Some(describe.await) },
         )
-        .await;
-        let Some(correction) = correction else {
+        .await
+        else {
             continue;
         };
         let result = async {
-            correction.map_err(Error::Gpu)?;
-            let previous = mailbox
-                .0
-                .lock()
-                .unwrap()
-                .completed
-                .as_ref()
-                .map(|frame| frame.source.clone());
-            let rendering = demand.rendering(
-                renderer,
-                targets.get(demand.target),
-                kernels.clone(),
-                previous.as_ref(),
-            )?;
+            let rendering = rendering?;
             trace("graph_described");
+            // If the graph suspended during refresh, its provisional image only became
+            // drawable now. Let the view present it while the new layout is produced.
+            if rendering
+                .ready()
+                .is_some_and(|images| images.detail.frame() != frame)
+            {
+                mailbox.1.notify(usize::MAX);
+            }
             #[cfg(test)]
             {
                 let gate = mailbox.0.lock().unwrap().production_gate.take();
@@ -850,6 +866,25 @@ pub(in crate::editor) async fn prepare_images(
 }
 
 impl Editor {
+    pub(in crate::editor) fn preview_status(&self) -> Option<(ui::ContextualStatus, Error)> {
+        if let Some((status, error)) = self.preview_failure_status() {
+            return Some((status, error.clone()));
+        }
+        let issue = match &self.canvas_frame.displayed {
+            Some(frame) => self
+                .source_services
+                .as_ref()?
+                .display
+                .preview_issue(frame.view()),
+            None => self.project_display_issue(),
+        }?;
+        let message = format!("{} — preview omits it", issue.summary());
+        Some((
+            ui::ContextualStatus::new(ui::StatusLevel::Warning, message),
+            issue.cause().clone(),
+        ))
+    }
+
     pub(in crate::editor) fn preview_failure_status(
         &self,
     ) -> Option<(ui::ContextualStatus, &Error)> {

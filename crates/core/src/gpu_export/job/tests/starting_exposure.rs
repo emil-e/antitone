@@ -41,7 +41,7 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
         output: [16, 16],
         ..FrameRaster::full(recipe.composition).unwrap()
     };
-    let view = ViewWork::new(
+    let view = pollster::block_on(ViewWork::new(
         &renderer,
         pollster::block_on(ViewKernels::new(&device)).unwrap(),
         &source,
@@ -49,7 +49,7 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
         frame,
         targets.get(target),
         None,
-    )
+    ))
     .unwrap();
     let detail = pollster::block_on(view.fill().produce(&queue, || false))
         .unwrap()
@@ -87,7 +87,11 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
         .unwrap(),
     );
     let thumbnail = renderer
-        .render_camera_proxy(&samples, recipe.clone(), target, &|| false)
+        .render_thumbnail(
+            pollster::block_on(renderer.camera_thumbnail(&samples, recipe.clone(), target))
+                .unwrap(),
+            &|| false,
+        )
         .unwrap();
     assert!(renderer.finish_frame(&thumbnail, &|| false).unwrap());
     check_display(&thumbnail);

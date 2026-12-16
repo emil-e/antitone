@@ -639,8 +639,11 @@ fn captured_service_writes_after_ui_ownership_ends_and_preserves_destinations_on
             .unwrap();
         let services = editor.output_services.take().unwrap();
         drop(editor);
-        let result =
-            pollster::block_on(services.write(request, Arc::new(AtomicBool::new(stopped))));
+        let cancel = crate::cancellation::Cancellation::default();
+        if stopped {
+            cancel.cancel();
+        }
+        let result = pollster::block_on(services.write(request, cancel));
         if stopped {
             assert!(result.unwrap_err().contains("cancel"));
             assert_eq!(std::fs::read(&path).unwrap(), b"existing destination");

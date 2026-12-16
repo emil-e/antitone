@@ -59,7 +59,7 @@ fn request(
     display: (&Arc<Looks>, &drt::Target),
 ) -> ViewWork {
     let renderer = PreviewRenderer::new(context.clone(), queue.clone(), display.0.clone());
-    ViewWork::new(
+    pollster::block_on(ViewWork::new(
         &renderer,
         kernels.clone(),
         developed,
@@ -67,7 +67,7 @@ fn request(
         frame,
         display.1,
         None,
-    )
+    ))
     .unwrap()
 }
 
@@ -600,16 +600,14 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
     ] {
         assert_eq!(recipe.repairs, original.repairs);
         let capture = PhotographRequest::Recipe(Arc::new(recipe));
-        let changed = images
-            .detail
-            .refresh(
-                &PreviewRenderer::new(context.clone(), queue.clone(), looks.clone()),
-                &developed,
-                &capture,
-                frame,
-                targets.get(target),
-            )
-            .unwrap();
+        let changed = pollster::block_on(images.detail.refresh(
+            &PreviewRenderer::new(context.clone(), queue.clone(), looks.clone()),
+            &developed,
+            &capture,
+            frame,
+            targets.get(target),
+        ))
+        .unwrap();
         let ready = changed
             .ready()
             .expect("display-only edits do not reacquire repaired support");
@@ -697,8 +695,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
             }
         },
         || {
-            proxy
-                .request_frame(kernels, frame, capture.clone(), target)
+            pollster::block_on(proxy.request_frame(kernels, frame, capture.clone(), target))
                 .unwrap()
         },
     );

@@ -271,18 +271,14 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Opening project…").modal());
         let block = self.workspace_input.block();
-        let services = self.treatments.services.clone();
         self.document.files.open = cx.spawn(move |cx| async move {
             let _workspace = block;
             let read_path = path.clone();
-            let mut result = crate::background::run(move |_| Document::open(&read_path))
+            let result = crate::background::run(move |_| Document::open(&read_path))
                 .await
                 .unwrap_or_else(|_| {
                     Err(Error::Project("The project reader stopped unexpectedly".into()))
                 });
-            if let Ok(document) = &mut result {
-                treatments::restore_reproduction(&mut document.project, services).await;
-            }
             drop(activity);
             cx.update(|editor| match result {
                 Ok(document) => {

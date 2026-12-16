@@ -1,5 +1,4 @@
 use super::*;
-use crate::colour_treatments::authoring::DEFAULT_GRID;
 use crate::colour_treatments::spektrafilm::{Negative, Paper, Selection};
 use crate::editor::treatments::testing::Gate;
 use crate::platform::menu::Action;
@@ -47,7 +46,6 @@ fn paint_until(harness: &mut Harness<'_, Editor>, done: impl Fn(&Editor) -> bool
 fn positive_ready(editor: &Editor) -> bool {
     !editor.interaction_blocked()
         && editor.document.lut.pending.is_none()
-        && editor.document.reproduction.pending.is_none()
         && editor
             .document
             .visit
@@ -63,6 +61,39 @@ fn positive_ready(editor: &Editor) -> bool {
                     && !view.in_flight()
             })
 }
+
+fn selected_reproduction(
+    editor: &Editor,
+) -> Option<crate::colour_treatments::reproduction::Selection> {
+    editor
+        .document
+        .project
+        .rendering
+        .reproduction
+        .as_ref()
+        .map(|record| record.resolve().unwrap())
+}
+
+fn applied_reproduction(editor: &Editor) -> crate::colour_treatments::LutId {
+    let view = editor
+        .document
+        .visit
+        .working_view
+        .displayed
+        .as_ref()
+        .unwrap();
+    let treatments = &view.capture().recipe().unwrap().luts;
+    assert!(treatments.reproduction.is_some());
+    let applied = view.look_resources();
+    if let Some(imported) = &treatments.lut {
+        assert_eq!(applied.len(), 2);
+        assert_eq!(applied[0].id(), imported.id());
+    } else {
+        assert_eq!(applied.len(), 1);
+    }
+    applied.last().unwrap().id()
+}
+
 fn fixture_editor<R>(test: impl FnOnce(Harness<'_, Editor>, Rc<RefCell<FloatCapture>>) -> R) -> R {
     fixture_editor_gpu(|harness, capture, _, _| test(harness, capture))
 }
@@ -96,9 +127,7 @@ fn fixture_editor_gpu<R>(
 }
 
 fn settle_controls(harness: &mut Harness<'_, Editor>) {
-    if harness.read(|editor| {
-        editor.document.lut.pending.is_some() || editor.document.reproduction.pending.is_some()
-    }) {
+    if harness.read(|editor| editor.document.lut.pending.is_some()) {
         // Held work keeps its spinner repainting; control discovery only needs layout passes.
         harness.run_steps(3);
     } else {
@@ -130,17 +159,14 @@ fn rendering_dropdowns_share_section_geometry_and_target_help() {
     editor_harness(|mut harness, _| {
         harness.update(|editor| editor.scopes.visible = false);
         harness.run();
-        harness.enter(|editor, cx| {
+        harness.update(|editor| {
             let print = Selection {
                 negative: None,
                 paper: Paper::default(),
             };
-            editor.select_treatment(treatments::Source::Reproduction(print.into()), cx);
+            editor.select_reproduction(Some(print.into()));
+            assert_eq!(selected_reproduction(editor), Some(print.into()));
         });
-        wait_for(&mut harness, |editor| {
-            editor.document.reproduction.pending.is_none()
-        });
-        harness.read(|editor| assert!(editor.document.project.reproduction_asset().is_some()));
         for scale in [1., 2.] {
             harness
                 .input_mut()
@@ -520,15 +546,10 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                 reproduction::choose_component(&mut harness, "Simulated negative", stock.name());
             }
             reproduction::choose_component(&mut harness, "Paper", selection.paper.name());
-            paint_until(&mut harness, |editor| {
-                positive_ready(editor)
-                    && editor.document.project.resolved_reproduction() == Some(selection.into())
+            let id = harness.read(|editor| {
+                assert_eq!(selected_reproduction(editor), Some(selection.into()));
+                applied_reproduction(editor)
             });
-            let asset =
-                harness.read(|editor| editor.document.state.project.reproduction_asset().unwrap());
-            assert_eq!(asset.name(), selection.name());
-            assert_eq!(asset.name(), selection.name());
-            assert_eq!(asset.lut().size(), DEFAULT_GRID);
             harness.read(|editor| {
                 assert_eq!(
                     editor.document.project.input.film_baseline(),
@@ -560,8 +581,8 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                     "colour choices must retain physical detail"
                 );
                 assert_eq!(
-                    view.capture().luts().reproduction.as_ref().unwrap().id(),
-                    asset.lut().id()
+                    view.capture().recipe().unwrap().luts.reproduction,
+                    editor.document.project.rendering.reproduction
                 );
             });
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
@@ -575,38 +596,19 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                     input.status(editor.scopes.gpu.as_ref().unwrap(), settings) == Some(Ok(()))
                 });
                 harness.read(|editor| {
-                    assert_eq!(
-                        editor
-                            .document
-                            .project
-                            .reproduction_asset()
-                            .unwrap()
-                            .lut()
-                            .id(),
-                        asset.lut().id()
-                    )
+                    let input = editor.scope_request().unwrap();
+                    assert_eq!(input.view().look_resources()[0].id(), id);
                 });
             }
-            paint_until(&mut harness, positive_ready);
         }
-        let accepted =
-            harness.read(|editor| editor.document.state.project.reproduction_asset().unwrap());
+        let accepted = harness.read(applied_reproduction);
+        let selection = harness.read(selected_reproduction);
         harness.get_by_label("roll-1.dng").click();
         harness.step();
         wait_for(&mut harness, |editor| !editor.interaction_blocked());
         paint_until(&mut harness, positive_ready);
-        harness.read(|editor| {
-            assert_eq!(
-                editor
-                    .document
-                    .project
-                    .reproduction_asset()
-                    .unwrap()
-                    .lut()
-                    .id(),
-                accepted.lut().id()
-            )
-        });
+        harness.read(|editor| assert_eq!(applied_reproduction(editor), accepted));
+
         harness.get_by_label("View source").click();
         harness.step();
         paint_until(&mut harness, |editor| {
@@ -619,25 +621,16 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                     .as_ref()
                     .is_some_and(|view| {
                         view.is_inspection()
-                            && view.capture().luts().id().is_none()
+                            && view.look_resources().is_empty()
                             && !view.in_flight()
                     })
         });
-        harness.read(|editor| {
-            assert_eq!(
-                editor
-                    .document
-                    .project
-                    .reproduction_asset()
-                    .unwrap()
-                    .lut()
-                    .id(),
-                accepted.lut().id()
-            )
-        });
+        harness.read(|editor| assert_eq!(selected_reproduction(editor), selection));
         harness.get_by_label("View source").click();
         harness.step();
         paint_until(&mut harness, positive_ready);
+        harness.read(|editor| assert_eq!(applied_reproduction(editor), accepted));
+
         harness.get_by_label("Reset Reproduction").scroll_to_me();
         harness.try_run_realtime().unwrap();
         harness.get_by_label("Reset Reproduction").click();
@@ -785,7 +778,11 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
                 .as_ref()
                 .unwrap();
             assert!(same_detail(editor, view, &graded));
-            assert_ne!(view.capture().luts().id(), graded.capture().luts().id());
+            assert!(graded.look_resources().is_empty());
+            assert_eq!(
+                view.look_resources()[0].id(),
+                editor.document.project.rendering.lut.as_ref().unwrap().id()
+            );
         });
 
         // A constant scene colour has a known result regardless of the upstream photograph.
@@ -812,7 +809,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
             let input = editor.scope_request().unwrap();
             assert_scope_binding(editor, &input);
             assert!(
-                input.view().capture().luts().lut.is_some(),
+                !input.view().look_resources().is_empty(),
                 "the scopes reduce the LUT-processed paint"
             );
             assert!(input.status(editor.scopes.gpu.as_ref().unwrap(), settings) == Some(Ok(())));
@@ -992,18 +989,18 @@ fn untitled_lut_and_catalogue_reproduction_open_with_independent_labels() {
         h.read(|editor| {
             assert!(!editor.dialogs.is_open());
             assert!(!editor.document.dirty());
-            let active = editor.document.project.luts();
-            assert_eq!(active.lut.unwrap().id(), lut.id());
-            assert_eq!(active.reproduction.unwrap().name(), selection.name());
+            let active = &editor.document.project.rendering;
+            assert_eq!(active.lut.as_ref().unwrap().id(), lut.id());
+            assert_eq!(active.reproduction, Some(selection.record()));
         });
         stage(&mut h, "Rendering");
         choose(&mut h, "None");
         paint_until(&mut h, positive_ready);
-        h.read(|editor| assert!(editor.document.project.luts().lut.is_none()));
+        h.read(|editor| assert!(editor.document.project.rendering.lut.is_none()));
         choose(&mut h, "Unnamed LUT");
         paint_until(&mut h, positive_ready);
         h.read(|editor| {
-            let selected = editor.document.project.luts().lut.unwrap();
+            let selected = editor.document.project.rendering.lut.as_ref().unwrap();
             assert_eq!(selected.id(), lut.id());
             assert_eq!(selected.name(), "");
         });
@@ -1071,7 +1068,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                     });
                     std::fs::remove_file(file).unwrap();
                 }
-                let asset = harness.read(|editor| editor.document.state.project.luts());
+                let choices = harness.read(|editor| editor.document.state.project.rendering.luts());
                 let path = directory.path().join(if imported {
                     "imported.antitone.json"
                 } else {
@@ -1088,7 +1085,8 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                     !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
                 });
                 reopened.read(|editor| assert!(!editor.dialogs.is_open()));
-                reopened.read(|editor| assert_eq!(editor.document.project.luts(), asset));
+                reopened
+                    .read(|editor| assert_eq!(editor.document.project.rendering.luts(), choices));
                 reopened.read(|editor| assert!(editor.document.lut.pending.is_none()));
                 reopened.read(|editor| assert!(!editor.document.dirty()));
                 if reopened.read(|editor| editor.document.source) {
@@ -1192,18 +1190,8 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
         harness.step();
         paint_until(&mut harness, positive_ready);
         harness.read(|editor| {
-            assert_eq!(
-                editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
-                    .unwrap()
-                    .view()
-                    .capture()
-                    .luts()
-                    .id(),
-                Some(accepted)
-            );
+            let view = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            assert_eq!(view.look_resources()[0].id(), accepted);
         });
         harness.read(|editor| {
             assert_eq!(
@@ -1315,18 +1303,7 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                 h.read(|editor| {
                     assert_eq!(editor.test_pick(), Some(kind.display()));
                     assert!(!editor.document.source);
-                    assert_eq!(
-                        editor
-                            .canvas_frame
-                            .displayed
-                            .as_ref()
-                            .unwrap()
-                            .view()
-                            .capture()
-                            .luts()
-                            .id(),
-                        Some(id)
-                    );
+                    assert_eq!(view.look_resources()[0].id(), id);
                     assert!(Arc::ptr_eq(
                         editor.canvas_frame.displayed.as_ref().unwrap().view(),
                         &view

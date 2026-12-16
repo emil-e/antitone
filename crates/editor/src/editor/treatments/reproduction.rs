@@ -1,24 +1,33 @@
 use super::*;
-use crate::{
-    colour_treatments::{frontier, monochrome, reproduction::Selection, spektrafilm},
-    project::Reproduction,
+use crate::colour_treatments::{
+    frontier, monochrome,
+    reproduction::{Reproduction, Selection},
+    spektrafilm,
 };
 
 impl Editor {
-    pub(super) fn pending_reproduction(&self) -> Option<Selection> {
-        self.document.reproduction.pending.as_ref()?.selection
+    pub(in crate::editor) fn select_reproduction(&mut self, selection: Option<Selection>) {
+        if !self.treatment_request_allowed() || self.dialogs.is_open() {
+            return;
+        }
+        let result = self.edit_project("Reproduction").and_then(|mut edit| {
+            edit.update(|project| {
+                project.rendering.reproduction = selection.map(Selection::record)
+            });
+            self.commit_project(edit)
+        });
+        if let Err(error) = result {
+            self.treatment_failed(error.to_string());
+        }
     }
 
-    pub(super) fn reproduction_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        let saved = self.document.project.rendering.reproduction.as_ref();
-        let pending = self.pending_reproduction();
-        let proposal = pending.map(Selection::record);
-        let current = proposal.as_ref().or(saved);
+    pub(super) fn reproduction_controls(&mut self, ui: &mut egui::Ui) {
+        let current = self.document.project.rendering.reproduction.as_ref();
         let summary = match current {
             None => "None".into(),
-            Some(record) => pending
-                .or_else(|| record.resolve().ok())
-                .map_or_else(|| "Unavailable".into(), Selection::name),
+            Some(record) => record
+                .resolve()
+                .map_or_else(|_| "Unavailable".into(), Selection::name),
         };
 
         let mut next = None;
@@ -30,14 +39,17 @@ impl Editor {
                 "Reproduction",
                 ui::SectionHeader {
                     summary: &summary,
-                    changed: saved.is_some(),
-                    reset: Some(saved.is_some()),
+                    changed: current.is_some(),
+                    reset: Some(current.is_some()),
                     tool: None,
                     default_open: Some(true),
                 },
                 |ui| {
-                    if let Some(reason) = self.document.project.unavailable_reproduction() {
-                        ui::ContextualStatus::new(ui::StatusLevel::Warning, reason).compact(ui);
+                    if let Some(crate::rendering::preview::DisplayIssue::Reproduction(error)) =
+                        self.project_display_issue()
+                    {
+                        ui::ContextualStatus::new(ui::StatusLevel::Warning, error.to_string())
+                            .compact(ui);
                     }
                     let process = current.map(Process::of);
                     if let Some(choice) = dropdown(
@@ -65,9 +77,9 @@ impl Editor {
         });
 
         if clear {
-            self.clear_reproduction();
+            self.select_reproduction(None);
         } else if let Some(selection) = next {
-            self.select_treatment(Source::Reproduction(selection), cx);
+            self.select_reproduction(Some(selection));
         }
     }
 }

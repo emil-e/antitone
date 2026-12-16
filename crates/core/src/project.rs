@@ -2,6 +2,7 @@
 use crate::grade::GradeSettings;
 use crate::{
     Error,
+    colour_treatments::reproduction::Reproduction,
     crop::Crop,
     geometry::Orientation,
     photographic::stages::{grain::GrainSettings, halation::HalationSettings},
@@ -111,42 +112,6 @@ impl Source {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "process", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Reproduction {
-    ColourPrint {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        negative: Option<String>,
-        paper: String,
-    },
-    BlackAndWhitePrint {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        negative: Option<String>,
-        paper: String,
-    },
-    /// Without a negative, use the scanner model's positive-input path.
-    Frontier {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        negative: Option<String>,
-        variant: String,
-    },
-}
-
-impl Reproduction {
-    fn validate(&self) -> Result<()> {
-        let (negative, medium) = match self {
-            Self::ColourPrint { negative, paper }
-            | Self::BlackAndWhitePrint { negative, paper } => (negative, paper),
-            Self::Frontier { negative, variant } => (negative, variant),
-        };
-        use crate::colour_treatments::valid_material_id;
-        require(
-            valid_material_id(medium) && negative.as_deref().is_none_or(valid_material_id),
-            "invalid reproduction catalogue ID",
-        )
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rendering {
@@ -162,13 +127,10 @@ pub struct Rendering {
 }
 
 impl Rendering {
-    pub fn luts(
-        &self,
-        prepared_reproduction: Option<std::sync::Arc<crate::colour_treatments::LutAsset>>,
-    ) -> crate::colour_treatments::LutChain {
-        crate::colour_treatments::LutChain {
+    pub fn luts(&self) -> crate::colour_treatments::Treatments {
+        crate::colour_treatments::Treatments {
             lut: self.lut.clone(),
-            reproduction: prepared_reproduction,
+            reproduction: self.reproduction.clone(),
         }
     }
 
@@ -176,7 +138,7 @@ impl Rendering {
         self.grain.validate()?;
         self.halation.validate()?;
         if let Some(reproduction) = &self.reproduction {
-            reproduction.validate()?;
+            reproduction.validate().map_err(failure)?;
         }
         Ok(())
     }

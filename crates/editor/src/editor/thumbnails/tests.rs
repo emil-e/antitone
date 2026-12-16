@@ -29,12 +29,8 @@ pub(super) fn service_job(
         .flatten();
     Job {
         locator,
-        generation: thumbnails.processed.generation.clone(),
         cancelled: crate::cancellation::Cancellation::default(),
-        ticket: thumbnails
-            .processed
-            .generation
-            .load(std::sync::atomic::Ordering::Relaxed),
+        ticket: Default::default(),
         key,
         render,
         priority: if render {
@@ -81,9 +77,9 @@ pub(super) fn run_service_request(thumbnails: &Thumbnails, job: Job) -> Result<O
 
 // Real service computation, then a typed controller proposal; not command-initiation coverage.
 pub(super) fn complete_service_request(thumbnails: &mut Thumbnails, document: &Document, job: Job) {
-    let ticket = job.ticket;
+    let ticket = job.ticket.clone();
     let key = job.key.clone();
-    thumbnails.processed.pending = Some((ticket, key.clone()));
+    thumbnails.processed.pending = Some((ticket.clone(), key.clone()));
     match run_service_request(thumbnails, job) {
         Ok(outcome) => {
             thumbnails.complete(outcome, document);
@@ -93,13 +89,12 @@ pub(super) fn complete_service_request(thumbnails: &mut Thumbnails, document: &D
 }
 
 // Controller-only authority fixture. No producer is scheduled by this transition.
-fn typed_ticket(thumbnails: &mut Thumbnails, key: ImageKey) -> (u64, ImageKey) {
-    let ticket = thumbnails
-        .processed
-        .generation
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        + 1;
-    thumbnails.processed.pending = Some((ticket, key.clone()));
+fn typed_ticket(
+    thumbnails: &mut Thumbnails,
+    key: ImageKey,
+) -> (crate::thumbnails::Ticket, ImageKey) {
+    let ticket = crate::thumbnails::Ticket::default();
+    thumbnails.processed.pending = Some((ticket.clone(), key.clone()));
     (ticket, key)
 }
 
@@ -333,8 +328,8 @@ fn cancelled_gpu_ticket_retires_logical_authority_and_stale_results_do_not_insta
         &document,
     );
     assert_eq!(
-        thumbnails.processed.pending.as_ref().map(|p| p.0),
-        Some(replacement)
+        thumbnails.processed.pending.as_ref().map(|p| p.0.clone()),
+        Some(replacement.clone())
     );
     assert!(thumbnails.processed.cache.entries.is_empty());
     thumbnails.complete(
@@ -959,32 +954,19 @@ fn critical_pressure_retires_gpu_ticket_once_and_drops_optional_images() {
         .processed
         .cache
         .insert(key(&document, id), Err("cached error".into()));
-    typed_ticket(
+    let (ticket, _) = typed_ticket(
         &mut thumbnails,
         key(&document, document.project.sources[1].id),
     );
-    let generation = thumbnails
-        .processed
-        .generation
-        .load(std::sync::atomic::Ordering::Relaxed);
+
     let critical = memory::CacheBudgets::for_memory(48 << 30, memory::Pressure::Critical);
     thumbnails.apply_test_budgets(critical);
     assert!(thumbnails.processed.cache.entries.is_empty());
-    assert_eq!(
-        thumbnails
-            .processed
-            .generation
-            .load(std::sync::atomic::Ordering::Relaxed),
-        generation + 1
-    );
+    assert!(!thumbnails.processed.has_pending());
+    assert!(ticket.retired());
     thumbnails.apply_test_budgets(critical);
-    assert_eq!(
-        thumbnails
-            .processed
-            .generation
-            .load(std::sync::atomic::Ordering::Relaxed),
-        generation + 1
-    );
+    assert!(!thumbnails.processed.has_pending());
+    assert!(ticket.retired());
 }
 
 #[test]
@@ -1277,7 +1259,7 @@ fn take_submission(
                     .processed
                     .pending
                     .as_ref()
-                    .map(|(ticket, key)| (*ticket, key.source.id)),
+                    .map(|(ticket, key)| (ticket.clone(), key.source.id)),
                 e.document.thumbnails.processed.services.is_some(),
                 e.document.thumbnails.budgets,
                 e.document.thumbnails.processed.attempted_sources.len(),
@@ -1429,7 +1411,7 @@ fn view_activity_preserves_offscreen_work_but_a_visible_miss_takes_priority() {
         let offscreen = take_submission(app, &requests);
         assert_eq!(offscreen.job.key.source.id, last);
         assert!(offscreen.job.render);
-        let ticket = offscreen.job.ticket;
+        let ticket = offscreen.job.ticket.clone();
         app.enter(|e, cx| {
             e.document.visit.canvas.original.last_edit = std::time::Instant::now();
             filmstrip_frame(e, &context, budgets, cx);
@@ -1446,8 +1428,8 @@ fn view_activity_preserves_offscreen_work_but_a_visible_miss_takes_priority() {
                     .processed
                     .pending
                     .as_ref()
-                    .map(|p| p.0),
-                Some(ticket),
+                    .map(|p| p.0.clone()),
+                Some(ticket.clone()),
                 "view activity does not retire unrelated thumbnail demand",
             )
         });
@@ -1465,7 +1447,7 @@ fn view_activity_preserves_offscreen_work_but_a_visible_miss_takes_priority() {
         assert_eq!(visible.job.key.source.id, first);
         assert_eq!(visible.job.priority, source_loading::Priority::Visible);
         assert!(visible.job.render);
-        let current = visible.job.ticket;
+        let current = visible.job.ticket.clone();
         finish_submission(offscreen, Ok(None), true);
         app.pump();
         app.read(|e| {
@@ -1475,7 +1457,7 @@ fn view_activity_preserves_offscreen_work_but_a_visible_miss_takes_priority() {
                     .processed
                     .pending
                     .as_ref()
-                    .map(|p| p.0),
+                    .map(|p| p.0.clone()),
                 Some(current),
                 "retired GPU work cannot replace the current visible ticket",
             )
@@ -1643,7 +1625,7 @@ fn fullscreen_and_photo_switches_keep_document_owned_thumbnail_work() {
         let submitted = take_submission(app, &requests);
         assert_eq!(submitted.job.key.source.id, target);
         assert!(submitted.job.render);
-        let ticket = submitted.job.ticket;
+        let ticket = submitted.job.ticket.clone();
         app.update(|editor| {
             editor.toggle_fullscreen(&context);
             assert!(
@@ -1747,8 +1729,8 @@ fn modal_input_preserves_the_existing_current_visible_ticket() {
                     .processed
                     .pending
                     .as_ref()
-                    .map(|p| p.0),
-                Some(submitted.job.ticket)
+                    .map(|p| p.0.clone()),
+                Some(submitted.job.ticket.clone())
             )
         });
         drop(modal);
@@ -1784,7 +1766,7 @@ fn crop_draft_preserves_offscreen_rendering_and_its_completion() {
             e.request_thumbnail(image_key.clone(), true, source_loading::Priority::Eager, cx)
         });
         let pending = take_submission(app, &requests);
-        let ticket = pending.job.ticket;
+        let ticket = pending.job.ticket.clone();
         app.enter(|e, cx| {
             e.begin_crop();
             assert!(e.document.crop_edit().is_some());
@@ -1796,7 +1778,7 @@ fn crop_draft_preserves_offscreen_rendering_and_its_completion() {
                     .processed
                     .pending
                     .as_ref()
-                    .map(|p| p.0),
+                    .map(|p| p.0.clone()),
                 Some(ticket)
             );
         });
@@ -2013,8 +1995,8 @@ fn obsolete_scroll_work_is_replaced_once_without_dropping_valid_source_seeds() {
                     .processed
                     .pending
                     .as_ref()
-                    .map(|p| p.0),
-                Some(replacement.job.ticket)
+                    .map(|p| p.0.clone()),
+                Some(replacement.job.ticket.clone())
             );
             let key = key(&e.document, id).source.store_key().unwrap();
             assert!(e.document.thumbnails.sources.get_proxy(&key).is_some());
