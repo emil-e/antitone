@@ -12,7 +12,6 @@ fn sampled() -> (
     let resources = Resources {
         sources: loader.provider(),
         sampling_inputs: Default::default(),
-        initialization: Arc::default(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -59,7 +58,6 @@ fn reviewed_picture_must_intersect_its_source() {
     let resources = Resources {
         sources: loader.provider(),
         sampling_inputs: Default::default(),
-        initialization: Arc::default(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -215,21 +213,16 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         let mut editor = Editor::new(&device, &queue);
         editor.document = Document::open(&path).unwrap().into();
         editor.document.visit.current_source = Some(editor.document.project.sources[0].id);
+
+        editor.source_backend = Some(loader.provider());
         editor.document.visit.working_view =
-            crate::editor::working_view::WorkingView::new(device.clone(), queue.clone());
-        editor.source_services = Some(source::Services::fixture_with_provider(
-            loader.provider(),
-            &device,
-            &queue,
-            &crate::editor::display::DisplayFixture::for_device(&device),
-        ));
+            crate::editor::working_view::WorkingView::new(editor.renderer.clone().unwrap());
         if warm {
             for id in editor.document.project.source_ids().collect::<Vec<_>>() {
                 assert!(
                     pollster::block_on(editor.document.sampling_inputs.access().acquire(
                         &editor.document.state,
                         id,
-                        &editor.document.initialization,
                         loader.provider(),
                         &Cancellation::default(),
                     ))
@@ -242,7 +235,11 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         let before = editor.document.project.clone();
         let mut captured = request.clone();
         captured.document = editor.document.capture();
-        captured.document.development_metadata = request.document.development_metadata.clone();
+        if !warm {
+            for id in captured.document.project.source_ids() {
+                captured.document.inspect_fixture(id, loader.provider());
+            }
+        }
         captured.document.spatial_metadata =
             Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
         captured.areas = approved(&captured.document);

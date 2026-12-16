@@ -21,9 +21,9 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
         let first = pane(&base, [16., 16.], [112., 88.]);
         let latest = pane(&base, [24., 20.], [120., 92.]);
         assert!(first.same_source(&latest) && first.frame != latest.frame);
-        let services = editor.source_services.as_ref().unwrap().clone();
+        let preview = editor.renderer.clone().unwrap();
         let budget = 8 << 20;
-        services.evaluation.set_retention_limit(budget);
+        preview.evaluation().set_retention_limit(budget);
         let gate = (!warm).then(|| park_production(&editor));
         with_application(editor, |app| {
             if warm {
@@ -40,8 +40,8 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
                         .unwrap()
                         .clone()
                 });
-                complete_frame(&base_frame, &services);
-                assert!(services.evaluation.retained_bytes() > 0);
+                complete_frame(&base_frame, &preview);
+                assert!(preview.evaluation().retained_bytes() > 0);
             }
             app.enter(|editor, cx| editor.request_working(first.clone(), cx));
             let release = if let Some((entered, release)) = gate {
@@ -84,7 +84,7 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
                 let shown = assert_coherent(editor, &latest);
                 assert_eq!(shown.frame(), latest.frame);
             });
-            assert!(services.evaluation.retained_bytes() <= budget);
+            assert!(preview.evaluation().retained_bytes() <= budget);
         });
     }
 }

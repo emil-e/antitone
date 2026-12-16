@@ -197,7 +197,7 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
             let id = e.document.project.sources[1].id;
             let source = e.document.project.source(id).unwrap();
             assert!(source.orientation.is_none());
-            assert!(e.document.source_input(id).unwrap().cached_key().is_none());
+            assert!(e.document.source_key(id).is_err());
             let path = directory.path().join("before.antitone");
             e.document
                 .capture()
@@ -236,7 +236,7 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
                     .photo_orientation_for(e.document.project.source(id).unwrap()),
                 initial
             );
-            assert!(e.document.source_input(id).unwrap().cached_key().is_some());
+            assert!(e.document.source_key(id).is_ok());
         });
 
         app.enter(|e, cx| e.browse_photo(id, cx));
@@ -304,13 +304,12 @@ fn adding_photos_does_not_retire_a_selected_source_request() {
     let first = copy_photo(directory.path(), "first.dng");
     let second = copy_photo(directory.path(), "second.dng");
     let mut e = authored_fixture(&[]);
-    let services = e.source_services.as_mut().unwrap();
     let target = first.clone();
     let (provider, held) =
-        ProviderFixture::holding(services.provider(None), move |key, priority| {
+        ProviderFixture::holding(e.source_backend.clone().unwrap(), move |key, priority| {
             key.path() == target && priority == source_loading::Priority::Foreground
         });
-    services.sources = provider;
+    e.source_backend = Some(provider);
     e.document.import(std::slice::from_ref(&first)).unwrap();
     let id = e.document.project.sources[0].id;
     with_application(e, |app| {
@@ -428,9 +427,11 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
     with_application(e, |app| {
         app.enter(|e, cx| e.add_raws(vec![added], cx));
         app.pump();
-        // Deliver a genuinely acquired source through its production completion boundary,
-        // after Import captured its private document and before it can publish.
-        app.enter(|e, _| crate::editor::source::testing::complete(e, Ok(Box::new(ready))));
+        // Acquire against the reopened registration after Import captured its edit.
+        app.enter(|e, cx| e.start_source_acquisition(id, cx));
+        app.run_until(Duration::from_secs(10), |e| {
+            !e.document.visit.source.pending()
+        });
         app.read(|e| {
             assert_eq!(
                 e.document
@@ -457,10 +458,9 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
             assert_eq!(bytemuck::bytes_of(&canvas), bytemuck::bytes_of(&card));
         });
         app.enter(|e, _| {
-            let mut changed = Document::open(saved.path.as_deref().unwrap()).unwrap();
+            let original = e.document.capture();
+            let mut changed = original.clone();
             changed.project.input = crate::processing::InputSettings::Digital {};
-
-            serde_json::to_value(&changed.project).unwrap();
             e.document.install(changed);
             assert_eq!(
                 e.document
@@ -469,8 +469,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
                 glam::DMat3::IDENTITY,
                 "a changed development must not reuse viewing facts from another basis"
             );
-            let original = Document::open(saved.path.as_deref().unwrap()).unwrap();
-            e.document.install(original.clone());
+            e.document.install(original);
             assert_eq!(
                 e.document
                     .source_preview(e.document.project.source(id).unwrap())
@@ -478,7 +477,9 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
                 expected,
                 "runtime viewing facts survive metadata publications independently of snapshots"
             );
-            e.document = e.document.replacement(original);
+            e.document = e
+                .document
+                .replacement(Document::open(saved.path.as_deref().unwrap()).unwrap());
             assert_eq!(
                 e.document
                     .source_preview(e.document.project.source(id).unwrap())

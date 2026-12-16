@@ -32,8 +32,8 @@ fn editor(loader: source_loading::SourceLoader, limits: wgpu::Limits) -> Editor 
         .unwrap()
     });
     let mut editor = Editor::new(&device, &queue);
-    editor.source_services.as_mut().unwrap().sources = loader.provider(None);
-    editor.developments = Some(loader);
+    editor.source_backend = Some(loader.provider(None));
+    editor.source_loader = Some(loader);
     editor
 }
 
@@ -161,7 +161,7 @@ fn reopened_edits_bind_to_the_current_decoder_rectangle() {
                 .ready
                 .as_ref()
                 .expect(&editor.status);
-            let active = ready.record.development.layout.active_area;
+            let active = ready.key.development().layout.active_area;
             assert_ne!(active, original_area);
             let composition = editor.document.image_recipe(id).unwrap().composition;
             assert_eq!(composition.area(), active.into());
@@ -262,13 +262,14 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
             let saved = saved(directory.path());
             let loader = source_loading::SourceLoader::new();
             let mut workspace = editor(loader, Default::default());
-            let services = workspace.source_services.as_mut().unwrap();
             let selected = saved.source_path(saved.project.sources[0].id).unwrap();
-            let (provider, held) =
-                ProviderFixture::holding(services.provider(None), move |key, priority| {
+            let (provider, held) = ProviderFixture::holding(
+                workspace.source_backend.clone().unwrap(),
+                move |key, priority| {
                     key.path() == selected && priority == source_loading::Priority::Foreground
-                });
-            services.sources = provider;
+                },
+            );
+            workspace.source_backend = Some(provider);
             with_application(workspace, |app| {
                 app.enter(|editor, cx| {
                     let path = saved.path.clone().unwrap();
@@ -531,7 +532,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
             (
                 editor.capture_source_context().unwrap(),
                 editor.capture_export(&draft).unwrap(),
-                editor.output_services.clone().unwrap(),
+                editor.output_services().unwrap(),
                 editor.correction().error().unwrap().to_owned(),
             )
         });
@@ -606,7 +607,7 @@ fn queued_open_cannot_replace_new_and_closed_execution_keeps_the_current_documen
 }
 
 #[test]
-fn new_needs_neither_source_services_nor_a_gpu_and_retires_unfinished_edits() {
+fn new_needs_neither_a_source_provider_nor_a_gpu_and_retires_unfinished_edits() {
     let mut editor = Editor::state();
     editor
         .document
@@ -618,7 +619,7 @@ fn new_needs_neither_source_services_nor_a_gpu_and_retires_unfinished_edits() {
     let mut edit = editor.edit_project("Retired exposure").unwrap();
     edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 2.);
     editor.new_project();
-    assert!(editor.source_services.is_none());
+    assert!(editor.source_backend.is_none());
     assert!(editor.document.visit.working_view.device().is_none());
     assert_eq!(*editor.document.project, crate::project::Project::default());
     assert!(!editor.document.dirty());

@@ -1,7 +1,10 @@
 //! Correction-owned GPU preparation and immutable inputs retained by its consumers.
 use super::{Editor, UiContext};
 use crate::flat_field::FlatFieldSettings;
-pub(super) use crate::photographic::stages::flat_field::resources::{Correction, Resources};
+pub(super) use crate::photographic::stages::flat_field::{
+    GpuFlatField,
+    resources::{Cache, Resources},
+};
 use std::{cell::RefCell, sync::Arc};
 
 #[cfg(test)]
@@ -18,8 +21,8 @@ struct Entry {
 #[derive(Default)]
 pub(super) struct State(RefCell<Entry>);
 
-impl From<Option<Arc<Correction>>> for State {
-    fn from(correction: Option<Arc<Correction>>) -> Self {
+impl From<Option<Arc<GpuFlatField>>> for State {
+    fn from(correction: Option<Arc<GpuFlatField>>) -> Self {
         Resources::from(correction).into()
     }
 }
@@ -72,27 +75,23 @@ impl State {
 }
 
 impl Editor {
+    pub(super) fn correction_cache(&self) -> Option<Arc<Cache>> {
+        self.renderer
+            .as_ref()
+            .map(|renderer| renderer.corrections().clone())
+    }
+
     pub(super) fn correction(&self) -> Resources {
-        let device = self
-            .document
-            .visit
-            .working_view
-            .device()
-            .cloned()
-            .or_else(|| {
-                self.source_services
-                    .as_ref()
-                    .map(|services| services.device.clone())
-            });
         let settings = self.document.project.input.flat_field();
-        self.document
-            .correction
-            .get(settings, || match &self.source_services {
-                Some(services) => services
-                    .display
-                    .correction(settings.map(|settings| settings.map.clone())),
-                None => Resources::prepare(settings.cloned(), device),
-            })
+        self.document.correction.get(settings, || {
+            let Some(settings) = settings else {
+                return Resources::default();
+            };
+            match self.correction_cache() {
+                Some(cache) => cache.prepare(Some(&settings.map)),
+                None => Resources::unavailable(settings.map.clone()),
+            }
+        })
     }
 
     pub(super) fn correction_feedback(&mut self) {
@@ -131,19 +130,19 @@ mod tests {
         let prepared = pollster::block_on(captured.clone().acquire())
             .unwrap()
             .expect("accepted map has a GPU working copy without a restore hook");
-        assert_eq!(prepared.gpu.field(), &first.map);
+        assert_eq!(prepared.field(), &first.map);
 
         let second = set_map(&mut editor.document.state, 1.2);
         let current = pollster::block_on(editor.correction().acquire())
             .unwrap()
             .unwrap();
-        assert_eq!(current.gpu.field(), &second.map);
+        assert_eq!(current.field(), &second.map);
         assert!(!Arc::ptr_eq(&current, &prepared));
         assert!(Arc::ptr_eq(
             &prepared,
             &pollster::block_on(captured.acquire()).unwrap().unwrap(),
         ));
-        assert_eq!(prepared.gpu.field(), &first.map);
+        assert_eq!(prepared.field(), &first.map);
 
         editor
             .document
@@ -179,7 +178,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        assert_eq!(current.gpu.field(), &second.map);
+        assert_eq!(current.field(), &second.map);
     }
 
     #[test]
@@ -199,6 +198,6 @@ mod tests {
         let prepared = pollster::block_on(captured.acquire())
             .unwrap()
             .expect("independent reader retains the installed map after document departure");
-        assert_eq!(prepared.gpu.field(), &settings.map);
+        assert_eq!(prepared.field(), &settings.map);
     }
 }

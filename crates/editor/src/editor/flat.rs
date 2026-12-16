@@ -1,8 +1,9 @@
 use super::*;
 use crate::{
-    cancellation::Cancellation,
     flat_field::{FlatFieldSettings, reference as reference_field},
-    scan::DevelopedSource,
+    source::{
+        DevelopmentRequest, DevelopmentWhiteBalance, InspectionRequest, Priority, SourceProvider,
+    },
     viewport::CanvasLayout,
 };
 use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
@@ -10,22 +11,15 @@ use std::{cell::RefCell, rc::Rc};
 
 struct Change {
     edit: editing::DocumentEdit,
-    device: wgpu::Device,
-    previous: Option<Arc<Correction>>,
+    corrections: Arc<correction::Cache>,
     activity: Activity,
 }
 
 /// Prepared reference inputs owned by the Flat interaction.
 pub(super) struct FlatEdit {
-    pub services: Option<source::Services>,
     pub view: super::canvas::SourceView,
     pub region: Option<Coverage>,
     pub task: Option<crate::application::Task<()>>,
-}
-
-pub(super) struct FlatPreview {
-    pub image: canvas::ReferenceImage,
-    pub region: Option<Rect>,
 }
 
 impl Editor {
@@ -186,32 +180,45 @@ impl FlatTool {
             .activities
             .start(ActivityOptions::new("Preparing reference…").modal());
         let context = FlatEdit {
-            services: editor.source_services.clone(),
             view: Default::default(),
             region: region.map(Coverage::rectangle),
             task: None,
         };
         let tool = Self::new(context);
 
-        let request = Self::preview_input(editor, path);
-        let task = setup(
-            request,
-            editor.source_services.clone(),
-            std::rc::Rc::downgrade(&tool.state),
-            activity,
-            cx,
-        );
+        let owner = Rc::downgrade(&tool.state);
+        let inputs = editor.source_provider().zip(editor.renderer.clone());
+        let task = cx.spawn(move |cx| async move {
+            let result = match inputs {
+                Some((sources, display)) => preview(path, sources.as_ref(), display).await,
+                None => Err("Reference services unavailable".to_owned()),
+            };
+            drop(activity);
+            let Some(owner) = owner.upgrade() else { return };
+            let (image, suggestion) = match result {
+                Ok(reference) => reference,
+                Err(error) => {
+                    fail(&cx, error);
+                    return;
+                }
+            };
+            cx.update(|editor| {
+                let mut edit = owner.borrow_mut();
+                edit.region = edit.region.or(suggestion.map(Coverage::rectangle));
+                edit.view.ready = Some(image);
+                editor.status = if edit.region.is_some() {
+                    "Proposed illuminated rectangle: adjust edges, then Apply."
+                } else {
+                    "Illuminated area is ambiguous; draw a rectangle around the usable light."
+                }
+                .into();
+            });
+        });
         if let Some(task) = task {
             tool.state.borrow_mut().task = Some(task);
             editor.status = "Preparing uncorrected flat-field reference…".into();
             tool.install(editor);
         }
-    }
-
-    fn preview_input(editor: &Editor, path: PathBuf) -> source::Request {
-        let mut request = editor.reference_request(path);
-        request.correction = Default::default();
-        request
     }
 
     fn new(state: FlatEdit) -> Self {
@@ -257,7 +264,7 @@ impl tool::Tool for FlatTool {
 
     fn drawer(&mut self, ui: &mut egui::Ui, _editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
         if let Some(ready) = self.state.borrow().view.ready.as_ref() {
-            let path = &ready.source.path;
+            let path = &ready.path;
             ui.add(
                 egui::Label::new(path.file_name().unwrap_or_default().to_string_lossy()).truncate(),
             )
@@ -280,19 +287,15 @@ impl tool::Tool for FlatTool {
                 .view
                 .ready
                 .as_ref()
-                .map(|ready| ready.source.area)?;
+                .map(|ready| ready.source.area())?;
             let composition = Composition::new(area, Default::default(), Default::default())
                 .expect("prepared source area");
             let mut canvas = surface.image(composition);
             let blocked = editor.interaction_blocked();
             let view = AreaView::new(&canvas, &mut tool.viewport, composition, blocked);
             let layout = view.layout;
-            let services = tool.state.borrow().services.clone();
-            tool.state
-                .borrow_mut()
-                .view
-                .paint(&mut canvas, layout, editor, services.as_ref(), cx);
             let mut state = tool.state.borrow_mut();
+            state.view.paint(&mut canvas, layout, editor, cx);
             if let Some(AreaChange::Patch(region) | AreaChange::Area(region)) =
                 view.select(&mut tool.drag, state.region, Selection::ImageSample)
             {
@@ -310,11 +313,11 @@ impl tool::Tool for FlatTool {
         match action {
             tool::Action::Primary if !editor.interaction_blocked() => {
                 let state = self.state.borrow();
-                let Some(reference) = state.view.ready.as_ref().map(|view| &view.source) else {
+                let Some(reference) = state.view.ready.as_ref() else {
                     return;
                 };
                 let Some(coverage) = state.region else { return };
-                let Some(region) = coverage.exact_rectangle(reference.area) else {
+                let Some(region) = coverage.exact_rectangle(reference.source.area()) else {
                     editor.status = "Flat-field support must be an integer source rectangle".into();
                     editor.support_failed(editor.status.clone());
                     return;
@@ -326,16 +329,27 @@ impl tool::Tool for FlatTool {
                         return;
                     }
                 };
-                let input = CorrectionInput {
-                    region,
-                    document: change.edit.initial().as_ref().clone(),
-                    source: reference.developed.clone(),
-                    reference: reference.record.source.path.clone(),
-                };
+                let source = reference.source.clone();
+                let path = reference.path.clone();
                 editor.end_tool();
                 editor.document.flat_correction = cx.spawn(move |cx| async move {
                     let result = async {
-                        let document = input.estimate().await?;
+                        let map = crate::background::run(move |stop| {
+                            if stop.is_cancelled() {
+                                return Err(Error::Cancelled);
+                            }
+                            reference_field::estimate(&source, region)
+                        })
+                        .await
+                        .map_err(|_| "Reference estimation worker panicked".to_owned())?
+                        .map_err(|error| error.to_string())?;
+                        let mut document = change.edit.initial().as_ref().clone();
+                        let flat_field = document
+                            .project
+                            .input
+                            .flat_field_mut()
+                            .ok_or("flat-field correction requires Film input")?;
+                        *flat_field = Some(FlatFieldSettings::new(path, Arc::new(map)));
                         change.prepare(document).await
                     }
                     .await;
@@ -351,62 +365,14 @@ impl tool::Tool for FlatTool {
     }
 }
 
-fn setup<'scope>(
-    request: source::Request,
-    services: Option<source::Services>,
-    owner: std::rc::Weak<std::cell::RefCell<FlatEdit>>,
-    activity: Activity,
-    cx: &UiContext<'scope, Editor>,
-) -> Option<crate::application::Task<()>> {
-    let cancelled = Cancellation::default();
-    let cancel_when_dropped = cancelled.cancel_on_drop();
-    cx.spawn(move |cx| async move {
-        let _cancel_when_dropped = cancel_when_dropped;
-        let reference = async {
-            let services = services
-                .as_ref()
-                .ok_or_else(|| "Reference services unavailable".to_owned())?;
-            preview(services.clone(), request, cancelled.clone()).await
-        }
-        .await;
-        drop(activity);
-        let Some(owner) = owner.upgrade() else { return };
-        let reference = match reference {
-            Ok(reference) => reference,
-            Err(error) => {
-                fail(&cx, error);
-                return;
-            }
-        };
-        cx.update(|editor| {
-            let mut edit = owner.borrow_mut();
-            edit.region = edit.region.or(reference.region.map(Coverage::rectangle));
-            edit.view.ready = Some(reference.image);
-
-            editor.status = if edit.region.is_some() {
-                "Proposed illuminated rectangle: adjust edges, then Apply."
-            } else {
-                "Illuminated area is ambiguous; draw a rectangle around the usable light."
-            }
-            .into();
-        });
-    })
-}
-
 impl Change {
     fn begin(editor: &mut Editor) -> Result<Self, Error> {
         let edit = editor.edit_document("Correction")?;
-        let device = editor
-            .document
-            .visit
-            .working_view
-            .device()
-            .expect("correction requires the editor GPU")
-            .clone();
         Ok(Self {
             edit,
-            device,
-            previous: editor.correction().prepared().cloned(),
+            corrections: editor
+                .correction_cache()
+                .expect("correction requires the editor GPU"),
             activity: editor
                 .activities
                 .start(ActivityOptions::new("Applying correction…").modal()),
@@ -416,28 +382,21 @@ impl Change {
     async fn prepare(
         &self,
         document: Document,
-    ) -> Result<(Document, Option<Arc<Correction>>), String> {
-        let device = self.device.clone();
-        let previous = self.previous.clone();
-        crate::background::run(move |cancelled| {
-            if cancelled.is_cancelled() {
-                return Err(Error::Cancelled);
-            }
-            let correction = Correction::prepare(
-                &device,
-                document.project.input.flat_field(),
-                previous.as_ref(),
-            )?;
-            Ok((document, correction))
-        })
-        .await
-        .map_err(|_| "Correction preparation worker panicked".to_owned())?
-        .map_err(|error: Error| error.to_string())
+    ) -> Result<(Document, correction::Resources), String> {
+        let resources = self.corrections.prepare(
+            document
+                .project
+                .input
+                .flat_field()
+                .map(|settings| &settings.map),
+        );
+        resources.clone().wait_until_ready().await?;
+        Ok((document, resources))
     }
 
     fn publish(
         mut self,
-        result: Result<(Document, Option<Arc<Correction>>), String>,
+        result: Result<(Document, correction::Resources), String>,
         cx: &UiContext<'_, Editor>,
     ) {
         drop(self.activity);
@@ -447,8 +406,7 @@ impl Change {
             }
             editor.document.flat_correction = None;
             match result {
-                Ok((mut document, correction)) => {
-                    document.capture_initialization(&editor.document.initialization);
+                Ok((document, correction)) => {
                     self.edit.replace_snapshot(Arc::new(document));
                     editor.commit_document(self.edit).expect("current document edit");
                     editor.document.correction = correction.into();
@@ -472,70 +430,45 @@ fn fail(cx: &UiContext<'_, Editor>, error: String) {
     });
 }
 
-struct CorrectionInput {
-    region: Rect,
-    document: Document,
-    source: Arc<DevelopedSource>,
-    reference: PathBuf,
-}
-
-impl CorrectionInput {
-    async fn estimate(mut self) -> Result<Document, String> {
-        crate::background::run(move |cancelled| {
-            if cancelled.is_cancelled() {
-                return Err(Error::UnusableSample("correction retired"));
-            }
-            let flat_field =
-                self.document
-                    .project
-                    .input
-                    .flat_field_mut()
-                    .ok_or(Error::InvalidParameter(
-                        "flat-field correction requires Film input",
-                    ))?;
-            let map = Arc::new(reference_field::estimate(&self.source, self.region)?);
-            *flat_field = Some(FlatFieldSettings::new(self.reference, map));
-            Ok(self.document)
-        })
-        .await
-        .map_err(|_| "Reference estimation worker panicked".to_owned())?
-        .map_err(|error: Error| error.to_string())
-    }
-}
-
 async fn preview(
-    services: source::Services,
-    request: source::Request,
-    cancelled: Cancellation,
-) -> Result<FlatPreview, String> {
-    if request.correction.map().is_some() {
-        return Err("Flat-field reference must be uncorrected".into());
-    }
-    let display = services.display.clone();
-    let ready = services
-        .develop(request, cancelled.clone())
-        .await?
-        .into_ready();
-    crate::background::run(move |_| {
-        if cancelled.is_cancelled() {
+    path: PathBuf,
+    sources: &dyn SourceProvider,
+    display: Arc<crate::rendering::preview::PreviewRenderer>,
+) -> Result<(canvas::ReferenceImage, Option<Rect>), String> {
+    let development = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
+    let request = InspectionRequest::capture(path.clone(), development)
+        .await
+        .map_err(|error| error.to_string())?;
+    let header = sources
+        .inspect(request)
+        .await
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let source = sources
+        .load_source(header.into_key(), Priority::Foreground)
+        .await
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+
+    crate::background::run(move |stop| {
+        if stop.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let region = reference_field::suggest_region(&ready.developed)?;
-        if cancelled.is_cancelled() {
+        let region = reference_field::suggest_region(&source)?;
+        if stop.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let proxy = display.developed_proxy(&ready.developed, super::canvas::PROXY_EDGE)?;
-        Ok(FlatPreview {
-            image: canvas::ReferenceImage {
-                source: ready,
+        let proxy = display.developed_proxy(&source, super::canvas::PROXY_EDGE)?;
+        Ok((
+            canvas::ReferenceImage {
+                path,
+                source,
                 proxy,
             },
             region,
-        })
+        ))
     })
     .await
     .map_err(|_| "Reference support worker panicked".to_owned())?
-    .map_err(|error: Error| error.to_string())
+    .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

@@ -1,8 +1,6 @@
 use super::*;
 use crate::editor::{
-    document::Document,
-    source::{self, provider_fixture::ProviderFixture},
-    source_loading,
+    document::Document, source::provider_fixture::ProviderFixture, source_loading,
     working_view::WorkingView,
 };
 use std::sync::Mutex;
@@ -48,11 +46,10 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
         .document
         .roll_selection
         .reconcile(&editor.document.state.project, Some(selected));
-    editor.document.visit.working_view = WorkingView::new(device.clone(), queue.clone());
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
-    let sources = source::Services::fixture_with_provider(loader, &device, &queue, &renderers);
-    editor.source_services = Some(sources.clone());
-    editor.output_services = Some(Services::new(sources));
+    editor.source_backend = Some(loader);
+    editor.renderer = Some(renderers.renderer(&queue));
+    editor.document.visit.working_view = WorkingView::new(renderers.renderer(&queue));
     (editor, reads)
 }
 
@@ -157,7 +154,7 @@ fn unavailable_reproduction_blocks_display_but_not_scene_linear_export() {
         scene
             .photos
             .iter()
-            .all(|photo| { photo.recipe.test_recipe().unwrap().luts.reproduction == selection })
+            .all(|photo| { photo.test_recipe().unwrap().luts.reproduction == selection })
     );
 
     editor.document.state.project.rendering.reproduction = None;
@@ -210,18 +207,18 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
         .reconcile(&editor.document.state.project, Some(id));
 
     let source_path = editor.document.source_path(id).unwrap();
-    let physical = editor.document.source_input(id).unwrap();
+
     let mut options = draft(directory.path());
     options.scope = Scope::Selected;
     options.precision = ExrPrecision::Full;
     let request = editor.capture_export(&options).unwrap();
     assert!(matches!(request.photos[0].input, Input::Acquire(_)));
-    assert!(physical.development().unwrap().resolved().is_err());
+    assert!(editor.document.known_development(id).is_err());
     assert!(reads.lock().unwrap().is_empty());
 
     editor.document.project.source_mut(id).unwrap().crop = None;
     *editor.document.project.input.flat_field_mut().unwrap() = None;
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     drop(editor);
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
@@ -391,9 +388,10 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
     });
     let directory = tempfile::tempdir().unwrap();
     let large = look(81);
-    let services = editor.source_services.as_ref().unwrap();
+    let preview = editor.renderer.as_ref().unwrap();
     assert!(
-        crate::photographic::stages::look::Lut::new(&services.device, large.lut()).is_err(),
+        crate::photographic::stages::look::Lut::new(preview.evaluation().device(), large.lut())
+            .is_err(),
         "the LUT must actually exceed this device's resource capacity"
     );
     with_application(editor, |app| {

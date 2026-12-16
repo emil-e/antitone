@@ -110,7 +110,6 @@ fn measured_film_edge_filters_picture_samples_without_rephasing() {
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        initialization: Arc::default(),
         sources: scheduler.provider(),
         device: device.clone(),
         queue,
@@ -216,7 +215,6 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        initialization: Arc::default(),
         sources: scheduler.provider(),
         device: device.clone(),
         queue,
@@ -326,7 +324,6 @@ fn shared_holder_support_filters_authored_analysis_without_trimming_nominal_crop
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        initialization: Arc::default(),
         sources: scheduler.provider(),
         device: device.clone(),
         queue,
@@ -381,7 +378,6 @@ fn clear_film_outside_measured_film_limits_cannot_supply_dmin() {
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        initialization: Arc::default(),
         sources: scheduler.provider(),
         device: device.clone(),
         queue,
@@ -423,7 +419,6 @@ fn unknown_camera_and_inferred_limits_do_not_exclude_samples() {
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        initialization: Arc::default(),
         sources: scheduler.provider(),
         device: device.clone(),
         queue,
@@ -459,7 +454,6 @@ fn too_little_picture_after_edge_exclusion_fails_without_relaxing_or_installing_
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        initialization: Arc::default(),
         sources: scheduler.provider(),
         device: device.clone(),
         queue,

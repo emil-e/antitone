@@ -47,10 +47,10 @@ impl SourceCache {
 
 impl SourceProvider for CachedProvider {
     fn inspect(&self, request: InspectionRequest) -> BoxFuture<'_, Result<InspectedHeader, Error>> {
-        Box::pin(
-            self.headers
-                .inspect(request, |request| Box::pin(super::header::read(request))),
-        )
+        Box::pin(self.headers.inspect(request, |request| {
+            let backend = self.backend.clone();
+            Box::pin(async move { backend.inspect(request).await })
+        }))
     }
 
     fn load_source(&self, key: SourceKey, priority: Priority) -> SourceFuture<'_> {

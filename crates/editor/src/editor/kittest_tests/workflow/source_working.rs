@@ -479,7 +479,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
                         .as_ref()
                         .unwrap()
                         .size()[0]
-                        < ready.area.width,
+                        < ready.area().width,
                     "fixture must exercise a reduced camera proxy"
                 );
             } else {
@@ -594,8 +594,8 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
                 .ready
                 .as_ref()
                 .unwrap()
-                .record
-                .development
+                .key
+                .development()
                 .clone()
         });
         let original = h.read(|editor| {
@@ -652,9 +652,9 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
                         .ready
                         .as_ref()
                         .unwrap()
-                        .record
-                        .development,
-                    development
+                        .key
+                        .development(),
+                    &development
                 )
             });
             h.read(|editor| assert_eq!(editor.document.state.project, calibrated));

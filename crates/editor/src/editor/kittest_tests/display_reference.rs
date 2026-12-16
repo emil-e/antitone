@@ -1,4 +1,5 @@
-use super::{Editor, Harness, source::Services};
+use super::{Editor, Harness};
+use crate::rendering::preview::PreviewRenderer;
 use crate::{
     evaluation::{self, CellRegion, Domain, Grid, Region, Source, Tiling},
     rendering::OutputTarget,
@@ -20,12 +21,12 @@ pub(super) fn display_reference(
     #[cfg(not(target_os = "macos"))]
     {
         // This checks the composed view against the standalone DRT, not the DRT's arithmetic.
-        let services = harness.read(|editor| editor.source_services.as_ref().unwrap().clone());
-        move |scene| standalone_output(&services, target, scene)
+        let preview = harness.read(|editor| editor.renderer.clone().unwrap());
+        move |scene| standalone_output(&preview, target, scene)
     }
 }
 
-fn standalone_output(services: &Services, target: OutputTarget, scene: DVec3) -> DVec3 {
+fn standalone_output(preview: &PreviewRenderer, target: OutputTarget, scene: DVec3) -> DVec3 {
     struct SceneSample([f32; 4]);
 
     impl Source for SceneSample {
@@ -45,14 +46,14 @@ fn standalone_output(services: &Services, target: OutputTarget, scene: DVec3) ->
     let [r, g, b] = scene.as_vec3().to_array();
     let source = SceneSample([r, g, b, 1.]);
     let domain = source.domain();
-    let targets = services.display.targets().unwrap();
+    let targets = preview.targets().unwrap();
     let display = targets
         .get(target)
         .apply(evaluation::source(Arc::new(source)))
         .unwrap();
     let bounds = domain.finite().unwrap();
-    let request = services
-        .evaluation
+    let request = preview
+        .evaluation()
         .request(
             display,
             Region {
@@ -64,10 +65,10 @@ fn standalone_output(services: &Services, target: OutputTarget, scene: DVec3) ->
         .unwrap();
 
     let mut result = None;
-    services
-        .evaluation
+    preview
+        .evaluation()
         .read(
-            &services.queue,
+            preview.queue(),
             &request,
             || false,
             |region, pixels| {
@@ -92,11 +93,11 @@ fn standalone_output(services: &Services, target: OutputTarget, scene: DVec3) ->
 #[test]
 fn standalone_display_reference_agrees_with_ocio_for_distinct_scene_samples() {
     super::editor_harness(|harness, _| {
-        let services = harness.read(|editor| editor.source_services.as_ref().unwrap().clone());
+        let preview = harness.read(|editor| editor.renderer.clone().unwrap());
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             let ocio = display_reference(&harness, target);
             for scene in [DVec3::new(0.18, 0.035, 0.008), DVec3::new(0.02, 0.8, 0.3)] {
-                let actual = standalone_output(&services, target, scene);
+                let actual = standalone_output(&preview, target, scene);
                 let expected = ocio(scene);
                 assert!(
                     (actual - expected).abs().max_element() < 0.001,

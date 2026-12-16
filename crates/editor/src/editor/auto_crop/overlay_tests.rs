@@ -179,7 +179,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         "Whole roll",
     );
     assert!(editor.auto_crop_context());
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let composition = editor.canvas_composition(area);
     assert_eq!(
         composition.crop(),

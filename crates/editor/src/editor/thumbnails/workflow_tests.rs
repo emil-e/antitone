@@ -51,7 +51,7 @@ fn editor(
         });
         editor.document.visit.canvas.original.last_edit =
             std::time::Instant::now() - Duration::from_secs(1);
-        editor.developments = Some(scheduler);
+        editor.source_backend = Some(scheduler.provider(None));
         editor
     })
 }
@@ -194,43 +194,42 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let source = document.project.sources[0].clone();
     let mut editor = Editor::state();
     editor.document = editor.document.replacement(document);
-    let accepted = editor.thumbnail_key(&source, raw.path());
+    let accepted = editor.thumbnail_key(&source);
     let loader = source_loading::SourceLoader::new();
     let cache = Arc::new(crate::source::SourceCache::new(1 << 20));
-    let provider = loader.provider(Some(cache.clone()));
+    let photos = crate::photo_acquisition::Photos {
+        sources: loader.provider(Some(cache.clone())),
+    };
     let priority = source_loading::Priority::Visible;
     let unity = pollster::block_on(crate::thumbnails::prepare_proxy(
         &accepted.source,
         raw.path(),
-        provider.as_ref(),
+        &photos,
         priority,
         None,
         None,
     ))
     .unwrap();
     let unity_key = accepted.source.store_key().unwrap();
-    assert_eq!(
-        accepted.source.development.mode(),
-        DevelopmentWhiteBalance::Unity
-    );
-    assert!(accepted.source.development.reference_slot().get().is_none());
+    assert_eq!(accepted.source.mode, DevelopmentWhiteBalance::Unity);
+    assert!(accepted.source.facts.reference.get().is_none());
     assert!(Arc::ptr_eq(&cache.get_proxy(&unity_key).unwrap(), &unity));
 
     let mut draft = editor.edit_project("Digital input").unwrap();
     draft.update(|project| project.input = InputSettings::Digital {});
-    let cold = editor.thumbnail_key(&source, raw.path());
+    let cold = editor.thumbnail_key(&source);
     assert!(matches!(cold.version, Version::Camera));
     let acquired = pollster::block_on(crate::thumbnails::prepare_proxy(
         &cold.source,
         raw.path(),
-        provider.as_ref(),
+        &photos,
         priority,
         None,
         None,
     ))
     .unwrap();
-    assert!(cold.source.development.reference_slot().get().is_none());
-    let mut key = editor.thumbnail_key(&source, raw.path());
+    assert!(cold.source.facts.reference.get().is_none());
+    let mut key = editor.thumbnail_key(&source);
     let recipe = key.version.recipe_mut().unwrap();
 
     assert_eq!(
@@ -241,21 +240,18 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
         recipe.neutral.input,
         InputSettings::Digital {}.interpretation()
     );
-    assert_eq!(
-        key.source.development.mode(),
-        DevelopmentWhiteBalance::AsShot
-    );
+    assert_eq!(key.source.mode, DevelopmentWhiteBalance::AsShot);
 
     let proxy = pollster::block_on(crate::thumbnails::prepare_proxy(
         &key.source,
         raw.path(),
-        provider.as_ref(),
+        &photos,
         priority,
         Some(acquired),
         Some(recipe),
     ))
     .unwrap();
-    let memo = key.source.development.reference_slot();
+    let memo = &key.source.facts.reference;
     assert!(memo.get().is_some(), "graded Digital must resolve exposure");
     assert_eq!(recipe.neutral.starting_exposure(), memo.get());
     let resolved = recipe.neutral.binding.development();
@@ -313,8 +309,7 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
             assert_eq!(ready_count(editor), 0);
             for id in &visible {
                 let source = editor.document.state.project.source(*id).unwrap();
-                let path = editor.document.source_path(*id).unwrap();
-                let wanted = editor.thumbnail_key(source, &path);
+                let wanted = editor.thumbnail_key(source);
                 assert!(
                     editor
                         .document
@@ -670,22 +665,18 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
     let (document, _sources) = document(1);
     let id = document.project.sources[0].id;
     let path = document.source_path(id).unwrap();
-    let source = document.source_input(id, &Default::default()).unwrap();
+
     let scheduler = source_loading::SourceLoader::new();
     let (backend, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
     let disk = tempfile::tempdir().unwrap();
+    let load = crate::editor::source::acquire(&document, id, backend.clone()).unwrap();
     let mut editor = editor(document, disk.path(), scheduler);
-    editor.document.thumbnails.backend = Some(backend.clone());
+    editor.document.thumbnails.backend = Some(backend);
 
     with_application(editor, |app| {
         let foreground = app
             .access()
-            .spawn(move |_| async move {
-                source
-                    .source(backend.as_ref(), Priority::Foreground)
-                    .await
-                    .map(|acquired| acquired.into_parts().2)
-            })
+            .spawn(move |_| async move { load.await.map(|(photo, _)| photo.key.file().clone()) })
             .unwrap();
         let other_request = control.wait_in(app, Duration::from_secs(10));
         assert_eq!(other_request.priority, Priority::Foreground);

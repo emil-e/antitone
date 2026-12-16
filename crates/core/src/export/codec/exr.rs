@@ -4,7 +4,7 @@ use crate::{
     export::{
         BlockOrder, CALLBACK_BLOCK, ExrPrecision, FileFormat, FloatPrecision, ImageSize, Overwrite,
         Plan, RenderTarget, Result, Scanlines, SceneEncoding, failure, scanlines::Sample,
-        tile_bands,
+        write_tiles,
     },
     export_timing::timed,
 };
@@ -264,15 +264,12 @@ pub(crate) fn exr_blocks_checked(
     before_publish: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     let encoding = SceneEncoding::new(precision);
-    let bands = tile_bands(
+    write_tiles(
+        Plan::new(RenderTarget::SceneLinearAp0, FileFormat::Exr(precision))?,
+        (path, overwrite),
         size,
         (BlockOrder::RowMajor, CALLBACK_BLOCK),
         |origin, extent| encoding.pack(block(origin, extent)?.into_iter().map(Ok)),
-    );
-    Plan::new(RenderTarget::SceneLinearAp0, FileFormat::Exr(precision))?.write(
-        (path, overwrite),
-        size,
-        bands,
         before_publish,
     )
 }
@@ -346,15 +343,16 @@ mod tests {
         };
         let stop = CHUNK_ROWS * (MAX_BATCH_CHUNKS as u32 + 1) + 3;
         let mut row = 0;
-        let result = Plan::new(
-            RenderTarget::SceneLinearAp0,
-            FileFormat::Exr(FloatPrecision::Full),
-        )
-        .unwrap()
-        .write(
+        let result = write_tiles(
+            Plan::new(
+                RenderTarget::SceneLinearAp0,
+                FileFormat::Exr(FloatPrecision::Full),
+            )
+            .unwrap(),
             (&path, Overwrite::Confirmed),
             size,
-            || {
+            (BlockOrder::RowMajor, [size.width, 1]),
+            |_, _| {
                 if row == stop {
                     return Err(Error::Cancelled);
                 }

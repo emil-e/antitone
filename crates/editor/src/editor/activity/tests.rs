@@ -9,14 +9,7 @@ fn save_feedback_is_owned_by_the_document_write_not_its_callers_waiter() {
     let hold = crate::background::testing::pause();
     crate::application::test_support::with_application(fixture(), |app| {
         app.enter(|editor, cx| {
-            drop(editor.start_save(
-                save::Write {
-                    document: editor.document.capture(),
-                    path: path.clone(),
-                    policy: crate::project::Save::New,
-                },
-                cx,
-            ));
+            drop(editor.start_save(path.clone(), crate::project::Save::New, cx));
             assert!(editor.document.write.pending() && editor.interaction_blocked());
             assert_eq!(editor.activities.view().unwrap().title, "Saving project…");
             editor.status = "Unrelated status".into();
@@ -351,7 +344,7 @@ fn matching_success_retires_source_and_measurement_activity() {
             }
             assert!(app.read(|editor| editor.activities.view().is_some()));
             if let Some(ready) = source_completion {
-                app.update(|e| crate::editor::source::testing::complete(e, Ok(Box::new(ready))));
+                app.update(|e| crate::editor::source::testing::complete(e, Ok(ready)));
             }
             app.pump();
             drop(hold);

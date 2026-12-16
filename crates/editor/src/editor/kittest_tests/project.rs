@@ -5,9 +5,7 @@ use super::*;
 fn project_controls_edit_the_shared_grade_without_retargeting_photo_controls() {
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         harness.update(|editor| {
-            editor.document.thumbnails =
-                Thumbnails::without_disk_for_source(editor.source_services.as_ref().unwrap())
-                    .with_sources(editor.document.cache.clone());
+            editor.document.thumbnails = editor.thumbnails_without_disk();
         });
         set_layout(&mut harness, egui::vec2(1280., 1100.), 340.);
         let before = harness.read(|editor| editor.document.state.project.clone());

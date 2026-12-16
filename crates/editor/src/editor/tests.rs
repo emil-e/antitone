@@ -16,7 +16,6 @@ pub(super) fn source_grid(document: &Document, id: SourceId) -> Arc<crate::scan:
     let samples = pollster::block_on(source_sampling::Sampler::default().acquire(
         document,
         id,
-        &Default::default(),
         loader.provider(None),
         &Default::default(),
     ))
@@ -164,11 +163,10 @@ pub(super) fn fixture() -> Editor {
     editor
 }
 
-/// Real resource services and authored inputs for command/outcome tests.
-pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
+fn fixture_gpu() -> &'static (wgpu::Device, crate::gpu::submission::Queue) {
     static GPU: std::sync::OnceLock<(wgpu::Device, crate::gpu::submission::Queue)> =
         std::sync::OnceLock::new();
-    let (device, queue) = GPU.get_or_init(|| {
+    GPU.get_or_init(|| {
         pollster::block_on(async {
             let instance = crate::gpu::instance();
             let adapter = instance
@@ -179,7 +177,12 @@ pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
                 .await
                 .unwrap()
         })
-    });
+    })
+}
+
+/// Real resource services and authored inputs for command/outcome tests.
+pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
+    let (device, queue) = fixture_gpu();
     let mut editor = Editor::new(device, queue);
     editor.document.thumbnails =
         (Thumbnails::default()).with_sources(editor.document.cache.clone());
@@ -202,24 +205,15 @@ pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
 
 pub(super) fn inspect_fixture_headers(editor: &mut Editor) {
     for id in editor.document.project.source_ids() {
-        let physical = editor.document.source_input(id).unwrap();
-        pollster::block_on(
-            physical
-                .development()
-                .unwrap()
-                .acquire(&crate::source::SourceLoader::new()),
-        )
-        .unwrap();
+        editor
+            .document
+            .inspect_fixture(id, crate::source::SourceLoader::new().provider(None));
     }
-    let scope = &mut editor.document;
-    scope.state.capture_initialization(&scope.initialization);
 }
 
 /// The comparison baseline for file assertions, including facts known before Save.
 pub(super) fn project_for_save(document: &Document) -> super::editing::ProjectVersion {
-    let mut project = document.project.clone();
-    document.apply_acquired_facts(&mut project);
-    project
+    document.persisted_project()
 }
 
 pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {
@@ -243,9 +237,15 @@ pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {
 }
 
 pub(super) fn with_document_services(mut editor: Editor) -> Editor {
-    let mut resources = authored_fixture(&[]);
-    editor.gpu = resources.gpu.take();
-    editor.source_services = resources.source_services.take();
+    let renderer = editor.renderer.get_or_insert_with(|| {
+        let (device, queue) = fixture_gpu();
+        display::DisplayFixture::for_device(device).renderer(queue)
+    });
+    editor.gpu = Some(GpuHandles {
+        evaluation: renderer.evaluation().clone(),
+        queue: renderer.queue().clone(),
+    });
+    editor.source_backend = Some(crate::source::SourceLoader::new().provider(None));
     editor
 }
 
@@ -392,7 +392,7 @@ fn original_view_worker_renders_the_captured_source() {
             editor.status
         );
         let view = ViewRequest {
-            area: editor.document.visit.canvas.ready.as_ref().unwrap().area,
+            area: editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             output: [16, 16],
             frame: None,
         };
@@ -400,7 +400,7 @@ fn original_view_worker_renders_the_captured_source() {
             ProcessingParameters::source(),
         )
         .unwrap();
-        let source = editor.source_context().unwrap();
+        let source = editor.source_context().unwrap().source;
         let composition =
             Composition::new(view.area, Default::default(), Default::default()).unwrap();
         editor
@@ -418,8 +418,7 @@ fn original_view_worker_renders_the_captured_source() {
         editor.document.visit.canvas.original.last_edit =
             std::time::Instant::now() - Duration::from_secs(1);
         let request = editor.document.visit.canvas.original.request().unwrap();
-        let frame = request
-            .prepare(editor.source_services.clone().unwrap())
+        let frame = original_view::OriginalView::prepare(request, editor.renderer.clone().unwrap())
             .await
             .unwrap()
             .expect("completed reconstruction");
@@ -597,12 +596,13 @@ pub(super) fn developed_fixture() -> Arc<crate::scan::DevelopedSource> {
 // service behavior use begin_flat_edit with a live application instead.
 pub(super) fn paused_reference_fixture(
     editor: &mut Editor,
-    reference: Ready,
+    reference: NativePhoto,
     region: Option<Rect>,
 ) {
     let mut view = super::canvas::SourceView::default();
     view.ready = Some(canvas::ReferenceImage {
-        source: reference,
+        path: reference.key.path().to_owned(),
+        source: reference.developed,
         proxy: editor
             .document
             .visit
@@ -612,7 +612,6 @@ pub(super) fn paused_reference_fixture(
             .expect("drawable reference fixture"),
     });
     editor.document.set_flat_edit(Some(FlatEdit {
-        services: editor.source_services.clone(),
         view,
         region: region.map(Coverage::rectangle),
         task: None,
@@ -620,26 +619,26 @@ pub(super) fn paused_reference_fixture(
 }
 
 pub(super) fn add_ready_fixture(editor: &mut Editor) {
-    let (device, queue) = if let Some(services) = &editor.source_services {
-        (services.device.clone(), services.queue.clone())
-    } else if let (Some(device), Some(queue)) = (
-        editor.document.visit.working_view.device(),
-        editor.document.visit.working_view.queue(),
-    ) {
-        (device.clone(), queue.clone())
-    } else {
-        let instance = crate::gpu::instance();
-        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-        pollster::block_on(crate::gpu::submission::request_device(
-            &adapter,
-            &Default::default(),
-        ))
-        .unwrap()
-    };
+    let proxy_only = editor.renderer.is_none();
     if !editor.document.visit.working_view.enabled() {
-        editor.initialize_viewer(&device, &queue);
+        let renderer = editor.renderer.clone().unwrap_or_else(|| {
+            let instance = crate::gpu::instance();
+            let adapter =
+                pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+            let (device, queue) = pollster::block_on(crate::gpu::submission::request_device(
+                &adapter,
+                &Default::default(),
+            ))
+            .unwrap();
+            display::DisplayFixture::for_device(&device).renderer(&queue)
+        });
+        editor.initialize_viewer(renderer);
     }
-    let renderers = display::DisplayFixture::for_device(&device);
+    // Controller tests supply a synthetic proxy, not a matching native RAW.
+    let working = &mut editor.document.visit.working_view;
+    working.proxy_only = proxy_only;
+    let renderer = working.renderer.as_ref().unwrap();
+    renderer.targets().unwrap();
     let pixels = Arc::new(
         crate::scan::CameraPixels::from_cached(
             [1, 1],
@@ -648,10 +647,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         )
         .unwrap(),
     );
-    let proxy = renderers
-        .renderer(&queue)
-        .camera_proxy(&pixels, [12, 7, 864, 576])
-        .unwrap();
+    let proxy = renderer.camera_proxy(&pixels, [12, 7, 864, 576]).unwrap();
     let development = crate::source::Development {
         mode: crate::source::DevelopmentWhiteBalance::Unity,
         white_balance: [1.; 4],
@@ -673,20 +669,16 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         orientation: Some(editor.photo_orientation()),
         crop: editor.photo_crop(),
     };
-    let record = crate::photo_acquisition::ResolvedSource {
-        source: registration,
-        development,
-    };
-    editor.document.visit.current_source =
-        Some(editor.document.register_resolved(record.clone()).unwrap());
+    let id = editor
+        .document
+        .register_resolved(registration, development)
+        .unwrap();
+    editor.document.visit.current_source = Some(id);
     crate::editor::source::testing::capture_selected_demand(editor);
-    editor.document.visit.canvas.ready = Some(Ready {
+    editor.document.visit.canvas.ready = Some(NativePhoto {
         reference: None,
         developed: developed_fixture(),
-        file: thumbnails::FileKey::new(&record.source.path),
-        path: record.source.path.clone(),
-        area: record.development.layout.active_area.into(),
-        record,
+        key: editor.document.source_key(id).unwrap(),
     });
     editor.document.visit.canvas.developed_proxy = Some(proxy);
 }
@@ -1295,7 +1287,7 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
     );
     editor.begin_crop();
     editor.document.crop_edit_mut().unwrap().draft =
-        Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area);
+        Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area());
     editor.hosted_action(tool::Action::Primary);
     assert!(editor.photo_crop().is_none());
 }
@@ -1325,7 +1317,7 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
         editor.dmin(),
     );
     editor.begin_crop();
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     editor.document.crop_edit_mut().unwrap().draft = crop.straightened(area, -0.19).unwrap();
     editor.hosted_action(tool::Action::Dismiss);
     assert_eq!(editor.photo_crop(), Some(crop));
@@ -1419,7 +1411,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         .flip_horizontal = true;
 
     editor.document.source = false;
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let composition = Composition::with_crop(
         area,
         editor.document.project.input.scan_orientation(),
@@ -1494,7 +1486,6 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
             "crop.tif".into(),
         )
         .unwrap()
-        .recipe
         .test_recipe()
         .unwrap();
     let (roll, photo, composition) = (recipe.baseline, recipe.grade, recipe.composition);
@@ -1536,7 +1527,7 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
                 .turn_clockwise();
             let roll_orientation = editor.document.project.input.scan_orientation();
             let composition = Composition::new(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
                 editor.document.project.input.scan_orientation(),
                 editor.photo_orientation(),
             )
@@ -1601,7 +1592,6 @@ fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
             "snapshot.tif".into(),
         )
         .unwrap()
-        .recipe
         .test_recipe()
         .unwrap();
     let grade = recipe.grade;
@@ -1651,7 +1641,6 @@ fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
             "tiny-mask.tif".into(),
         )
         .unwrap()
-        .recipe
         .test_recipe()
         .unwrap();
     assert_eq!(
@@ -1681,7 +1670,6 @@ fn export_holds_the_accepted_orientation_snapshot() {
             "output.tif".into(),
         )
         .unwrap()
-        .recipe
         .test_recipe()
         .unwrap();
     let (roll, photo, composition) = (recipe.baseline, recipe.grade, recipe.composition);
@@ -1738,7 +1726,7 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
         "Turn left",
     ] {
         let before = Composition::with_crop(
-            editor.document.visit.canvas.ready.as_ref().unwrap().area,
+            editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             editor.document.project.input.scan_orientation(),
             editor.photo_orientation(),
             editor.photo_crop(),
@@ -1748,7 +1736,7 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
         click_section_button(&mut editor, &context, "Composition", label);
         assert!(editor.document.visit.canvas.viewport.zoom.is_none());
         let after = Composition::with_crop(
-            editor.document.visit.canvas.ready.as_ref().unwrap().area,
+            editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             editor.document.project.input.scan_orientation(),
             editor.photo_orientation(),
             editor.photo_crop(),
@@ -2092,12 +2080,11 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
                 .ready
                 .as_ref()
                 .expect(&editor.status);
-            let area = ready.area;
+            let area = ready.area();
             assert_ne!(area.width, area.height);
             let recipe = editor
                 .capture_output_photo(id, "turned.tif".into())
                 .unwrap()
-                .recipe
                 .test_recipe()
                 .unwrap();
             let composition = recipe.composition;
@@ -2117,7 +2104,6 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
             let updated = editor
                 .capture_output_photo(id, "unturned.tif".into())
                 .unwrap()
-                .recipe
                 .test_recipe()
                 .unwrap();
             assert_eq!(updated.composition.size(), [area.width, area.height]);
@@ -2177,26 +2163,6 @@ fn contextual_crop_reset_preserves_orientation_grade_and_accepted_state_until_ap
         ),
         grade
     );
-}
-
-#[test]
-fn navigation_invalidates_pending_export_dialog() {
-    let editor = fixture();
-    crate::application::test_support::with_application(editor, |app| {
-        app.enter(|editor, cx| {
-            editor.document.export.form = Some(export::Form::new(
-                export::Draft::new(OutputTarget::DisplayP3, PathBuf::new()),
-                &editor.workspace_input,
-            ));
-            let id = editor
-                .document
-                .register(Source::new("another.arw".into()))
-                .unwrap();
-            editor.browse_photo(id, cx);
-            assert!(editor.document.export.form.is_none());
-            assert!(editor.document.visit.source.pending());
-        });
-    });
 }
 
 fn patch() -> Coverage {

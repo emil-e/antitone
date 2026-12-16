@@ -47,9 +47,7 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
         .err()
         .unwrap();
     assert!(failure.contains("coordinate"), "{failure}");
-    let services = editor.source_services.as_ref().unwrap().clone();
-    editor.document.thumbnails =
-        Thumbnails::without_disk_for_source(&services).with_sources(editor.document.cache.clone());
+    editor.document.thumbnails = editor.thumbnails_without_disk();
     let budgets = memory::CacheBudgets::new(
         cache_limits::CacheLimits {
             cpu_bytes: 8 << 20,
@@ -63,7 +61,7 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
         gpu_bytes: budgets.images as u64,
     });
     let path = editor.document.source_path(id).unwrap();
-    let key = editor.thumbnail_key(&source, &path);
+    let key = editor.thumbnail_key(&source);
     assert!(matches!(key.version, Version::Camera));
     let job = service_job(&editor.document.thumbnails, key, path, true);
     complete_service_request(&mut editor.document.thumbnails, &editor.document.state, job);
@@ -107,9 +105,7 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
     *editor.document.project.input.flat_field_mut().unwrap() = Some(
         crate::flat_field::FlatFieldSettings::new("reference.dng", map),
     );
-    let services = editor.source_services.as_ref().unwrap().clone();
-    editor.document.thumbnails =
-        Thumbnails::without_disk_for_source(&services).with_sources(editor.document.cache.clone());
+    editor.document.thumbnails = editor.thumbnails_without_disk();
     let budgets = memory::CacheBudgets::new(
         cache_limits::CacheLimits {
             cpu_bytes: 8 << 20,
@@ -125,7 +121,7 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
     let correction = editor.correction();
     assert!(correction.pending());
     let path = editor.document.source_path(id).unwrap();
-    let key = editor.thumbnail_key(&source, &path);
+    let key = editor.thumbnail_key(&source);
     assert!(matches!(key.version, Version::Camera));
     let job = service_job(&editor.document.thumbnails, key.clone(), path, true);
     complete_service_request(&mut editor.document.thumbnails, &editor.document.state, job);
@@ -185,13 +181,11 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
     *editor.document.project.input.flat_field_mut().unwrap() = Some(
         crate::flat_field::FlatFieldSettings::new("reference.dng", map.clone()),
     );
-    let services = editor.source_services.as_ref().unwrap().clone();
-    let thumbnails =
-        Thumbnails::without_disk_for_source(&services).with_sources(editor.document.cache.clone());
+    let thumbnails = editor.thumbnails_without_disk();
     let correction = editor.correction();
     assert!(correction.pending());
     let path = editor.document.source_path(id).unwrap();
-    let key = editor.thumbnail_key(&source, &path);
+    let key = editor.thumbnail_key(&source);
     assert_eq!(key.field(), Some(&map));
     assert!(matches!(key.version, Version::Graded(_)));
     let worker = thumbnails.processed.services.clone().unwrap();
@@ -243,20 +237,16 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
         drop(tasks);
         corrected
     });
-    let job = service_job(
-        &thumbnails,
-        editor.thumbnail_key(&source, &path),
-        path,
-        true,
-    );
+    let job = service_job(&thumbnails, editor.thumbnail_key(&source), path, true);
     let uncorrected = run_service_request(&thumbnails, job)
         .unwrap()
         .image
         .unwrap()
         .unwrap();
+    let renderer = editor.renderer.as_ref().unwrap();
     super::super::recipe_tests::assert_changed_pixels(
-        &services.device,
-        &services.queue,
+        renderer.evaluation().device(),
+        renderer.queue(),
         &corrected,
         &uncorrected,
     );

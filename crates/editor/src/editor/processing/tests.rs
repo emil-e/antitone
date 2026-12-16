@@ -15,7 +15,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .await
         .unwrap();
     let mut editor = super::super::tests::fixture();
-    editor.initialize_viewer(&device, &queue);
+
     let development = Development {
         mode: crate::source::DevelopmentWhiteBalance::Unity,
         white_balance: [1.; 4],
@@ -38,11 +38,11 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         orientation: Some(Default::default()),
         crop: None,
     };
-    let record = crate::photo_acquisition::ResolvedSource {
-        source: registration,
-        development,
-    };
-    let id = editor.document.register_resolved(record.clone()).unwrap();
+    let id = editor
+        .document
+        .register_resolved(registration, development)
+        .unwrap();
+    let key = editor.document.source_key(id).unwrap();
     editor.document.visit.current_source = Some(id);
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     let display = crate::editor::display::DisplayFixture::for_device(&device);
@@ -54,17 +54,18 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         )
         .unwrap(),
     );
-    let proxy = display
-        .renderer(&queue)
-        .camera_proxy(&pixels, record.development.layout.active_area)
+    let renderer = display.renderer(&queue);
+    renderer.targets().unwrap();
+    editor.initialize_viewer(renderer.clone());
+    // The local-layer samples below exist only on the synthetic proxy grid.
+    editor.document.visit.working_view.proxy_only = true;
+    let proxy = renderer
+        .camera_proxy(&pixels, key.development().layout.active_area)
         .unwrap();
-    editor.document.visit.canvas.ready = Some(Ready {
+    editor.document.visit.canvas.ready = Some(NativePhoto {
         reference: None,
         developed: crate::editor::tests::developed_fixture(),
-        file: thumbnails::FileKey::new(&record.source.path),
-        path: record.source.path.clone(),
-        area: record.development.layout.active_area.into(),
-        record,
+        key,
     });
     editor.document.visit.canvas.developed_proxy = Some(proxy);
     editor.document.source = false;
@@ -108,7 +109,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     editor.document.visit.canvas.last_layout = Some((
         editor.document.visit.canvas.viewport.layout(
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
-            editor.document.visit.canvas.ready.as_ref().unwrap().area,
+            editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             1.,
         ),
         1.,
@@ -273,15 +274,12 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
             .ready
             .as_ref()
             .unwrap()
-            .record
-            .development
+            .key
+            .development()
             .clone();
         let second = editor
             .document
-            .register_resolved(crate::photo_acquisition::ResolvedSource {
-                source,
-                development,
-            })
+            .register_resolved(source, development)
             .unwrap();
         let calibration = Calibration {
             dmin: editor.dmin().unwrap() * 1.1,
@@ -311,10 +309,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
         );
         let field = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
         *editor.document.project.input.flat_field_mut().unwrap() = Some(field);
-        editor.document.correction =
-            Correction::prepare(&device, editor.document.project.input.flat_field(), None)
-                .unwrap()
-                .into();
+        pollster::block_on(editor.correction().wait_until_ready()).unwrap();
         editor.document.visit.current_source = Some(second);
         let recipe = editor.document.state.image_recipe(second).unwrap();
         assert_eq!(recipe.neutral.input.calibration(), Some(calibration));
@@ -324,7 +319,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
 #[test]
 fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() {
     pollster::block_on(async {
-        let (mut editor, device, _) = fixture().await;
+        let (mut editor, _, _) = fixture().await;
         let first = positive(&editor);
         let id = editor.document.visit.current_source.unwrap();
         let source = editor.document.project.source(id).unwrap().clone();
@@ -339,10 +334,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
         let settings =
             crate::flat_field::FlatFieldSettings::new(source.path.clone(), field.clone());
         *editor.document.project.input.flat_field_mut().unwrap() = Some(settings);
-        editor.document.correction =
-            Correction::prepare(&device, editor.document.project.input.flat_field(), None)
-                .unwrap()
-                .into();
+        pollster::block_on(editor.correction().wait_until_ready()).unwrap();
         let accepted_input = editor.input();
         let mut corrected = positive(&editor);
         assert_eq!(corrected.neutral.correction.take(), Some(field.clone()));
@@ -498,15 +490,15 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
                     frame: Some(raster),
                 },
                 composition: layout.composition,
-                source: editor.source_context().unwrap(),
+                source: editor.source_context().unwrap().source,
             };
             editor.document.visit.canvas.original.observe(demand);
             editor.document.visit.canvas.original.last_edit =
                 Instant::now() - Duration::from_secs(1);
             editor.document.visit.canvas.original.request().unwrap()
         });
-        let captured = request.demand.capture.clone();
-        assert_eq!(request.demand.target, before.target());
+        let captured = request.capture.clone();
+        assert_eq!(request.target, before.target());
         assert_eq!(captured.recipe(), before.capture().recipe());
 
         app.update(|editor| {
@@ -529,16 +521,21 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
             assert!(editor.document.visit.canvas.original.wanted.is_none());
             assert_eq!(editor.scope_input().unwrap().1.recipe(), changed.recipe());
         });
-        let services = app.read(|editor| editor.source_services.clone().unwrap());
-        let read =
-            |view| crate::preview_readback::frame_pixels(&services.device, &services.queue, view);
+        let preview = app.read(|editor| editor.renderer.clone().unwrap());
+        let read = |view| {
+            crate::preview_readback::frame_pixels(
+                preview.evaluation().device(),
+                preview.queue(),
+                view,
+            )
+        };
         let old_pixels = read(&before);
         let new_pixels = read(&after);
         assert!(old_pixels.iter().any(|pixel| pixel[3] == 1.));
         assert!(new_pixels.iter().any(|pixel| pixel[3] == 1.));
         assert_ne!(old_pixels, new_pixels);
 
-        let late = pollster::block_on(request.prepare(services))
+        let late = pollster::block_on(original_view::OriginalView::prepare(request, preview))
             .unwrap()
             .expect("captured original view renders independently of its retired visit");
         assert_eq!(late.capture().recipe(), accepted.recipe());
@@ -585,7 +582,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
                 .positive_recipe(editor.input(), editor.photo_settings())
                 .unwrap();
             let target = editor.document.target();
-            let source = editor.source_context().unwrap();
+            let source = editor.source_context().unwrap().source;
             editor
                 .document
                 .visit
@@ -605,8 +602,8 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
             editor.document.visit.canvas.original.last_edit =
                 Instant::now() - Duration::from_secs(1);
         };
-        let track_recipe = |request: &original_view::Request| -> Weak<ImageRecipe> {
-            match &request.demand.capture {
+        let track_recipe = |request: &original_view::Demand| -> Weak<ImageRecipe> {
+            match &request.capture {
                 PhotographRequest::Recipe(recipe) => Arc::downgrade(recipe),
                 _ => panic!("original demand must capture photographic intent"),
             }
@@ -633,7 +630,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
             assert_eq!(*latest_recipe.upgrade().unwrap(), expected);
             requested.push(latest_recipe.clone());
             assert!(held_recipe.upgrade().is_some());
-            assert!(published.capture() != &latest.demand.capture);
+            assert!(published.capture() != &latest.capture);
             drop(latest);
             assert!(
                 latest_recipe.upgrade().is_some(),
@@ -646,7 +643,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
             );
         }
         let newest = editor.document.visit.canvas.original.request().unwrap();
-        assert!(!Arc::ptr_eq(&newest.demand, &held.demand));
+        assert!(!Arc::ptr_eq(&newest, &held));
         assert!(editor.document.visit.canvas.original.settled().is_none());
         drop(held);
         assert!(held_recipe.upgrade().is_none());
@@ -692,10 +689,7 @@ fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
             let id = editor
                 .document
                 .state
-                .register_resolved(crate::photo_acquisition::ResolvedSource {
-                    source,
-                    development: development.clone(),
-                })
+                .register_resolved(source, development.clone())
                 .unwrap();
             let source = editor.document.project.source(id).unwrap();
             let input = Arc::new(

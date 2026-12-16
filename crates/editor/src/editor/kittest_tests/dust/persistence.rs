@@ -315,7 +315,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_dust() {
                 == 1
         });
         let source = h.read(|editor| editor.document.visit.current_source.unwrap());
-        let area = h.read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area);
+        let area = h.read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area());
         // A support touching the source edge cannot satisfy the biharmonic
         // exterior, so this is an evaluation failure rather than mask rejection.
         let repair = h.update(|editor| {

@@ -47,14 +47,14 @@ impl Editor {
         let Some(photo) = self.capture_ready_export_photo(path)? else {
             return Ok(None);
         };
-        let Input::Ready(input) = photo.input else {
+        let Input::Ready(input) = &photo.input else {
             return Ok(None);
         };
-        let recipe = photo.recipe.bind_native(&input, None)?;
+        let recipe = photo.test_recipe()?;
         let ready = self.document.visit.canvas.ready.as_ref().unwrap();
-        debug_assert_eq!(recipe.composition.area(), ready.area);
+        debug_assert_eq!(recipe.composition.area(), ready.area());
         Ok(Some(PhotoRequest {
-            source: input,
+            source: input.clone(),
             path: photo.path,
             plan: format.plan(),
             recipe,
@@ -122,7 +122,7 @@ fn hold_first_write(editor: &mut Editor) -> (mpsc::Receiver<()>, mpsc::Sender<()
     let (started, starts) = mpsc::channel();
     let (release, resume) = mpsc::channel();
     let resume = Mutex::new(Some(resume));
-    editor.output_services.as_mut().unwrap().before_write = Some(Arc::new(move |_| {
+    editor.document.export.before_write = Some(Arc::new(move |_| {
         let first = resume.lock().unwrap().take();
         if let Some(resume) = first {
             started.send(()).unwrap();
@@ -172,7 +172,7 @@ fn fixture() -> Editor {
             )
         });
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+        let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
         *editor.photo_crop_mut() = Some(Crop {
             center: [
                 f64::from(area.x) + f64::from(area.width) / 2.,
@@ -619,7 +619,7 @@ fn document_retirement_releases_queued_export_inputs_before_dispatch() {
 #[test]
 fn captured_service_writes_after_ui_ownership_ends_and_preserves_destinations_on_stop() {
     for stopped in [false, true] {
-        let mut editor = fixture();
+        let editor = fixture();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("service.tif");
         if stopped {
@@ -637,7 +637,7 @@ fn captured_service_writes_after_ui_ownership_ends_and_preserves_destinations_on
             )
             .unwrap()
             .unwrap();
-        let services = editor.output_services.take().unwrap();
+        let services = editor.output_services().unwrap();
         drop(editor);
         let cancel = crate::cancellation::Cancellation::default();
         if stopped {
@@ -732,18 +732,14 @@ fn a_shared_write_preparation_failure_stops_tiff_before_acquiring_later_photos()
     );
     settings.scope = Scope::All;
     settings.kind = Kind::Tiff;
-    let mut request = editor.capture_export(&settings).unwrap();
-    let Input::Acquire(second) = &mut request.photos[1].input else {
-        panic!("second photo must exercise cold acquisition");
-    };
-    second.sources = None;
-    let mut services = editor.output_services.take().unwrap();
+    let request = editor.capture_export(&settings).unwrap();
+    assert!(matches!(request.photos[1].input, Input::Acquire(_)));
+    let mut services = editor.output_services().unwrap();
     let acquisitions = Arc::new(AtomicUsize::new(0));
     let observed = acquisitions.clone();
-    services.sources.sources =
-        ProviderFixture::observing(services.sources.sources.clone(), move |_, _| {
-            observed.fetch_add(1, Ordering::Relaxed);
-        });
+    services.sources = ProviderFixture::observing(services.sources.clone(), move |_, _| {
+        observed.fetch_add(1, Ordering::Relaxed);
+    });
     let injected = crate::Error::Gpu("controlled shared write preparation failure".into());
     let failure = injected.clone();
     services.before_write = Some(Arc::new(move |_| Err(failure.clone())));
@@ -782,7 +778,7 @@ fn scene_export_publishes_an_exr_without_canvas_demand() {
     );
     settings.kind = Kind::Exr;
     let request = editor.capture_export(&settings).unwrap();
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     assert!(
         editor
             .document

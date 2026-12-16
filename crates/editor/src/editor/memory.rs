@@ -65,10 +65,7 @@ impl super::Editor {
     pub(super) fn apply_cache_budgets(&mut self) {
         let budgets = CacheBudgets::new(self.cache_limits(), self.memory_pressure);
         let sources = self.document.cache.clone();
-        let evaluation = self
-            .source_services
-            .as_ref()
-            .map(|services| &services.evaluation);
+        let evaluation = self.gpu.as_ref().map(|gpu| &gpu.evaluation);
         apply_budgets(budgets, &sources, &mut self.document.thumbnails, evaluation);
     }
 

@@ -4,7 +4,7 @@ use std::sync::Arc;
 mod rebase_exposure;
 use crate::{
     application::test_support::with_application,
-    editor::{document::Document, source, source_loading, tests::fixture},
+    editor::{document::Document, source_loading, tests::fixture},
 };
 use std::{
     path::{Path, PathBuf},
@@ -28,14 +28,12 @@ fn editor(scheduler: source_loading::SourceLoader) -> Editor {
             .await
             .unwrap()
     });
+
+    editor.source_backend = Some(scheduler.provider(None));
+    editor.renderer =
+        Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
     editor.document.visit.working_view =
-        crate::editor::working_view::WorkingView::new(device.clone(), queue.clone());
-    editor.source_services = Some(source::Services::fixture(
-        scheduler,
-        &device,
-        &queue,
-        &crate::editor::display::DisplayFixture::for_device(&device),
-    ));
+        crate::editor::working_view::WorkingView::new(editor.renderer.clone().unwrap());
     editor
 }
 
@@ -64,11 +62,7 @@ fn ordinary_photo_loading_retains_the_native_lease_in_the_fresh_document_cache()
                 .ready
                 .as_ref()
                 .expect("opened source ready");
-            let key = crate::source::SourceKey::for_load(
-                &ready.path,
-                ready.file.clone(),
-                &ready.record.development,
-            );
+            let key = ready.key.clone();
             assert!(Arc::ptr_eq(
                 &e.document.cache.get(&key).unwrap(),
                 &ready.developed
@@ -192,39 +186,34 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
             app.run_until(Duration::from_secs(15), |e| {
                 !e.interaction_blocked() && e.document.input_change.is_none()
             });
-            let (requests, provider) = app.read(|e| {
+            let (snapshot, provider) = app.read(|e| {
                 assert_eq!(e.document.project.input, target, "{}", e.status);
                 assert_eq!(
                     e.document.project.sources, baseline,
                     "switching does not rewrite saved photos"
                 );
-                let inputs: Vec<_> = e
-                    .document
-                    .project
-                    .source_ids()
-                    .map(|id| e.document.source_input(id).unwrap())
-                    .collect();
-                (inputs, e.source_provider().unwrap())
+                (e.document.capture(), e.source_provider().unwrap())
             });
-            for input in requests {
-                let expected = crate::photo_acquisition::open_source(
-                    input.path(),
+            for id in snapshot.project.source_ids() {
+                let expected = crate::source::Development::read_header(
+                    &snapshot.source_path(id).unwrap(),
                     crate::photo_acquisition::development_request(&target),
                 )
                 .unwrap()
-                .0
-                .development;
-                let (prepared, record, _) = pollster::block_on(
-                    input.source(provider.as_ref(), source_loading::Priority::Foreground),
+                .1;
+                let (photo, _) = pollster::block_on(
+                    crate::editor::source::acquire(&snapshot, id, provider.clone()).unwrap(),
                 )
-                .unwrap()
-                .into_parts();
+                .unwrap();
                 assert_eq!(
-                    record.development.layout.active_area,
-                    prepared.source.layout().unwrap().active_area
+                    photo.key.development().layout.active_area,
+                    photo.developed.layout().unwrap().active_area
                 );
-                assert_eq!(record.development.white_balance, expected.white_balance);
-                assert_eq!(prepared.source.white_balance(), expected.white_balance);
+                assert_eq!(
+                    photo.key.development().white_balance,
+                    expected.white_balance
+                );
+                assert_eq!(photo.developed.white_balance(), expected.white_balance);
             }
             app.read(|e| {
                 assert_eq!(e.document.project.sources, baseline);
@@ -284,18 +273,17 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         });
         let (negative, correction, expected_pixels) = app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
-            let services = e.source_services.as_ref().unwrap();
-            let ready = e.document.visit.canvas.ready.as_ref().unwrap();
-            let cold = crate::editor::display::DisplayFixture::for_device(&services.device);
-            let (uncorrected, _) = crate::editor::prepare_source(
-                ready.path.clone(),
-                e.document.project.acquisition_wb(),
-                Some(&ready.record.source),
+            let preview = e.renderer.as_ref().unwrap();
+            let cold =
+                crate::editor::display::DisplayFixture::for_device(preview.evaluation().device());
+            let uncorrected = crate::editor::prepare_source(
+                &e.document,
+                e.document.visit.current_source.unwrap(),
+                &crate::source::SourceLoader::new(),
                 None,
-            )
-            .unwrap();
+            );
             let proxy = cold
-                .renderer(&services.queue)
+                .renderer(preview.queue())
                 .developed_proxy(&uncorrected.developed, crate::editor::canvas::PROXY_EDGE)
                 .unwrap();
             (
@@ -310,9 +298,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 e,
                 e.document.visit.canvas.ready.as_ref().unwrap(),
                 e.document.visit.canvas.developed_proxy.as_ref().unwrap(),
-                e.correction()
-                    .prepared()
-                    .map(|correction| correction.gpu.clone()),
+                e.correction().prepared().cloned(),
             )
         });
         assert!(
@@ -357,9 +343,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 e,
                 e.document.visit.canvas.ready.as_ref().unwrap(),
                 e.document.visit.canvas.developed_proxy.as_ref().unwrap(),
-                e.correction()
-                    .prepared()
-                    .map(|correction| correction.gpu.clone()),
+                e.correction().prepared().cloned(),
             );
             assert_eq!(actual.len(), expected_pixels.len());
             for (a, b) in actual.iter().zip(&expected_pixels) {
@@ -421,16 +405,16 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
 
     fn digital_proxy_pixels(
         e: &Editor,
-        ready: &crate::editor::Ready,
+        ready: &crate::editor::NativePhoto,
         proxy: &crate::rendering::preview::GpuProxy,
         field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
     ) -> Vec<[f32; 4]> {
-        use crate::rendering::preview::{PhotographRequest, ViewKernels};
+        use crate::rendering::preview::PhotographRequest;
 
-        let services = e.source_services.as_ref().unwrap();
-        let (device, queue) = (&services.device, &services.queue);
+        let preview = e.renderer.as_ref().unwrap();
+        let (device, queue) = (preview.evaluation().device(), preview.queue());
         let composition =
-            crate::geometry::Composition::new(ready.area, Default::default(), Default::default())
+            crate::geometry::Composition::new(ready.area(), Default::default(), Default::default())
                 .unwrap();
         let mut frame = crate::frame_raster::FrameRaster::full(composition).unwrap();
         frame.output = proxy.size();
@@ -441,46 +425,35 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         };
         project.rendering.grain.enabled = false;
         project.rendering.halation.enabled = false;
-        let source = ready.record.clone().source;
-        let metadata = crate::development_metadata::Metadata {
-            entries: vec![crate::development_metadata::Entry {
-                initial_photo: None,
-                source: source.id,
-                origin: ready.developed.path().to_owned(),
-                development: ready.record.development.clone(),
-            }],
-        };
-        let development = crate::development_metadata::Capture::for_source(
-            &source,
-            ready.developed.path(),
-            ready.record.development.mode,
-            &metadata,
-        );
+        let source = e
+            .document
+            .project
+            .source(e.document.visit.current_source.unwrap())
+            .unwrap();
         let mut recipe = project
             .image_recipe_with_reference(
-                &source,
-                development.binding().unwrap(),
+                source,
+                crate::image_recipe::SourceBinding::from_file(
+                    ready.key.development().clone(),
+                    ready.developed.path(),
+                ),
                 ready.reference.clone().or(Some(
                     crate::exposure_reference::ReferenceExposure::Unavailable(
                         crate::exposure_reference::UnavailableReference::NoUsablePreview,
                     ),
                 )),
-                Some(development.orientation(&source).unwrap()),
+                e.document.photo_facts(source).initial_orientation(),
             )
             .unwrap();
         recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());
-        let work = pollster::block_on(proxy.request_frame(
-            pollster::block_on(ViewKernels::new(device)).unwrap(),
+        let view = pollster::block_on(preview.request_frame(
+            proxy,
             frame,
             PhotographRequest::Recipe(Arc::new(recipe)),
             e.document.target(),
         ))
+        .unwrap()
         .unwrap();
-        let view = pollster::block_on(work.produce(queue))
-            .unwrap()
-            .unwrap()
-            .display()
-            .unwrap();
         crate::preview_readback::frame_pixels(device, queue, &view)
     }
 }
@@ -585,12 +558,11 @@ fn replacing_an_accepted_import_retires_its_pending_photo_delivery() {
 
     let scheduler = source_loading::SourceLoader::new();
     let mut e = editor(scheduler);
-    let services = e.source_services.as_mut().unwrap();
-    let (provider, held) =
-        ProviderFixture::holding_after_acquisition(services.provider(None), |_, priority| {
-            priority == source_loading::Priority::Foreground
-        });
-    services.sources = provider;
+    let (provider, held) = ProviderFixture::holding_after_acquisition(
+        e.source_backend.clone().unwrap(),
+        |_, priority| priority == source_loading::Priority::Foreground,
+    );
+    e.source_backend = Some(provider);
     with_application(e, |app| {
         app.enter(|e, access| e.add_raws(vec![path("patches.dng")], access));
         let request = held.wait_in(app, Duration::from_secs(10));

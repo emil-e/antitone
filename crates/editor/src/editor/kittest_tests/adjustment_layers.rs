@@ -47,7 +47,7 @@ pub(super) fn show_layers(harness: &mut Harness<'_, Editor>) {
 
 pub(super) fn install_layers(editor: &mut Editor) -> [AdjustmentLayerId; 2] {
     let source = editor.document.visit.current_source.unwrap();
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let mut layers = AdjustmentLayers::default();
     let adjustment = AdjustmentLayer {
         mask: AdjustmentLayerCoverage::Linear {

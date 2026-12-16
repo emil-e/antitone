@@ -8,12 +8,10 @@ fn calculation_retention_honors_the_settings_before_and_after_display_setup() {
     let mut editor = Editor::state();
     editor.document.thumbnails.processed.gpu =
         Some(thumbnail_renderer(&device, &queue, &renderers));
-    editor.source_services = Some(crate::editor::source::Services::fixture(
-        source_loading::SourceLoader::new(),
-        &device,
-        &queue,
-        &renderers,
-    ));
+    editor.gpu = Some(crate::editor::GpuHandles {
+        evaluation: renderers.evaluation().clone(),
+        queue: queue.clone(),
+    });
     editor.memory_pressure = memory::Pressure::Normal;
     let limits = cache_limits::CacheLimits {
         cpu_bytes: 0,
@@ -74,12 +72,10 @@ fn retained_cards_reduce_calculation_space_and_release_restores_admission_withou
         *editor.document = super::tests::fixture();
         editor.document.thumbnails.processed.gpu =
             Some(thumbnail_renderer(&device, &queue, &renderers));
-        editor.source_services = Some(crate::editor::source::Services::fixture(
-            source_loading::SourceLoader::new(),
-            &device,
-            &queue,
-            &renderers,
-        ));
+        editor.gpu = Some(crate::editor::GpuHandles {
+            evaluation: renderers.evaluation().clone(),
+            queue: queue.clone(),
+        });
         editor.memory_pressure = memory::Pressure::Normal;
         let limits = cache_limits::CacheLimits {
             cpu_bytes: 0,
@@ -314,13 +310,13 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             .project
             .source(document.project.sources[2].id)
             .unwrap();
-        let (ready, native) = prepare_source(
-            paths[2].clone(),
-            document.project.acquisition_wb(),
-            Some(source),
+        let ready = prepare_source(
+            &document,
+            source.id,
+            &source_loading::SourceLoader::new(),
             None,
-        )
-        .unwrap();
+        );
+        let native = ready.developed.clone();
         let directory = tempfile::tempdir().unwrap();
         let mut seeded = Thumbnails::with_disk(
             device.clone(),
@@ -329,7 +325,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             Some(disk::DiskCache::at(directory.path().into())),
         );
         let proxy = Arc::new(Proxy::from_source(&native).unwrap());
-        seeded.seed_proxy(ready.key(), proxy.clone());
+        seeded.seed_proxy(ready.key.clone(), proxy.clone());
         let key = tests::key(&document, source.id);
 
         let image = renderers
@@ -343,7 +339,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         let photograph = PhotographRequest::Recipe(key.version.recipe().unwrap().clone());
         let calculation = image.capture_calculation(&photograph).await.unwrap();
         let composition = Composition::with_crop(
-            ready.area,
+            ready.area(),
             document.project.input.scan_orientation(),
             source.orientation.unwrap_or_default(),
             source.crop,

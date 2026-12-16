@@ -116,9 +116,7 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         let correction = editor.correction();
         let expected = crate::rendering::preview::PhotographRequest::inspection(source)
             .unwrap()
-            .with_inspection_correction(
-                correction.prepared().map(|ready| ready.gpu.field().clone()),
-            );
+            .with_inspection_correction(correction.prepared().map(|ready| ready.field().clone()));
         assert!(
             signature.capture == expected,
             "recovery uses source inspection with the applied correction"
@@ -126,7 +124,7 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         assert_eq!(
             signature.composition,
             Composition::new(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
                 editor.document.project.input.scan_orientation(),
                 editor.photo_orientation(),
             )
@@ -275,7 +273,7 @@ fn exercise_analyze(
         *editor.photo_crop_mut() = Some(
             Crop::from_region(picture)
                 .straightened(
-                    editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                    editor.document.visit.canvas.ready.as_ref().unwrap().area(),
                     0.05,
                 )
                 .unwrap(),
@@ -706,7 +704,7 @@ fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitti
         draw_region(&mut h, first);
         visit_photo(&mut h, before.sources[1].id);
         h.read(|editor| {
-            let active = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+            let active = editor.document.visit.canvas.ready.as_ref().unwrap().area();
             assert_eq!(
                 editor.test_pick_region().unwrap().exact_rectangle(active),
                 Some(second)
@@ -809,9 +807,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         let scopes_visible = harness.read(|editor| editor.scopes.visible);
         open_recovery(&mut harness);
         draw_region(&mut harness, ROLL_PICTURE);
-        let preview = harness
-            .update(|editor| editor.with_current_tool(|tool, editor| tool.roll_preview(editor)))
-            .unwrap();
+        let preview = harness.read(Editor::roll_preview);
         assert_eq!(preview.images.compositions.len(), before.sources.len());
         assert_eq!(preview.outlines.len(), before.sources.len());
         assert!(preview.warnings.is_empty());

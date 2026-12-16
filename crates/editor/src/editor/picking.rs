@@ -321,7 +321,7 @@ mod tests {
         for source in [false, true] {
             let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
             editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
-            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
             editor.photo_orientation_mut().turn_clockwise();
             editor.photo_orientation_mut().flip_horizontal = true;
             *editor.photo_crop_mut() = Some(Crop::from_region(Rect {

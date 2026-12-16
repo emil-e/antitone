@@ -13,9 +13,7 @@ impl Editor {
     ) {
         FlatTool::open(self, path, region, cx);
     }
-    pub(in crate::editor) fn reference_preview_input(&self, path: PathBuf) -> source::Request {
-        FlatTool::preview_input(self, path)
-    }
+
     #[cfg(test)]
     pub(in crate::editor) fn finish_flat_edit(&mut self) {
         if self

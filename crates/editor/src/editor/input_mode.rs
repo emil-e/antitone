@@ -85,9 +85,6 @@ impl Editor {
 
     fn reinterpret_input(&mut self, cx: &UiContext<'_, Self>) {
         self.document.source = !self.document.project.input.ready();
-        self.document
-            .state
-            .capture_initialization(&self.document.initialization);
         self.retire_input_mode();
         self.document.retain_source_evidence();
         self.reinterpret_photo();

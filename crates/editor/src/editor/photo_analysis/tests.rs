@@ -1,12 +1,8 @@
 use super::*;
-use crate::editor::{
-    analysis::{
-        Outcome,
-        preparation_tests::{fixture_document, observed},
-        testing::AuthoredRebate,
-    },
-    display::DisplayFixture,
-    source::Services,
+use crate::editor::analysis::{
+    Outcome,
+    preparation_tests::{fixture_document, observed},
+    testing::AuthoredRebate,
 };
 use std::sync::atomic::Ordering;
 
@@ -21,12 +17,7 @@ fn cacheless_editor() -> (
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
     editor.document.cache.set_budget(0);
-    editor.source_services = Some(Services::fixture_with_provider(
-        loader.provider(),
-        &device,
-        &queue,
-        &DisplayFixture::for_device(&device),
-    ));
+    editor.source_backend = Some(loader.provider());
     AuthoredRebate::Roll.install(&mut editor);
     (editor, loader, loads, directory)
 }
@@ -40,15 +31,12 @@ fn estimate_result(
         .unwrap()
         .unwrap();
     let request = roll_fit::Request { document, areas };
-    let services = editor.source_services.as_ref().unwrap();
-    let evaluation = services.evaluation.clone();
-    let queue = services.queue.clone();
+    let crate::editor::GpuHandles { evaluation, queue } = editor.gpu.clone().unwrap();
     let resources = roll_fit::Resources {
         correction: editor.correction(),
         hold_correction: None,
         sources: editor.source_provider().unwrap(),
         sampling_inputs: editor.document.sampling_inputs.access(),
-        initialization: editor.document.initialization.clone(),
     };
     let analysis = editor.document.photo_analysis.access();
     async move {

@@ -52,7 +52,7 @@ fn editor() -> Editor {
         .unwrap();
     editor.select_dust_repair(id);
     editor.document.dust.search_worker = Some(search_testing::Search::Geometry(
-        editor.document.visit.canvas.ready.as_ref().unwrap().area,
+        editor.document.visit.canvas.ready.as_ref().unwrap().area(),
     ));
     editor
 }
@@ -64,13 +64,7 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
     let mut other = e.document.project.source(source).unwrap().clone();
     other.path = "other-dust-photo.dng".into();
     let development = e.document.source_key(source).unwrap().development().clone();
-    let other = e
-        .document
-        .register_resolved(crate::photo_acquisition::ResolvedSource {
-            source: other,
-            development,
-        })
-        .unwrap();
+    let other = e.document.register_resolved(other, development).unwrap();
     let before = e.document.project.clone();
     let capture = |e: &Editor| e.positive_recipe(e.input(), e.photo_settings()).unwrap();
     e.begin_dust_cleanup();
@@ -144,19 +138,6 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
     e.cancel_dust_mask();
     e.finish_dust_cleanup();
     assert_eq!(capture(&e), accepted);
-}
-
-fn gpu_editor() -> Editor {
-    let mut e = editor();
-    let instance = crate::gpu::instance();
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-    let (device, queue) = pollster::block_on(crate::gpu::submission::request_device(
-        &adapter,
-        &Default::default(),
-    ))
-    .unwrap();
-    e.document.visit.working_view = WorkingView::new(device, queue);
-    e
 }
 
 #[test]
@@ -352,7 +333,7 @@ fn dust_cursor_matches_selection_paint_and_donor_action_precedence() {
     e.begin_dust_cleanup();
     let source = e.document.visit.current_source.unwrap();
     let composition = Composition::new(
-        e.document.visit.canvas.ready.as_ref().unwrap().area,
+        e.document.visit.canvas.ready.as_ref().unwrap().area(),
         Default::default(),
         Default::default(),
     )
@@ -446,7 +427,7 @@ fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
         QuarterTurns::Three,
     ] {
         let composition = Composition::with_crop(
-            e.document.visit.canvas.ready.as_ref().unwrap().area,
+            e.document.visit.canvas.ready.as_ref().unwrap().area(),
             Orientation {
                 turns,
                 ..Default::default()
@@ -501,7 +482,7 @@ fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
 
 #[test]
 fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
-    let e = gpu_editor();
+    let e = editor();
     crate::application::test_support::with_application(e, |app| {
         app.enter(|e, _cx| {
             let source = e.document.visit.current_source.unwrap();
@@ -548,7 +529,7 @@ fn photo_widget_accepts_exposure_edits_without_discarding_authored_repairs() {
         crate::processing::DEFAULT_GAMMA,
         crate::processing::MIN_GAMMA,
     ] {
-        let e = gpu_editor();
+        let e = editor();
         crate::application::test_support::with_application(e, |app| {
             app.enter(|e, cx| {
                 e.set_gamma(gamma);
@@ -637,7 +618,7 @@ fn disconnected_supports_share_the_stored_translation_before_evaluation_and_afte
         .collect::<BTreeSet<_>>();
     assert_eq!(presented, support.selected_points().collect());
     let composition = Composition::new(
-        e.document.visit.canvas.ready.as_ref().unwrap().area,
+        e.document.visit.canvas.ready.as_ref().unwrap().area(),
         Default::default(),
         Default::default(),
     )

@@ -22,7 +22,7 @@ fn layout(e: &mut Editor) -> crate::viewport::CanvasLayout {
     e.document.visit.canvas.viewport.layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(864., 576.)),
         Composition::new(
-            e.document.visit.canvas.ready.as_ref().unwrap().area,
+            e.document.visit.canvas.ready.as_ref().unwrap().area(),
             Default::default(),
             Default::default(),
         )
@@ -122,7 +122,7 @@ fn pending_stroke_has_no_donor_or_saved_instruction_then_accepts_only_the_search
 fn failed_heal_keeps_the_completed_search_donor_draggable() {
     with_search(coherent_editor(), |app, gate| {
         let origin = app.read(|e| {
-            let a = e.document.visit.canvas.ready.as_ref().unwrap().area;
+            let a = e.document.visit.canvas.ready.as_ref().unwrap().area();
             [a.x, a.y]
         });
         let stroke = app.enter(|e, cx| queue(e, origin, cx));
@@ -354,7 +354,10 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
                 width: 96,
                 height: 96,
             };
-            e.document.visit.canvas.ready.as_mut().unwrap().area = active;
+            let ready = e.document.visit.canvas.ready.as_mut().unwrap();
+            let mut development = ready.key.development().clone();
+            development.layout.active_area = [active.x, active.y, active.width, active.height];
+            ready.key = crate::source::SourceKey::new(ready.key.path(), &development);
 
             let before = e.history_snapshot();
             e.begin_dust_mask(None);
@@ -604,13 +607,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     );
     let settings = crate::flat_field::FlatFieldSettings::new(record.path.clone(), field);
     *e.document.project.input.flat_field_mut().unwrap() = Some(settings);
-    e.document.correction = crate::editor::Correction::prepare(
-        &e.source_services.as_ref().unwrap().device,
-        e.document.project.input.flat_field(),
-        None,
-    )
-    .unwrap()
-    .into();
+    pollster::block_on(e.correction().wait_until_ready()).unwrap();
     for origin in [[50, 50], [100, 80]] {
         e.dust_repairs_mut(source)
             .insert(
@@ -702,17 +699,17 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
                     .task
                     .is_none()
             );
-            assert!(
-                e.document
+            assert!(Arc::ptr_eq(
+                &e.document
                     .flat_edit()
                     .unwrap()
                     .view
-                    .source()
+                    .ready
+                    .as_ref()
                     .unwrap()
-                    .correction
-                    .map()
-                    .is_none()
-            );
+                    .source,
+                &reference_scan
+            ));
             completed.clone()
         });
         // The completed photo's AP1 basis must survive even while the reference is active.
@@ -830,15 +827,15 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
 }
 
 #[test]
-fn real_search_uses_tool_resources_without_source_services_and_reports_a_nonfatal_failed_heal() {
+fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfatal_failed_heal() {
     let mut e = coherent_editor();
-    let source_services = e.source_services.take().unwrap();
+    let sources = e.source_backend.take().unwrap();
     e.begin_dust_cleanup();
     assert!(e.dusting());
     assert!(e.gpu.take().is_some());
     with_application(e, |app| {
         let stroke = app.enter(|e, cx| {
-            let active = e.document.visit.canvas.ready.as_ref().unwrap().area;
+            let active = e.document.visit.canvas.ready.as_ref().unwrap().area();
             queue(e, [active.x, active.y], cx)
         });
         app.run_until(Duration::from_secs(10), |e| !e.dust_search_pending());
@@ -855,7 +852,7 @@ fn real_search_uses_tool_resources_without_source_services_and_reports_a_nonfata
             );
             assert!(!e.dust_donor_regions().is_empty());
         });
-        app.update(|e| e.source_services = Some(source_services));
+        app.update(|e| e.source_backend = Some(sources));
         paint(app);
         app.run_until(Duration::from_secs(10), |e| {
             e.dust_render_state() == "Repair failed"

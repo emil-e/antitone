@@ -247,6 +247,16 @@ impl Editor {
             .info(self)
             .or_else(|| self.document.visit.hosted_tool.info(self))
     }
+
+    pub(super) fn roll_preview(&self) -> RollPreview {
+        self.document
+            .hosted_tool
+            .installed()
+            .or_else(|| self.document.visit.hosted_tool.installed())
+            .map(|tool| tool.roll_preview(self))
+            .unwrap_or_default()
+    }
+
     pub(super) fn has_hosted_tool(&self) -> bool {
         self.document.hosted_tool.occupied() || self.document.visit.hosted_tool.occupied()
     }

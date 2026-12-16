@@ -18,7 +18,7 @@ fn sony_corrected_source_inspection_preserves_headroom_flat_field_and_rendered_p
         let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
         let codes = crate::scan::tile_region(&scan, scan.area(), 0, 0, 64, 64).unwrap();
         assert!(codes.iter().any(|p| p[..3].iter().any(|v| *v > 65535.)));
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let cpu = crate::ocio::CpuRenderer::new(OutputTarget::Srgb).unwrap();
         let input = AuthoredPhotograph::from(ProcessingParameters::source_inspection(0.).unwrap());
         for corrected in [false, true] {
@@ -50,7 +50,6 @@ fn sony_corrected_source_inspection_preserves_headroom_flat_field_and_rendered_p
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 &scan,
                 gpu_field,
                 spec,
@@ -99,7 +98,7 @@ fn sony_corrected_source_inspection_preserves_headroom_flat_field_and_rendered_p
 #[test]
 fn physical_view_source_inspection_preserves_normalization_correction_and_reuses_linear_support() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let frame = frame(&scan);
         let identity = crate::photographic::camera::identity::Identity::camera(scan.identity());
@@ -153,7 +152,6 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 &scan,
                 gpu_field.clone(),
                 spec.clone(),
@@ -291,22 +289,13 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
 #[test]
 fn source_view_applies_camera_white_balance_after_acquisition_without_changing_support() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let spec =
             SourceRequest::inspection_fixture(frame(&scan), scan.camera_to_ap1(), None).unwrap();
-        let source = PreparedRaster::prefix(
-            &device,
-            &queue,
-            renderer,
-            kernels,
-            &scan,
-            None,
-            spec,
-            || false,
-        )
-        .unwrap()
-        .unwrap();
+        let source = PreparedRaster::prefix(&device, &queue, renderer, &scan, None, spec, || false)
+            .unwrap()
+            .unwrap();
         let neutral = read(&device, &queue, source.pixels());
         let gains = DVec3::new(2., 1., 0.5);
         let transform =
@@ -339,7 +328,8 @@ fn source_view_applies_camera_white_balance_after_acquisition_without_changing_s
 #[test]
 fn physical_view_source_inspection_composite_covers_missing_regional_support() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
+        let compositor = ViewCompositor::new(&device).await.unwrap();
         let scan = scan();
         let full = frame(&scan);
         let regional = FrameRaster::new(
@@ -360,7 +350,6 @@ fn physical_view_source_inspection_composite_covers_missing_regional_support() {
             &device,
             &queue,
             renderer,
-            kernels,
             &scan,
             None,
             vec![spec, coarse],
@@ -377,7 +366,9 @@ fn physical_view_source_inspection_composite_covers_missing_regional_support() {
             let a =
                 DisplayFrame::inspection(&device, detail.clone(), &input, target, None).unwrap();
             let b = DisplayFrame::inspection(&device, base.clone(), &input, target, None).unwrap();
-            let view = DisplayFrame::composite(&device, a.clone(), b.clone(), full, None).unwrap();
+            let view = compositor
+                .composite(a.clone(), b.clone(), full, None)
+                .unwrap();
             view.ensure_submitted(&device, &queue, &|| {});
             let actual = image(&device, &queue, &view.image);
             assert!(
@@ -403,7 +394,7 @@ fn physical_view_source_inspection_composite_covers_missing_regional_support() {
                 AuthoredPhotograph::from(ProcessingParameters::source_inspection(0.).unwrap());
             let stale =
                 DisplayFrame::inspection(&device, base.clone(), &stale, target, None).unwrap();
-            assert!(DisplayFrame::composite(&device, a, stale, full, None).is_err());
+            assert!(compositor.composite(a, stale, full, None).is_err());
         }
     });
 }

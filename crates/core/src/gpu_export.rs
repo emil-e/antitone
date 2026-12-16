@@ -103,7 +103,7 @@ fn encode_with_checked(
         Layout::Rgb8 | Layout::Rgb16 => None,
     };
     let size = ImageSize { width, height };
-    let bands = export::tile_bands(size, tiles, |origin, extent| {
+    let tile = |origin, extent| {
         let block = build(origin, extent)?;
         match (plan.target(), layout, block) {
             (
@@ -128,8 +128,8 @@ fn encode_with_checked(
             }
             _ => Err(Error::Gpu("unexpected output representation".into())),
         }
-    });
-    plan.write(destination, size, bands, before_publish)
+    };
+    export::write_tiles(plan, destination, size, tiles, tile, before_publish)
 }
 
 fn linear_readback(pixel: &[f32; 4]) -> Result<DVec3, Error> {

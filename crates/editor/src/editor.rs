@@ -25,7 +25,6 @@ use crate::raw::Rect;
 use crate::rendering::OutputTarget;
 use crate::rendering::preview::OriginalViewRequest as ViewRequest;
 use crate::rendering::preview::Presentation;
-#[cfg(test)]
 use crate::scan::DevelopedSource;
 use crate::viewport::Viewport;
 #[cfg(test)]
@@ -53,7 +52,7 @@ mod preferences;
 mod recent_projects;
 mod tool;
 mod ui;
-use crate::photo_acquisition::ResolvedSource;
+use crate::photo_acquisition::NativePhoto;
 use crate::project::{Source, SourceId};
 use document::Document;
 mod files;
@@ -112,7 +111,7 @@ mod dust;
 mod flat;
 mod source_sampling;
 mod spatial;
-use correction::Correction;
+
 #[cfg(test)]
 use flat::FlatEdit;
 mod auto_crop;
@@ -155,100 +154,16 @@ use roll_selection::RollSelection;
 #[cfg(test)]
 use tests::{FailureCase, PickerCase};
 
-#[derive(Clone)]
-struct Ready {
-    developed: Arc<crate::scan::DevelopedSource>,
-    reference: Option<crate::exposure_reference::ReferenceExposure>,
-    file: thumbnails::FileKey,
-    path: PathBuf,
-    area: Rect,
-    record: ResolvedSource,
-}
-
-impl Ready {
-    fn key(&self) -> crate::source::SourceKey {
-        crate::source::SourceKey::for_load(&self.path, self.file.clone(), &self.record.development)
-    }
-
-    #[cfg(test)]
-    fn white_balance(&self) -> &[f64; 4] {
-        &self.record.development.white_balance
-    }
-}
-
 #[cfg(test)]
 fn prepare_source(
-    path: PathBuf,
-    wb: Option<[f64; 4]>,
-    expected: Option<&Source>,
-    correction: Option<&Arc<Correction>>,
-) -> Result<(Ready, Arc<DevelopedSource>), Error> {
-    prepare_source_cached(path, wb, expected, correction, None)
-}
-
-#[cfg(test)]
-fn prepare_source_cached(
-    path: PathBuf,
-    wb: Option<[f64; 4]>,
-    expected: Option<&Source>,
-    correction: Option<&Arc<Correction>>,
-    cache: Option<(&Arc<crate::source::SourceCache>, thumbnails::FileKey)>,
-) -> Result<(Ready, Arc<DevelopedSource>), Error> {
-    prepare_source_scheduled(
-        path,
-        wb,
-        expected,
-        correction,
-        cache,
-        &source_loading::SourceLoader::new(),
-        &|| false,
-    )
-}
-
-#[cfg(test)]
-fn prepare_source_scheduled(
-    path: PathBuf,
-    wb: Option<[f64; 4]>,
-    expected: Option<&Source>,
-    correction: Option<&Arc<Correction>>,
-    cache: Option<(&Arc<crate::source::SourceCache>, thumbnails::FileKey)>,
-    developments: &source_loading::SourceLoader,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<(Ready, Arc<DevelopedSource>), Error> {
-    let file = cache
-        .as_ref()
-        .map_or_else(|| thumbnails::FileKey::new(&path), |(_, file)| file.clone());
-    let input = crate::processing::InputInterpretation::default();
-    let physical = match expected {
-        Some(source) => crate::photo_acquisition::CapturedInput::photo(
-            path,
-            file.clone(),
-            input,
-            source.clone(),
-            crate::development_metadata::Capture::for_source(
-                source,
-                file.path(),
-                crate::photo_acquisition::development_request(input).mode,
-                &Default::default(),
-            ),
-        ),
-        None => crate::photo_acquisition::CapturedInput::reference(
-            path,
-            file,
-            crate::photo_acquisition::development_request(input).with_white_balance(wb),
-            input,
-            Arc::default(),
-        ),
-    };
-    let developed = source::Request {
-        source: physical,
-        correction: correction.cloned().into(),
-        sources: Some(developments.provider(cache.map(|(cache, _)| cache.clone()))),
-    }
-    .load(developments, cancelled)?;
-    let ready = developed.into_ready();
-    let source = ready.developed.clone();
-    Ok((ready, source))
+    document: &Document,
+    id: SourceId,
+    loader: &source_loading::SourceLoader,
+    cache: Option<Arc<crate::source::SourceCache>>,
+) -> NativePhoto {
+    pollster::block_on(source::acquire(document, id, loader.provider(cache)).unwrap())
+        .unwrap()
+        .0
 }
 
 #[derive(Clone)]
@@ -288,10 +203,11 @@ pub struct Editor {
     memory_watch: Option<crate::application::Task<()>>,
     document: DocumentScope,
 
-    output_services: Option<output::Services>,
     allow_close: bool,
-    developments: Option<source_loading::SourceLoader>,
-    source_services: Option<source::Services>,
+    // Shutdown closes the loader even if background jobs still hold a provider.
+    source_loader: Option<source_loading::SourceLoader>,
+    source_backend: Option<Arc<dyn source_loading::SourceProvider>>,
+    renderer: Option<Arc<crate::rendering::preview::PreviewRenderer>>,
     gpu: Option<GpuHandles>,
     dust_search: antitone_dust_detection::search::FindDust,
 }
@@ -313,40 +229,29 @@ impl Editor {
         let display = crate::rendering::preview::PreviewRenderer::new(
             evaluation.clone(),
             queue.clone(),
-            looks.clone(),
+            looks,
         );
         display.start_targets();
 
         // Active GPU work has a separate budget from retained pixels.
         // When RAM is unknown, leave source development on CPU.
         let working_bytes = (crate::sys::physical_memory() / 4).min(3 << 30);
-        let developments = source_loading::SourceLoader::with_gpu(device, queue, working_bytes);
-        let thumbnails = Thumbnails::new(display.clone(), developments.clone());
-        let scopes = Scopes::new(device);
-        let device = device.clone();
-        let queue = queue.clone();
-        let mut editor = Self::state();
+        let loader = source_loading::SourceLoader::with_gpu(device, queue, working_bytes);
+        let sources = loader.provider(None);
+        let thumbnails = Thumbnails::new(display.clone(), sources.clone());
 
-        editor.initialize_viewer(&device, &queue);
+        let mut editor = Self::state();
+        editor.initialize_viewer(display);
         editor.gpu = Some(GpuHandles {
-            evaluation: evaluation.clone(),
-            queue: queue.clone(),
-        });
-        editor.source_services = Some(source::Services {
-            sources: developments.provider(None),
             evaluation,
-            #[cfg(test)]
-            looks: looks.clone(),
-            display: display.clone(),
-            device: device.clone(),
             queue: queue.clone(),
         });
-        editor.output_services = editor.source_services.clone().map(output::Services::new);
-        editor.developments = Some(developments);
+        editor.source_loader = Some(loader);
+        editor.source_backend = Some(sources);
         editor.document.cache = thumbnails.sources.clone();
         editor.document.thumbnails = thumbnails;
         editor.set_cache_limits(cache_limits);
-        editor.scopes = scopes;
+        editor.scopes = Scopes::new(device);
         editor
     }
 
@@ -386,15 +291,10 @@ impl Editor {
         self.document.external_edit.session = Some(Arc::new(opened.session));
     }
 
-    fn initialize_viewer(&mut self, device: &wgpu::Device, queue: &crate::gpu::submission::Queue) {
-        self.presentation = pollster::block_on(Presentation::new(device));
-        self.document.visit.working_view = WorkingView::new(device.clone(), queue.clone());
-        // Preview, thumbnail and viewport rendering share one lazy kernel set; initialising it
-        // here avoids a shader-compilation pause when the first provisional view is selected.
-        if let Ok(kernels) = pollster::block_on(crate::rendering::preview::ViewKernels::new(device))
-        {
-            let _ = self.document.visit.working_view.kernels.set(kernels);
-        }
+    fn initialize_viewer(&mut self, renderer: Arc<crate::rendering::preview::PreviewRenderer>) {
+        self.presentation = pollster::block_on(Presentation::new(renderer.evaluation().device()));
+        self.document.visit.working_view = WorkingView::new(renderer.clone());
+        self.renderer = Some(renderer);
     }
 
     pub fn open_initial(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
@@ -411,8 +311,9 @@ impl Editor {
         let mut preferences = preferences::Preferences::default();
         preferences.cache_limits = Some(cache_limits::Hardware::current(None).defaults());
         let mut editor = Self {
-            developments: None,
-            source_services: None,
+            source_loader: None,
+            source_backend: None,
+            renderer: None,
             gpu: None,
             dust_search: crate::inference::find_dust(),
             scopes: Scopes::default(),
@@ -448,7 +349,6 @@ impl Editor {
             memory_watch: None,
 
             document,
-            output_services: None,
             allow_close: false,
         };
         editor.apply_cache_budgets();
@@ -670,8 +570,8 @@ impl host::App for Editor {
 
     fn on_exit(&mut self) {
         self.document.visit.working_view.clear();
-        if let Some(developments) = &self.developments {
-            developments.close();
+        if let Some(loader) = &self.source_loader {
+            loader.close();
         }
         if let Some(store) = &mut self.preference_store
             && let Err(error) = store.save(&self.preferences)

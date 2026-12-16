@@ -4,7 +4,7 @@ use crate::{Error, cancellation::Cancellation};
 #[path = "../../../tests/support/background_pause.rs"]
 pub(crate) mod testing;
 
-async fn await_dispatch() {
+pub(crate) async fn await_dispatch() {
     if let Some(pause) = testing::current() {
         pause.wait().await;
     }

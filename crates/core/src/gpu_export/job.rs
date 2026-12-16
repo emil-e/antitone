@@ -43,12 +43,7 @@ async fn calculation(
     render: Render<'_>,
 ) -> Result<Request, Error> {
     use crate::photographic::graph::composition;
-    let image = crate::photographic::graph::composition::native_originals(
-        renderer.evaluation.device(),
-        &renderer.corrections,
-        source,
-        recipe,
-    )?;
+    let image = renderer.processed_originals(source, recipe)?;
     let definition = match render.display {
         Some(Display {
             looks,
@@ -93,8 +88,8 @@ fn write(
     check()?;
     let request = pollster::block_on(calculation(renderer, source, recipe, render))?;
     super::write_checked(
-        &renderer.evaluation,
-        &renderer.queue,
+        renderer.evaluation(),
+        renderer.queue(),
         request,
         destination.0,
         destination.1,
@@ -113,9 +108,7 @@ impl<'a> PreparedExport<'a> {
         renderer: &'a crate::rendering::preview::PreviewRenderer,
         plan: Plan,
     ) -> Result<Self, Error> {
-        let render = Render::resolve(plan, || -> Result<_, Error> {
-            Ok((renderer.looks.as_ref(), renderer.targets()?))
-        })?;
+        let render = Render::resolve(plan, || renderer.display_resources())?;
         Ok(Self { renderer, render })
     }
 

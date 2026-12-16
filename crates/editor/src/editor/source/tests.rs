@@ -11,10 +11,7 @@ mod raw_formats;
 
 use super::provider_fixture::ProviderFixture;
 use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
@@ -34,19 +31,13 @@ fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
     })
 }
 
-fn request(name: &str) -> (DocumentScope, Request) {
+fn fixture_document(name: &str) -> (DocumentScope, crate::project::SourceId) {
     let path = fixture(name);
     let mut document = Document::default();
     document.import(std::slice::from_ref(&path)).unwrap();
     let document: DocumentScope = document.into();
-    let request = Request {
-        source: document
-            .source_input(document.project.sources[0].id)
-            .unwrap(),
-        sources: None,
-        correction: Default::default(),
-    };
-    (document, request)
+    let id = document.project.sources[0].id;
+    (document, id)
 }
 
 #[test]
@@ -119,17 +110,28 @@ fn source_scope_cancellation_retires_the_continuation_before_publication() {
 
 #[test]
 fn acquisition_preserves_source_identity_and_pixels_without_editor_or_gpu() {
-    let (document, mut request) = request("patches.dng");
+    let (document, id) = fixture_document("patches.dng");
     let scheduler = source_loading::SourceLoader::new();
-    request.sources = Some(scheduler.provider(Some(document.cache.clone())));
-    let developed = request.load(&scheduler, &|| false).unwrap();
-    let context = developed.context;
+    let load = acquire(
+        &document,
+        id,
+        scheduler.provider(Some(document.cache.clone())),
+    )
+    .unwrap();
+    let (photo, _) = pollster::block_on(load).unwrap();
     assert_eq!(document.cache.charges().retained, 0);
-    assert_eq!(developed.record.source, document.project.sources[0]);
-    let scan = context.source.clone();
+    assert_eq!(photo.key, document.source_key(id).unwrap());
+    assert_eq!(photo.key.path(), document.source_path(id).unwrap());
+    let scan = photo.developed;
+    let shared = pollster::block_on(source_loading::SourceProvider::load_source(
+        &scheduler,
+        photo.key,
+        source_loading::Priority::Foreground,
+    ))
+    .unwrap();
     assert!(
-        Arc::ptr_eq(&scan, &context.source),
-        "a job context must lease, not copy, the source"
+        Arc::ptr_eq(&scan, &shared),
+        "acquisition leases the loader's pixels"
     );
     let cache = Arc::downgrade(&document.cache);
     drop(document);
@@ -157,15 +159,16 @@ fn acquisition_preserves_source_identity_and_pixels_without_editor_or_gpu() {
 
 #[test]
 fn incompatible_requests_reject_without_rewriting_document_authority() {
-    let (document, mut request) = request("patches.dng");
+    let (document, id) = fixture_document("patches.dng");
     let accepted = document.project.clone();
-    let developed = DevelopedSource::open(request.source.path(), Some([2., 1., 1., 1.])).unwrap();
+    let developed =
+        DevelopedSource::open(&document.source_path(id).unwrap(), Some([2., 1., 1., 1.])).unwrap();
 
     let loader = source_loading::SourceLoader::new();
 
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
-    request.sources = Some(provider);
-    let waiter = std::thread::spawn(move || request.load(&loader, &|| false));
+    let load = acquire(&document, id, provider).unwrap();
+    let waiter = std::thread::spawn(move || pollster::block_on(load));
     let held = control.wait(Duration::from_secs(5));
     assert!(held.complete(Ok(developed)));
     let result = waiter.join().unwrap();
@@ -181,79 +184,41 @@ fn incompatible_requests_reject_without_rewriting_document_authority() {
 #[test]
 fn dropping_the_operation_owner_retires_held_source_and_releases_document_retention() {
     for retire_document in [false, true] {
-        let (document, mut request) = request("patches.dng");
+        let (document, id) = fixture_document("patches.dng");
         let cache = Arc::downgrade(&document.cache);
-        let mut document = Some(document);
         let scheduler = source_loading::SourceLoader::new();
         let (provider, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
-        request.sources = Some(document.as_ref().unwrap().cache.provider(provider));
-        let cancel = crate::cancellation::Cancellation::default();
-        let owner = cancel.cancel_on_drop();
-        let (returned, returns) = mpsc::channel();
-        let waiter = std::thread::spawn(move || {
-            returned
-                .send(request.load(&scheduler, &|| cancel.is_cancelled()))
-                .unwrap();
-        });
+        let mut load = Box::pin(acquire(&document, id, document.cache.provider(provider)).unwrap());
+        assert!(pollster::block_on(futures_lite::future::poll_once(&mut load)).is_none());
+        let mut document = Some(document);
         let held = control.wait(Duration::from_secs(5));
         if retire_document {
             drop(document.take());
         }
-        drop(owner);
-        let result = returns
-            .recv_timeout(Duration::from_secs(5))
-            .expect("source waiter did not retire");
-        assert!(matches!(result, Err(Error::UnusableSample(_))));
+        drop(load);
         assert_eq!(cache.upgrade().is_none(), retire_document);
         assert!(held.is_retired());
-        waiter.join().unwrap();
     }
 }
 
 #[test]
-fn cacheless_acquisition_still_obeys_operation_cancellation() {
-    for cancelled in [false, true] {
-        let (document, mut request) = request("patches.dng");
-        let entered = Arc::new(AtomicBool::new(false));
-        let observed = entered.clone();
+fn cacheless_acquisition_is_lazy_and_drops_its_waiter_with_the_future() {
+    for poll in [false, true] {
+        let (document, id) = fixture_document("patches.dng");
         let scheduler = source_loading::SourceLoader::new();
-        request.sources = Some(ProviderFixture::observing(
-            scheduler.provider(None),
-            move |_, _| observed.store(true, Ordering::Relaxed),
-        ));
+        let (provider, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
+        let mut load = Box::pin(acquire(&document, id, provider.clone()).unwrap());
         let cache = Arc::downgrade(&document.cache);
         drop(document);
         assert!(cache.upgrade().is_none());
-        assert_eq!(request.load(&scheduler, &|| cancelled).is_err(), cancelled);
-        assert_eq!(entered.load(Ordering::Relaxed), !cancelled);
+        if poll {
+            assert!(pollster::block_on(futures_lite::future::poll_once(&mut load)).is_none());
+        }
+        drop(load);
+        if poll {
+            assert!(control.wait(Duration::from_secs(5)).is_retired());
+        } else {
+            assert!(control.take().is_none());
+        }
     }
-}
-
-#[test]
-fn async_acquisition_retires_its_waiter_when_the_operation_owner_drops() {
-    let (_document, request) = request("patches.dng");
-    let loader = source_loading::SourceLoader::new();
-    let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
-    let mut services = crate::editor::tests::authored_fixture(&[])
-        .source_services
-        .take()
-        .unwrap();
-    services.sources = provider;
-    let cancelled = crate::cancellation::Cancellation::default();
-    let owner = cancelled.cancel_on_drop();
-    let (returned, returns) = mpsc::channel();
-    let waiter = std::thread::spawn(move || {
-        let result = futures_lite::future::block_on(services.acquire(request, cancelled));
-        returned.send(result).unwrap();
-    });
-    let held = control.wait(Duration::from_secs(5));
-    drop(owner);
-    assert!(
-        returns
-            .recv_timeout(Duration::from_secs(5))
-            .expect("async waiter must wake before source delivery")
-            .is_err()
-    );
-    assert!(held.is_retired());
-    waiter.join().unwrap();
 }

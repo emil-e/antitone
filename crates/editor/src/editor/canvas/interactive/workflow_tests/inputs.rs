@@ -10,8 +10,8 @@ fn show(editor: &mut Editor, wanted: &Demand) -> Arc<DisplayFrame> {
     view.clone()
 }
 
-fn pixels(services: &source::Services, view: &Arc<DisplayFrame>) -> Vec<[f32; 4]> {
-    crate::preview_readback::frame_pixels(&services.device, &services.queue, view)
+fn pixels(preview: &PreviewRenderer, view: &Arc<DisplayFrame>) -> Vec<[f32; 4]> {
+    crate::preview_readback::frame_pixels(preview.evaluation().device(), preview.queue(), view)
 }
 
 fn changed_pixels(a: &[[f32; 4]], b: &[[f32; 4]]) -> bool {
@@ -22,14 +22,36 @@ fn changed_pixels(a: &[[f32; 4]], b: &[[f32; 4]]) -> bool {
 }
 
 #[test]
+fn an_uncorrected_view_never_starts_the_documents_pending_correction() {
+    let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+    let pixels = editor.source_context().unwrap().source;
+    let correction = pending_correction(&mut editor, &pixels);
+    let composition =
+        Composition::new(pixels.area(), Default::default(), Default::default()).unwrap();
+    let mut frame = FrameRaster::full(composition).unwrap();
+    frame.output = [64, 48];
+    with_application(editor, |app| {
+        app.enter(|editor, cx| {
+            editor
+                .working_view(frame, &inspection(0.), &egui::Context::default(), cx)
+                .unwrap();
+        });
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.visit.working_view.support_ready()
+        });
+        assert!(correction.pending(), "the capture requests no correction");
+    });
+}
+
+#[test]
 fn working_request_awaits_its_captured_correction_without_an_inspector_observer() {
     let (mut editor, clean) = fixture();
     let mut wanted = clean.clone();
-    let correction = pending_correction(&mut editor, &mut wanted.pixels);
+    let correction = pending_correction(&mut editor, &wanted.pixels);
     wanted.capture = wanted
         .capture
         .with_inspection_correction(correction.map().cloned());
-    let services = editor.source_services.as_ref().unwrap().clone();
+    let preview = editor.renderer.clone().unwrap();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(wanted.clone(), cx));
         app.update(|editor| *editor.document.project.input.flat_field_mut().unwrap() = None);
@@ -47,15 +69,13 @@ fn working_request_awaits_its_captured_correction_without_an_inspector_observer(
                 .as_ref()
                 .unwrap()
                 .request
-                .pixels
-                .correction
-                .gpu()
-                .unwrap()
+                .capture
+                .correction_map()
                 .unwrap();
-            assert!(Arc::ptr_eq(&bound, &prepared.gpu));
+            assert!(Arc::ptr_eq(bound, prepared.field()));
             show(editor, &wanted)
         });
-        let corrected_pixels = pixels(&services, &corrected);
+        let corrected_pixels = pixels(&preview, &corrected);
 
         app.enter(|editor, cx| editor.request_working(clean.clone(), cx));
         app.run_until(Duration::from_secs(15), |e| {
@@ -63,7 +83,7 @@ fn working_request_awaits_its_captured_correction_without_an_inspector_observer(
         });
         let uncorrected = app.update(|editor| show(editor, &clean));
         assert!(
-            changed_pixels(&corrected_pixels, &pixels(&services, &uncorrected)),
+            changed_pixels(&corrected_pixels, &pixels(&preview, &uncorrected)),
             "clearing the project map cannot change the prior request's captured gains"
         );
     });
@@ -73,7 +93,10 @@ fn working_request_awaits_its_captured_correction_without_an_inspector_observer(
 fn replacing_a_working_request_does_not_dispatch_its_unpolled_correction() {
     let (mut editor, clean) = fixture();
     let mut old = clean.clone();
-    let correction = pending_correction(&mut editor, &mut old.pixels);
+    let correction = pending_correction(&mut editor, &old.pixels);
+    old.capture = old
+        .capture
+        .with_inspection_correction(correction.map().cloned());
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(old, cx));
         app.enter(|editor, cx| {
@@ -88,7 +111,7 @@ fn replacing_a_working_request_does_not_dispatch_its_unpolled_correction() {
             assert!(working.error.is_none());
             let frame = working.frame.as_ref().unwrap();
             assert!(frame.satisfies(&clean));
-            assert!(frame.request.pixels.correction.map().is_none());
+            assert!(frame.request.capture.correction_map().is_none());
             frame.clone()
         });
         assert!(
@@ -131,19 +154,19 @@ fn gamma_edits_refresh_pixels_and_zero_retention_preserves_completed_frames() {
             PhotographRequest::Recipe(Arc::new(recipe)),
         )
     };
-    let services = editor.source_services.as_ref().unwrap().clone();
+    let preview = editor.renderer.clone().unwrap();
     let limit = 8 << 20;
-    services.evaluation.set_retention_limit(limit);
+    preview.evaluation().set_retention_limit(limit);
     with_application(editor, |app| {
         let mut previous = None;
         let mut held = None;
         for (gamma, budget) in [(0.6, limit), (0.76, limit), (0.92, 0), (1.08, limit)] {
-            services.evaluation.set_retention_limit(budget);
+            preview.evaluation().set_retention_limit(budget);
             if budget == 0 {
                 app.read(|editor| assert!(editor.document.visit.working_view.support_ready()));
                 let (view, saved) = held.as_ref().unwrap();
                 assert_eq!(
-                    &pixels(&services, view),
+                    &pixels(&preview, view),
                     saved,
                     "eviction cannot invalidate a held paint"
                 );
@@ -154,11 +177,11 @@ fn gamma_edits_refresh_pixels_and_zero_retention_preserves_completed_frames() {
                 e.document.visit.working_view.support_ready()
             });
             let view = app.update(|editor| show(editor, &wanted));
-            let samples = pixels(&services, &view);
+            let samples = pixels(&preview, &view);
             if let Some(prior) = previous.as_deref() {
                 assert!(changed_pixels(prior, &samples));
             }
-            let retained = services.evaluation.retained_bytes();
+            let retained = preview.evaluation().retained_bytes();
             assert!(retained <= budget);
             if budget != 0 {
                 assert!(retained > 0);
@@ -186,8 +209,8 @@ fn inspection_and_positive_views_keep_distinct_results_for_one_native_source() {
         inspection.pixels.clone(),
         PhotographRequest::Recipe(Arc::new(bright)),
     );
-    let services = editor.source_services.as_ref().unwrap().clone();
-    services.evaluation.set_retention_limit(8 << 20);
+    let preview = editor.renderer.clone().unwrap();
+    preview.evaluation().set_retention_limit(8 << 20);
     with_application(editor, |app| {
         let mut captured = Vec::new();
         for wanted in [&inspection, &positive, &inspection] {
@@ -198,7 +221,7 @@ fn inspection_and_positive_views_keep_distinct_results_for_one_native_source() {
             let view = app.update(|editor| show(editor, wanted));
             assert_eq!(view.is_inspection(), wanted.capture.is_inspection());
             assert_eq!(view.frame(), inspection.frame);
-            captured.push(pixels(&services, &view));
+            captured.push(pixels(&preview, &view));
         }
         assert!(changed_pixels(&captured[0], &captured[1]));
         assert_eq!(captured[0], captured[2]);
@@ -208,26 +231,26 @@ fn inspection_and_positive_views_keep_distinct_results_for_one_native_source() {
 #[test]
 fn retained_calculations_outlive_the_visit_but_not_the_cache_budget() {
     let (editor, wanted) = fixture();
-    let services = editor.source_services.as_ref().unwrap().clone();
-    services.evaluation.set_retention_limit(8 << 20);
+    let preview = editor.renderer.clone().unwrap();
+    preview.evaluation().set_retention_limit(8 << 20);
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(wanted.clone(), cx));
         app.run_until(Duration::from_secs(15), |e| {
             e.document.visit.working_view.support_ready()
         });
         let view = app.update(|editor| show(editor, &wanted));
-        let expected = pixels(&services, &view);
-        assert!(services.evaluation.retained_bytes() > 0);
+        let expected = pixels(&preview, &view);
+        assert!(preview.evaluation().retained_bytes() > 0);
         app.update(|editor| editor.replace_photo_scope(editor.document.visit.current_source));
         app.read(|editor| assert!(editor.document.visit.working_view.source().is_none()));
         assert!(
-            services.evaluation.retained_bytes() > 0,
+            preview.evaluation().retained_bytes() > 0,
             "the cache does not belong to a visit"
         );
-        services.evaluation.set_retention_limit(0);
-        assert_eq!(services.evaluation.retained_bytes(), 0);
+        preview.evaluation().set_retention_limit(0);
+        assert_eq!(preview.evaluation().retained_bytes(), 0);
         assert_eq!(
-            pixels(&services, &view),
+            pixels(&preview, &view),
             expected,
             "the independent paint remains usable"
         );

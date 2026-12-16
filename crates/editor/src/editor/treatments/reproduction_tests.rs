@@ -74,7 +74,7 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
         glam::DMat3::IDENTITY,
     )
     .unwrap();
-    let display = editor.source_services.as_ref().unwrap().display.clone();
+    let display = editor.renderer.clone().unwrap();
     let frame = display
         .render_thumbnail(
             pollster::block_on(display.camera_thumbnail(&proxy, recipe, OutputTarget::Srgb))

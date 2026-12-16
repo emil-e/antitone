@@ -220,7 +220,7 @@ impl Editor {
                 if !editor.owns_document_edit(&edit) {
                     return;
                 }
-                let mut document = match result {
+                let document = match result {
                     Ok(result) => result,
                     Err(Error::Cancelled) => return,
                     Err(error) => {
@@ -236,7 +236,7 @@ impl Editor {
                 if document.project == editor.document.project {
                     return;
                 }
-                document.capture_initialization(&editor.document.initialization);
+
                 let mut edit = edit;
                 edit.replace_snapshot(Arc::new(document));
                 editor.commit_document(edit).expect("current import edit");
@@ -341,14 +341,7 @@ impl Editor {
         if self.document.files.pending() {
             return;
         }
-        let Some(response) = self.start_save(
-            save::Write {
-                document: self.document.capture(),
-                path,
-                policy,
-            },
-            cx,
-        ) else {
+        let Some(response) = self.start_save(path, policy, cx) else {
             return;
         };
         let closing = after == Some(Transition::Close);
@@ -561,16 +554,7 @@ async fn save_to(cx: &UiContext<'_, Editor>, destination: Destination) -> Option
     }
 
     let response = cx
-        .update(|editor| {
-            editor.start_save(
-                save::Write {
-                    document: editor.document.capture(),
-                    path: destination.path,
-                    policy: destination.policy,
-                },
-                cx,
-            )
-        })
+        .update(|editor| editor.start_save(destination.path, destination.policy, cx))
         .flatten()?;
     response.await.ok()
 }

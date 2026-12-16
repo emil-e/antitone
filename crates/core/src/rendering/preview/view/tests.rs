@@ -38,7 +38,6 @@ async fn context() -> (
     wgpu::Device,
     crate::gpu::submission::Queue,
     Arc<crate::render_fixture::RenderFixture>,
-    Arc<ViewKernels>,
 ) {
     context_with_cache_policy(Default::default()).await
 }
@@ -49,15 +48,13 @@ async fn context_with_cache_policy(
     wgpu::Device,
     crate::gpu::submission::Queue,
     Arc<crate::render_fixture::RenderFixture>,
-    Arc<ViewKernels>,
 ) {
     let (device, queue) = test_device().await;
     let renderer =
         crate::render_fixture::RenderFixture::new_with_cache_policy(&device, &queue, policy)
             .await
             .unwrap();
-    let kernels = ViewKernels::new(&device).await.unwrap();
-    (device, queue, renderer, kernels)
+    (device, queue, renderer)
 }
 
 async fn test_device() -> (wgpu::Device, crate::gpu::submission::Queue) {
@@ -142,7 +139,6 @@ fn independent_image(image: &Arc<PreparedRaster>) -> Arc<PreparedRaster> {
             .fixture_display
             .clone()
             .expect("authored view fixture"),
-        image.kernels().clone(),
         image.spec.clone(),
         image.definition.clone(),
         image.region,
@@ -187,7 +183,7 @@ fn read(
 #[test]
 fn native_graph_identity_captures_source_response_correction_and_grid() {
     pollster::block_on(async {
-        let (device, _, _, _) = context().await;
+        let (device, _, _) = context().await;
         let scan = scan();
         let frame = frame(&scan);
         let settings = negative(0.6);
@@ -259,7 +255,7 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
 #[test]
 fn physical_view_acquisition_and_publication_preserve_original_reference_and_target_reuse() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let gate = queue.clone();
         for corrected in [false, true] {
             let scan = scan();
@@ -310,7 +306,6 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 &scan,
                 gpu_field.clone(),
                 spec.clone(),
@@ -433,7 +428,6 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             let partial = Arc::new(PreparedRaster::from_neutral_samples(
                 source.spec.clone(),
                 renderer.clone(),
-                kernels.clone(),
                 device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: None,
                     contents: bytemuck::cast_slice(&partial),
@@ -489,17 +483,11 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             )
             .await
             .unwrap();
-            let cancelled = PreparedRaster::prefix(
-                &device,
-                &queue,
-                cold,
-                kernels.clone(),
-                &scan,
-                gpu_field,
-                spec,
-                || stopped.load(std::sync::atomic::Ordering::SeqCst),
-            )
-            .unwrap();
+            let cancelled =
+                PreparedRaster::prefix(&device, &queue, cold, &scan, gpu_field, spec, || {
+                    stopped.load(std::sync::atomic::Ordering::SeqCst)
+                })
+                .unwrap();
             assert!(cancelled.is_none());
             assert_eq!(original, read(&device, &queue, source.pixels()));
         }

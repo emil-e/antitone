@@ -25,7 +25,6 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     let resources = Resources {
         sources: loader.provider(),
         sampling_inputs: Default::default(),
-        initialization: Arc::default(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -90,15 +89,17 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     document.import(&paths).unwrap();
     document.project.input = request.document.project.input.clone();
     let before = document.project.clone();
-    let initialization = Arc::new(crate::photo_acquisition::Initialization::default());
     let (loader, developments) = observed();
-    let retained =
-        crate::editor::source_sampling::SamplingInputs::for_document(&document, &initialization);
+    assert!(
+        document
+            .known_development(document.project.sources[0].id)
+            .is_err()
+    );
+    let retained = crate::editor::source_sampling::SamplingInputs::for_document(&document);
     let prepared = pollster::block_on(crate::editor::spatial::preparation::prepare(
         Arc::new(document.clone()),
         loader.provider(),
         retained.access(),
-        initialization.clone(),
         Cancellation::default(),
         |_| {},
     ))
@@ -108,16 +109,15 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     assert!(
         document
             .image_recipe(document.project.sources[0].id)
-            .is_err(),
-        "the snapshot must not already contain the independently acquired initialization facts"
+            .is_ok()
     );
+    assert_eq!(document.project, before);
     request.document = document;
     request.areas = approved(&request.document);
     loader.close();
     let resources = Resources {
         sources: loader.provider(),
         sampling_inputs: retained.access(),
-        initialization,
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -197,18 +197,14 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let sampling_inputs = scope.sampling_inputs.access();
         let mut acquired_matrices = Vec::new();
         for id in scope.project.source_ids() {
-            let acquired = pollster::block_on(
-                scope
-                    .source_input(id)
-                    .unwrap()
-                    .source(sources.as_ref(), source_loading::Priority::Foreground),
+            let (photo, _) = pollster::block_on(
+                crate::editor::source::acquire(&scope, id, sources.clone()).unwrap(),
             )
             .unwrap();
-            let matrix = acquired.developed().camera_to_ap1();
+            let matrix = photo.developed.camera_to_ap1();
             let samples = pollster::block_on(sampling_inputs.acquire(
                 &scope.state,
                 id,
-                &scope.initialization,
                 sources.clone(),
                 &Cancellation::default(),
             ))
@@ -223,20 +219,13 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
                 glam::DMat3::from_cols_array_2d(&samples.key.development().camera_to_ap1),
             );
             acquired_matrices.push(matrix);
-            assert_eq!(
-                &samples.key,
-                &scope
-                    .state
-                    .source_key_with(id, &scope.initialization)
-                    .unwrap()
-            );
+            assert_eq!(&samples.key, &scope.state.source_key(id).unwrap());
         }
         assert_eq!(acquired_matrices[0] != acquired_matrices[1], mixed_matrices);
-        scope.state.capture_initialization(&scope.initialization);
         for (id, matrix) in scope.project.source_ids().zip(&acquired_matrices) {
-            let resolved = scope.source_input(id).unwrap().development().unwrap();
+            let resolved = scope.known_development(id).unwrap();
             assert_eq!(
-                glam::DMat3::from_cols_array_2d(&resolved.resolved().unwrap().camera_to_ap1),
+                glam::DMat3::from_cols_array_2d(&resolved.camera_to_ap1),
                 *matrix,
             );
         }
@@ -260,7 +249,6 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let resources = Resources {
             sources,
             sampling_inputs,
-            initialization: scope.initialization.clone(),
             device: device.clone(),
             queue,
             renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),

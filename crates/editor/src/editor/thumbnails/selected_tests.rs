@@ -185,14 +185,13 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
         let editor = super::super::tests::fixture();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
-                editor.initialize_viewer(&device, &queue);
-                editor.document.thumbnails = (Thumbnails::with_disk(
-                    device.clone(),
-                    queue.clone(),
-                    Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
-                    None,
-                ))
-                .with_sources(editor.document.cache.clone());
+                let display = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
+                let renderer = display.renderer(&queue);
+                renderer.targets().unwrap();
+                editor.initialize_viewer(renderer);
+                editor.document.thumbnails =
+                    (Thumbnails::with_disk(device.clone(), queue.clone(), display, None))
+                        .with_sources(editor.document.cache.clone());
                 let path = directory.path().join("selected.ARW");
                 let id = add_source(editor, path.clone());
                 editor
@@ -327,8 +326,8 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
         let (device, queue) = gpu().await;
         let directory = tempfile::tempdir().unwrap();
         let mut editor = super::super::tests::fixture();
-        editor.initialize_viewer(&device, &queue);
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
+        editor.initialize_viewer(renderers.renderer(&queue));
         editor.document.thumbnails =
             (Thumbnails::with_disk(device.clone(), queue.clone(), renderers.clone(), None))
                 .with_sources(editor.document.cache.clone());
@@ -407,7 +406,9 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
         let editor = super::super::tests::fixture();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
-                editor.initialize_viewer(&device, &queue);
+                editor.initialize_viewer(
+                    crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue),
+                );
                 editor.document.thumbnails = (Thumbnails::with_disk(
                     device.clone(),
                     queue,
@@ -502,7 +503,7 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                 let requested = editor.document.visit.source.requested_file().unwrap();
                 assert_eq!(requested.path(), changed);
                 assert!(
-                    editor.document.source_input(id).unwrap().record().is_err(),
+                    editor.document.source_key(id).is_err(),
                     "the mismatched seed is not a resolved development"
                 );
             });
@@ -515,7 +516,10 @@ fn project_correction_changes_preserve_pending_camera_samples() {
     pollster::block_on(async {
         let (device, queue) = gpu().await;
         let directory = tempfile::tempdir().unwrap();
-        let editor = super::super::tests::fixture();
+        let mut editor = super::super::tests::fixture();
+        editor.initialize_viewer(
+            crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue),
+        );
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
                 editor.document.thumbnails = (Thumbnails::with_disk(
@@ -545,10 +549,7 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                         .unwrap(),
                     ),
                 ));
-                editor.document.correction =
-                    Correction::prepare(&device, editor.document.project.input.flat_field(), None)
-                        .unwrap()
-                        .into();
+                pollster::block_on(editor.correction().wait_until_ready()).unwrap();
                 let before = editor.document.state.project.clone();
                 editor.browse_photo(id, cx);
                 assert_eq!(editor.document.state.project, before);
@@ -594,7 +595,6 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
     let file = crate::raw_fixture::bayer_dng();
     let path = file.path().to_owned();
     let mut editor = super::super::tests::fixture();
-    editor.initialize_viewer(&device, &queue);
     editor.document.import(std::slice::from_ref(&path)).unwrap();
     let id = editor.document.project.sources[0].id;
     let (provider, held) =
@@ -603,11 +603,9 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             |_, priority| priority == source_loading::Priority::Foreground,
         );
     let display = crate::editor::display::DisplayFixture::for_device(&device);
-    let services =
-        crate::editor::source::Services::fixture_with_provider(provider, &device, &queue, &display);
-    editor.document.thumbnails =
-        Thumbnails::without_disk_for_source(&services).with_sources(editor.document.cache.clone());
-    editor.source_services = Some(services);
+    editor.initialize_viewer(display.renderer(&queue));
+    editor.source_backend = Some(provider);
+    editor.document.thumbnails = editor.thumbnails_without_disk();
     let scan = DevelopedSource::open(&path, editor.document.project.acquisition_wb()).unwrap();
     let file_key = editor.document.file_key(&path);
     editor.document.thumbnails.seed(
@@ -644,7 +642,7 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             assert!(editor.document.visit.pending_preview.is_some());
             assert!(!editor.interaction_blocked());
             editor.document.source = false;
-            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
             editor.document.visit.canvas.last_layout = Some((
                 editor.document.visit.canvas.viewport.layout(
                     egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
@@ -750,16 +748,15 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                 editor.document.thumbnails =
                     (Thumbnails::with_disk(device.clone(), queue.clone(), renderers.clone(), None))
                         .with_sources(editor.document.cache.clone());
-                editor.initialize_viewer(&device, &queue);
+                let display = renderers.renderer(&queue);
+                display.targets().unwrap();
+                editor.initialize_viewer(display.clone());
                 let path = directory.path().join("local.ARW");
                 let id = add_source(editor, path.clone());
 
-                let source_key = SourceKey::new(
-                    editor.document.state.project.source(id).unwrap(),
-                    FileKey::new(&path),
-                    crate::photo_acquisition::development_request(&editor.document.project.input)
-                        .mode,
-                    &editor.document.development_metadata,
+                let source_key = SourceKey::for_document(
+                    editor.document.project.source(id).unwrap(),
+                    &editor.document,
                 );
                 let retained = editor
                     .document
@@ -800,17 +797,10 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                 assert!(!editor.interaction_blocked());
                 assert!(editor.document.visit.canvas.ready.is_none());
                 let captured = positive_capture(editor);
-                let display = renderers.renderer(&queue);
+
                 let area = editor.document.state.fixture_area(id);
                 let control = display.camera_proxy(&retained, area).unwrap();
-                let kernels = editor
-                    .document
-                    .visit
-                    .working_view
-                    .kernels
-                    .get()
-                    .unwrap()
-                    .clone();
+
                 let context = egui::Context::default();
                 let mut renderer = egui_wgpu::Renderer::new(
                     &device,
@@ -828,18 +818,14 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                             .rendered()
                             .unwrap()
                             .frame();
-                        let work = pollster::block_on(control.request_frame(
-                            kernels.clone(),
+                        let image = pollster::block_on(display.request_frame(
+                            &control,
                             frame,
                             expected.clone(),
                             target,
                         ))
+                        .unwrap()
                         .unwrap();
-                        let prepared = work
-                            .ready()
-                            .or_else(|| pollster::block_on(work.produce(&queue)).unwrap())
-                            .unwrap();
-                        let image = prepared.display().unwrap();
                         assert!(display.finish_frame(&image, &|| false).unwrap());
                         image_pixels(&device, &queue, image.texture())
                     };

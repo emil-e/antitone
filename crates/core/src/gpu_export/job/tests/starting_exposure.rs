@@ -7,7 +7,7 @@ use crate::exposure_fixture;
 fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_project_grade() {
     use crate::{
         frame_raster::FrameRaster,
-        rendering::preview::{PhotographRequest, ViewKernels, ViewWork, readback::image_pixels},
+        rendering::preview::{PhotographRequest, readback::image_pixels},
         scan::CameraPixels,
     };
 
@@ -22,12 +22,10 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
     project.grade.exposure = -1.;
 
     let unresolved = project.image_recipe_for_native(id, &source, None).unwrap();
-    let prepared =
-        crate::photo_preparation::native(None, &Default::default(), &project.input, &source)
-            .unwrap();
+    let reference = crate::photo_acquisition::digital_reference(&source);
     let recipe = Arc::new(
         project
-            .image_recipe_for_native(id, &source, prepared.reference)
+            .image_recipe_for_native(id, &source, Some(reference))
             .unwrap(),
     );
     // Once bound, all consumers must work with pixels alone.
@@ -36,22 +34,20 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
     let (device, queue, resources) = super::super::super::tests::context();
     let renderer = graph_renderer(&queue, &resources);
     let target = OutputTarget::Srgb;
-    let targets = renderer.targets().unwrap();
+
     let frame = FrameRaster {
         output: [16, 16],
         ..FrameRaster::full(recipe.composition).unwrap()
     };
-    let view = pollster::block_on(ViewWork::new(
-        &renderer,
-        pollster::block_on(ViewKernels::new(&device)).unwrap(),
+    let view = pollster::block_on(renderer.working_view(
         &source,
         &PhotographRequest::Recipe(recipe.clone()),
         frame,
-        targets.get(target),
+        target,
         None,
     ))
     .unwrap();
-    let detail = pollster::block_on(view.fill().produce(&queue, || false))
+    let detail = pollster::block_on(view.fill().produce(|| false))
         .unwrap()
         .unwrap()
         .detail
@@ -209,18 +205,11 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                 scan.area().y + scan.area().height / 2,
             ];
             let camera = scan.pixel(point[0], point[1]).unwrap();
-            let starting_exposure = crate::photo_preparation::native(
-                None,
-                &known
-                    .clone()
-                    .map_or_else(std::sync::OnceLock::new, std::sync::OnceLock::from),
-                &project.input,
-                &scan,
-            )
-            .unwrap()
-            .reference;
+            let starting_exposure = known
+                .clone()
+                .unwrap_or_else(|| crate::photo_acquisition::digital_reference(&scan));
             let recipe = project
-                .image_recipe_for_native(id, &scan, starting_exposure)
+                .image_recipe_for_native(id, &scan, Some(starting_exposure))
                 .unwrap();
             write(
                 &graph_renderer(&queue, &renderer),

@@ -84,32 +84,33 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
     );
     serde_json::to_value(&document.project).unwrap();
     let before = document.project.clone();
-    let prepared = Correction::prepare(&device, document.project.input.flat_field(), None)
+    let cache = Arc::new(correction::Cache::new(&device));
+    let resources = cache.prepare(
+        document
+            .project
+            .input
+            .flat_field()
+            .map(|settings| &settings.map),
+    );
+    let prepared = pollster::block_on(resources.clone().acquire())
         .unwrap()
         .unwrap();
     assert_eq!(
-        prepared.gpu.field(),
+        prepared.field(),
         &document.project.input.flat_field().unwrap().map
     );
     assert!(Arc::ptr_eq(
         &prepared,
-        &Correction::prepare(
-            &device,
-            document.project.input.flat_field(),
-            Some(&prepared)
-        )
-        .unwrap()
-        .unwrap()
+        cache
+            .prepare(Some(&document.project.input.flat_field().unwrap().map))
+            .prepared()
+            .unwrap()
     ));
     *document.project.input.flat_field_mut().unwrap() = None;
     assert!(
-        Correction::prepare(
-            &device,
-            document.project.input.flat_field(),
-            Some(&prepared)
-        )
-        .unwrap()
-        .is_none()
+        pollster::block_on(cache.prepare(None).acquire())
+            .unwrap()
+            .is_none()
     );
     assert_eq!(document.project.sources, before.sources);
     assert_eq!(document.project.rendering, before.rendering);
@@ -118,8 +119,8 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
     editor.document.visit.working_view =
-        super::super::working_view::WorkingView::new(device, queue);
-    editor.document.correction = Some(prepared).into();
+        super::super::working_view::WorkingView::new(editor.renderer.clone().unwrap());
+    editor.document.correction = resources.into();
     with_application(editor, |app| {
         app.update(|editor| editor.set_flat_preview_bypass(true));
         app.read(|editor| {
@@ -155,7 +156,15 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
 fn map_upload_failure_preserves_the_previous_correction_and_history() {
     let (device, queue) = limited_device();
     let document = document();
-    let prepared = Correction::prepare(&device, document.project.input.flat_field(), None)
+    let cache = Arc::new(correction::Cache::new(&device));
+    let resources = cache.prepare(
+        document
+            .project
+            .input
+            .flat_field()
+            .map(|settings| &settings.map),
+    );
+    let prepared = pollster::block_on(resources.clone().acquire())
         .unwrap()
         .unwrap();
     let mut candidate = document.clone();
@@ -171,8 +180,8 @@ fn map_upload_failure_preserves_the_previous_correction_and_history() {
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
     editor.document.visit.working_view =
-        super::super::working_view::WorkingView::new(device, queue);
-    editor.document.correction = Some(prepared.clone()).into();
+        super::super::working_view::WorkingView::new(editor.renderer.clone().unwrap());
+    editor.document.correction = resources.into();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.start_correction(candidate, cx));
         app.run_until(std::time::Duration::from_secs(15), |editor| {
@@ -203,7 +212,9 @@ fn preparing_and_reusing_a_map_are_independent_of_photo_camera_descriptors() {
     let editor = crate::editor::tests::authored_fixture(&[]);
     let device = editor.document.visit.working_view.device().unwrap();
     let mut document = document();
-    let prepared = Correction::prepare(device, document.project.input.flat_field(), None)
+    let cache = editor.correction_cache().unwrap();
+    let resources = cache.prepare(Some(&document.project.input.flat_field().unwrap().map));
+    let prepared = pollster::block_on(resources.clone().acquire())
         .unwrap()
         .unwrap();
     let mut second = document.project.sources[0].clone();
@@ -212,21 +223,25 @@ fn preparing_and_reusing_a_map_are_independent_of_photo_camera_descriptors() {
     let id = document.register(second).unwrap();
     assert!(Arc::ptr_eq(
         &prepared,
-        &Correction::prepare(device, document.project.input.flat_field(), Some(&prepared))
-            .unwrap()
+        cache
+            .prepare(Some(&document.project.input.flat_field().unwrap().map))
+            .prepared()
             .unwrap()
     ));
     document.project.source_mut(id).unwrap().path = "other.dng".into();
     serde_json::to_value(&document.project).unwrap();
     let before = document.project.clone();
-    for previous in [None, Some(&prepared)] {
-        let correction = Correction::prepare(device, document.project.input.flat_field(), previous)
+    let map = &document.project.input.flat_field().unwrap().map;
+    let cold = Arc::new(correction::Cache::new(device));
+    for owner in [&cold, &cache] {
+        let correction = pollster::block_on(owner.prepare(Some(map)).acquire())
             .expect("map preparation does not validate unrelated photographs")
             .unwrap();
-        assert_eq!(correction.gpu.field(), prepared.gpu.field());
-        if let Some(previous) = previous {
-            assert!(Arc::ptr_eq(&correction, previous));
-        }
+        assert_eq!(correction.field(), prepared.field());
+        assert_eq!(
+            Arc::ptr_eq(&correction, &prepared),
+            Arc::ptr_eq(owner, &cache)
+        );
     }
     assert_eq!(document.project, before);
 }
@@ -246,9 +261,15 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     document.record_development(source.id, development);
 
     set_map(&mut document, 1.);
-    let prepared = Correction::prepare(&device, document.project.input.flat_field(), None)
-        .unwrap()
-        .unwrap();
+    let cache = Arc::new(correction::Cache::new(&device));
+    let resources = cache.prepare(
+        document
+            .project
+            .input
+            .flat_field()
+            .map(|settings| &settings.map),
+    );
+    pollster::block_on(resources.clone().wait_until_ready()).unwrap();
     let mut candidate = document.clone();
     set_map(&mut candidate, 1e30);
     serde_json::to_value(&candidate.project).unwrap();
@@ -257,11 +278,9 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     let expected = candidate.project.clone();
     let before = document.project.clone();
     editor.document = document.into();
-    editor.document.visit.working_view = super::super::working_view::WorkingView::new(
-        device,
-        editor.source_services.as_ref().unwrap().queue.clone(),
-    );
-    editor.document.correction = Some(prepared.clone()).into();
+    editor.document.visit.working_view =
+        super::super::working_view::WorkingView::new(editor.renderer.clone().unwrap());
+    editor.document.correction = resources.into();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.start_correction(candidate, cx));
         app.run_until(std::time::Duration::from_secs(15), |editor| {
@@ -270,7 +289,7 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
         app.read(|editor| {
             assert_eq!(editor.document.project, expected);
             assert_eq!(
-                editor.correction().prepared().unwrap().gpu.field(),
+                editor.correction().prepared().unwrap().field(),
                 &expected.input.flat_field().unwrap().map
             );
             assert!(!editor.dialogs.is_open(), "{}", editor.status);

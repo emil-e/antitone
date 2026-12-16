@@ -49,7 +49,7 @@ fn fixture(sources: ObservedSources) -> Editor {
 
 fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
     let mut editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
-    editor.source_services.as_mut().unwrap().sources = provider;
+    editor.source_backend = Some(provider);
     editor.document.cache.set_budget(0);
     editor
 }

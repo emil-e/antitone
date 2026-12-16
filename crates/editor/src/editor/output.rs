@@ -4,6 +4,7 @@ use crate::{
     cancellation::Cancellation,
     export::{FileFormat, Overwrite, Plan},
     image_recipe::ImageRecipe,
+    photo_acquisition::Photos,
     scan::DevelopedSource,
 };
 use std::{collections::HashSet, ops::ControlFlow, path::Path};
@@ -42,26 +43,28 @@ enum PhotoResult {
 }
 
 #[cfg(test)]
-type BeforeWrite = dyn Fn(&PhotoRequest) -> Result<(), crate::Error> + Send + Sync;
+pub(super) type BeforeWrite = dyn Fn(&PhotoRequest) -> Result<(), crate::Error> + Send + Sync;
 
 #[derive(Clone)]
 pub(super) struct Services {
-    pub(super) display: Arc<crate::rendering::preview::PreviewRenderer>,
-    pub(super) sources: source::Services,
+    display: Arc<crate::rendering::preview::PreviewRenderer>,
+    pub(super) sources: Arc<dyn crate::source::SourceProvider>,
     #[cfg(test)]
     pub(super) before_write: Option<Arc<BeforeWrite>>,
 }
 
-impl Services {
-    pub fn new(sources: source::Services) -> Self {
-        Self {
-            display: sources.display.clone(),
-            sources,
+impl Editor {
+    pub(super) fn output_services(&self) -> Option<Services> {
+        Some(Services {
+            display: self.renderer.clone()?,
+            sources: self.source_backend.clone()?,
             #[cfg(test)]
-            before_write: None,
-        }
+            before_write: self.document.export.before_write.clone(),
+        })
     }
+}
 
+impl Services {
     pub async fn export_batch(
         self,
         request: Request,
@@ -156,33 +159,41 @@ impl Services {
             }
             Err(result) => return ControlFlow::Break(result),
         };
-        let input = match photo.input {
-            Input::Ready(source) => Ok((source, None)),
-            Input::Acquire(mut request) => {
-                if request.sources.is_none()
-                    && let Some(cache) = photo.source_cache.upgrade()
-                {
-                    request.sources =
-                        Some(cache.provider_without_pixel_retention(self.sources.provider(None)));
+        let prepare = async {
+            let source = photo.project.source(photo.id)?;
+            let pixels = match photo.input {
+                Input::Ready(pixels) => pixels,
+                Input::Acquire(locator) => {
+                    let backend = self.sources.clone();
+                    let sources = match photo.source_cache.upgrade() {
+                        Some(cache) => cache.provider_without_pixel_retention(backend),
+                        None => backend,
+                    };
+                    let (native, _) = Photos { sources }
+                        .acquire(
+                            locator,
+                            photo.facts.clone(),
+                            &photo.project.input,
+                            source.orientation,
+                        )
+                        .await?;
+                    native.developed
                 }
-                self.sources
-                    .clone()
-                    .acquire(*request, cancelled.clone())
-                    .await
-                    .map(|context| (context.source, context.reference))
-            }
+            };
+            let recipe = document::registered_recipe(&photo.project, source, &photo.facts)?;
+            Ok::<_, Error>((pixels, recipe))
         };
-        let (input, reference) = match input {
-            Ok(input) => input,
-            Err(_) if cancelled.is_cancelled() => {
-                return ControlFlow::Break(PhotoResult::Cancelled);
-            }
-            Err(error) => {
-                return ControlFlow::Break(PhotoResult::Finished(Outcome::Failed { path, error }));
-            }
-        };
-        let recipe = match photo.recipe.bind_native(&input, reference) {
-            Ok(recipe) => recipe,
+        let (input, recipe) = match futures_lite::future::or(
+            async {
+                cancelled.wait().await;
+                Err(Error::Cancelled)
+            },
+            prepare,
+        )
+        .await
+        {
+            Ok(prepared) => prepared,
+            Err(Error::Cancelled) => return ControlFlow::Break(PhotoResult::Cancelled),
             Err(error) => {
                 return ControlFlow::Break(PhotoResult::Finished(Outcome::Failed {
                     path,
@@ -315,8 +326,8 @@ impl Services {
                 before_write(&request).map_err(WriteFailure::Infrastructure)?;
             }
             crate::gpu_export::write_checked(
-                &self.sources.evaluation,
-                &self.sources.queue,
+                self.display.evaluation(),
+                self.display.queue(),
                 calculation,
                 &request.path,
                 request.overwrite,
@@ -374,7 +385,7 @@ pub(super) enum Collision {
 
 pub(super) enum Input {
     Ready(Arc<DevelopedSource>),
-    Acquire(Box<source::Request>),
+    Acquire(PathBuf),
 }
 
 pub(super) struct Photo {
@@ -382,82 +393,26 @@ pub(super) struct Photo {
     source_cache: std::sync::Weak<crate::source::SourceCache>,
     #[cfg(test)]
     pub hold_authoring: Option<super::correction::testing::Hold>,
-    pub recipe: RecipeCapture,
     pub path: PathBuf,
-}
-
-/// The export owns the accepted edit choices, even when acquisition hasn't supplied a raster yet.
-pub(super) struct RecipeCapture {
+    // Keep accepted choices, but share discoveries made while a cold export waits.
     project: Arc<crate::project::Project>,
-    id: crate::project::SourceId,
-    file: PathBuf,
-    initial_orientation: Option<crate::geometry::Orientation>,
-    #[cfg(test)]
-    known_development: Option<crate::source::Development>,
-    reference: Option<crate::exposure_reference::ReferenceExposure>,
+    pub id: SourceId,
+    facts: Arc<crate::photo_acquisition::PhotoFacts>,
 }
 
-impl RecipeCapture {
-    #[cfg(test)]
-    pub(in crate::editor) fn source_id(&self) -> SourceId {
-        self.id
-    }
-
-    pub(super) fn bind_native(
-        &self,
-        pixels: &DevelopedSource,
-        reference: Option<crate::exposure_reference::ReferenceExposure>,
-    ) -> Result<ImageRecipe, Error> {
-        let mode = crate::photo_acquisition::development_request(&self.project.input).mode;
-        let development = crate::source::Development::from_developed(pixels, mode)?;
-        let orientation = self
-            .initial_orientation
-            .or_else(|| crate::raw::photo_orientation(&pixels.metadata()).ok());
-        self.bind(development, orientation, reference)
-    }
-
-    fn bind(
-        &self,
-        development: crate::source::Development,
-        orientation: Option<crate::geometry::Orientation>,
-        reference: Option<crate::exposure_reference::ReferenceExposure>,
-    ) -> Result<ImageRecipe, Error> {
-        let basis = crate::image_recipe::SourceBinding::from_file(development, &self.file);
-        self.project.image_recipe_with_reference(
-            self.project.source(self.id)?,
-            basis,
-            self.reference.clone().or(reference),
-            orientation,
-        )
-    }
-
-    #[cfg(test)]
+#[cfg(test)]
+impl Photo {
     pub(in crate::editor) fn test_recipe(&self) -> Result<ImageRecipe, Error> {
-        use crate::source::{FileKey, InspectionRequest, SourceProvider};
-        let (development, orientation) = match &self.known_development {
-            Some(development) => (development.clone(), self.initial_orientation),
-            None => {
-                let request = InspectionRequest::new(
-                    self.file.clone(),
-                    FileKey::from_locator(&self.file),
-                    crate::photo_acquisition::development_request(&self.project.input),
-                );
-                let loader = crate::source::SourceLoader::new();
-                let header = pollster::block_on(loader.inspect(request))?;
-                (
-                    header.key().development().clone(),
-                    self.initial_orientation.or_else(|| {
-                        header.capture_flip.ok().and_then(|flip| {
-                            crate::raw::photo_orientation_from_libraw_flip(flip).ok()
-                        })
-                    }),
-                )
-            }
-        };
-        self.bind(development, orientation, None)
+        let mode = crate::photo_acquisition::development_request(&self.project.input).mode;
+        if self.facts.development(mode).is_err() {
+            let photos = Photos {
+                sources: crate::source::SourceLoader::new().provider(None),
+            };
+            pollster::block_on(photos.source_key(self.facts.file.path(), &self.facts, mode))?;
+        }
+        document::registered_recipe(&self.project, self.project.source(self.id)?, &self.facts)
     }
 
-    #[cfg(test)]
     pub(in crate::editor) fn set_test_dmin(&mut self, dmin: glam::DVec3) {
         let input = &mut Arc::make_mut(&mut self.project).input;
         let Some(crate::processing::FilmInterpretation::Negative { dmin: value, .. }) =
@@ -717,43 +672,28 @@ impl Editor {
     pub(super) fn capture_output_photo(&self, id: SourceId, path: PathBuf) -> Result<Photo, Error> {
         let project = &self.document.state.project;
         let registered = project.source(id)?;
-        let physical = self.document.source_input(id)?;
-        let development = physical.development().expect("registered source capture");
-        let ready = (self.document.visit.current_source == Some(id))
-            .then(|| self.document.visit.canvas.ready.as_ref())
-            .flatten()
-            .filter(|ready| physical.matches(&ready.path, &ready.file, &ready.record));
+        let facts = self.document.photo_facts(registered);
+        let locator = self.document.source_path(id)?;
+        let ready = self.document.visit.canvas.ready.as_ref().filter(|ready| {
+            self.document.visit.current_source == Some(id)
+                && ready.key.path() == locator
+                && ready.key.file() == &facts.file
+                && facts
+                    .development(crate::photo_acquisition::development_request(&project.input).mode)
+                    .is_ok_and(|expected| expected == ready.key.development())
+        });
         let input = match ready {
             Some(ready) => Input::Ready(ready.developed.clone()),
-            None => Input::Acquire(Box::new(source::Request {
-                source: physical,
-                sources: None,
-                correction: Default::default(),
-            })),
+            None => Input::Acquire(locator),
         };
         Ok(Photo {
             input,
             source_cache: Arc::downgrade(&self.document.cache),
             #[cfg(test)]
             hold_authoring: None,
-            recipe: RecipeCapture {
-                project: project.snapshot(),
-                id,
-                file: self
-                    .document
-                    .state
-                    .exposure_origin(id)
-                    .ok_or(Error::UnusableSample("photo has no resolved locator"))?,
-                initial_orientation: development
-                    .initial_photo()
-                    .and_then(|photo| photo.orientation),
-                #[cfg(test)]
-                known_development: development.resolved().ok().cloned(),
-                reference: self
-                    .document
-                    .exposure_value(registered)
-                    .or_else(|| ready.and_then(|ready| ready.reference.clone())),
-            },
+            project: project.snapshot(),
+            id,
+            facts,
             path,
         })
     }

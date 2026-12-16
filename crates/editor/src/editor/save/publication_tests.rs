@@ -160,8 +160,8 @@ fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_t
     let mut editor = crate::editor::tests::authored_fixture(&["bare-light.dng", "patches.dng"]);
     let id = editor.document.project.sources[1].id;
     let loader = crate::source::SourceLoader::new();
-    editor.source_services.as_mut().unwrap().sources = loader.provider(None);
-    editor.developments = Some(loader.clone());
+    editor.source_backend = Some(loader.provider(None));
+    editor.source_loader = Some(loader.clone());
     let (starts, published, mut release) =
         observe(&mut editor.document.state, WritePhase::BeforeWrite);
     let directory = tempfile::tempdir().unwrap();
@@ -229,12 +229,9 @@ fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
     editor.document.project.rendering.lut = Some(asset);
     let loader = crate::source::SourceLoader::new();
     loader.close();
-    editor.source_services = Some(super::super::source::Services::fixture(
-        loader,
-        &device,
-        &queue,
-        &crate::editor::display::DisplayFixture::for_device(&device),
-    ));
+    editor.source_backend = Some(loader.provider(None));
+    editor.renderer =
+        Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
     let expected = editor.document.project.clone();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("portable.antitone");
@@ -364,7 +361,7 @@ fn metadata_save_and_open_preserve_missing_or_corrupt_photos_and_look_data_witho
         let expected = state.project.clone();
         let mut editor = crate::editor::tests::fixture();
         editor.document = state.into();
-        assert!(editor.source_services.is_none() && editor.developments.is_none());
+        assert!(editor.source_backend.is_none() && editor.source_loader.is_none());
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("metadata.antitone");
         with_application(editor, |app| {

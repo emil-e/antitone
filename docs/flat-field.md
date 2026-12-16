@@ -16,7 +16,7 @@ This is scan correction, not film-base calibration, dust removal or a colour gra
 
 Use **Choose reference…** in Roll's **Flat-field correction** section to select a reference and adjust the illuminated area, then Apply or Cancel. Once accepted, the section shows the reference filename and **Bypass in preview**. Reset removes the map from the project.
 
-Setup uses untransformed source with automatic embedded lens development. Adjust the suggested rectangle to exclude the holder and other unsuitable content while keeping the image centre inside it.
+Setup measures the RAW in source coordinates with unity white balance and automatic embedded lens development. It can reuse compatible developed pixels from a filmstrip photo without reading or initializing that photo’s settings. Viewing white balance and exposure affect only the preview. Adjust the suggested rectangle to exclude the holder and other unsuitable content while keeping the image centre inside it.
 
 The estimator fits a smooth illumination surface per camera channel and corrects the field to match the centre. Each channel has unity gain at the centre, preserving its brightness and colour. Capture the reference without clipping: saturation erases the illumination differences needed for correction. For useful correction, match the reference's lighting, aperture, focus and positioning to the photographs being corrected. Developed values above one after embedded shading are valid headroom, not evidence of capture clipping.
 

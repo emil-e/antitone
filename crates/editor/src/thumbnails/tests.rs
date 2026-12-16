@@ -30,27 +30,24 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     };
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
-    let (source, raw) = crate::photo_acquisition::open_source(
+    let (raw, _) = crate::source::Development::read_header(
         file.path(),
         crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::AsShot),
     )
     .unwrap();
     assert!(raw.metadata().uses_sdk());
-    let id = project.add_source(source.source).unwrap();
+    let mut source = crate::project::Source::new(file.path().into());
+    source.orientation = Some(crate::raw::photo_orientation(&raw.metadata()).unwrap());
+    let id = project.add_source(source).unwrap();
     let source = project.source(id).unwrap().clone();
     let locator = FileKey::new(file.path());
-    let initialization = crate::photo_acquisition::Initialization::default();
-    let development = initialization.development(
-        &source,
-        locator.path(),
-        project.input.interpretation(),
-        &Default::default(),
-    );
-    let reference = development.reference_slot();
+    let facts = Arc::new(crate::photo_acquisition::PhotoFacts::new(locator, None));
+    let reference = &facts.reference;
+    let mode = crate::photo_acquisition::development_request(&project.input).mode;
     let source_key = SourceKey {
         id,
-        file: locator,
-        development: development.clone(),
+        facts: facts.clone(),
+        mode,
     };
     let loader = source_loading::SourceLoader::new();
     let cache = Arc::new(source_loading::SourceCache::new(8 << 20));
@@ -119,9 +116,9 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
             project
                 .image_recipe_with_reference(
                     &source,
-                    development.binding().unwrap(),
+                    facts.binding(mode).unwrap(),
                     None,
-                    Some(development.orientation(&source).unwrap()),
+                    facts.initial_orientation(),
                 )
                 .unwrap(),
         );

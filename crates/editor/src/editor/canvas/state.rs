@@ -1,12 +1,10 @@
-use crate::editor::{Editor, Ready, Viewport, original_view::OriginalView};
+use crate::editor::{Editor, NativePhoto, Viewport, original_view::OriginalView};
 use crate::{
     Error,
     application::{Task, UiContext},
     frame_raster::FrameRaster,
     rendering::OutputTarget,
-    rendering::preview::{
-        DisplayFrame, GpuProxy, PhotographRequest, PreparedProxyFrame, ViewKernels,
-    },
+    rendering::preview::{DisplayFrame, GpuProxy, PhotographRequest, PreviewRenderer},
 };
 use futures_util::FutureExt;
 use std::{panic::AssertUnwindSafe, sync::Arc};
@@ -117,8 +115,7 @@ impl Preview {
     pub fn request_frame(
         &mut self,
         demand: PreviewDemand,
-        kernels: Option<Arc<ViewKernels>>,
-        queue: &crate::gpu::submission::Queue,
+        renderer: Option<Arc<PreviewRenderer>>,
         cx: &UiContext<'_, Editor>,
     ) -> Option<Arc<DisplayFrame>> {
         if !self
@@ -128,15 +125,13 @@ impl Preview {
         {
             self.clear();
         }
-        if kernels.is_none() && self.pending() {
+        if renderer.is_none() && self.pending() {
             self.clear();
         }
         if self.current.is_none() {
-            let kernels = kernels?;
             let task = Self::start(
                 &demand,
-                kernels,
-                queue,
+                renderer?,
                 cx,
                 #[cfg(test)]
                 self.hold_delivery.take(),
@@ -148,19 +143,15 @@ impl Preview {
 
     fn start(
         demand: &PreviewDemand,
-        kernels: Arc<ViewKernels>,
-        queue: &crate::gpu::submission::Queue,
+        renderer: Arc<PreviewRenderer>,
         cx: &UiContext<'_, Editor>,
         #[cfg(test)] hold_delivery: Option<HeldDeliveryWait>,
     ) -> Task<FrameOutcome> {
         let demand = demand.clone();
-        let queue = queue.clone();
         let prepare = async move {
-            let request = demand
-                .proxy
-                .request_frame(kernels, demand.frame, demand.capture, demand.target)
-                .await?;
-            let produced = request.produce(&queue).await;
+            let produced = renderer
+                .request_frame(&demand.proxy, demand.frame, demand.capture, demand.target)
+                .await;
             #[cfg(test)]
             if let Some(hold) = hold_delivery {
                 hold.produced.set(true);
@@ -168,7 +159,7 @@ impl Preview {
                     panic!("injected proxy preparation panic");
                 }
             }
-            produced.and_then(|raster| raster.map(PreparedProxyFrame::display).transpose())
+            produced
         };
         let mut prepare = AssertUnwindSafe(prepare)
             .catch_unwind()
@@ -213,7 +204,7 @@ pub(in crate::editor) struct CanvasView {
 
 #[derive(Default)]
 pub(in crate::editor) struct CanvasInput {
-    pub ready: Option<Ready>,
+    pub ready: Option<NativePhoto>,
     pub developed_proxy: Option<GpuProxy>,
     pub proxy_task: Option<Task<()>>,
     pub proxy_error: Option<Error>,

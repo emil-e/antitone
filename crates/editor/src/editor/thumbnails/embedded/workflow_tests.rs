@@ -113,16 +113,10 @@ fn authored_preview_installs_on_source_axes_before_project_orientation_is_known(
     with_application(editor, |app| {
         let without_orientation = |editor: &Editor| {
             let document = &editor.document;
-            let (_, development) = document
-                .state
-                .source_development(id, &document.initialization)
-                .unwrap();
-            assert!(development.resolved().is_ok());
-            assert!(
-                development
-                    .orientation(document.project.source(id).unwrap())
-                    .is_err()
-            );
+            assert!(document.known_development(id).is_ok());
+            let source = document.project.source(id).unwrap();
+            assert!(source.orientation.is_none());
+            assert!(document.photo_facts(source).initial_orientation().is_none());
         };
         app.read(without_orientation);
         app.enter(|editor, cx| request(editor, cx, &context));

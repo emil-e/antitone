@@ -135,7 +135,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
     editor.commit_project(edit).unwrap();
 
     with_application(editor, |app| {
-        let (mut review, recipe, native, services) = app.enter(|e, cx| {
+        let (mut review, recipe, native, renderer) = app.enter(|e, cx| {
             (
                 Review::start(e, cx).unwrap(),
                 e.positive_recipe(e.input(), e.photo_settings()).unwrap(),
@@ -146,7 +146,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
                     .unwrap()
                     .developed
                     .clone(),
-                e.source_services.clone().unwrap(),
+                e.renderer.clone().unwrap(),
             )
         });
         app.run_until(Duration::from_secs(30), |_| {
@@ -188,7 +188,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
 
         let render = |recipe: &crate::image_recipe::ImageRecipe| {
             let image =
-                pollster::block_on(patches::render(vec![point], &native, recipe, &services))
+                pollster::block_on(patches::render(vec![point], &native, recipe, &renderer))
                     .unwrap()
                     .remove(0);
             egui::ColorImage::from_rgb(actual.size, &image)
@@ -224,9 +224,9 @@ fn nominations_do_not_wait_for_correction_or_display() {
     edit.update(|project| *project.input.flat_field_mut().unwrap() = Some(settings.clone()));
     editor.commit_project(edit).unwrap();
 
-    let correction = crate::editor::correction::Resources::prepare(Some(settings), None);
+    let correction = crate::editor::correction::Resources::unavailable(settings.map);
     editor.document.correction = correction.clone().into();
-    editor.source_services = None;
+    editor.renderer = None;
     editor.gpu = None;
 
     with_application(editor, |app| {
@@ -295,10 +295,8 @@ fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
         .source_mut(source)
         .unwrap()
         .orientation = None;
-    for entry in &mut Arc::make_mut(&mut editor.document.state.development_metadata).entries {
-        entry.initial_photo = None;
-    }
-    editor.document.initialization = Default::default();
+    let development = editor.document.known_development(source).unwrap();
+    editor.document.record_development(source, development);
 
     let area = editor
         .selected_area()
@@ -374,14 +372,14 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
             assert_eq!(before, e.document.state.project);
 
             e.gpu = Some(gpu);
-            let display = e.source_services.take().unwrap();
+            let display = e.renderer.take().unwrap();
             let ready = e.active_canvas_mut().input.ready.take().unwrap();
             review.approve(e, cx);
             (display, ready)
         });
         app.run_until(Duration::from_secs(30), |_| review.task.is_finished());
         app.enter(|e, cx| {
-            e.source_services = Some(display);
+            e.renderer = Some(display);
             e.active_canvas_mut().input.ready = Some(ready);
             let repairs = e.dust_repairs(source).unwrap().repairs();
             assert_eq!(repairs.len(), 2, "{}", e.status);

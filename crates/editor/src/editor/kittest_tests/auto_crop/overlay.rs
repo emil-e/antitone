@@ -22,7 +22,7 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
                 .as_ref()
                 .is_some_and(|v| {
                     v.matches_camera(&ready.developed)
-                        && v.frame().composition.crop() == Crop::from_region(ready.area)
+                        && v.frame().composition.crop() == Crop::from_region(ready.area())
                 })
     });
     let timing = h.read(|editor| {
@@ -39,7 +39,7 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
         let layout = e.active_canvas().last_layout.unwrap().0;
         assert_eq!(
             layout.composition.crop(),
-            Crop::from_region(e.document.visit.canvas.ready.as_ref().unwrap().area)
+            Crop::from_region(e.document.visit.canvas.ready.as_ref().unwrap().area())
         );
         let scope_binding = e.scope_request().unwrap();
         let view = scope_binding.view().clone();
@@ -175,11 +175,11 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 captured
             });
             for photo in &captured.photos {
-                let recipe = photo.recipe.test_recipe().unwrap();
+                let recipe = photo.test_recipe().unwrap();
                 assert_eq!(
                     recipe.composition.crop(),
                     before
-                        .source(photo.recipe.source_id())
+                        .source(photo.id)
                         .unwrap()
                         .crop
                         .unwrap_or_else(|| Crop::from_region(recipe.composition.area())),
@@ -240,7 +240,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             h.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[1])));
             h.read(|editor| assert_eq!(editor.photo_crop(), None));
             let full = h.read(|editor| {
-                Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area)
+                Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area())
             });
             wait_crop(&mut h, full);
             let persisted =
@@ -258,7 +258,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             wait_crop(&mut h, crop);
             let composition = h.read(|editor| {
                 Composition::with_crop(
-                    editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                    editor.document.visit.canvas.ready.as_ref().unwrap().area(),
                     editor.document.project.input.scan_orientation(),
                     editor.photo_orientation(),
                     Some(crop),
@@ -364,7 +364,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
             proposed.turn_clockwise();
             let reply = editor.program_photo_turns();
             let before = editor.document.project.clone();
-            let area = editor.active_canvas().ready.as_ref().unwrap().area;
+            let area = editor.active_canvas().ready.as_ref().unwrap().area();
             let composition =
                 Composition::new(area, before.input.scan_orientation(), proposed).unwrap();
             assert_ne!(editor.normal_canvas_composition(area).unwrap(), composition);

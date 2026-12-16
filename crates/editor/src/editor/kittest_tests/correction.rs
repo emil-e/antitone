@@ -178,6 +178,16 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
         wait_settled(&mut harness);
         harness.read(|editor| {
             assert!(editor.preview_bypasses_flat_field());
+            let working = &editor.document.visit.working_view;
+            assert!(
+                working.error.is_none(),
+                "bypassed correction: {:?}",
+                working.error
+            );
+            assert!(
+                working.support_ready(),
+                "bypass must reach working resolution"
+            );
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap();
             assert!(!displayed.view().capture().is_inspection());
             assert!(displayed.view().capture().correction_map().is_none());
@@ -336,13 +346,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
                 .capture_output_photo(id, directory.path().join("photo.tif"))
                 .unwrap();
             assert_eq!(
-                output
-                    .recipe
-                    .test_recipe()
-                    .unwrap()
-                    .neutral
-                    .correction
-                    .as_ref(),
+                output.test_recipe().unwrap().neutral.correction.as_ref(),
                 Some(&map)
             );
         });
@@ -462,7 +466,6 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                     .ready
                     .as_ref()
                     .unwrap()
-                    .source
                     .path,
                 fixture("bare-light.dng")
             );
@@ -477,11 +480,11 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                     .as_ref()
                     .unwrap()
                     .source
-                    .area
+                    .area()
             );
             assert_ne!(
                 shown_area,
-                e.document.visit.canvas.ready.as_ref().unwrap().area
+                e.document.visit.canvas.ready.as_ref().unwrap().area()
             );
             assert!(e.with_tool_viewport(|viewport| *viewport).zoom.is_none());
             assert!(
@@ -836,7 +839,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .as_ref()
                         .unwrap()
                         .source
-                        .area,
+                        .area(),
                 )
                 .unwrap()
         });
@@ -852,7 +855,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .as_ref()
                         .unwrap()
                         .source
-                        .area,
+                        .area(),
                 )
                 .unwrap()
         });
@@ -885,7 +888,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .as_ref()
                         .unwrap()
                         .source
-                        .area,
+                        .area(),
                 )
                 .unwrap()
         });
@@ -1180,7 +1183,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             let frame = rendered.frame();
             assert!(
                 frame.bounds().unwrap().width
-                    < editor.active_canvas().ready.as_ref().unwrap().area.width
+                    < editor.active_canvas().ready.as_ref().unwrap().area().width
             );
             // Physical 100% fixes pixel pitch, not the integer bounding ROI: fractional window edges
             // can require an extra original row/column without adding a display pixel.
@@ -1258,7 +1261,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.read(|editor| assert_eq!(editor.document.state.project, saved));
         harness.read(|editor| {
             assert_eq!(
-                editor.correction().prepared().unwrap().gpu.field().clone(),
+                editor.correction().prepared().unwrap().field().clone(),
                 settings.map
             )
         });

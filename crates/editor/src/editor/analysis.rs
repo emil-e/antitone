@@ -732,7 +732,6 @@ struct FitInput {
     correction: super::correction::Resources,
     sources: Option<Arc<dyn SourceProvider>>,
     sampling_inputs: Sampler,
-    initialization: Arc<crate::photo_acquisition::Initialization>,
 }
 
 pub(super) struct Confirmation {
@@ -845,7 +844,6 @@ async fn fit_and_accept(
         correction,
         sources,
         sampling_inputs,
-        initialization,
     } = fit;
     let produced = activity.reporter();
     let result = async {
@@ -857,13 +855,8 @@ async fn fit_and_accept(
             return work(request.clone(), cancelled.clone()).await;
         }
         let sources = sources.ok_or("Source provider unavailable")?;
-        let (evaluation, queue) = cx
-            .read(|editor| {
-                editor
-                    .source_services
-                    .as_ref()
-                    .map(|source| (source.evaluation.clone(), source.queue.clone()))
-            })
+        let crate::editor::GpuHandles { evaluation, queue } = cx
+            .read(|editor| editor.gpu.clone())
             .ok_or("GPU resources unavailable")?;
         let resources = fit::Resources {
             correction,
@@ -871,7 +864,6 @@ async fn fit_and_accept(
             hold_correction: None,
             sources,
             sampling_inputs,
-            initialization,
         };
         let Some(estimate) = photo_analysis
             .estimate(
@@ -1050,7 +1042,6 @@ impl AnalyzeTool {
             correction: editor.correction(),
             sources: editor.source_provider(),
             sampling_inputs: editor.document.sampling_inputs.access(),
-            initialization: editor.document.initialization.clone(),
         }
     }
 }

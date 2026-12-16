@@ -95,10 +95,8 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
     std::fs::write(&path, b"metadata-only source fixture").unwrap();
     editor.document.state.project.source_mut(id).unwrap().path = path.clone();
     let ready = editor.document.visit.canvas.ready.as_mut().unwrap();
-    ready.path = path.clone();
-    ready.record.source.path = path.clone();
-    ready.file = thumbnails::FileKey::new(&path);
-    let development = ready.record.development.clone();
+    let development = ready.key.development().clone();
+    ready.key = crate::source::SourceKey::new(&path, &development);
     for i in 1..4 {
         let mut s = editor.document.state.project.source(id).unwrap().clone();
         s.id = SourceId(0);
@@ -112,10 +110,7 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
         std::fs::write(&s.path, b"metadata-only source fixture").unwrap();
         editor
             .document
-            .register_resolved(crate::photo_acquisition::ResolvedSource {
-                source: s,
-                development: development.clone(),
-            })
+            .register_resolved(s, development.clone())
             .unwrap();
     }
     editor.document.capture_source_files().unwrap();
@@ -142,12 +137,8 @@ fn browse(editor: &mut Editor, index: usize, cx: &UiContext<'_, Editor>) {
     let mut ready = editor.document.visit.canvas.ready.take().unwrap();
     editor.select_roll_photo(index, egui::Modifiers::NONE, cx);
     let id = editor.document.visit.current_source.unwrap();
-    let source = editor.document.state.project.source(id).unwrap();
-    ready.record.source = source.clone();
-    ready.path = editor.document.source_path(id).unwrap();
-    ready.file = thumbnails::FileKey::new(&ready.path);
-    ready.area = editor.document.state.fixture_area(id).into();
-    crate::editor::source::testing::complete(editor, Ok(Box::new(ready)));
+    ready.key = editor.document.source_key(id).unwrap();
+    crate::editor::source::testing::complete(editor, Ok(ready));
 }
 
 #[test]
@@ -379,7 +370,7 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
             e.begin_crop();
             (
                 e.document.state.project.clone(),
-                e.document.visit.canvas.ready.as_ref().unwrap().area,
+                e.document.visit.canvas.ready.as_ref().unwrap().area(),
             )
         });
         let ids = expected.source_ids().collect::<Vec<_>>();
@@ -561,7 +552,7 @@ fn cancel_restores_entry_view_and_never_installs_preview_crops() {
     assert_eq!(e.photo_crop(), Some(small()));
     assert_ne!(preview(&e, before.sources[0].id), e.photo_crop());
     let composition = Composition::with_crop(
-        e.document.visit.canvas.ready.as_ref().unwrap().area,
+        e.document.visit.canvas.ready.as_ref().unwrap().area(),
         e.document.project.input.scan_orientation(),
         e.photo_orientation(),
         e.photo_crop(),
@@ -664,7 +655,7 @@ fn development_change_and_invalid_margins_do_not_mutate_the_draft_or_document() 
 fn a_whole_source_proposal_is_an_explicit_draft_reset_not_an_absent_override() {
     let (mut e, _directory) = fixture();
     let id = e.document.visit.current_source.unwrap();
-    let active = e.document.visit.canvas.ready.as_ref().unwrap().area;
+    let active = e.document.visit.canvas.ready.as_ref().unwrap().area();
     edit_regions(&mut e, |rows| {
         let geometry = PictureGeometry {
             size: [768, 512],
@@ -812,7 +803,7 @@ fn photo_initialization_stays_in_manual_crop_and_keeps_its_cancel_baseline() {
     e.document.visit.canvas.viewport.zoom = Some(1.5);
     let viewport = e.document.visit.canvas.viewport;
     let before = e.document.state.project.clone();
-    let active = e.document.visit.canvas.ready.as_ref().unwrap().area;
+    let active = e.document.visit.canvas.ready.as_ref().unwrap().area();
     let expected = default_crop(active, prepared_crop(&e, before.sources[0].id));
     e.begin_crop();
     e.document.crop_edit_mut().unwrap().draft = Crop::from_region(active);
@@ -844,14 +835,19 @@ fn photo_initialization_stays_in_manual_crop_and_keeps_its_cancel_baseline() {
 
 #[test]
 fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
-    let (mut e, directory) = fixture();
+    let (mut e, _directory) = fixture();
     e.begin_crop();
     e.document.crop_edit_mut().unwrap().draft = small();
     let before = e.document.state.project.clone();
     let viewport = e.document.visit.canvas.viewport;
     let ready = e.document.visit.canvas.ready.as_mut().unwrap();
-    let development = ready.record.development.clone();
-    ready.record.development.camera_to_ap1[0][0] *= 1.01;
+    let mut incompatible = ready.key.development().clone();
+    incompatible.camera_to_ap1[0][0] *= 1.01;
+    ready.key = crate::source::SourceKey::for_load(
+        ready.key.path(),
+        ready.key.file().clone(),
+        &incompatible,
+    );
     with_application(e, |app| {
         suggest_photo_crop(app);
         app.update(|e| {
@@ -861,28 +857,22 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
             assert_eq!(e.document.state.project, before);
             assert_eq!(e.document.visit.canvas.viewport, viewport);
             assert!(e.status.contains("Crop unchanged"));
-            assert!(
-                e.source_tool_warning(photo)
-                    .unwrap()
-                    .contains("Automatic crop unavailable")
-            );
+            let warnings = e.roll_preview().warnings;
+            assert!(matches!(warnings.as_slice(), [(id, message)]
+                if *id == photo && message.contains("Automatic crop unavailable")));
 
-            let path = directory.path().join("photo-0.ARW");
-            let file = e.document.file_key(&path);
-            let ready = e.document.visit.canvas.ready.as_mut().unwrap();
-            ready.record.development = development;
-            ready.file = file;
+            e.document.visit.canvas.ready.as_mut().unwrap().key =
+                e.document.source_key(photo).unwrap();
         });
         suggest_photo_crop(app);
         app.update(|e| {
-            let photo = e.document.visit.current_source.unwrap();
             assert_ne!(e.document.crop_edit().unwrap().draft, small());
             assert!(
-                e.source_tool_warning(photo).is_none(),
+                e.roll_preview().warnings.is_empty(),
                 "successful retry retires the cue"
             );
             e.hosted_action(tool::Action::Dismiss);
-            assert!(e.source_tool_warning(photo).is_none());
+            assert!(e.roll_preview().warnings.is_empty());
         });
     });
 }

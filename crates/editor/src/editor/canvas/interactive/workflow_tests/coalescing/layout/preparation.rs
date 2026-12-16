@@ -51,7 +51,7 @@ fn retiring_a_view_wakes_waiters_and_a_new_view_can_publish() {
 fn source_and_visit_replacement_retire_old_publication_without_pinning_the_source() {
     for replace_visit in [false, true] {
         let (editor, base) = fixture();
-        let old_source = Arc::downgrade(&base.pixels.source);
+        let old_source = Arc::downgrade(&base.pixels);
         let authored = crate::dng_fixture::Fixture {
             side: 128,
             ramp: true,
@@ -68,18 +68,10 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
             [64, 48],
         )
         .unwrap();
-        let next = demand(
-            frame,
-            source::Context {
-                reference: None,
-                source: scan,
-                correction: Default::default(),
-            },
-            inspection(0.),
-        );
+        let next = demand(frame, scan, inspection(0.));
         assert!(!base.same_source(&next));
-        let services = editor.source_services.as_ref().unwrap().clone();
-        services.evaluation.set_retention_limit(0);
+        let preview = editor.renderer.clone().unwrap();
+        preview.evaluation().set_retention_limit(0);
         let (entered, release) = park_production(&editor);
         with_application(editor, |app| {
             app.enter(|editor, cx| editor.request_working(base, cx));
@@ -100,7 +92,7 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
             app.update(|editor| {
                 assert_coherent(editor, &next);
             });
-            assert_eq!(services.evaluation.retained_bytes(), 0);
+            assert_eq!(preview.evaluation().retained_bytes(), 0);
         });
     }
 }
@@ -108,13 +100,13 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
 #[test]
 fn eviction_retires_optional_ownership_without_withdrawing_pending_publication() {
     let (editor, wanted) = fixture();
-    let services = editor.source_services.as_ref().unwrap().clone();
-    services.evaluation.set_retention_limit(8 << 20);
+    let preview = editor.renderer.clone().unwrap();
+    preview.evaluation().set_retention_limit(8 << 20);
     let (entered, release) = park_production(&editor);
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(wanted.clone(), cx));
         await_production(app, entered);
-        services.evaluation.set_retention_limit(0);
+        preview.evaluation().set_retention_limit(0);
         app.read(|editor| {
             let working = &editor.document.visit.working_view;
             assert!(!working.support_ready() && working.task.is_some());
@@ -123,7 +115,7 @@ fn eviction_retires_optional_ownership_without_withdrawing_pending_publication()
         app.run_until(Duration::from_secs(15), |e| {
             e.document.visit.working_view.support_ready()
         });
-        assert_eq!(services.evaluation.retained_bytes(), 0);
+        assert_eq!(preview.evaluation().retained_bytes(), 0);
         app.update(|editor| {
             assert_coherent(editor, &wanted);
         });
@@ -134,9 +126,9 @@ fn preparation_survives_view_change(retire_view: bool) {
     let (editor, base) = fixture();
     let first = pane(&base, [16., 16.], [112., 88.]);
     let latest = pane(&base, [24., 20.], [120., 92.]);
-    let services = editor.source_services.as_ref().unwrap().clone();
+    let preview = editor.renderer.clone().unwrap();
     let budget = 8 << 20;
-    services.evaluation.set_retention_limit(budget);
+    preview.evaluation().set_retention_limit(budget);
     let (entered, release) = park_production(&editor);
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(first, cx));
@@ -147,7 +139,7 @@ fn preparation_survives_view_change(retire_view: bool) {
             });
             app.read(|editor| {
                 let working = &editor.document.visit.working_view;
-                assert!(working.task.is_none() && working.preview_preparation().is_none());
+                assert!(working.task.is_none() && !working.needs_preparation());
             });
         }
         app.enter(|editor, cx| editor.request_working(latest.clone(), cx));
@@ -156,6 +148,6 @@ fn preparation_survives_view_change(retire_view: bool) {
             e.document.visit.working_view.support_ready()
         });
         app.update(|editor| assert_eq!(assert_coherent(editor, &latest).frame(), latest.frame));
-        assert!(services.evaluation.retained_bytes() <= budget);
+        assert!(preview.evaluation().retained_bytes() <= budget);
     });
 }

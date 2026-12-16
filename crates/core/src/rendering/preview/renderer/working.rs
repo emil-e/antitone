@@ -1,7 +1,12 @@
-use super::{DisplayFrame, PhotographRequest, PreparedRaster, ViewKernels, rendering};
+//! Detail and navigation work for a native photograph.
+use super::PreviewRenderer;
+use crate::rendering::preview::{
+    DisplayFrame, PhotographRequest,
+    view::{PreparedRaster, rendering},
+};
 use crate::{
     Error, evaluation::EvaluationRun, frame_raster::FrameRaster, gpu::submission::Queue,
-    photographic::stages::display_rendering as drt, scan::DevelopedSource,
+    rendering::OutputTarget, scan::DevelopedSource,
 };
 use std::sync::Arc;
 
@@ -11,15 +16,16 @@ mod tests;
 /// One captured detail calculation and its optional coarse coverage.
 pub struct ViewWork {
     request: rendering::Request,
+    queue: Queue,
     capture: PhotographRequest,
-    target: crate::rendering::OutputTarget,
+    target: OutputTarget,
 }
 
 #[derive(Clone)]
 pub struct PreparedView {
     raster: Arc<PreparedRaster>,
     capture: PhotographRequest,
-    target: crate::rendering::OutputTarget,
+    target: OutputTarget,
 }
 
 pub struct ViewImages {
@@ -27,47 +33,42 @@ pub struct ViewImages {
     pub underlay: Option<PreparedView>,
 }
 
-impl ViewWork {
-    pub fn new(
-        renderer: &crate::rendering::preview::PreviewRenderer,
-        kernels: Arc<ViewKernels>,
+impl PreviewRenderer {
+    pub fn working_view(
+        self: &Arc<Self>,
         source: &Arc<DevelopedSource>,
         capture: &PhotographRequest,
         frame: FrameRaster,
-        transform: &drt::Target,
+        target: OutputTarget,
         previous: Option<&PreparedView>,
-    ) -> impl Future<Output = Result<Self, Error>> + use<> {
+    ) -> impl Future<Output = Result<ViewWork, Error>> + use<> {
         // A pending graph can outlive the paint and the previous raster it refreshes.
-        let context = renderer.evaluation.clone();
-        let corrections = renderer.corrections.clone();
-        let looks = renderer.looks.clone();
+        let renderer = self.clone();
         let source = source.clone();
         let capture = capture.clone();
-        let transform = transform.clone();
         let previous = previous.map(|view| view.raster.spec.clone());
         async move {
+            let targets = renderer.preview_targets().await?;
             let request = rendering::Request::photograph(
-                context,
-                kernels,
+                renderer.evaluation.clone(),
                 &source,
-                &corrections,
-                rendering::Intent {
-                    capture: &capture,
-                    frame,
-                    looks: &looks,
-                    transform: &transform,
-                },
+                renderer.preview(targets.get(target)),
+                &capture,
+                frame,
                 previous.as_ref(),
             )
             .await?;
-            Ok(Self {
+            Ok(ViewWork {
                 request,
+                queue: renderer.queue.clone(),
                 capture,
-                target: transform.output_target(),
+                target,
             })
         }
     }
+}
 
+impl ViewWork {
     fn images(&self, images: Vec<Arc<PreparedRaster>>) -> ViewImages {
         let mut images = images.into_iter().map(|raster| PreparedView {
             raster,
@@ -104,26 +105,18 @@ pub struct ViewProduction<'a> {
 }
 
 impl ViewProduction<'_> {
-    pub async fn produce(
-        &self,
-        queue: &Queue,
-        cancelled: impl Fn() -> bool,
-    ) -> Result<Option<ViewImages>, Error> {
+    pub async fn produce(&self, cancelled: impl Fn() -> bool) -> Result<Option<ViewImages>, Error> {
         self.work
             .request
-            .produce(queue, &self.run, cancelled)
+            .produce(&self.work.queue, &self.run, cancelled)
             .await
             .map(|images| images.map(|images| self.work.images(images)))
     }
 
-    pub async fn produce_underlay(
-        &self,
-        queue: &Queue,
-        cancelled: impl Fn() -> bool,
-    ) -> Result<(), Error> {
+    pub async fn produce_underlay(&self, cancelled: impl Fn() -> bool) -> Result<(), Error> {
         self.work
             .request
-            .produce_underlay(queue, &self.run, cancelled)
+            .produce_underlay(&self.work.queue, &self.run, cancelled)
             .await
     }
 }
@@ -149,25 +142,6 @@ impl PreparedView {
 
     pub fn same_product(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.raster, &other.raster)
-    }
-
-    pub fn refresh(
-        &self,
-        renderer: &crate::rendering::preview::PreviewRenderer,
-        source: &Arc<DevelopedSource>,
-        capture: &PhotographRequest,
-        frame: FrameRaster,
-        target: &drt::Target,
-    ) -> impl Future<Output = Result<ViewWork, Error>> + use<> {
-        ViewWork::new(
-            renderer,
-            self.raster.kernels().clone(),
-            source,
-            capture,
-            frame,
-            target,
-            Some(self),
-        )
     }
 
     pub fn evict_optional(&self) {

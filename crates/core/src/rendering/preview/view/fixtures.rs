@@ -16,6 +16,17 @@ pub(super) struct FixtureArgument {
     pub(super) supplied: e::SuppliedImage,
 }
 
+impl DisplayFrame {
+    pub(in crate::rendering::preview) fn simulate_submission(&self) -> impl FnOnce() + use<> {
+        assert!(!std::mem::replace(
+            &mut *self.submitted.lock().unwrap(),
+            true
+        ));
+        let complete = self.complete.clone();
+        move || complete.store(true, Ordering::Release)
+    }
+}
+
 impl SourceRequest {
     pub fn underlay(&self) -> Result<Self, Error> {
         self.clone().with_frame(underlay_frame(self.frame())?)
@@ -26,7 +37,6 @@ impl PreparedRaster {
     pub(super) fn from_neutral_samples(
         spec: SourceRequest,
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        kernels: Arc<ViewKernels>,
         pixels: wgpu::Buffer,
     ) -> Self {
         let region = spec.input_region().expect("declared sample grid");
@@ -41,7 +51,6 @@ impl PreparedRaster {
             spec,
             thumbnail_proxy: None,
             fixture_display: Some((renderer.looks().clone(), renderer.drt.clone())),
-            kernels,
             definition,
             region,
             image: renderer.evaluation().import_buffer(pixels).unwrap(),
@@ -51,13 +60,12 @@ impl PreparedRaster {
 
     pub(crate) fn from_recorded_fixture(
         display: FixtureDisplay,
-        kernels: Arc<ViewKernels>,
         spec: SourceRequest,
         definition: e::Value,
         region: e::CellRegion,
         recorded: e::RecordedImage,
     ) -> Result<Arc<Self>, Error> {
-        let mut image = Self::from_recorded(kernels, spec, definition, region, recorded)?;
+        let mut image = Self::from_recorded(spec, definition, region, recorded)?;
         Arc::get_mut(&mut image).unwrap().fixture_display = Some(display);
         Ok(image)
     }
@@ -66,7 +74,6 @@ impl PreparedRaster {
         let input = self.argument.as_ref().expect("explicit fixture argument");
         Self::from_recorded_fixture(
             self.fixture_display.clone().expect("authored view fixture"),
-            self.kernels.clone(),
             input.spec.clone(),
             input.definition.clone(),
             input.supplied.layout().region,
@@ -83,7 +90,6 @@ impl PreparedRaster {
 
     pub fn cached_neutral(
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        kernels: Arc<ViewKernels>,
         spec: &SourceRequest,
         source: &Arc<DevelopedSource>,
         field: Option<Arc<GpuFlatField>>,
@@ -105,7 +111,6 @@ impl PreparedRaster {
             .find_ready::<e::ImageLayout>(output.identity()?, |layout| *layout == wanted)?;
         Self::from_recorded_fixture(
             (renderer.looks().clone(), renderer.drt.clone()),
-            kernels,
             spec.clone(),
             root,
             region,
@@ -119,7 +124,6 @@ impl PreparedRaster {
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        kernels: Arc<ViewKernels>,
         source: Arc<ProcessingSource>,
         input: &AuthoredPhotograph,
         spec: SourceRequest,
@@ -129,7 +133,6 @@ impl PreparedRaster {
             renderer.evaluation().clone(),
             (renderer.looks().clone(), renderer.drt.clone()),
             queue,
-            kernels,
             source,
             input,
             spec,
@@ -140,7 +143,6 @@ impl PreparedRaster {
         context: e::Context,
         display: FixtureDisplay,
         queue: &crate::gpu::submission::Queue,
-        kernels: Arc<ViewKernels>,
         source: Arc<ProcessingSource>,
         input: &AuthoredPhotograph,
         spec: SourceRequest,
@@ -166,7 +168,7 @@ impl PreparedRaster {
             },
         )?;
         let image = context.record_image(evaluation, Vec::new())?;
-        let image = Self::from_recorded_fixture(display, kernels, spec, root, region, image)?;
+        let image = Self::from_recorded_fixture(display, spec, root, region, image)?;
         image.image.submit(queue, |_| Ok(()), || || {})?;
         Ok(image)
     }
@@ -176,7 +178,6 @@ impl PreparedRaster {
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        kernels: Arc<ViewKernels>,
         source: &Arc<DevelopedSource>,
         field: Option<Arc<GpuFlatField>>,
         spec: SourceRequest,
@@ -186,7 +187,6 @@ impl PreparedRaster {
             device,
             queue,
             renderer,
-            kernels,
             source,
             field,
             vec![spec],
@@ -200,14 +200,13 @@ impl PreparedRaster {
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        kernels: Arc<ViewKernels>,
         source: &Arc<DevelopedSource>,
         field: Option<Arc<GpuFlatField>>,
         specs: Vec<SourceRequest>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Option<Vec<Arc<Self>>>, Error> {
         pollster::block_on(Self::original_prefixes(
-            device, queue, renderer, kernels, source, field, specs, cancelled,
+            device, queue, renderer, source, field, specs, cancelled,
         ))
     }
 
@@ -216,7 +215,6 @@ impl PreparedRaster {
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        kernels: Arc<ViewKernels>,
         source: &Arc<DevelopedSource>,
         field: Option<Arc<GpuFlatField>>,
         specs: Vec<SourceRequest>,
@@ -310,7 +308,6 @@ impl PreparedRaster {
                 let region = spec.input_region()?;
                 Self::from_recorded_fixture(
                     (renderer.looks().clone(), renderer.drt.clone()),
-                    kernels.clone(),
                     spec,
                     root,
                     region,
@@ -356,7 +353,6 @@ impl PreparedRaster {
                 .fixture_display
                 .clone()
                 .expect("authored view fixture"),
-            source.kernels.clone(),
             source.spec.clone(),
             root,
             region,

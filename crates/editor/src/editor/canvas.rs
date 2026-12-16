@@ -337,11 +337,7 @@ impl Editor {
     pub(super) fn prepare_selected_proxy(&mut self, cx: &UiContext<'_, Self>) {
         let canvas = &mut self.document.visit.canvas;
         let Some(ready) = &canvas.ready else { return };
-        let Some(display) = self
-            .source_services
-            .as_ref()
-            .map(|services| services.display.clone())
-        else {
+        let Some(display) = self.renderer.clone() else {
             return;
         };
         let source = ready.developed.clone();
@@ -584,7 +580,7 @@ impl Editor {
         };
         let target = self.preview_target();
         let demand = if image.is_sample() {
-            self.source_context().map(|source| {
+            self.document.visit.canvas.ready.as_ref().map(|photo| {
                 let area = geometry.visible_area();
                 let frame =
                     (!composition.is_exact()).then(|| geometry.frame_raster(pixels_per_point));
@@ -601,7 +597,7 @@ impl Editor {
                         frame,
                     },
                     composition,
-                    source,
+                    source: photo.developed.clone(),
                 }
             })
         } else {
@@ -761,15 +757,10 @@ impl Editor {
         context: &egui::Context,
         cx: &UiContext<'_, Self>,
     ) -> Option<ImagePaint> {
-        if capture.correction_map().is_some() && self.correction().pending() {
-            self.active_canvas_mut().preview.clear();
-            return None;
-        }
         let working = &self.document.visit.working_view;
-        let queue = working.queue()?.clone();
-        let kernels = working
-            .kernels
-            .get()
+        let renderer = working
+            .renderer
+            .as_ref()
             .filter(|_| !matches!(&working.error, Some(Error::GpuOutOfMemory(_))))
             .cloned();
         let frame = preview_frame(geometry.composition, proxy.size(), source_outside_frame).ok()?;
@@ -782,7 +773,7 @@ impl Editor {
         let rendered = self
             .active_canvas_mut()
             .preview
-            .request_frame(demand, kernels, &queue, cx)?;
+            .request_frame(demand, renderer, cx)?;
         let mapping = if source_outside_frame {
             let area = frame.composition.area();
             let draw = geometry.screen_region(area).intersect(geometry.canvas);
@@ -908,7 +899,8 @@ impl Editor {
 
 /// Reference tools admit a drawable reference from their own independent acquisition.
 pub(super) struct ReferenceImage {
-    pub source: Ready,
+    pub path: PathBuf,
+    pub source: Arc<crate::scan::DevelopedSource>,
     pub proxy: crate::rendering::preview::GpuProxy,
 }
 
@@ -922,14 +914,6 @@ pub(super) struct SourceView {
 }
 
 impl SourceView {
-    pub fn source(&self) -> Option<source::Context> {
-        let ready = &self.ready.as_ref()?.source;
-        Some(source::Context {
-            source: ready.developed.clone(),
-            reference: ready.reference.clone(),
-            correction: Default::default(),
-        })
-    }
     #[cfg(test)]
     pub fn test_original(&self) -> &original_view::OriginalView {
         &self.original
@@ -944,23 +928,17 @@ impl SourceView {
         canvas: &mut Canvas<'_>,
         layout: CanvasLayout,
         editor: &mut Editor,
-        services: Option<&source::Services>,
         cx: &UiContext<'_, Editor>,
     ) -> bool {
-        let Some(ReferenceImage {
-            source: ready,
-            proxy,
-        }) = &self.ready
-        else {
+        let Some(ReferenceImage { source, proxy, .. }) = &self.ready else {
             return false;
         };
-        let preview = ready
-            .developed
-            .metadata()
-            .source_preview(ready.developed.white_balance());
-        let capture = match editor
-            .source_preview_parameters(preview, editor.source_exposure)
-            .and_then(PhotographRequest::inspection)
+        let preview = source.metadata().source_preview(source.white_balance());
+        let capture = match crate::photographic::parameters::ProcessingParameters::source_preview(
+            editor.source_exposure,
+            preview.transform(editor.source_white_balance),
+        )
+        .and_then(PhotographRequest::inspection)
         {
             Ok(capture) => capture,
             Err(error) => {
@@ -982,11 +960,11 @@ impl SourceView {
             target: editor.preview_target(),
             view,
             composition,
-            source: self.source().expect("prepared source"),
+            source: source.clone(),
         });
-        if let Some(services) = services {
+        if let Some(renderer) = &editor.renderer {
             self.original
-                .request_with(Some(services), &mut editor.status, canvas.ui.ctx(), cx);
+                .request_with(Some(renderer), &mut editor.status, canvas.ui.ctx(), cx);
         }
         let original = self.original.rendered();
         let draw = layout.image.intersect(layout.canvas);
@@ -1017,18 +995,9 @@ impl SourceView {
                 capture,
                 target: editor.preview_target(),
             };
-            let queue = services
-                .map(|services| &services.queue)
-                .or_else(|| working.queue());
-            queue.and_then(|queue| {
-                let rendered = self.preview.request_frame(
-                    demand,
-                    working.kernels.get().cloned(),
-                    queue,
-                    cx,
-                )?;
-                Some((rendered, preview_mapping(layout.image, draw)))
-            })
+            self.preview
+                .request_frame(demand, working.renderer.clone(), cx)
+                .map(|rendered| (rendered, preview_mapping(layout.image, draw)))
         };
         let paint = visible.and_then(|(rendered, mapping)| {
             ImagePaint::display_frame(

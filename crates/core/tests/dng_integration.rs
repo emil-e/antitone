@@ -19,7 +19,7 @@ mod reference_export;
 
 use antitone::{
     processing::InputSettings,
-    project::{Project, Save, Source, SourceId},
+    project::{Project, Save, Source},
     raw::{DemosaicBackend, RawFile, Rect},
     scan::DevelopedSource,
     source::Development,
@@ -56,26 +56,10 @@ mod render_fixture;
 #[path = "dng_integration/exports.rs"]
 mod exports;
 
-fn record(path: &Path, scan: &DevelopedSource) -> antitone::photo_acquisition::ResolvedSource {
-    let development =
-        Development::from_developed(scan, antitone::source::DevelopmentWhiteBalance::AsShot)
-            .unwrap();
-    let registration = Source {
-        id: SourceId(0),
-
-        starting_ev: None,
-
-        path: path.into(),
-
-        repairs: Default::default(),
-        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
-        orientation: Some(Default::default()),
-        crop: None,
-    };
-    antitone::photo_acquisition::ResolvedSource {
-        source: registration,
-        development,
-    }
+fn record(path: &Path) -> Source {
+    let mut source = Source::new(path.into());
+    source.orientation = Some(Default::default());
+    source
 }
 
 #[test]
@@ -281,12 +265,12 @@ fn sdk_project_roundtrip_reacquires_as_shot_wb_and_cache_checks_development() {
     .write();
     let scan = DevelopedSource::open(file.path(), None).unwrap();
     assert_eq!(scan.white_balance(), [2., 1., 1.5, 1.]);
-    let source = record(file.path(), &scan);
+    let source = record(file.path());
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Project::default()
     };
-    let id = project.add_source(source.source).unwrap();
+    let id = project.add_source(source).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("sdk.antitone");
     project.save(&path, Save::New).unwrap();
@@ -326,16 +310,8 @@ fn sdk_flat_reference_uses_camera_coordinates_without_saved_opcode_fingerprints(
     let gained = fixture.write();
     let a = DevelopedSource::open(plain.path(), None).unwrap();
     let b = DevelopedSource::open(gained.path(), None).unwrap();
-    let reference = record(plain.path(), &a);
-    let other = record(gained.path(), &b);
-    assert_eq!(
-        reference.development.layout.dimensions,
-        other.development.layout.dimensions
-    );
-    assert_eq!(
-        reference.development.camera_to_ap1,
-        other.development.camera_to_ap1
-    );
+    assert_eq!(a.dimensions().unwrap(), b.dimensions().unwrap());
+    assert_eq!(a.camera_to_ap1(), b.camera_to_ap1());
     let area = a.area();
     let map = antitone::flat_field::FlatField::from_nodes(
         [area.x, area.y, area.width, area.height],
@@ -343,8 +319,7 @@ fn sdk_flat_reference_uses_camera_coordinates_without_saved_opcode_fingerprints(
         vec![DVec3::ONE; 4],
     )
     .unwrap();
-    let settings =
-        antitone::flat_field::FlatFieldSettings::new(reference.source.path.clone(), Arc::new(map));
+    let settings = antitone::flat_field::FlatFieldSettings::new(plain.path(), Arc::new(map));
     assert_eq!(
         settings.reference_name,
         plain.path().file_name().unwrap().to_string_lossy()
@@ -472,7 +447,7 @@ fn supplied_cameras_share_editor_source_and_saved_project_contracts() {
             input: InputSettings::Digital {},
             ..Project::default()
         };
-        let id = project.add_source(record(&path, &scan).source).unwrap();
+        let id = project.add_source(record(&path)).unwrap();
         let temporary = tempfile::tempdir().unwrap();
         let destination = temporary.path().join("camera.antitone");
         project.save(&destination, Save::New).unwrap();
@@ -528,7 +503,7 @@ fn supplied_m9_shared_source_and_project_roundtrip() {
         input: InputSettings::Digital {},
         ..Project::default()
     };
-    let id = project.add_source(record(path, &scan).source).unwrap();
+    let id = project.add_source(record(path)).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let destination = directory.path().join("m9.antitone");
     project.save(&destination, Save::New).unwrap();

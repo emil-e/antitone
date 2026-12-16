@@ -41,6 +41,11 @@ pub struct Queue {
     observed: bool,
 }
 
+/// Non-owning identity of the device requested with this lane. Native wgpu device
+/// IDs alone can coincide across independent instances.
+#[derive(Clone)]
+pub struct DeviceId(Weak<Lane>);
+
 struct Lane {
     queue: wgpu::Queue,
     device: wgpu::Device,
@@ -65,6 +70,14 @@ impl Drop for PendingWork {
 }
 
 impl Queue {
+    pub fn device_id(&self) -> DeviceId {
+        DeviceId(Arc::downgrade(&self.lane))
+    }
+
+    pub fn owns(&self, device: &DeviceId) -> bool {
+        std::ptr::eq(Arc::as_ptr(&self.lane), device.0.as_ptr())
+    }
+
     pub fn submit(
         &self,
         commands: impl IntoIterator<Item = wgpu::CommandBuffer>,

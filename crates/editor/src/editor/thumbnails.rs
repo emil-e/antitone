@@ -4,6 +4,7 @@ use crate::gpu::submission::Queue;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::rendering::preview::PhotographRequest;
 use crate::rendering::preview::{CameraCalculation, DisplayTexture, PreviewRenderer};
+#[cfg(test)]
 pub(super) use crate::source::FileKey;
 use crate::source::SourceKey as NativeKey;
 use crate::thumbnails::{
@@ -22,18 +23,11 @@ mod workflow_tests;
 pub(super) use crate::scan::CameraPixels as Proxy;
 
 impl SourceKey {
-    fn for_document(source: &Source, file: FileKey, document: &Document) -> Self {
-        let mode = crate::photo_acquisition::development_request(&document.project.input).mode;
-        let development = crate::development_metadata::Capture::for_source(
-            source,
-            file.path(),
-            mode,
-            &document.development_metadata,
-        );
+    pub(in crate::editor) fn for_document(source: &Source, document: &Document) -> Self {
         Self {
             id: source.id,
-            file,
-            development,
+            facts: document.photo_facts(source),
+            mode: crate::photo_acquisition::development_request(&document.project.input).mode,
         }
     }
 }
@@ -69,10 +63,7 @@ impl SelectedPreview {
                 .project
                 .source(self.key.id)
                 .ok()
-                .zip(document.source_path(self.key.id).ok())
-                .is_some_and(|(source, path)| {
-                    SourceKey::for_document(source, document.file_key(&path), document) == self.key
-                })
+                .is_some_and(|source| SourceKey::for_document(source, document) == self.key)
     }
 }
 
@@ -159,27 +150,23 @@ impl Thumbnails {
     ) -> Result<Option<SelectedPreview>, Error> {
         let started = std::time::Instant::now();
         let source = document.project.source(id)?;
-        let key = SourceKey::for_document(
-            source,
-            document.file_key(&document.source_path(id)?),
-            document,
-        );
+        let key = SourceKey::for_document(source, document);
         let Some(native_key) = key.store_key_at(&document.source_path(id)?) else {
             return Ok(None);
         };
         if let Some(crop) = source.crop {
-            crop.region(key.development.resolved()?.layout.active_area.into())?;
+            crop.region(key.development()?.layout.active_area.into())?;
         }
         let Some(proxy) = self.sources.get_proxy(&native_key) else {
             return Ok(None);
         };
-        if !document.project.input.is_negative() && document.reference_exposure(source).is_none() {
+        if !document.project.input.is_negative() && key.facts.reference.get().is_none() {
             return Ok(None);
         }
         let Some(gpu) = &self.processed.gpu else {
             return Ok(None);
         };
-        let area = key.development.resolved()?.layout.active_area;
+        let area = key.development()?.layout.active_area;
         // Selected and filmstrip outputs have independent mutable processing state.
         let preview = SelectedPreview {
             key: key.clone(),
@@ -328,20 +315,11 @@ impl Thumbnails {
         embedded.saturating_add(processed)
     }
 
-    pub fn new(renderer: Arc<PreviewRenderer>, developments: source_loading::SourceLoader) -> Self {
-        Self::with_gpu(
-            renderer,
-            disk::DiskCache::default_location(),
-            developments.provider(None),
-        )
-    }
-
-    #[cfg(test)]
-    pub(super) fn without_disk_for_source(services: &super::source::Services) -> Self {
-        let mut state = Self::with_gpu(services.display.clone(), None, services.provider(None));
-        state.test_evaluation = Some(services.evaluation.clone());
-        state.set_limits(state.default_limits());
-        state
+    pub fn new(
+        renderer: Arc<PreviewRenderer>,
+        sources: Arc<dyn crate::source::SourceProvider>,
+    ) -> Self {
+        Self::with_gpu(renderer, disk::DiskCache::default_location(), sources)
     }
 
     #[cfg(test)]
@@ -421,13 +399,7 @@ impl Thumbnails {
                         .source(key.source.id)
                         .ok()
                         .is_some_and(|source| {
-                            SourceKey::for_document(
-                                source,
-                                document.file_key(
-                                    &document.source_path(source.id).expect("thumbnail locator"),
-                                ),
-                                document,
-                            ) == key.source
+                            SourceKey::for_document(source, document) == key.source
                         })
             })
             .count()
@@ -438,24 +410,30 @@ impl Thumbnails {
             .project
             .source(outcome.key.source.id)
             .ok()
-            .is_some_and(|source| {
-                SourceKey::for_document(
-                    source,
-                    document.file_key(&document.source_path(source.id).expect("thumbnail locator")),
-                    document,
-                ) == outcome.key.source
-            });
+            .is_some_and(|source| SourceKey::for_document(source, document) == outcome.key.source);
         self.processed
             .complete(outcome, source_current, |key| key.current_recipe(document))
     }
 }
 
 impl Editor {
-    fn thumbnail_key(&self, source: &Source, path: &std::path::Path) -> ImageKey {
-        let development = self
-            .document
-            .development_for(source, self.input().interpretation());
-        let version = if development.resolved().is_ok() {
+    #[cfg(test)]
+    pub(super) fn thumbnails_without_disk(&self) -> Thumbnails {
+        let renderer = self.renderer.as_ref().unwrap();
+        let backend = self.source_backend.clone().unwrap();
+        let mut state = Thumbnails::with_gpu(renderer.clone(), None, backend);
+        state.test_evaluation = Some(renderer.evaluation().clone());
+        state.set_limits(state.default_limits());
+        state.with_sources(self.document.cache.clone())
+    }
+
+    fn thumbnail_key(&self, source: &Source) -> ImageKey {
+        let key = SourceKey {
+            id: source.id,
+            facts: self.document.photo_facts(source),
+            mode: crate::photo_acquisition::development_request(self.input().interpretation()).mode,
+        };
+        let version = if key.development().is_ok() {
             match self.thumbnail_recipe(source.id) {
                 Ok(None) => Version::Camera,
                 Ok(Some(recipe)) => Version::Graded(recipe),
@@ -466,11 +444,7 @@ impl Editor {
             Version::Camera
         };
         ImageKey {
-            source: SourceKey {
-                id: source.id,
-                file: self.document.file_key(path),
-                development,
-            },
+            source: key,
             version,
             target: self.preview_target(),
         }
@@ -792,9 +766,9 @@ impl ThumbnailProvider {
         source: &Source,
         path: &std::path::Path,
     ) -> CardImage<'a> {
-        let key = editor.thumbnail_key(source, path);
+        let key = editor.thumbnail_key(source);
         let thumbnails = &editor.document.thumbnails;
-        let composition = key.source.development.resolved().and_then(|development| {
+        let composition = key.source.development().and_then(|development| {
             editor.thumbnail_composition(source, development.layout.active_area.into())
         });
         let camera_preview = thumbnails
@@ -926,7 +900,6 @@ fn start_next_embedded_preview(
     document.thumbnails.embedded.start(
         &document.state,
         sources,
-        &document.initialization,
         context,
         cx,
         move |cx, finished| {
@@ -971,7 +944,7 @@ impl Editor {
                 let Some(pending) = editor.document.thumbnails.work.take(&completion) else {
                     return;
                 };
-                editor.document.state.capture_initialization(&editor.document.initialization);
+
                 let rendered = match result {
                     Ok(mut outcome) => {
                         if let Some(proxy) = outcome.proxy.take()
@@ -1014,10 +987,8 @@ impl Editor {
     ) {
         let mut protected = Vec::new();
         for id in &self.document.thumbnails.visible {
-            if let Ok(source) = self.document.state.project.source(*id)
-                && let Ok(path) = self.document.source_path(*id)
-            {
-                protected.push(self.thumbnail_key(source, &path));
+            if let Ok(source) = self.document.state.project.source(*id) {
+                protected.push(self.thumbnail_key(source));
             }
         }
         self.schedule_with_visible_keys(cx, now, continuing, protected);
@@ -1042,8 +1013,7 @@ impl Editor {
                     .project
                     .source(key.source.id)
                     .ok()
-                    .zip(self.document.source_path(key.source.id).ok())
-                    .map(|(source, path)| self.thumbnail_key(source, &path))
+                    .map(|source| self.thumbnail_key(source))
                     .as_ref()
                     == Some(key)
             };
@@ -1077,11 +1047,7 @@ impl Editor {
                     .project
                     .source(id)
                     .expect("thumbnail demand source");
-                let path = self
-                    .document
-                    .source_path(id)
-                    .expect("thumbnail demand locator");
-                self.thumbnail_key(source, &path)
+                self.thumbnail_key(source)
             });
             let thumbnails = &mut self.document.thumbnails;
             let render = match thumbnails.processed.demand(&key, visible) {

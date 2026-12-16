@@ -11,6 +11,7 @@ use crate::Error;
 use crate::grade::GradingSnapshot;
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::graph::request::PhotographRequest;
+#[cfg(test)]
 use crate::photographic::stages::flat_field::GpuFlatField;
 #[cfg(all(
     test,
@@ -65,32 +66,13 @@ mod composite;
 ))]
 mod fixtures;
 mod raster;
-pub(crate) mod rendering;
+pub(super) mod rendering;
 mod storage;
-mod work;
-pub use work::{PreparedView, ViewImages, ViewProduction, ViewWork};
 
 use crate::photographic::graph::view_source::SourceRequest;
 use storage::uniform;
 
-pub struct ViewKernels {
-    compose: wgpu::RenderPipeline,
-}
-
-impl ViewKernels {
-    pub async fn new(device: &wgpu::Device) -> Result<Arc<Self>, Error> {
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let compose = composite::pipeline(
-            device,
-            "coherent navigation coverage",
-            include_str!("view/composite.wgsl"),
-        );
-        if let Some(error) = scope.pop().await {
-            return Err(Error::Gpu(error.to_string()));
-        }
-        Ok(Arc::new(Self { compose }))
-    }
-}
+pub use composite::ViewCompositor;
 
 fn underlay_frame(detail: FrameRaster) -> Result<FrameRaster, Error> {
     let mut frame = FrameRaster::full(detail.composition)?;
@@ -100,7 +82,7 @@ fn underlay_frame(detail: FrameRaster) -> Result<FrameRaster, Error> {
     Ok(frame)
 }
 
-pub(crate) use raster::{PreparedRaster, UploadedCameraProxy};
+pub(crate) use raster::{PreparedRaster, ThumbnailSource};
 
 /// Target-linear output for one captured request; writes may still need submitting.
 pub struct DisplayFrame {
@@ -266,7 +248,7 @@ impl DisplayFrame {
 
     pub fn allocation_overhead() -> usize {
         std::mem::size_of::<PreparedRaster>()
-            + std::mem::size_of::<UploadedCameraProxy>()
+            + std::mem::size_of::<ThumbnailSource>()
             + std::mem::size_of::<Self>()
             + 2 * std::mem::size_of::<PhotographRequest>()
     }
@@ -382,11 +364,14 @@ impl DisplayFrame {
             .fixture_display
             .as_ref()
             .expect("authored view fixture");
-        let endpoint = pollster::block_on(capture.display(
-            product.definition.clone(),
-            looks,
-            targets.get(target),
-        ))?;
+        let endpoint = pollster::block_on(
+            crate::photographic::graph::composition::preview::preview_display(
+                &capture,
+                product.definition.clone(),
+                looks,
+                targets.get(target),
+            ),
+        )?;
         Self::from_value(device, product, capture, target, endpoint)
     }
 

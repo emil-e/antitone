@@ -67,7 +67,7 @@ fn tool_entry_replaces_the_owned_interaction_without_accepting_its_draft() {
 }
 
 #[test]
-fn changing_input_from_review_retires_its_projection_even_without_source_services() {
+fn changing_input_from_review_retires_its_projection_even_without_a_source_provider() {
     for fail in [false, true] {
         let sources = source_loading::SourceLoader::new();
         let mut editor = fixture(sources.clone());
@@ -81,7 +81,7 @@ fn changing_input_from_review_retires_its_projection_even_without_source_service
                 editor.request_input(InputSettings::Digital {}, cx);
                 assert!(editor.dialogs.is_open());
                 if fail {
-                    editor.source_services = None;
+                    editor.source_backend = None;
                 }
                 editor.dialogs.answer_for_test("Switch stage");
             });
@@ -123,7 +123,6 @@ impl Drop for Retirement {
 fn held_work<I: 'static, T: Send + 'static>(
     document: fn(I) -> Document,
     sources: Arc<dyn SourceProvider>,
-    initialization: Arc<crate::photo_acquisition::Initialization>,
     output: T,
     entered: mpsc::Sender<Weak<crate::scan::DevelopedSource>>,
     release: mpsc::Receiver<()>,
@@ -137,20 +136,15 @@ fn held_work<I: 'static, T: Send + 'static>(
             // This scripted task acquires an unviewed original to probe physical-input
             // cleanup, not to model production review assembly's metadata-only input.
             let document = document(request);
-            let physical = document
-                .source_input(document.project.sources[1].id, &initialization)
-                .map_err(|error| error.to_string())?;
+            let physical =
+                crate::editor::source::acquire(&document, document.project.sources[1].id, sources)
+                    .map_err(|error| error.to_string())?;
             let scan = futures_lite::future::or(
                 async {
                     stopped.wait().await;
                     Ok(None)
                 },
-                async {
-                    physical
-                        .source(sources.as_ref(), crate::source::Priority::Foreground)
-                        .await
-                        .map(|acquired| Some(acquired.developed().clone()))
-                },
+                async { physical.await.map(|(photo, _)| Some(photo.developed)) },
             )
             .await
             .map_err(|error| error.to_string())?
@@ -185,7 +179,6 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                 let probe = ContinuationProbe::default();
                 let (before, proposed) = app.enter(|editor, cx| {
                     let sources = editor.source_provider().unwrap();
-                    let initialization = editor.document.initialization.clone();
                     let before = editor.document.project.clone();
                     if fitting {
                         let request = editor.analysis_request().unwrap();
@@ -194,7 +187,6 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         editor.document.analysis_fit_work = Some(held_work(
                             |request: Request| request.document,
                             sources,
-                            initialization,
                             Box::new(outcome),
                             entered,
                             resume,
@@ -212,7 +204,6 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         editor.document.analysis_preparation_work = Some(held_work(
                             |document| document,
                             sources,
-                            initialization,
                             reviewed,
                             entered,
                             resume,

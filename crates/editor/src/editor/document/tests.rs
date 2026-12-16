@@ -11,11 +11,7 @@ mod admission;
 
 fn acquired_source(document: &Document, id: SourceId) -> Arc<crate::scan::DevelopedSource> {
     let loader = crate::source::SourceLoader::new();
-    let physical = document.source_input(id, &Default::default()).unwrap();
-    let scan = pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground))
-        .unwrap()
-        .developed()
-        .clone();
+    let scan = crate::editor::prepare_source(document, id, &loader, None).developed;
     loader.close();
     scan
 }
@@ -206,11 +202,10 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
         .unwrap();
     let document: crate::editor::document_scope::DocumentScope = document.into();
     let id = document.project.sources[0].id;
-    let header = document.source_input(id).unwrap().development().unwrap();
-    assert!(header.resolved().is_err());
+    assert!(document.known_development(id).is_err());
     let loader = crate::source::SourceLoader::new();
     let sources = loader.provider(Some(document.cache.clone()));
-    pollster::block_on(header.acquire(sources.as_ref())).unwrap();
+    document.inspect_fixture(id, sources.clone());
     let preview = document.source_preview(document.project.source(id).unwrap());
     assert_ne!(
         preview.transform(SourceWhiteBalance::AsShot),
@@ -240,10 +235,7 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
             glam::DMat3::IDENTITY
         );
         let loader = crate::source::SourceLoader::new();
-        let physical = document.source_input(id).unwrap();
-        let sources = loader.provider(Some(document.cache.clone()));
-        pollster::block_on(physical.source(sources.as_ref(), crate::source::Priority::Foreground))
-            .unwrap();
+        crate::editor::prepare_source(&document, id, &loader, Some(document.cache.clone()));
         loader.close();
         let actual = document.source_preview(document.project.source(id).unwrap());
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {
@@ -330,13 +322,12 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     assert!(document.project.contains_source(readded));
     assert_eq!(
         document.fixture_area(readded),
-        crate::photo_acquisition::open_source(
+        crate::source::Development::read_header(
             &removed,
             DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot)
         )
         .unwrap()
-        .0
-        .development
+        .1
         .layout
         .active_area
     );
@@ -862,13 +853,12 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     for source in &existing.project.sources {
         assert_eq!(
             existing.fixture_area(source.id),
-            crate::photo_acquisition::open_source(
+            crate::source::Development::read_header(
                 &source.path,
                 DevelopmentRequest::new(DevelopmentWhiteBalance::Unity)
             )
             .unwrap()
-            .0
-            .development
+            .1
             .layout
             .active_area,
             "{}",
@@ -891,13 +881,12 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     for source in &readded.project.sources {
         assert_eq!(
             readded.fixture_area(source.id),
-            crate::photo_acquisition::open_source(
+            crate::source::Development::read_header(
                 &source.path,
                 DevelopmentRequest::new(DevelopmentWhiteBalance::Unity)
             )
             .unwrap()
-            .0
-            .development
+            .1
             .layout
             .active_area,
             "{}",
@@ -992,13 +981,12 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
             for source in &document.project.sources {
                 assert_eq!(
                     document.fixture_area(source.id),
-                    crate::photo_acquisition::open_source(
+                    crate::source::Development::read_header(
                         &source.path,
                         DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
                     )
                     .unwrap()
-                    .0
-                    .development
+                    .1
                     .layout
                     .active_area
                 );

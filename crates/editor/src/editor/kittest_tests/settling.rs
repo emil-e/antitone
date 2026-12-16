@@ -22,12 +22,7 @@ impl HeldPhoto {
 
     pub(super) fn revisit(harness: &Harness<'_, Editor>, id: SourceId) -> Self {
         let held = harness.update(|editor| {
-            let key = editor
-                .document
-                .source_input(id)
-                .unwrap()
-                .cached_key()
-                .unwrap();
+            let key = editor.document.source_key(id).unwrap();
             let cache = &editor.document.cache;
             let proxy = cache
                 .get_proxy(&key)
@@ -38,10 +33,12 @@ impl HeldPhoto {
             cache.publish_proxy(key.clone(), proxy).unwrap();
             editor.document.cache = cache.clone();
             editor.document.thumbnails.sources = cache;
-            let services = editor.source_services.as_ref().unwrap();
-            Self::holding(services.provider(None), move |request, priority| {
-                *request == key && priority == source_loading::Priority::Foreground
-            })
+            Self::holding(
+                editor.source_backend.clone().unwrap(),
+                move |request, priority| {
+                    *request == key && priority == source_loading::Priority::Foreground
+                },
+            )
         });
         held.install(harness);
         held
@@ -64,7 +61,7 @@ impl HeldPhoto {
 
     pub(super) fn install(&self, harness: &Harness<'_, Editor>) {
         harness.update(|editor| {
-            editor.source_services.as_mut().unwrap().sources = self.provider.clone();
+            editor.source_backend = Some(self.provider.clone());
         });
     }
 

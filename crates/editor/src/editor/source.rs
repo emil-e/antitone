@@ -1,10 +1,12 @@
 //! Explicit source acquisition and preparation. Each consumer leases immutable
 //! development and carries its own correction; no selected-source slot is needed.
 use super::{
-    ActivityOptions, Editor, Ready, SelectionTiming, UiContext, source_loading, thumbnails,
+    ActivityOptions, Document, Editor, NativePhoto, SelectionTiming, UiContext, source_loading,
 };
-use crate::{Error, scan::DevelopedSource};
-use std::{path::PathBuf, sync::Arc};
+use crate::{Error, photo_acquisition::Photos, scan::DevelopedSource};
+#[cfg(test)]
+use std::path::PathBuf;
+use std::sync::Arc;
 
 #[cfg(test)]
 pub(crate) mod provider_fixture;
@@ -30,7 +32,7 @@ impl Editor {
             .canvas
             .ready
             .as_ref()
-            .map(|ready| ready.area)
+            .map(NativePhoto::area)
             .or_else(|| {
                 self.document
                     .source_area(self.document.visit.current_source?)
@@ -44,60 +46,40 @@ impl Editor {
         &self,
     ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {
         let correction = self.correction();
-        let ready = self
-            .active_canvas()
-            .input
-            .ready
-            .as_ref()
-            .map(|ready| (ready.developed.clone(), ready.reference.clone()));
-        let request = if ready.is_none() {
-            let id = self
-                .document
-                .visit
-                .current_source
-                .ok_or("No selected photo")?;
-
-            let provider = self
-                .source_provider()
-                .ok_or("Source services unavailable")?;
-            let input = self.document.source_input(id).map_err(|e| e.to_string())?;
-            Some((provider, input))
-        } else {
-            None
+        let photo = match &self.active_canvas().input.ready {
+            Some(ready) => {
+                futures_util::future::Either::Left(std::future::ready(Ok((ready.clone(), None))))
+            }
+            None => {
+                let id = self
+                    .document
+                    .visit
+                    .current_source
+                    .ok_or("No selected photo")?;
+                let provider = self
+                    .source_provider()
+                    .ok_or("Source services unavailable")?;
+                futures_util::future::Either::Right(
+                    acquire(&self.document, id, provider).map_err(|error| error.to_string())?,
+                )
+            }
         };
 
-        // Keep acquisition state off callers' stacks, including the already-ready fast path.
         Ok(Box::pin(async move {
-            let (source, reference) = if let Some(acquired) = ready {
-                acquired
-            } else {
-                let (provider, input) = request.expect("captured selected source");
-                let (prepared, _, _) = input
-                    .source(provider.as_ref(), source_loading::Priority::Foreground)
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .into_parts();
-                (prepared.source, prepared.reference)
-            };
+            let (photo, _) = photo.await.map_err(|error| error.to_string())?;
             Ok(Context {
-                source,
-                reference,
+                source: photo.developed,
+                reference: photo.reference,
                 correction: correction.acquire().await?.into(),
             })
         }))
     }
 
     pub(super) fn source_provider(&self) -> Option<Arc<dyn crate::source::SourceProvider>> {
-        self.source_services
-            .as_ref()
-            .map(|services| services.provider(Some(self.document.cache.clone())))
-            .or_else(|| {
-                self.developments
-                    .as_ref()
-                    .map(|loader| loader.provider(Some(self.document.cache.clone())))
-            })
+        Some(self.document.cache.provider(self.source_backend.clone()?))
     }
 
+    #[cfg(test)]
     pub(super) fn source_context(&self) -> Option<Context> {
         let ready = self.document.visit.canvas.ready.as_ref()?;
         let correction = self.correction();
@@ -113,212 +95,20 @@ impl Editor {
     }
 }
 
-impl PartialEq for Context {
-    fn eq(&self, other: &Self) -> bool {
-        self.source.identity() == other.source.identity()
-            && self.reference == other.reference
-            && self.correction.map() == other.correction.map()
-    }
-}
+type NativeResult = Result<(NativePhoto, Option<Arc<crate::scan::CameraPixels>>), Error>;
 
-pub(super) struct Request {
-    pub source: crate::photo_acquisition::CapturedInput,
-    pub sources: Option<Arc<dyn crate::source::SourceProvider>>,
-    pub correction: super::correction::Resources,
-}
-
-pub(super) struct Developed {
-    pub context: Context,
-    pub record: crate::photo_acquisition::ResolvedSource,
-    file: thumbnails::FileKey,
-    path: PathBuf,
-    timing: Timing,
-    camera_proxy: Option<Arc<crate::scan::CameraPixels>>,
-}
-
-#[derive(Clone)]
-pub(super) struct Services {
-    pub sources: Arc<dyn crate::source::SourceProvider>,
-    pub evaluation: crate::evaluation::Context,
-    #[cfg(test)]
-    pub looks: Arc<crate::photographic::stages::look::Looks>,
-    pub display: Arc<crate::rendering::preview::PreviewRenderer>,
-    pub device: wgpu::Device,
-    pub queue: crate::gpu::submission::Queue,
-}
-
-impl Services {
-    #[cfg(test)]
-    pub fn fixture(
-        developments: source_loading::SourceLoader,
-        device: &wgpu::Device,
-        queue: &crate::gpu::submission::Queue,
-        resources: &crate::editor::display::DisplayFixture,
-    ) -> Self {
-        Self::fixture_with_provider(developments.provider(None), device, queue, resources)
-    }
-
-    #[cfg(test)]
-    pub fn fixture_with_provider(
-        sources: Arc<dyn crate::source::SourceProvider>,
-        device: &wgpu::Device,
-        queue: &crate::gpu::submission::Queue,
-        resources: &crate::editor::display::DisplayFixture,
-    ) -> Self {
-        Self {
-            sources,
-            evaluation: resources.evaluation().clone(),
-            looks: resources.looks().clone(),
-            display: resources.renderer(queue),
-            device: device.clone(),
-            queue: queue.clone(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn render_fixture(&self) -> Result<Arc<crate::render_fixture::RenderFixture>, Error> {
-        Ok(Arc::new(crate::render_fixture::RenderFixture {
-            evaluation: self.evaluation.clone(),
-            looks: self.looks.clone(),
-            drt: self.display.targets()?,
-        }))
-    }
-
-    pub fn provider(
-        &self,
-        cache: Option<Arc<crate::source::SourceCache>>,
-    ) -> Arc<dyn crate::source::SourceProvider> {
-        match cache {
-            Some(cache) => cache.provider(self.sources.clone()),
-            None => self.sources.clone(),
-        }
-    }
-
-    /// Acquire captured inputs without preparing viewer resources.
-    pub async fn acquire(
-        self,
-        request: Request,
-        cancelled: crate::cancellation::Cancellation,
-    ) -> Result<Context, String> {
-        self.develop(request, cancelled)
-            .await
-            .map(|value| value.context)
-    }
-
-    pub(super) async fn develop(
-        self,
-        mut request: Request,
-        cancelled: crate::cancellation::Cancellation,
-    ) -> Result<Developed, String> {
-        let started = std::time::Instant::now();
-        let sources = request
-            .sources
-            .take()
-            .unwrap_or_else(|| self.provider(None));
-        let load = request
-            .source
-            .source(sources.as_ref(), source_loading::Priority::Foreground);
-        let acquired = futures_lite::future::or(
-            async {
-                cancelled.wait().await;
-                Err(Error::Cancelled)
-            },
-            load,
-        )
-        .await
-        .map_err(|error| error.to_string())?;
-        let timing = Timing {
-            started,
-            development_seconds: started.elapsed().as_secs_f64(),
-        };
-        request
-            .accept(acquired, &|| cancelled.is_cancelled(), timing)
-            .map_err(|error| error.to_string())
-    }
-}
-
-struct Timing {
-    started: std::time::Instant,
-    development_seconds: f64,
-}
-
-impl Request {
-    fn require_live(&self, cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
-        if cancelled() {
-            return Err(Error::UnusableSample("document source work retired"));
-        }
-        Ok(())
-    }
-
-    /// Synchronous fixtures drive the same provider, observing their poll-only stop signal.
-    #[cfg(test)]
-    pub fn load(
-        mut self,
-        developments: &source_loading::SourceLoader,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Developed, Error> {
-        self.require_live(cancelled)?;
-        let started = std::time::Instant::now();
-        let provider = self
-            .sources
-            .take()
-            .unwrap_or_else(|| developments.provider(None));
-        let mut load = Box::pin(
-            self.source
-                .source(provider.as_ref(), source_loading::Priority::Foreground),
-        );
-        let prepared = loop {
-            self.require_live(cancelled)?;
-            if let Some(result) =
-                futures_lite::future::block_on(futures_lite::future::poll_once(&mut load))
-            {
-                break result?;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        };
-        drop(load);
-        let timing = Timing {
-            started,
-            development_seconds: started.elapsed().as_secs_f64(),
-        };
-        self.accept(prepared, cancelled, timing)
-    }
-
-    fn accept(
-        self,
-        acquired: crate::photo_acquisition::Acquired,
-        cancelled: &dyn Fn() -> bool,
-        timing: Timing,
-    ) -> Result<Developed, Error> {
-        self.require_live(cancelled)?;
-        let (prepared, record, file) = acquired.into_parts();
-        let context = Context {
-            source: prepared.source,
-            reference: prepared.reference,
-            correction: self.correction,
-        };
-        Ok(Developed {
-            context,
-            record,
-            file,
-            path: self.source.path().to_owned(),
-            timing,
-            camera_proxy: prepared.proxy,
-        })
-    }
-}
-
-impl Developed {
-    pub(super) fn into_ready(self) -> Ready {
-        Ready {
-            area: self.context.source.area(),
-            developed: self.context.source,
-            reference: self.context.reference,
-            file: self.file,
-            path: self.path,
-            record: self.record,
-        }
-    }
+pub(super) fn acquire(
+    document: &Document,
+    id: crate::project::SourceId,
+    sources: Arc<dyn source_loading::SourceProvider>,
+) -> Result<impl Future<Output = NativeResult> + use<>, Error> {
+    let source = document.project.source(id)?;
+    Ok(Photos { sources }.acquire(
+        document.source_path(id)?,
+        document.photo_facts(source),
+        &document.project.input,
+        source.orientation,
+    ))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -347,9 +137,9 @@ impl State {
 
 impl Editor {
     fn source_demand(&self, id: crate::project::SourceId) -> Option<Demand> {
-        let path = self.document.source_path(id).ok()?;
+        let source = self.document.project.source(id).ok()?;
         Some(Demand {
-            file: self.document.file_key(&path),
+            file: self.document.photo_facts(source).file.clone(),
             development: crate::photo_acquisition::development_request(
                 &self.document.project.input,
             ),
@@ -368,36 +158,6 @@ impl Editor {
         {
             self.reinterpret_photo();
             self.start_source_acquisition(id, cx);
-        }
-    }
-
-    pub(super) fn reference_request(&self, path: PathBuf) -> Request {
-        let source = self
-            .document
-            .find_source(&path)
-            .map(|id| {
-                self.document
-                    .source_input(id)
-                    .expect("registered source input")
-            })
-            .unwrap_or_else(|| {
-                let input = self.input().interpretation();
-                crate::photo_acquisition::CapturedInput::reference(
-                    path.clone(),
-                    self.document.file_key(&path),
-                    crate::photo_acquisition::development_request(input),
-                    input,
-                    Arc::default(),
-                )
-            });
-        self.request(source)
-    }
-
-    fn request(&self, source: crate::photo_acquisition::CapturedInput) -> Request {
-        Request {
-            source,
-            correction: self.correction(),
-            sources: self.source_provider(),
         }
     }
 
@@ -447,11 +207,7 @@ impl Editor {
             self.document.visit.current_source,
         );
         self.document.visit.canvas.last_layout = None;
-        self.document.export.form = None;
-        #[cfg(test)]
-        {
-            self.document.export.summary = None;
-        }
+
         self.document.visit.return_notice = None;
         self.document.visit.canvas.ready = None;
         self.document.visit.canvas.selection_timing =
@@ -487,47 +243,35 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         self.document.visit.source.demand = self.source_demand(source);
-        let request = match self.document.source_input(source) {
-            Ok(input) => self.request(input),
-            Err(error) => {
-                self.source_result(Err(error.to_string()));
-                return;
-            }
-        };
+        let load = self
+            .source_provider()
+            .ok_or("Source services unavailable".to_owned())
+            .and_then(|provider| {
+                acquire(&self.document, source, provider).map_err(|error| error.to_string())
+            });
         let activity = self
             .activities
             .start(ActivityOptions::new("Loading photo…"));
-
-        let services = self.source_services.clone();
-        let cancelled = crate::cancellation::Cancellation::default();
-        let retire = cancelled.cancel_on_drop();
         let Some(task) = cx.spawn(move |cx| async move {
-            let _retire = retire;
-            let result = match services {
-                Some(services) => {
-                    services
-                        .develop(request, cancelled)
-                        .await
-                        .map(|mut developed| {
-                            log::debug!(
-                                seconds = developed.timing.started.elapsed().as_secs_f64(),
-                                development_seconds = developed.timing.development_seconds;
-                                "selected_source"
-                            );
-                            let proxy = developed.camera_proxy.take();
-                            (Box::new(developed.into_ready()), proxy)
-                        })
-                }
-                None => Err("Source services unavailable".into()),
+            let started = std::time::Instant::now();
+            let result = match load {
+                Ok(load) => load.await.map_err(|error| error.to_string()),
+                Err(error) => Err(error),
             };
+            log::debug!(
+                development_seconds = started.elapsed().as_secs_f64();
+                "selected_source"
+            );
             drop(activity);
             cx.update(|editor| match result {
                 Ok((ready, camera_proxy)) => {
-                    let key = camera_proxy.map(|proxy| (ready.key(), proxy));
-                    editor.source_result(Ok(ready));
-                    if let Some((key, proxy)) = key {
-                        editor.document.thumbnails.seed_proxy(key, proxy);
+                    if let Some(proxy) = camera_proxy {
+                        editor
+                            .document
+                            .thumbnails
+                            .seed_proxy(ready.key.clone(), proxy);
                     }
+                    editor.source_result(Ok(ready));
                     editor.prepare_selected_proxy(&cx);
                 }
                 Err(error) => editor.source_result(Err(error)),
@@ -539,7 +283,7 @@ impl Editor {
         self.document.visit.source.task = Some(task);
     }
 
-    fn source_result(&mut self, result: Result<Box<Ready>, String>) {
+    fn source_result(&mut self, result: Result<NativePhoto, String>) {
         let source = self.document.visit.current_source.map(|source| source.0);
         self.document.visit.source.task = None;
 
@@ -560,22 +304,26 @@ impl Editor {
             Ok(ready) => {
                 log::info!(
                     source_id = source,
-                    width = ready.area.width,
-                    height = ready.area.height;
+                    width = ready.area().width,
+                    height = ready.area().height;
                     "source_ready"
                 );
 
                 self.status = format!(
                     "{} • {} × {}",
-                    ready.path.file_name().unwrap_or_default().to_string_lossy(),
-                    ready.area.width,
-                    ready.area.height
+                    ready
+                        .key
+                        .path()
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy(),
+                    ready.area().width,
+                    ready.area().height
                 );
                 if let Some(notice) = self.document.visit.return_notice.take() {
                     self.status = notice;
                 }
-                self.document.cache_ready(&ready);
-                self.document.visit.canvas.ready = Some(*ready);
+                self.document.visit.canvas.ready = Some(ready);
             }
             Err(error) => {
                 log::warn!(

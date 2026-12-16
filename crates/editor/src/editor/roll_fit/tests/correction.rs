@@ -26,7 +26,8 @@ fn pending_map(request: &mut Request, device: &wgpu::Device) -> CorrectionResour
         ),
     );
     *request.document.project.input.flat_field_mut().unwrap() = Some(settings.clone());
-    let correction = CorrectionResources::prepare(Some(settings), Some(device.clone()));
+    let correction =
+        Arc::new(crate::editor::correction::Cache::new(device)).prepare(Some(&settings.map));
     assert!(correction.pending());
     correction
 }
@@ -59,7 +60,6 @@ fn fits_prepare_their_shared_map_before_sources_and_cancel_one_consumer_only() {
                 hold_correction: None,
                 sources: provider.clone(),
                 sampling_inputs: Default::default(),
-                initialization: Arc::default(),
             };
             tasks.push(
                 app.access()
@@ -90,8 +90,8 @@ fn fits_prepare_their_shared_map_before_sources_and_cancel_one_consumer_only() {
         app.update(|results| {
             let fit = results.pop().unwrap().unwrap().unwrap();
             assert!(Arc::ptr_eq(
-                &fit.capture.correction.as_ref().unwrap().gpu,
-                &prepared.gpu
+                fit.capture.correction.as_ref().unwrap(),
+                &prepared
             ));
             assert_eq!(fit.capture.frames.len(), 2);
         });
@@ -126,7 +126,6 @@ fn cancelling_fit_at_correction_await_leaves_the_other_fit_waiting() {
                 hold_correction: Some(hold.clone()),
                 sources: provider.clone(),
                 sampling_inputs: Default::default(),
-                initialization: Arc::default(),
             };
             app.access()
                 .spawn(move |_| async move {

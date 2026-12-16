@@ -32,17 +32,12 @@ fn switching_input_stage_preserves_corrected_rw2_geometry() {
 
     let mut opened = Document::open(&project).unwrap();
     let loader = source_loading::SourceLoader::new();
-    let initialization = crate::photo_acquisition::Initialization::default();
     for (input, wb) in [
         (InputSettings::default(), UNITY_WB),
         (InputSettings::Digital {}, raw.metadata().as_shot_wb()),
     ] {
         opened.project.input = input;
-        let source = opened.source_input(id, &initialization).unwrap();
-        let acquired =
-            pollster::block_on(source.source(&loader, crate::source::Priority::Foreground))
-                .unwrap();
-        let source = acquired.developed();
+        let source = crate::editor::prepare_source(&opened, id, &loader, None).developed;
         assert_eq!(source.area(), corrected_area);
         assert_eq!(source.white_balance(), wb);
         assert!(source.camera_image().unwrap().is_continuous());

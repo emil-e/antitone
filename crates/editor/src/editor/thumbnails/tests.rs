@@ -138,11 +138,7 @@ pub(super) fn key(document: &Document, id: SourceId) -> ImageKey {
         } else {
             Version::Camera
         },
-        source: SourceKey::for_document(
-            document.project.source(id).unwrap(),
-            document.file_key(&document.source_path(id).unwrap()),
-            document,
-        ),
+        source: SourceKey::for_document(document.project.source(id).unwrap(), document),
         target: OutputTarget::DisplayP3,
     }
 }
@@ -250,12 +246,12 @@ fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
     document.project.source_mut(id).unwrap().path = "moved.ARW".into();
     assert_ne!(key(&document, id), original);
     let mut candidate = original.clone();
-    let mut development = original.source.development.resolved().unwrap().clone();
+    let mut development = original.source.development().unwrap().clone();
     development.camera_to_ap1[0][0] += 0.1;
     candidate.source.set_test_development(development);
     assert_ne!(candidate.source.store_key(), original.source.store_key());
     candidate = original.clone();
-    let mut development = original.source.development.resolved().unwrap().clone();
+    let mut development = original.source.development().unwrap().clone();
     development.white_balance = [2., 1., 1., 1.];
     candidate.source.set_test_development(development);
     assert_ne!(candidate.source.store_key(), original.source.store_key());
@@ -603,7 +599,9 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
         &Default::default(),
     ))
     .unwrap();
-    editor.initialize_viewer(&device, &queue);
+    editor.initialize_viewer(
+        crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue),
+    );
     let id = editor.document.state.project.sources[0].id;
     let other = editor.document.state.project.sources[1].id;
     editor.document.visit.current_source = Some(id);
@@ -770,8 +768,7 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
         .collect::<Vec<_>>();
     let sources = crate::source::SourceLoader::new().provider(Some(editor.document.cache.clone()));
     for &id in &ids {
-        let source = editor.document.source_input(id).unwrap();
-        pollster::block_on(source.development().unwrap().acquire(sources.as_ref())).unwrap();
+        editor.document.inspect_fixture(id, sources.clone());
     }
     let before = editor.document.state.project.clone();
     let keys = ids
@@ -841,7 +838,7 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         let source = editor
             .document
             .project
-            .source(ready.record.source.id)
+            .source(editor.document.visit.current_source.unwrap())
             .unwrap();
         let view = ready
             .developed
@@ -895,16 +892,21 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
     });
     for (path, uses_sdk) in [(path, true), (native.path().to_owned(), false)] {
         let mut editor = Editor::state();
-        editor.initialize_viewer(&device, &queue);
+        editor.initialize_viewer(
+            crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue),
+        );
         editor.document.state.project.input = InputSettings::Digital {};
         editor.document.import(&[path]).unwrap();
         editor.document.project.input = InputSettings::Digital {};
         editor.document.source = true;
         editor.source_exposure = 0.37;
         let id = editor.document.state.project.sources[0].id;
-        let record = editor.document.project.source_mut(id).unwrap();
-        record.starting_ev = Some(0.);
-        let source = record.clone();
+        editor
+            .document
+            .exposure_slot(id)
+            .set(crate::exposure_reference::ReferenceExposure::Recorded(0.))
+            .unwrap();
+        let source = editor.document.project.source(id).unwrap().clone();
         assert_eq!(
             crate::raw::RawFile::open(&source.path)
                 .unwrap()
@@ -2038,12 +2040,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         let source = document.project.source(id).unwrap().clone();
         let disk = disk::DiskCache::at(directory.path().join("cache"));
         disk.store(
-            &SourceKey::new(
-                &source,
-                FileKey::new(&path),
-                crate::photo_acquisition::development_request(&document.project.input).mode,
-                &document.development_metadata,
-            ),
+            &SourceKey::for_document(&source, &document),
             &Proxy::from_cached([2, 1], vec![[1., 2., 3., 0.]; 2], glam::DMat3::IDENTITY).unwrap(),
         )
         .unwrap();
@@ -2083,16 +2080,15 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
 #[test]
 fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_data() {
     pollster::block_on(async {
-        let (mut editor, device, queue) = crate::editor::processing::tests::fixture().await;
+        let (mut editor, _, _) = crate::editor::processing::tests::fixture().await;
         let id = editor.document.visit.current_source.unwrap();
         let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
         let pixels = Proxy::from_source(&ready.developed).unwrap();
-        let display = crate::editor::display::DisplayFixture::for_device(&device);
-        let image = display
-            .renderer(&queue)
+        let renderer = editor.document.visit.working_view.renderer.clone().unwrap();
+        let image = renderer
             .resident_proxy(
                 &pixels,
-                ready.record.development.layout.active_area,
+                ready.key.development().layout.active_area,
                 editor.document.target(),
             )
             .unwrap();
@@ -2110,7 +2106,7 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
             "the fixture must actually retain an image"
         );
         let cache = Arc::downgrade(&editor.document.cache);
-        let kernels = editor.document.visit.working_view.kernels.clone();
+
         let captured = editor.document.capture();
         let accepted = captured.project.clone();
         editor.document = editor.document.replacement(captured);
@@ -2137,8 +2133,14 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
                 .is_empty()
         );
         assert!(Arc::ptr_eq(
-            &kernels,
-            &editor.document.visit.working_view.kernels
+            &renderer,
+            editor
+                .document
+                .visit
+                .working_view
+                .renderer
+                .as_ref()
+                .unwrap()
         ));
         assert!(Arc::ptr_eq(
             &editor.document.cache,

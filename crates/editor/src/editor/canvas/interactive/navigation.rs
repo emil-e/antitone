@@ -1,4 +1,8 @@
-use crate::{Error, frame_raster::FrameRaster, rendering::preview::DisplayFrame};
+use crate::{
+    Error,
+    frame_raster::FrameRaster,
+    rendering::preview::{DisplayFrame, ViewCompositor},
+};
 use std::sync::Arc;
 
 /// Retain the navigation composite independently of whichever image can cover the viewport now.
@@ -17,7 +21,7 @@ impl Navigation {
 
     pub(super) fn present(
         &mut self,
-        device: &wgpu::Device,
+        compositor: Option<&ViewCompositor>,
         detail: &Arc<DisplayFrame>,
         underlay: Option<&Arc<DisplayFrame>>,
         frame: FrameRaster,
@@ -30,15 +34,14 @@ impl Navigation {
                 .expect("fixture has presented a composite");
             return Ok(Self::cover(candidate, underlay, frame));
         }
-        let candidate = match underlay {
-            Some(underlay) => DisplayFrame::composite(
-                device,
+        let candidate = match (underlay, compositor) {
+            (Some(underlay), Some(compositor)) => compositor.composite(
                 detail.clone(),
                 underlay.clone(),
                 frame,
                 self.previous.as_ref(),
             )?,
-            None => detail.clone(),
+            _ => detail.clone(),
         };
         if candidate.is_composite() {
             self.previous = Some(candidate.clone());
@@ -81,7 +84,7 @@ mod tests {
         photographic::{parameters::ProcessingParameters, stages::look::Looks},
         rendering::{
             OutputTarget,
-            preview::{PhotographRequest, PreviewRenderer, ViewKernels, ViewWork},
+            preview::{PhotographRequest, PreviewRenderer},
         },
         scan::DevelopedSource,
     };
@@ -115,28 +118,25 @@ mod tests {
             let context = Context::new(&device, Default::default());
             let looks = Arc::new(Looks::new(&device));
             let renderer = PreviewRenderer::new(context.clone(), queue.clone(), looks.clone());
-            let targets = renderer.targets().unwrap();
+            let compositor = ViewCompositor::new(&device).await.unwrap();
             let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
-            let request = ViewWork::new(
-                &renderer,
-                ViewKernels::new(&device).await.unwrap(),
-                &source,
-                &capture,
-                detail_area,
-                targets.get(OutputTarget::Srgb),
-                None,
-            )
-            .await
-            .unwrap();
+            let request = renderer
+                .working_view(&source, &capture, detail_area, OutputTarget::Srgb, None)
+                .await
+                .unwrap();
             let fill = request.fill();
-            fill.produce(&queue, || false).await.unwrap().unwrap();
-            fill.produce_underlay(&queue, || false).await.unwrap();
+            fill.produce(|| false).await.unwrap().unwrap();
+            fill.produce_underlay(|| false).await.unwrap();
             let frames = request.ready().unwrap();
             let detail = frames.detail.display().unwrap();
             let underlay = frames.underlay.unwrap().display().unwrap();
             let mut navigation = Navigation::default();
+            let fallback = navigation
+                .present(None, &detail, Some(&underlay), full)
+                .unwrap();
+            assert!(Arc::ptr_eq(&fallback, &underlay));
             let previous = navigation
-                .present(&device, &detail, Some(&underlay), full)
+                .present(Some(&compositor), &detail, Some(&underlay), full)
                 .unwrap();
             assert!(renderer.finish_frame(&previous, &|| false).unwrap());
             let previous_owner = Arc::downgrade(&previous);
@@ -144,7 +144,7 @@ mod tests {
             assert!(previous_owner.upgrade().is_some());
 
             let visible = navigation
-                .present(&device, &detail, None, detail_area)
+                .present(Some(&compositor), &detail, None, detail_area)
                 .unwrap();
             assert!(Arc::ptr_eq(&visible, &detail));
             assert!(previous_owner.upgrade().is_none());

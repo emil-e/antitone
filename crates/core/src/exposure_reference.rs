@@ -91,5 +91,7 @@ fn inverse_neutral(display: f64) -> f64 {
     a + (value(low + 1) - a) * (index - low as f64)
 }
 
+#[cfg(all(test, feature = "project"))]
+mod persistence;
 #[cfg(test)]
 mod tests;

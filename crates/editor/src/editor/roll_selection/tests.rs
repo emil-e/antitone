@@ -313,7 +313,7 @@ fn removing_every_photo_clears_working_images_and_stale_replies_but_keeps_roll_b
             );
             assert!(editor.document.roll_selection.ids.is_empty());
             assert!(!editor.document.visit.source.pending());
-            let _ = obsolete.send(Ok(Box::new(ready)));
+            let _ = obsolete.send(Ok(ready));
             assert!(
                 editor.document.visit.canvas.ready.is_none()
                     && editor.document.visit.current_source.is_none()

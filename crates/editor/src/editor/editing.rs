@@ -442,7 +442,7 @@ impl Editor {
                 .canvas
                 .ready
                 .as_ref()
-                .map(|ready| ready.area)
+                .map(|ready| ready.area())
                 .or_else(|| self.selected_area())
                 .ok_or(Error::InvalidParameter(
                     "Photo geometry source is unavailable",

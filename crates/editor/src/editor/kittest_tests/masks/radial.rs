@@ -4,7 +4,7 @@ use glam::DVec2;
 
 fn seed(editor: &mut Editor) {
     adjustment_layers::install_layers(editor);
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let source = editor
         .document
         .state
@@ -142,7 +142,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         harness.update(seed);
         harness.update(|editor| {
-            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
             editor
                 .document
                 .project

@@ -1,19 +1,9 @@
 use super::*;
 use crate::{
     application::test_support::with_application,
-    editor::{FailureCase, source, tests::fixture},
+    editor::{FailureCase, tests::fixture},
 };
 use std::{path::PathBuf, sync::Arc, time::Duration};
-
-fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
-    pollster::block_on(async {
-        let instance = crate::gpu::instance();
-        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-        crate::gpu::submission::request_device(&adapter, &Default::default())
-            .await
-            .unwrap()
-    })
-}
 
 fn editor() -> (Editor, crate::source::SourceLoader) {
     let mut editor = fixture();
@@ -23,14 +13,8 @@ fn editor() -> (Editor, crate::source::SourceLoader) {
     document.import(&[path]).unwrap();
     editor.document.install(document);
     editor.document.visit.current_source = editor.document.state.project.source_ids().next();
-    let (device, queue) = gpu();
     let scheduler = crate::source::SourceLoader::new();
-    editor.source_services = Some(source::Services::fixture(
-        scheduler.clone(),
-        &device,
-        &queue,
-        &crate::editor::display::DisplayFixture::for_device(&device),
-    ));
+    editor.source_backend = Some(scheduler.provider(None));
     (editor, scheduler)
 }
 
@@ -102,6 +86,55 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
         });
     });
     scheduler.close();
+}
+
+#[test]
+fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
+    use crate::project::{Project, Save, Source};
+    let base = crate::raw_fixture::bayer_dng_with_rgb([6000; 3]);
+    let raw =
+        crate::preview_fixture::append(base.path(), [32, 32], &[128; 32 * 32 * 3], true, Some(2));
+    let mut editor = Editor::state();
+    editor.document.project.input = crate::processing::InputSettings::Digital {};
+    let id = editor
+        .document
+        .register(Source::new(raw.path().to_owned()))
+        .unwrap();
+    let loader = crate::source::SourceLoader::new();
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join("before.antitone");
+    let next = directory.path().join("after.antitone");
+    with_application(editor, |app| {
+        let hold = crate::background::testing::pause();
+        app.enter(|e, cx| e.save_project(first.clone(), Save::New, None, cx));
+        app.pump();
+        let measured = app.read(|e| {
+            assert!(e.document.write.pending());
+            let photo = crate::editor::prepare_source(&e.document, id, &loader, None);
+            assert!(e.document.image_recipe(id).is_ok());
+            let Some(crate::exposure_reference::ReferenceExposure::Matched(exposure)) =
+                photo.reference
+            else {
+                panic!("expected a measured starting exposure");
+            };
+            exposure.ev
+        });
+        drop(hold);
+        app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
+        let before = Project::load(&first).unwrap();
+        assert_eq!(before.source(id).unwrap().orientation, None);
+        assert_eq!(before.source(id).unwrap().starting_ev, None);
+        app.enter(|e, cx| {
+            assert!(!e.document.dirty());
+            e.save_project(next.clone(), Save::New, None, cx);
+        });
+        app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
+        let after = Project::load(&next).unwrap();
+        let photo = after.source(id).unwrap();
+        assert!(photo.orientation.is_some());
+        assert_eq!(photo.starting_ev, Some(measured));
+    });
+    loader.close();
 }
 
 #[test]
@@ -326,18 +359,15 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
     parent.publish_source(key.clone(), scan.clone()).unwrap();
     let loader = crate::source::SourceLoader::new();
     let provider = loader.provider(Some(parent.clone()));
-    let input = document.source_input(source, &Default::default()).unwrap();
-    let acquired =
-        pollster::block_on(input.source(provider.as_ref(), crate::source::Priority::Foreground))
-            .unwrap();
-    assert!(Arc::ptr_eq(&acquired.developed().clone(), &scan));
+    let (acquired, _) = pollster::block_on(
+        crate::editor::source::acquire(&document, source, provider.clone()).unwrap(),
+    )
+    .unwrap();
+    assert!(Arc::ptr_eq(&acquired.developed, &scan));
     let mut candidate = document.clone();
     candidate.project.source_mut(source).unwrap().path = "missing-source.dng".into();
-    let input = candidate.source_input(source, &Default::default()).unwrap();
-    assert!(
-        pollster::block_on(input.source(provider.as_ref(), crate::source::Priority::Foreground))
-            .is_err()
-    );
+    let load = crate::editor::source::acquire(&candidate, source, provider).unwrap();
+    assert!(pollster::block_on(load).is_err());
     assert_eq!(document.project, accepted);
     assert!(Arc::ptr_eq(&parent.get(&key).unwrap(), &scan));
     loader.close();

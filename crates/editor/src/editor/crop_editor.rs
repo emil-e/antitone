@@ -707,6 +707,16 @@ impl tool::Tool for CropTool {
         }
     }
 
+    fn roll_preview(&self, editor: &Editor) -> tool::RollPreview {
+        let mut preview = tool::RollPreview::default();
+        if let Some(id) = editor.document.visit.current_source
+            && let Some(problem) = &self.edit.borrow().auto_problem
+        {
+            preview.warnings.push((id, problem.clone()));
+        }
+        preview
+    }
+
     fn composition(&self, base: Composition) -> Composition {
         base.cropped(self.edit.borrow().draft)
             .expect("valid Crop draft")

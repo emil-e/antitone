@@ -72,7 +72,6 @@ fn view_records_from_a_transient_native_source() {
         }
     }
     let (device, queue, _) = crate::photographic::test_support::render_context();
-    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
     let frame = FrameRaster::full(
         crate::geometry::Composition::new(
             [0, 0, 8, 4].into(),
@@ -123,7 +122,6 @@ fn view_records_from_a_transient_native_source() {
         assert_eq!(context.retained_bytes(), 0, "the upload is only leased");
         let request = Request::new(
             context.clone(),
-            kernels.clone(),
             vec![
                 ImageRequest::new(
                     endpoint(input.clone(), 2.),
@@ -155,7 +153,6 @@ fn view_records_from_a_transient_native_source() {
 #[test]
 fn live_view_buffers_are_reused_without_retaining_unused_source_inputs() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
     let reads = Arc::new(AtomicUsize::new(0));
     let input = e::source(Arc::new(Coordinates(reads.clone())));
     let frame = FrameRaster::full(
@@ -172,7 +169,6 @@ fn live_view_buffers_are_reused_without_retaining_unused_source_inputs() {
         renderer.evaluation().set_retention_limit(0);
         let request = Request::new(
             renderer.evaluation().clone(),
-            kernels.clone(),
             vec![ImageRequest::new(endpoint(input.clone(), delta), spec.clone()).unwrap()],
         )
         .unwrap();
@@ -186,11 +182,14 @@ fn live_view_buffers_are_reused_without_retaining_unused_source_inputs() {
         )
         .unwrap();
         let target = crate::rendering::OutputTarget::Srgb;
-        let endpoint = pollster::block_on(capture.display(
-            product.definition.clone(),
-            renderer.looks(),
-            renderer.drt(target),
-        ))
+        let endpoint = pollster::block_on(
+            crate::photographic::graph::composition::preview::preview_display(
+                &capture,
+                product.definition.clone(),
+                renderer.looks(),
+                renderer.drt(target),
+            ),
+        )
         .unwrap();
         crate::rendering::preview::view::DisplayFrame::from_value(
             &device, product, capture, target, endpoint,
@@ -238,7 +237,6 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
             generated_bytes: 1 << 20,
         },
     );
-    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
     let scope = context.materializations();
     let count = Arc::new(AtomicUsize::new(0));
     let input = e::source(Arc::new(Coordinates(count.clone())));
@@ -254,7 +252,6 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
     let request = |definition| {
         Request::new(
             context.clone(),
-            kernels.clone(),
             vec![ImageRequest::new(definition, SourceRequest::for_frame(frame).unwrap()).unwrap()],
         )
         .unwrap()
@@ -308,7 +305,6 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
     let make_cold = |delta| {
         Request::new(
             cold_context.clone(),
-            kernels.clone(),
             vec![
                 ImageRequest::new(
                     endpoint(input.clone(), delta),
@@ -366,8 +362,7 @@ fn worker_production_preserves_memory_failure_without_publishing_a_view() {
             Err(Error::GpuOutOfMemory("injected source upload failure".into()).into())
         }
     }
-    let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
+    let (_, queue, renderer) = crate::photographic::test_support::render_context();
     let frame = FrameRaster::full(
         crate::geometry::Composition::new(
             [0, 0, 8, 4].into(),
@@ -379,7 +374,6 @@ fn worker_production_preserves_memory_failure_without_publishing_a_view() {
     .unwrap();
     let request = Request::new(
         renderer.evaluation().clone(),
-        kernels,
         vec![
             ImageRequest::new(
                 endpoint(e::source(Arc::new(FailedAllocation)), 3.),

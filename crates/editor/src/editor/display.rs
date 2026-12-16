@@ -25,10 +25,6 @@ impl DisplayFixture {
         &self.evaluation
     }
 
-    pub(crate) fn looks(&self) -> &Arc<Looks> {
-        &self.looks
-    }
-
     pub(crate) fn renderer(&self, queue: &Queue) -> Arc<PreviewRenderer> {
         self.renderer
             .get_or_init(|| {

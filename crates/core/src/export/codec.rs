@@ -199,7 +199,8 @@ mod tests {
             let plan = Plan::new(target, format).unwrap();
             let write = |name, layout| {
                 let path = directory.path().join(name);
-                plan.write_blocks(
+                crate::export::write_tiles(
+                    plan,
                     (&path, Overwrite::Confirmed),
                     size,
                     layout,

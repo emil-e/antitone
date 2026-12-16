@@ -126,7 +126,7 @@ impl Editor {
         self.source_preview_parameters(self.document.source_preview(source), exposure)
     }
 
-    pub(in crate::editor) fn source_preview_parameters(
+    fn source_preview_parameters(
         &self,
         preview: crate::raw::SourcePreview,
         exposure: f64,
@@ -137,13 +137,6 @@ impl Editor {
             glam::DMat3::IDENTITY
         };
         ProcessingParameters::source_preview(exposure, transform)
-    }
-
-    pub(in crate::editor) fn source_tool_warning(&self, id: SourceId) -> Option<String> {
-        if self.document.visit.current_source == Some(id) && self.cropping() {
-            return self.current_tool()?.presentation().warning;
-        }
-        None
     }
 
     pub(super) fn show_viewer_bar(

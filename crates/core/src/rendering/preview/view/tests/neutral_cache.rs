@@ -5,7 +5,7 @@ use crate::photographic::stages::interpretation::InputTransform;
 #[test]
 fn neutral_definitions_and_live_values_do_not_change_with_processing_padding() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let area = scan.area();
         let composition = Composition::with_crop(
@@ -41,7 +41,6 @@ fn neutral_definitions_and_live_values_do_not_change_with_processing_padding() {
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 &scan,
                 None,
                 vec![spec],
@@ -80,7 +79,7 @@ fn neutral_definitions_and_live_values_do_not_change_with_processing_padding() {
 #[test]
 fn independent_neutral_consumers_share_the_value_with_and_without_optional_retention() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let frame = frame(&scan);
         let spec = SourceRequest::new(frame, calibration(), scan.camera_to_ap1(), None).unwrap();
@@ -88,7 +87,6 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
             &device,
             &queue,
             renderer.clone(),
-            kernels.clone(),
             &scan,
             None,
             vec![spec.clone()],
@@ -99,16 +97,13 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
         .unwrap()
         .remove(0);
         let wanted = source.spec.clone();
-        let found =
-            PreparedRaster::cached_neutral(renderer.clone(), kernels.clone(), &wanted, &scan, None)
-                .unwrap();
+        let found = PreparedRaster::cached_neutral(renderer.clone(), &wanted, &scan, None).unwrap();
         assert!(found.spec == wanted);
         assert!(found.same_pixels_as(&source));
         let repeated = PreparedRaster::original_prefixes(
             &device,
             &queue,
             renderer.clone(),
-            kernels.clone(),
             &scan,
             None,
             vec![wanted.clone()],
@@ -143,14 +138,7 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
         .unwrap()
         .with_identity(wanted.identity.clone());
         assert!(
-            PreparedRaster::cached_neutral(
-                renderer.clone(),
-                kernels.clone(),
-                &changed_gamma,
-                &scan,
-                None
-            )
-            .is_none(),
+            PreparedRaster::cached_neutral(renderer.clone(), &changed_gamma, &scan, None).is_none(),
             "a retained value must keep its complete captured input definition"
         );
         let changed = SourceRequest::new(
@@ -161,16 +149,7 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
         )
         .unwrap()
         .with_identity(wanted.identity.clone());
-        assert!(
-            PreparedRaster::cached_neutral(
-                renderer.clone(),
-                kernels.clone(),
-                &changed,
-                &scan,
-                None
-            )
-            .is_none()
-        );
+        assert!(PreparedRaster::cached_neutral(renderer.clone(), &changed, &scan, None).is_none());
         let moved = wanted
             .clone()
             .with_frame(FrameRaster {
@@ -178,17 +157,11 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
                 ..frame
             })
             .unwrap();
-        assert!(
-            PreparedRaster::cached_neutral(renderer.clone(), kernels.clone(), &moved, &scan, None)
-                .is_none()
-        );
+        assert!(PreparedRaster::cached_neutral(renderer.clone(), &moved, &scan, None).is_none());
         let foreign = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
-        assert!(
-            PreparedRaster::cached_neutral(foreign, kernels.clone(), &wanted, &scan, None)
-                .is_none()
-        );
+        assert!(PreparedRaster::cached_neutral(foreign, &wanted, &scan, None).is_none());
         let active = found.pixels().clone();
         let evaluation = renderer.evaluation().clone();
         let owner = Arc::downgrade(&renderer);
@@ -214,7 +187,6 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
             &device,
             &queue,
             off_renderer.clone(),
-            kernels.clone(),
             &scan,
             None,
             vec![spec],
@@ -224,14 +196,8 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
         .unwrap()
         .unwrap()
         .remove(0);
-        let joined = PreparedRaster::cached_neutral(
-            off_renderer.clone(),
-            kernels.clone(),
-            &off.spec,
-            &scan,
-            None,
-        )
-        .unwrap();
+        let joined =
+            PreparedRaster::cached_neutral(off_renderer.clone(), &off.spec, &scan, None).unwrap();
         assert!(
             joined.same_pixels_as(&off),
             "active ownership remains discoverable without retention"
@@ -243,8 +209,6 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
         );
         let wanted = off.spec.clone();
         drop((off, joined));
-        assert!(
-            PreparedRaster::cached_neutral(off_renderer, kernels, &wanted, &scan, None).is_none()
-        );
+        assert!(PreparedRaster::cached_neutral(off_renderer, &wanted, &scan, None).is_none());
     });
 }

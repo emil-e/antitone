@@ -152,11 +152,11 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
         let mut reference = canvas::SourceView::default();
         let input = &editor.document.visit.canvas;
         reference.ready = Some(canvas::ReferenceImage {
-            source: input.ready.clone().unwrap(),
+            path: input.ready.as_ref().unwrap().key.path().to_owned(),
+            source: input.ready.as_ref().unwrap().developed.clone(),
             proxy: input.developed_proxy.clone().unwrap(),
         });
         editor.document.set_flat_edit(Some(flat::FlatEdit {
-            services: None,
             view: reference,
             region: None,
             task: None,
@@ -637,15 +637,13 @@ fn numeric_enter_and_escape_are_handled_before_picker_or_crop_shortcuts() {
 
 fn flat_fixture(editor: &mut Editor) {
     let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
-    let mut record = ready.record.clone();
-    record.source.path = "light.ARW".into();
-    let reference = Ready {
+    let reference = NativePhoto {
         reference: None,
         developed: ready.developed.clone(),
-        file: thumbnails::FileKey::new(&record.source.path),
-        path: record.source.path.clone(),
-        area: ready.area,
-        record,
+        key: crate::source::SourceKey::new(
+            std::path::Path::new("light.ARW"),
+            ready.key.development(),
+        ),
     };
     crate::editor::tests::paused_reference_fixture(editor, reference, None);
 }
@@ -658,7 +656,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     editor.scopes.visible = false;
     editor.begin_crop();
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     editor.document.crop_edit_mut().unwrap().draft = Crop::from_region(area)
         .straightened(area, 0.123456789)
         .unwrap();
@@ -799,7 +797,7 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
             editor.begin_crop();
         } else {
             flat_fixture(&mut editor);
-            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
             editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
                 x: area.x + 20,
                 y: area.y + 30,
@@ -908,7 +906,7 @@ fn picker_bar_actions_preserve_cancel_and_measurement_transactions() {
             app.enter(|editor, cx| editor.begin_test_picker(pick, cx));
             app.pump();
             app.update(|editor| {
-                let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+                let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
                 editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
                     x: area.x + 20,
                     y: area.y + 30,

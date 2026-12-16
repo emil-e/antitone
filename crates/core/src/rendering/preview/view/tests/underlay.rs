@@ -6,7 +6,7 @@ use crate::processing::{NegativeInput, Response};
 fn source(
     device: &wgpu::Device,
     renderer: &Arc<crate::render_fixture::RenderFixture>,
-    kernels: &Arc<ViewKernels>,
+
     spec: SourceRequest,
     pixels: &[[f32; 4]],
 ) -> Arc<PreparedRaster> {
@@ -17,7 +17,6 @@ fn source(
     Arc::new(PreparedRaster::from_neutral_samples(
         spec,
         renderer.clone(),
-        kernels.clone(),
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("synthetic signed/HDR coverage chart"),
             contents: bytemuck::cast_slice(pixels),
@@ -70,7 +69,7 @@ fn mapped(map: TextureMapping, uv: [f64; 2]) -> [f64; 2] {
 #[test]
 fn physical_view_underlay_paired_acquisition_keeps_each_original_footprint_and_coverage() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         for corrected in [false, true] {
             let scan = scan();
             let field = corrected.then(|| {
@@ -126,7 +125,6 @@ fn physical_view_underlay_paired_acquisition_keeps_each_original_footprint_and_c
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 &scan,
                 gpu.clone(),
                 specs.clone(),
@@ -139,7 +137,6 @@ fn physical_view_underlay_paired_acquisition_keeps_each_original_footprint_and_c
                     &device,
                     &queue,
                     renderer.clone(),
-                    kernels.clone(),
                     &scan,
                     gpu.clone(),
                     spec,
@@ -168,7 +165,8 @@ fn physical_view_underlay_paired_acquisition_keeps_each_original_footprint_and_c
 #[test]
 fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_target_and_scopes() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
+        let compositor = ViewCompositor::new(&device).await.unwrap();
         let scan = scan();
         let cal = calibration();
         let input = NegativeInput {
@@ -223,8 +221,8 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                 }
             })
             .collect::<Vec<_>>();
-        let detail_source = source(&device, &renderer, &kernels, spec.clone(), &detail_pixels);
-        let base_source = source(&device, &renderer, &kernels, base_spec, &base_pixels);
+        let detail_source = source(&device, &renderer, spec.clone(), &detail_pixels);
+        let base_source = source(&device, &renderer, base_spec, &base_pixels);
         let mut previous_detail = None;
         let mut previous_base = None;
         let mut worst = 0f64;
@@ -266,7 +264,8 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                     && (old.processing() != detail.processing() || old.target != target)
                 {
                     assert!(
-                        DisplayFrame::composite(&device, detail.clone(), old.clone(), full, None)
+                        compositor
+                            .composite(detail.clone(), old.clone(), full, None)
                             .is_err()
                     );
                 }
@@ -295,34 +294,19 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                 )
                 .unwrap();
                 for requested in [full, turned, crop] {
-                    let composite = DisplayFrame::composite(
-                        &device,
-                        detail.clone(),
-                        base.clone(),
-                        requested,
-                        None,
-                    )
-                    .unwrap();
+                    let composite = compositor
+                        .composite(detail.clone(), base.clone(), requested, None)
+                        .unwrap();
                     assert!(Arc::ptr_eq(
                         &composite,
-                        &DisplayFrame::composite(
-                            &device,
-                            detail.clone(),
-                            base.clone(),
-                            requested,
-                            Some(&composite)
-                        )
-                        .unwrap()
+                        &compositor
+                            .composite(detail.clone(), base.clone(), requested, Some(&composite))
+                            .unwrap()
                     ));
                     assert!(
-                        DisplayFrame::composite(
-                            &device,
-                            composite.clone(),
-                            base.clone(),
-                            full,
-                            None
-                        )
-                        .is_err(),
+                        compositor
+                            .composite(composite.clone(), base.clone(), full, None)
+                            .is_err(),
                         "never recursively resample a composite"
                     );
                     composite.ensure_submitted(&device, &queue, &|| {});
@@ -390,14 +374,9 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                             )
                             .unwrap();
                             let pending = held.in_flight();
-                            let next = DisplayFrame::composite(
-                                &device,
-                                detail.clone(),
-                                base.clone(),
-                                latest,
-                                Some(&held),
-                            )
-                            .unwrap();
+                            let next = compositor
+                                .composite(detail.clone(), base.clone(), latest, Some(&held))
+                                .unwrap();
                             if pending {
                                 assert!(
                                     Arc::ptr_eq(&next, &held),
@@ -408,14 +387,9 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                             held = next;
                         }
                         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-                        let newest = DisplayFrame::composite(
-                            &device,
-                            detail.clone(),
-                            base.clone(),
-                            latest,
-                            Some(&held),
-                        )
-                        .unwrap();
+                        let newest = compositor
+                            .composite(detail.clone(), base.clone(), latest, Some(&held))
+                            .unwrap();
                         assert_eq!(
                             newest.spec.frame(),
                             latest,
@@ -428,14 +402,9 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                 assert!(
                     Arc::ptr_eq(
                         &detail,
-                        &DisplayFrame::composite(
-                            &device,
-                            detail.clone(),
-                            base.clone(),
-                            detail_frame,
-                            None
-                        )
-                        .unwrap()
+                        &compositor
+                            .composite(detail.clone(), base.clone(), detail_frame, None)
+                            .unwrap()
                     ),
                     "fixed-view detail bypasses composition"
                 );
@@ -452,7 +421,8 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
 #[test]
 fn physical_view_underlay_constant_signed_hdr_charts_have_no_tone_or_colour_seam() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
+        let compositor = ViewCompositor::new(&device).await.unwrap();
         let scan = scan();
         let cal = calibration();
         let input = NegativeInput {
@@ -497,20 +467,15 @@ fn physical_view_underlay_constant_signed_hdr_charts_have_no_tone_or_colour_seam
         let mut worst = 0f32;
         for rgb in [[0.; 3], [0.18; 3], [-0.01, 1.5, 0.04]] {
             let value = [rgb[0], rgb[1], rgb[2], 8.];
-            let detail_source = source(&device, &renderer, &kernels, spec.clone(), &[value; 128]);
-            let base_source = source(
-                &device,
-                &renderer,
-                &kernels,
-                base_spec.clone(),
-                &[value; 64],
-            );
+            let detail_source = source(&device, &renderer, spec.clone(), &[value; 128]);
+            let base_source = source(&device, &renderer, base_spec.clone(), &[value; 64]);
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                 let make = |s| DisplayFrame::new(&device, s, &processing, target, None).unwrap();
                 let detail = make(detail_source.clone());
                 let base = make(base_source.clone());
-                let composite =
-                    DisplayFrame::composite(&device, detail.clone(), base, full, None).unwrap();
+                let composite = compositor
+                    .composite(detail.clone(), base, full, None)
+                    .unwrap();
                 composite.ensure_submitted(&device, &queue, &|| {});
                 let expected = image(&device, &queue, &detail.image)[0];
                 for pixel in image(&device, &queue, &composite.image) {
@@ -530,7 +495,8 @@ fn physical_view_underlay_constant_signed_hdr_charts_have_no_tone_or_colour_seam
 #[test]
 fn physical_view_underlay_in_flight_callbacks_do_not_retain_support_or_renderer_owners() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
+        let compositor = ViewCompositor::new(&device).await.unwrap();
         let gate = queue.clone();
         let scan = scan();
         let cal = calibration();
@@ -551,28 +517,17 @@ fn physical_view_underlay_in_flight_callbacks_do_not_retain_support_or_renderer_
             ..base_spec.frame()
         };
         base_spec = base_spec.with_frame(resized_frame).unwrap();
-        let detail_source = source(
-            &device,
-            &renderer,
-            &kernels,
-            spec,
-            &[[0.18, 0.18, 0.18, 8.]; 128],
-        );
-        let base_source = source(
-            &device,
-            &renderer,
-            &kernels,
-            base_spec,
-            &[[0.18, 0.18, 0.18, 8.]; 64],
-        );
+        let detail_source = source(&device, &renderer, spec, &[[0.18, 0.18, 0.18, 8.]; 128]);
+        let base_source = source(&device, &renderer, base_spec, &[[0.18, 0.18, 0.18, 8.]; 64]);
         let owners = [Arc::downgrade(&detail_source), Arc::downgrade(&base_source)];
         let renderer_owner = Arc::downgrade(&renderer);
+
         let photo = GradeSettings::default();
         let input = processing_input(&device, cal, roll, photo, &scan);
         let make = |s| DisplayFrame::new(&device, s, &input, OutputTarget::Srgb, None).unwrap();
         let detail = make(detail_source.clone());
         let base = make(base_source.clone());
-        let composite = DisplayFrame::composite(&device, detail, base, full, None).unwrap();
+        let composite = compositor.composite(detail, base, full, None).unwrap();
         let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let wake = {
             let wakes = wakes.clone();
@@ -618,7 +573,7 @@ fn physical_view_underlay_texture_composition_does_not_inherit_storage_buffer_si
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
-        let kernels = ViewKernels::new(&device).await.unwrap();
+        let compositor = ViewCompositor::new(&device).await.unwrap();
         let scan = scan();
         let cal = calibration();
         let roll = FilmBaseline::default();
@@ -642,20 +597,8 @@ fn physical_view_underlay_texture_composition_does_not_inherit_storage_buffer_si
             ..base_spec.frame()
         };
         base_spec = base_spec.with_frame(resized_frame).unwrap();
-        let detail_source = source(
-            &device,
-            &renderer,
-            &kernels,
-            spec,
-            &[[0.18, 0.18, 0.18, 8.]; 128],
-        );
-        let base_source = source(
-            &device,
-            &renderer,
-            &kernels,
-            base_spec,
-            &[[0.18, 0.18, 0.18, 8.]; 64],
-        );
+        let detail_source = source(&device, &renderer, spec, &[[0.18, 0.18, 0.18, 8.]; 128]);
+        let base_source = source(&device, &renderer, base_spec, &[[0.18, 0.18, 0.18, 8.]; 64]);
         let photo = GradeSettings::default();
         let input = processing_input(&device, cal, roll, photo, &scan);
         let make = |s| DisplayFrame::new(&device, s, &input, OutputTarget::Srgb, None).unwrap();
@@ -663,7 +606,7 @@ fn physical_view_underlay_texture_composition_does_not_inherit_storage_buffer_si
         let underlay = make(base_source);
         let composite = crate::photographic::graph::authoring::with_suffix(
             |_| panic!("compositing finished images must not author a photograph"),
-            || DisplayFrame::composite(&device, detail, underlay, full, None),
+            || compositor.composite(detail, underlay, full, None),
         )
         .unwrap();
         composite.ensure_submitted(&device, &queue, &|| {});

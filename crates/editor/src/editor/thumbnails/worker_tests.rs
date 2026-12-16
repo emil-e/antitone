@@ -48,10 +48,8 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
                 spread: 0.,
             },
         );
-        job.key
-            .source
-            .development
-            .reference_slot()
+        Arc::make_mut(&mut job.key.source.facts)
+            .reference
             .set(reference.clone())
             .unwrap();
         job.previous = previous;

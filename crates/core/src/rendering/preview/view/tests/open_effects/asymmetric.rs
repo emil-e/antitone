@@ -3,7 +3,7 @@ use crate::photographic::graph::view_source::SourceRequest;
 use crate::{
     evaluation::*,
     frame_raster::FrameRaster,
-    rendering::preview::view::{DisplayFrame, PreparedRaster, ViewKernels},
+    rendering::preview::view::{DisplayFrame, PreparedRaster},
 };
 
 #[derive(Debug, PartialEq)]
@@ -76,7 +76,7 @@ fn blend(p:vec2i,position:vec2f,parameters:Parameters)->vec4f{
 fn asymmetric_frame_reads_acquire_real_neighbours_and_preserve_output_addressing_in_rendered_views()
 {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
+
     let area = [100, 80, 400, 300].into();
     let frame = FrameRaster::new(
         Composition::new(area, Default::default(), Default::default()).unwrap(),
@@ -131,7 +131,6 @@ fn asymmetric_frame_reads_acquire_real_neighbours_and_preserve_output_addressing
         let source = Arc::new(PreparedRaster::from_neutral_samples(
             spec,
             renderer.clone(),
-            kernels.clone(),
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("asymmetric frame samples"),
                 contents: bytemuck::cast_slice(&values),

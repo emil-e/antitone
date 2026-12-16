@@ -24,7 +24,7 @@ fn competing_destination_after_planning_is_preserved_for_skip_and_keep_both() {
         let request = editor.capture_export(&settings).unwrap();
         let competing = path.clone();
         let armed = AtomicBool::new(true);
-        let mut services = editor.output_services.take().unwrap();
+        let mut services = editor.output_services().unwrap();
         services.before_write = Some(Arc::new(move |_| {
             if armed.swap(false, Ordering::Relaxed) {
                 std::fs::write(&competing, b"competing writer").unwrap();
@@ -51,11 +51,11 @@ fn competing_destination_after_planning_is_preserved_for_skip_and_keep_both() {
 
 #[test]
 fn a_photo_specific_numerical_rejection_does_not_abort_later_exports() {
-    let mut editor = fixture();
+    let editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let mut request = editor.capture_export(&draft(directory.path())).unwrap();
-    request.photos[0].recipe.set_test_dmin(glam::DVec3::ZERO);
-    let services = editor.output_services.take().unwrap();
+    request.photos[0].set_test_dmin(glam::DVec3::ZERO);
+    let services = editor.output_services().unwrap();
     drop(editor);
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
@@ -69,14 +69,14 @@ fn a_photo_specific_numerical_rejection_does_not_abort_later_exports() {
 
 #[test]
 fn completed_photos_release_their_originals_before_the_batch_finishes() {
-    let mut editor = fixture();
+    let editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let request = editor.capture_export(&draft(directory.path())).unwrap();
     let Input::Ready(first) = &request.photos[0].input else {
         panic!("first photo must have a captured ready lease");
     };
     let first = Arc::downgrade(first);
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     drop(editor);
     let mut checked = false;
     let summary =
@@ -167,7 +167,7 @@ fn filesystem_equivalent_unicode_names_never_replace_an_earlier_batch_output() {
     let mut settings = draft(directory.path());
     settings.collision = Collision::Replace;
     let request = editor.capture_export(&settings).unwrap();
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     drop(editor);
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
@@ -214,7 +214,7 @@ fn duplicate_basenames_are_disambiguated_even_when_replace_is_confirmed() {
         request.photos[1].path,
         directory.path().join("frame (2).exr")
     );
-    let services = editor.output_services.take().unwrap();
+    let services = editor.output_services().unwrap();
     drop(editor);
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));

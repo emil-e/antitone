@@ -33,8 +33,6 @@ pub mod cancellation;
 pub mod color;
 pub mod coverage;
 pub mod crop;
-#[cfg(feature = "project")]
-pub mod development_metadata;
 #[cfg(all(test, feature = "raw"))]
 #[path = "../../../tests/support/dng_fixture.rs"]
 mod dng_fixture;
@@ -54,8 +52,6 @@ mod evaluation_gpu;
 pub mod export;
 #[cfg(feature = "export")]
 mod export_timing;
-#[cfg(feature = "project")]
-pub mod exposure_metadata;
 pub mod exposure_reference;
 pub mod flat_field;
 mod float_hash;
@@ -79,8 +75,6 @@ mod numeric_fixture;
 pub mod photo_acquisition;
 #[cfg(feature = "photo-inference")]
 pub mod photo_inference;
-#[cfg(all(feature = "raw", feature = "project"))]
-pub mod photo_preparation;
 pub mod photographic;
 #[cfg(all(test, feature = "project"))]
 #[path = "../../../tests/support/recipe.rs"]
@@ -180,33 +174,13 @@ pub mod scopes;
 ))]
 #[path = "../../../tests/support/cache_observation/mod.rs"]
 pub(crate) mod cache_observation;
-#[cfg(all(
-    test,
-    feature = "raw",
-    feature = "project",
-    feature = "ocio-reference",
-    any(
-        all(
-            feature = "gpu",
-            feature = "raw",
-            feature = "project",
-            feature = "render"
-        ),
-        all(target_os = "macos", feature = "gpu", feature = "export")
-    )
-))]
+#[cfg(all(test, feature = "raw", feature = "project", feature = "ocio-reference"))]
 #[path = "../../../tests/support/exposure_fixture.rs"]
 mod exposure_fixture;
 #[cfg(all(test, feature = "raw"))]
 #[path = "../../../tests/support/fixture_path.rs"]
 mod fixture_path;
-#[cfg(all(
-    test,
-    feature = "raw",
-    feature = "project",
-    feature = "gpu",
-    feature = "ocio-reference"
-))]
+#[cfg(all(test, feature = "raw", feature = "project", feature = "ocio-reference"))]
 #[path = "../../../tests/support/preview_fixture.rs"]
 mod preview_fixture;
 #[cfg(all(test, feature = "raw"))]

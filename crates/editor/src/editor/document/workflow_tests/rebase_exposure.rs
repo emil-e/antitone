@@ -1,6 +1,5 @@
 use super::*;
 use crate::{
-    exposure_metadata::{Entry, Metadata},
     exposure_reference::{ReferenceExposure, StartingExposure, UnavailableReference},
     processing::InputSettings,
 };
@@ -54,16 +53,14 @@ fn opening_without_saved_exposure_is_independent_of_the_previous_documents_refer
     let directory = tempfile::tempdir().unwrap();
     let plain = directory.path().join("plain.antitone");
     let forced = directory.path().join("forced.antitone");
-    let mut document = digital(&[raw.path().to_owned()]);
+    let document = digital(&[raw.path().to_owned()]);
     document.save(&plain, crate::project::Save::New).unwrap();
     let source = &document.project.sources[0];
     let unavailable = ReferenceExposure::Unavailable(UnavailableReference::NoUsablePreview);
-    document.exposure_metadata = Arc::new(Metadata {
-        entries: vec![Entry {
-            source: source.id,
-            reference: unavailable.clone(),
-        }],
-    });
+    document
+        .exposure_slot(source.id)
+        .set(unavailable.clone())
+        .unwrap();
     document.save(&forced, crate::project::Save::New).unwrap();
 
     let open = |paths: &[PathBuf]| {
@@ -106,15 +103,10 @@ fn reopening_and_saving_again_keep_the_source_baseline() {
     let directory = tempfile::tempdir().unwrap();
     let project = directory.path().join("recorded.antitone");
     let saved_again = directory.path().join("saved-again.antitone");
-    let mut document = digital(&[raw.path().to_owned()]);
+    let document = digital(&[raw.path().to_owned()]);
     let id = document.project.sources[0].id;
     let baseline = reference(2.75);
-    document.exposure_metadata = Arc::new(Metadata {
-        entries: vec![Entry {
-            source: id,
-            reference: baseline.clone(),
-        }],
-    });
+    document.exposure_slot(id).set(baseline.clone()).unwrap();
     document.save(&project, crate::project::Save::New).unwrap();
 
     let loader = source_loading::SourceLoader::new();
@@ -171,10 +163,7 @@ fn relative_save_as_preserves_recorded_normalization_without_render_admission() 
     assert_zero_baseline_admits(&document, id);
     let scope: crate::editor::document_scope::DocumentScope = document.into();
 
-    scope
-        .exposure_slot(&scope.initialization, id)
-        .set(reference(3.))
-        .unwrap();
+    scope.exposure_slot(id).set(reference(3.)).unwrap();
     let snapshot = scope.capture();
     assert!(
         crate::editor::tests::photograph(&snapshot, id, &Default::default()).is_err(),
@@ -186,7 +175,7 @@ fn relative_save_as_preserves_recorded_normalization_without_render_admission() 
         assert_eq!(reopened.project, saved.project);
         range_stack(&mut reopened, id);
         assert_eq!(
-            reopened.reference_exposure(reopened.project.source(id).unwrap()),
+            reopened.exposure_slot(id).get(),
             Some(&ReferenceExposure::Recorded(3.))
         );
         assert!(crate::editor::tests::photograph(&reopened, id, &Default::default()).is_err());
@@ -211,7 +200,7 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
 
     editor
         .document
-        .exposure_slot(&editor.document.initialization, offscreen)
+        .exposure_slot(offscreen)
         .set(reference(3.))
         .unwrap();
     editor
@@ -220,14 +209,10 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
         .remove_from_filmstrip(offscreen)
         .unwrap();
     let mut target = editor.document.capture();
-    assert!(target.exposure_metadata.entries.is_empty());
+    assert!(!target.project.contains_source(offscreen));
     target.project = historical;
-    assert!(
-        target
-            .reference_exposure(target.project.source(offscreen).unwrap())
-            .is_none(),
-        "the retained version must not snapshot a viewing-resolved baseline"
-    );
+    assert_eq!(target.project.source(offscreen).unwrap().starting_ev, None);
+    assert_eq!(target.exposure_slot(offscreen).get(), Some(&reference(3.)));
     editor.document.visit.current_source = Some(selected);
     editor.document.history = Default::default();
     editor.record_edit(target.project.clone(), "Remove photo", None);
@@ -245,25 +230,12 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
             );
             assert!(!e.interaction_blocked() && !e.document.write.pending());
             let snapshot = e.document.capture();
-            assert!(
-                crate::editor::tests::photograph(
-                    &snapshot,
-                    offscreen,
-                    &e.source_services.as_ref().unwrap().device.limits(),
-                )
-                .is_err()
-            );
+            let limits = e.renderer.as_ref().unwrap().evaluation().device().limits();
+            assert!(crate::editor::tests::photograph(&snapshot, offscreen, &limits).is_err());
             let saved = snapshot.save(&output, crate::project::Save::New).unwrap();
             let reopened = Document::open(&output).unwrap();
             assert_eq!(reopened.project, saved.project);
-            assert!(
-                crate::editor::tests::photograph(
-                    &reopened,
-                    offscreen,
-                    &e.source_services.as_ref().unwrap().device.limits(),
-                )
-                .is_err()
-            );
+            assert!(crate::editor::tests::photograph(&reopened, offscreen, &limits).is_err());
             assert_eq!(e.document.state.project, target.project);
         });
         app.run_until(Duration::from_secs(15), |e| {

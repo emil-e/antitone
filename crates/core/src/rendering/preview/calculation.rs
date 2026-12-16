@@ -288,17 +288,19 @@ impl CameraCalculation {
         &self,
         capture: &crate::photographic::graph::request::PhotographRequest,
     ) -> Result<Value, Error> {
-        capture.require_sampled(self.identity.as_ref())?;
-        capture
-            .resident_output(
-                &self.texture.device_limits,
-                &self.source,
-                self.texture.size(),
-                &self.corrections,
-                &self.looks,
-                &self.transform,
-            )
-            .await
+        crate::photographic::graph::composition::preview::Preview {
+            limits: &self.texture.device_limits,
+            corrections: &self.corrections,
+            looks: &self.looks,
+            target: &self.transform,
+        }
+        .resident(
+            capture,
+            &self.source,
+            self.texture.size(),
+            self.identity.as_ref(),
+        )
+        .await
     }
 
     #[cfg(test)]

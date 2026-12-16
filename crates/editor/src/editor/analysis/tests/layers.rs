@@ -193,7 +193,7 @@ fn any_local_record_adds_an_explicit_reset_warning_to_the_area_review() {
     for index in 0..3 {
         let editor = ready_state();
         crate::application::test_support::with_application(editor, |app| {
-            app.enter(|editor, cx| {
+            let before = app.enter(|editor, cx| {
                 let source = editor
                     .document
                     .state
@@ -209,13 +209,16 @@ fn any_local_record_adds_an_explicit_reset_warning_to_the_area_review() {
                 let before = editor.document.state.project.clone();
                 review_tests::prepared(editor, cx);
                 assert!(editor.analysis_replaces_photos(), "record {index}");
-                let ctx = egui::Context::default();
-                super::super::super::tests::app_frame(editor, &ctx, vec![]);
-                let labels = super::super::super::tests::app_frame(editor, &ctx, vec![]);
-                assert!(labels.iter().any(|(label, _)| label == "Tool warning"));
-                assert!(labels.iter().any(|(label, _)| {
-                    label.contains("replaces your Photo edits and removes local layers and masks")
-                }));
+                before
+            });
+            let ctx = egui::Context::default();
+            super::super::super::tests::app_frame(app, &ctx, vec![]);
+            let labels = super::super::super::tests::app_frame(app, &ctx, vec![]);
+            assert!(labels.iter().any(|(label, _)| label == "Tool warning"));
+            assert!(labels.iter().any(|(label, _)| {
+                label.contains("replaces your Photo edits and removes local layers and masks")
+            }));
+            app.enter(|editor, cx| {
                 editor.end_analysis_review(cx);
                 assert_eq!(editor.document.state.project, before);
                 assert!(!editor.analysis_fitting());

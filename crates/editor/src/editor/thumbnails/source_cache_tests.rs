@@ -7,9 +7,7 @@ const BUDGET: u64 = 8 << 20;
 
 fn document(path: &std::path::Path) -> super::document_scope::DocumentScope {
     let mut document = Document::default();
-    let development = crate::photo_acquisition::development_request(&document.project.input);
-    let (source, _) = document::open_source(path, development).unwrap();
-    document.register_resolved(source).unwrap();
+    document.import(&[path.into()]).unwrap();
     let document: super::document_scope::DocumentScope = document.into();
     document.cache.set_budget(BUDGET);
     document
@@ -43,13 +41,16 @@ async fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
 fn prepare(
     document: &Document,
     cache: &Arc<crate::source::SourceCache>,
-) -> (Ready, Arc<DevelopedSource>) {
+) -> (NativePhoto, Arc<DevelopedSource>) {
     let id = document.project.sources[0].id;
-    let path = document.source_path(id).unwrap();
-    let expected = document.project.source(id).unwrap();
-    let wb = wb(document);
-    let file = document.file_key(&path);
-    prepare_source_cached(path, wb, Some(expected), None, Some((cache, file))).unwrap()
+    let ready = prepare_source(
+        document,
+        id,
+        &source_loading::SourceLoader::new(),
+        Some(cache.clone()),
+    );
+    let scan = ready.developed.clone();
+    (ready, scan)
 }
 
 #[test]
@@ -103,7 +104,7 @@ fn foreground_and_candidate_reads_share_the_scope_cache() {
         assert!(Arc::ptr_eq(&scan, &warm));
         assert_eq!(codes(&scan), codes(&warm));
         assert_eq!(
-            *first.white_balance(),
+            first.developed.white_balance(),
             document.project.acquisition_wb().unwrap()
         );
         let before = document.cache.charges();
@@ -143,12 +144,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
         let source = document.project.source(id).unwrap();
         let path = document.source_path(id).unwrap();
         let image_key = thumbnails::ImageKey {
-            source: thumbnails::SourceKey::new(
-                source,
-                thumbnails::FileKey::new(&path),
-                crate::photo_acquisition::development_request(&document.project.input).mode,
-                &document.development_metadata,
-            ),
+            source: thumbnails::SourceKey::for_document(source, &document),
             target: OutputTarget::DisplayP3,
             version: Version::Camera,
         };
@@ -213,12 +209,7 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
         let source = document.project.source(id).unwrap();
         let path = document.source_path(id).unwrap();
         let image_key = thumbnails::ImageKey {
-            source: thumbnails::SourceKey::new(
-                source,
-                thumbnails::FileKey::new(&path),
-                crate::photo_acquisition::development_request(&document.project.input).mode,
-                &document.development_metadata,
-            ),
+            source: thumbnails::SourceKey::for_document(source, &document),
             target: OutputTarget::DisplayP3,
             version: Version::Camera,
         };
@@ -274,12 +265,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
         let path = document.source_path(id).unwrap();
         let expected = document.project.source(id).unwrap();
         let key = ImageKey {
-            source: thumbnails::SourceKey::new(
-                expected,
-                FileKey::new(&path),
-                crate::photo_acquisition::development_request(&document.project.input).mode,
-                &document.development_metadata,
-            ),
+            source: thumbnails::SourceKey::for_document(expected, &document),
             target: OutputTarget::Srgb,
             version: Version::Camera,
         };
@@ -290,22 +276,15 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             let background = held.wait_in(app, Duration::from_secs(5));
             assert_eq!(background.key, key.source.store_key().unwrap());
             thumbnails.processed.cancel();
-            let cache = &document.cache;
-            let file = document.file_key(&path);
-            let white_balance = wb(&document);
+            let load = source::acquire(
+                &document,
+                id,
+                developments.provider(Some(document.cache.clone())),
+            )
+            .unwrap();
             std::thread::scope(|scope| {
-                let foreground = scope.spawn(|| {
-                    prepare_source_scheduled(
-                        path.clone(),
-                        white_balance,
-                        Some(expected),
-                        None,
-                        Some((cache, file.clone())),
-                        &developments,
-                        &|| false,
-                    )
-                });
-                let (_, scan) = foreground.join().unwrap().unwrap();
+                let foreground = scope.spawn(|| pollster::block_on(load).unwrap().0);
+                let scan = foreground.join().unwrap().developed;
                 assert!(!background.is_retired());
                 assert!(background.resume());
                 let expected_proxy = Proxy::from_source(&scan).unwrap();
@@ -328,9 +307,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
         let a = raw_fixture::bayer_dng();
         let b = raw_fixture::bayer_dng();
         let mut document = document(a.path());
-        let development = crate::photo_acquisition::development_request(&document.project.input);
-        let (record, _) = document::open_source(b.path(), development).unwrap();
-        document.register_resolved(record).unwrap();
+        document.import(&[b.path().into()]).unwrap();
         document.cache.set_budget(0);
         let path_a = document
             .source_path(document.project.sources[0].id)
@@ -359,14 +336,8 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
         thumbnails = thumbnails.with_sources(document.cache.clone());
         let image_key = |index: usize| {
             let source = &document.project.sources[index];
-            let path = document.source_path(source.id).unwrap();
             ImageKey {
-                source: thumbnails::SourceKey::new(
-                    source,
-                    FileKey::new(&path),
-                    crate::photo_acquisition::development_request(&document.project.input).mode,
-                    &document.development_metadata,
-                ),
+                source: thumbnails::SourceKey::for_document(source, &document),
                 target: OutputTarget::Srgb,
                 version: Version::Camera,
             }
@@ -403,129 +374,32 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
 }
 
 #[test]
-fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stage_policy() {
-    let file = raw_fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
-    let mut editor = Editor::state();
-    editor.document.import(&[file.path().into()]).unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let fresh = directory.path().join("new-reference.dng");
-    std::fs::copy(file.path(), &fresh).unwrap();
-    let provider = source_loading::SourceLoader::new().provider(None);
-    let as_shot = DevelopedSource::open(&fresh, None).unwrap().white_balance();
-    assert_ne!(as_shot, crate::source::UNITY_WB);
-    for digital in [false, true] {
-        if digital {
-            editor.document.project.input = crate::processing::InputSettings::Digital {};
-        }
-        for request in [
-            editor.reference_preview_input(fresh.clone()),
-            editor.reference_request(fresh.clone()),
-        ] {
-            assert!(request.source.development().is_none());
-            let actual = pollster::block_on(
-                request
-                    .source
-                    .source(provider.as_ref(), source_loading::Priority::Foreground),
-            )
-            .unwrap();
-            assert_eq!(
-                actual.developed().white_balance(),
-                if digital {
-                    as_shot
-                } else {
-                    crate::source::UNITY_WB
-                },
-            );
-        }
-        for request in [
-            editor.reference_preview_input(file.path().to_owned()),
-            editor.reference_request(file.path().to_owned()),
-        ] {
-            let development = request.source.development().expect("registered photo");
-            assert_eq!(
-                development.mode(),
-                if digital {
-                    crate::source::DevelopmentWhiteBalance::AsShot
-                } else {
-                    crate::source::DevelopmentWhiteBalance::Unity
-                }
-            );
-            if digital {
-                assert!(
-                    development.resolved().is_err(),
-                    "capture does not pre-resolve a new interpretation"
-                );
-            } else {
-                assert_eq!(
-                    development.resolved().unwrap().white_balance,
-                    crate::source::UNITY_WB
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn registered_flat_reference_carries_its_document_native_reuse_key() {
-    let file = raw_fixture::bayer_dng();
-    let document = document(file.path());
-    let mut editor = Editor::state();
-    let expected_key = key(&document);
-    let scan = DevelopedSource::open(file.path(), wb(&document)).unwrap();
-    document
-        .cache
-        .publish_source(expected_key.clone(), scan.clone())
-        .unwrap();
-    editor.document = document;
-    editor.developments = Some(source_loading::SourceLoader::new());
-    let request = editor.reference_preview_input(file.path().to_owned());
-    assert_eq!(request.source.cached_key().unwrap(), expected_key);
-    let sources = request
-        .sources
-        .as_ref()
-        .expect("registered reference has an acquisition provider");
-    let reused = pollster::block_on(
-        request
-            .source
-            .source(sources.as_ref(), source_loading::Priority::Foreground),
-    )
-    .unwrap();
-    assert!(Arc::ptr_eq(&reused.developed().clone(), &scan));
-}
-
-#[test]
-fn source_readiness_leaves_support_lazy_and_explicit_service_preserves_exact_samples() {
+fn support_measured_after_native_acquisition_preserves_exact_samples() {
     pollster::block_on(async {
         let file = raw_fixture::bayer_dng();
         let document = document(file.path());
-        let (device, queue) = gpu().await;
-        let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
         let (_, reference) = prepare(&document, &document.cache);
         let expected = crate::flat_field::reference::suggest_region(&reference).unwrap();
         let before = codes(&reference);
         let scheduler = source_loading::SourceLoader::new();
-        let services = source::Services::fixture(scheduler.clone(), &device, &queue, &renderers);
         let id = document.project.sources[0].id;
-        let acquired = services
-            .acquire(
-                source::Request {
-                    source: document.source_input(id).unwrap(),
-                    correction: Default::default(),
-                    sources: Some(scheduler.provider(Some(document.cache.clone()))),
-                },
-                crate::cancellation::Cancellation::default(),
-            )
-            .await
-            .unwrap();
+        let (acquired, _) = source::acquire(
+            &document,
+            id,
+            scheduler.provider(Some(document.cache.clone())),
+        )
+        .unwrap()
+        .await
+        .unwrap();
         let support = crate::background::run(move |_| {
-            crate::flat_field::reference::suggest_region(&acquired.source)
+            crate::flat_field::reference::suggest_region(&acquired.developed)
         })
         .await
         .unwrap()
         .unwrap();
         assert_eq!(
             support, expected,
-            "service extraction must preserve the existing exact estimator result"
+            "sharing the native source must preserve the support estimate"
         );
         assert_eq!(codes(&reference), before);
         scheduler.close();

@@ -93,11 +93,10 @@ pub(in crate::editor) async fn prepare(
     document: Arc<Document>,
     sources: Arc<dyn SourceProvider>,
     samples: Sampler,
-    initialization: Arc<crate::photo_acquisition::Initialization>,
     cancelled: Cancellation,
     mut progress: impl FnMut(Progress),
 ) -> Result<Option<Metadata>, Error> {
-    let known = document.spatial_inputs_with(&initialization);
+    let known = document.spatial_inputs();
     let cached = document
         .spatial_metadata
         .matching(&document.project, &known);
@@ -113,14 +112,7 @@ pub(in crate::editor) async fn prepare(
     });
     {
         let captures = futures_util::stream::iter(document.project.source_ids().map(|source| {
-            capture_source(
-                sources.clone(),
-                &samples,
-                &cancelled,
-                &document,
-                source,
-                &initialization,
-            )
+            capture_source(sources.clone(), &samples, &cancelled, &document, source)
         }))
         .buffered(2);
         let mut captures = std::pin::pin!(captures);
@@ -137,7 +129,7 @@ pub(in crate::editor) async fn prepare(
     }
     let metadata = {
         progress(Progress::Detecting);
-        let inputs = document.spatial_inputs_with(&initialization);
+        let inputs = document.spatial_inputs();
         let retired = cancelled.clone();
         let Some(metadata) = background::compute(&cancelled, move || {
             let white_balance = inputs
@@ -186,10 +178,9 @@ async fn capture_source(
     cancelled: &Cancellation,
     document: &Document,
     source: crate::project::SourceId,
-    initialization: &crate::photo_acquisition::Initialization,
 ) -> Result<Option<CapturedSource>, Error> {
     let Some(samples) = sampler
-        .acquire(document, source, initialization, sources, cancelled)
+        .acquire(document, source, sources, cancelled)
         .await?
     else {
         return Ok(None);

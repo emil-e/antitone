@@ -69,30 +69,17 @@ mod tests {
             scan.pixel(16, 16).unwrap().max_element() < samples.min_element() * 0.1,
             "fixture must contain an actual sensor defect, not merely a mask"
         );
-        let prepared = crate::photo_preparation::native(
-            None,
-            &std::sync::OnceLock::new(),
-            InputSettings::Digital {},
-            &scan,
-        )
-        .unwrap();
+        let reference = crate::photo_acquisition::digital_reference(&scan);
         assert!(
             matches!(
-                prepared.reference.as_ref(),
-                Some(crate::exposure_reference::ReferenceExposure::Matched(_))
+                reference,
+                crate::exposure_reference::ReferenceExposure::Matched(_)
             ),
-            "{:?}",
-            prepared.reference.as_ref()
+            "{reference:?}"
         );
-        let reference_ev = prepared.reference.as_ref().map(|reference| reference.ev());
+        let reference_ev = Some(reference.ev());
         let evaluated = evaluate(
-            &ImageSource::new(
-                &prepared.source,
-                InputSettings::Digital {},
-                reference_ev,
-                None,
-            )
-            .unwrap(),
+            &ImageSource::new(&scan, InputSettings::Digital {}, reference_ev, None).unwrap(),
             &repair,
         )
         .unwrap();
@@ -114,7 +101,7 @@ mod tests {
             "normalization must not rewrite native camera samples"
         );
         let after = evaluate(
-            &ImageSource::new(&prepared.source, negative, reference_ev, None).unwrap(),
+            &ImageSource::new(&scan, negative, reference_ev, None).unwrap(),
             &repair,
         )
         .unwrap();
@@ -126,7 +113,7 @@ mod tests {
             InputSettings::Digital {},
             FilmBaseline::default(),
             InputSettings::Digital {}
-                .positive_matrix(prepared.source.camera_to_ap1(), reference_ev)
+                .positive_matrix(scan.camera_to_ap1(), reference_ev)
                 .unwrap(),
         )
         .unwrap();

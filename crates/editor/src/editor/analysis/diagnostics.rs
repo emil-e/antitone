@@ -53,10 +53,12 @@ fn render_roll(
     let mut frames = Vec::new();
     for record in &project.sources {
         let path = editor.document.source_path(record.id)?;
-        let physical = editor.document.source_input(record.id)?;
-        let acquired =
-            pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground))?;
-        let source = acquired.developed();
+        let (photo, _) = pollster::block_on(crate::editor::source::acquire(
+            &editor.document,
+            record.id,
+            loader.provider(None),
+        )?)?;
+        let source = &photo.developed;
         let correction = project.input.flat_field().map(|field| field.map.as_ref());
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             project.input.with_calibration((calibration).validate()?),
@@ -177,7 +179,7 @@ fn diagnose_sample_rolls() {
             let mut picture = case.area.map(rect);
             if prepared {
                 let selected = editor.document.visit.current_source.unwrap();
-                let active = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+                let active = editor.document.visit.canvas.ready.as_ref().unwrap().area();
                 if let Some(area) = picture {
                     editor = tests::click_analyze(editor, Duration::from_secs(300), |editor| {
                         editor.set_test_pick_region(Some(Coverage::rectangle(area)));

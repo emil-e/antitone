@@ -8,7 +8,7 @@ pub(super) fn inspection(ev: f64) -> PhotographRequest {
 }
 
 pub(super) fn recipe(
-    pixels: &source::Context,
+    pixels: &Arc<DevelopedSource>,
     composition: Composition,
     input: impl Into<InputSettings>,
     roll: FilmBaseline,
@@ -16,13 +16,13 @@ pub(super) fn recipe(
     let input = input.into();
 
     let mode = crate::photo_acquisition::development_request(&input).mode;
-    let development = crate::source::Development::from_developed(&pixels.source, mode).unwrap();
+    let development = crate::source::Development::from_developed(pixels, mode).unwrap();
 
     crate::image_recipe::ImageRecipe {
         neutral: crate::image_recipe::SourceRecipe {
             binding: development.into(),
             input: input.interpretation(),
-            reference: pixels.reference.clone(),
+            reference: None,
             correction: None,
         },
         denoise: input.noise_reduction(),
@@ -39,7 +39,7 @@ pub(super) fn recipe(
 
 pub(super) fn demand(
     frame: FrameRaster,
-    pixels: source::Context,
+    pixels: Arc<DevelopedSource>,
     capture: PhotographRequest,
 ) -> Demand {
     Demand {
@@ -98,7 +98,11 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
-        let kernels = ViewKernels::new(&device).await.unwrap();
+        let display = PreviewRenderer::new(
+            renderer.evaluation().clone(),
+            queue.clone(),
+            renderer.looks().clone(),
+        );
 
         let scan = DevelopedSource::open(
             &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -106,11 +110,7 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
             Some([1.; 4]),
         )
         .unwrap();
-        let input = source::Context {
-            reference: None,
-            source: scan.clone(),
-            correction: Default::default(),
-        };
+        let input = scan.clone();
         let composition =
             Composition::new(scan.area(), Default::default(), Default::default()).unwrap();
         let dimensions = composition.size();
@@ -143,23 +143,10 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
         ];
 
         for (retirement, replacement) in replacements {
-            let mut working = WorkingView::new(device.clone(), queue.clone());
+            let mut working = WorkingView::new(display.clone());
             let mailbox = working.mailbox.clone();
             working.request(first.clone());
-            let complete = prepare_images(
-                &mailbox,
-                renderer.evaluation(),
-                &PreviewRenderer::new(
-                    renderer.evaluation().clone(),
-                    queue.clone(),
-                    renderer.looks().clone(),
-                ),
-                &renderer.drt,
-                &kernels,
-                &queue,
-            )
-            .await
-            .unwrap();
+            let complete = prepare_images(&mailbox, &display).await.unwrap();
             working.complete_preparation(complete);
             let acquired = Arc::downgrade(mailbox.0.lock().unwrap().completed.as_ref().unwrap());
             assert!(working.support_ready());
@@ -237,11 +224,7 @@ fn spec(offset: f64) -> FrameRaster {
 fn demand_coalesces_navigation_and_rejects_stale_products() {
     let mut working = WorkingView::default();
     // These requests exercise mailbox coalescing, not acquisition of the synthetic view geometry.
-    let input = source::Context {
-        reference: None,
-        source: crate::editor::tests::developed_fixture(),
-        correction: Default::default(),
-    };
+    let input = crate::editor::tests::developed_fixture();
     let at = |offset| demand(spec(offset), input.clone(), inspection(0.));
     let first = at(0.);
     working.request(first.clone());
@@ -282,7 +265,7 @@ fn demand_coalesces_navigation_and_rejects_stale_products() {
         Some(&Error::Gpu("current failure".into()))
     );
     assert!(
-        working.preview_preparation().is_none(),
+        !working.needs_preparation(),
         "unchanged failure does not spin retries"
     );
 
@@ -293,11 +276,7 @@ fn demand_coalesces_navigation_and_rejects_stale_products() {
 
 #[test]
 fn the_same_captured_demand_does_not_give_a_departed_owner_continuation_rights() {
-    let pixels = source::Context {
-        reference: None,
-        source: crate::editor::tests::developed_fixture(),
-        correction: Default::default(),
-    };
+    let pixels = crate::editor::tests::developed_fixture();
     let captured = demand(spec(0.), pixels, inspection(0.));
     let mut former = WorkingView::default();
     former.request(captured.clone());
@@ -329,11 +308,7 @@ fn a_departed_downstream_capture_cannot_latch_failure_for_the_same_native_reques
     let area = source.area();
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
     let frame = FrameRaster::full(composition).unwrap();
-    let pixels = source::Context {
-        source,
-        reference: None,
-        correction: Default::default(),
-    };
+    let pixels = source;
     let original = recipe(
         &pixels,
         composition,
@@ -376,18 +351,14 @@ fn a_departed_downstream_capture_cannot_latch_failure_for_the_same_native_reques
     );
     working.request(latest);
     assert!(
-        working.preview_preparation().is_none(),
+        !working.needs_preparation(),
         "unchanged failed capture must not spin"
     );
 }
 
 #[test]
 fn repeated_view_capture_does_not_wake_a_blocked_acquisition_or_repaint_loop() {
-    let input = source::Context {
-        reference: None,
-        source: crate::editor::tests::developed_fixture(),
-        correction: Default::default(),
-    };
+    let input = crate::editor::tests::developed_fixture();
     let mut working = WorkingView::default();
     let demand = demand(spec(0.), input, inspection(0.));
     working.request(demand.clone());
@@ -409,11 +380,7 @@ fn repeated_view_capture_does_not_wake_a_blocked_acquisition_or_repaint_loop() {
 
 #[test]
 fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
-    let pixels = source::Context {
-        reference: None,
-        source: crate::editor::tests::developed_fixture(),
-        correction: Default::default(),
-    };
+    let pixels = crate::editor::tests::developed_fixture();
     let mut working = WorkingView::default();
     working.request(demand(spec(0.), pixels.clone(), inspection(0.)));
     let wanted = working.wanted.clone().unwrap();
@@ -421,19 +388,19 @@ fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
     let failed = wanted.rendering(|| std::future::ready(Err(error.clone())));
     assert!(matches!(failed.now_or_never(), Some(Err(ref cached)) if *cached == error));
     working.preparation_failed(error.clone());
-    assert!(working.preview_preparation().is_none());
+    assert!(!working.needs_preparation());
 
     working.request((*wanted).clone());
     assert_eq!(working.error, Some(error.clone()));
     assert!(Arc::ptr_eq(working.wanted.as_ref().unwrap(), &wanted));
     assert!(
-        working.preview_preparation().is_none(),
+        !working.needs_preparation(),
         "unchanged demand must stay failed"
     );
 
     working.request(demand(spec(8.), pixels, inspection(0.)));
     assert!(working.error.is_none());
-    assert!(working.preview_preparation().is_some());
+    assert!(working.needs_preparation());
     let changed = working.wanted.as_ref().unwrap();
     assert!(!wanted.same_calculation(changed));
     assert!(
@@ -450,14 +417,14 @@ fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
         working.error.is_none(),
         "a superseded failure cannot fail the new request"
     );
-    assert!(working.preview_preparation().is_some());
+    assert!(working.needs_preparation());
 
     working.preparation_failed(Error::Gpu("injected calculation failure".into()));
     let mut revisit = working.for_visit();
     assert!(revisit.error.is_none());
     revisit.request((*working.wanted.as_ref().unwrap().as_ref()).clone());
     assert!(
-        revisit.preview_preparation().is_some(),
+        revisit.needs_preparation(),
         "a new visit must not inherit a failure"
     );
 }

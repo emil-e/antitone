@@ -86,11 +86,11 @@ fn exercise(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
 ) -> Result<(), String> {
-    let (renderer, kernels) = monitor.phase("local-infrastructure", || {
+    let (renderer, compositor) = monitor.phase("local-infrastructure", || {
         pollster::block_on(async {
             Ok::<_, Error>((
                 crate::render_fixture::RenderFixture::new(device, queue).await?,
-                ViewKernels::new(device).await?,
+                ViewCompositor::new(device).await?,
             ))
         })
     })?;
@@ -156,7 +156,6 @@ fn exercise(
                 device,
                 queue,
                 renderer.clone(),
-                kernels.clone(),
                 &scan,
                 gpu_field,
                 specs,
@@ -203,8 +202,7 @@ fn exercise(
                 let make = |source, old| DisplayFrame::new(device, source, &input, target, old);
                 let next = make(detail.clone(), previous.as_ref().map(|p| &p.0))?;
                 let background = make(underlay.clone(), previous.as_ref().map(|p| &p.1))?;
-                let visible = DisplayFrame::composite(
-                    device,
+                let visible = compositor.composite(
                     next.clone(),
                     background.clone(),
                     detail.spec.frame(),
@@ -264,7 +262,7 @@ fn exercise(
         checkpoint(device, "completed-retired");
     }
     drop(renderer);
-    drop(kernels);
+    drop(compositor);
     monitor.phase("local-infrastructure-retired", || {
         observation::wait(device, queue)
     })?;

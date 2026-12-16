@@ -10,9 +10,7 @@ use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::rendering::preview::view::DisplayFrame;
-use crate::rendering::preview::view::PreparedRaster;
-use crate::rendering::preview::view::ViewKernels;
+use crate::rendering::preview::{DisplayFrame, PreparedRaster, ViewCompositor};
 use std::time::{Duration, Instant};
 
 #[test]
@@ -80,8 +78,8 @@ fn exercise(
     } else {
         None
     };
-    let kernels = monitor.phase("view-infrastructure", || {
-        pollster::block_on(ViewKernels::new(device))
+    let _compositor = monitor.phase("view-infrastructure", || {
+        pollster::block_on(ViewCompositor::new(device))
     })?;
     let directory = tempfile::tempdir_in(
         std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(".cache"),
@@ -198,7 +196,6 @@ fn exercise(
                         device,
                         queue,
                         renderer.clone(),
-                        kernels.clone(),
                         &scan,
                         gpu_field.clone(),
                         vec![spec, underlay_spec],

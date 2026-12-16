@@ -1,17 +1,16 @@
 //! Select a photograph or its source-view branch; prepared arguments stay in graph operations.
 
+#[cfg(test)]
 use super::view_source::SourceRequest;
 use super::*;
-use crate::image_recipe::{
-    ImageRecipe,
-    quality::{PreviewQuality, Quality},
-};
+use crate::image_recipe::{ImageRecipe, quality::Quality};
+#[cfg(test)]
 use crate::photographic::camera::camera_source;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::stages::interpretation::InspectionView;
-use crate::photographic::stages::{display_rendering as drt, look::Looks};
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
+#[cfg(test)]
 use crate::scan::DevelopedSource;
 
 #[derive(Clone, PartialEq)]
@@ -50,17 +49,6 @@ impl PhotographRequest {
         }
     }
 
-    pub(crate) fn correction(
-        &self,
-        cache: &crate::photographic::stages::flat_field::resources::Cache,
-    ) -> Result<Option<Arc<GpuFlatField>>, Error> {
-        #[cfg(test)]
-        if let Self::Fixture(input) = self {
-            return Ok(input.field.clone());
-        }
-        cache.gpu(self.correction_map())
-    }
-
     pub fn recipe(&self) -> Option<&Arc<ImageRecipe>> {
         match self {
             Self::Recipe(recipe) => Some(recipe),
@@ -75,62 +63,6 @@ impl PhotographRequest {
             #[cfg(test)]
             Self::Fixture(input) => !input.is_positive(),
         }
-    }
-
-    pub(crate) async fn display(
-        &self,
-        image: Value,
-        looks: &Looks,
-        target: &drt::Target,
-    ) -> Result<Value, Error> {
-        match self {
-            Self::Recipe(recipe) => {
-                composition::display(
-                    image,
-                    &recipe.luts,
-                    looks,
-                    target,
-                    composition::Fidelity::AllowOmissions,
-                )
-                .await
-            }
-            Self::Inspection(..) => target.apply(image),
-            #[cfg(test)]
-            Self::Fixture(input) => display_output(image, input.luts(), looks, target),
-        }
-    }
-
-    pub(crate) async fn original(
-        &self,
-        device: &wgpu::Device,
-        corrections: &crate::photographic::stages::flat_field::resources::Cache,
-        developed: &Arc<DevelopedSource>,
-        looks: &Looks,
-        target: &drt::Target,
-    ) -> Result<Value, Error> {
-        let photograph = match self {
-            Self::Recipe(recipe) => {
-                composition::native_originals(device, corrections, developed, recipe)?
-            }
-            Self::Inspection(view, _) => composition::inspection_original(
-                camera_source(developed)?,
-                self.correction(corrections)?,
-                developed.camera_to_ap1(),
-                *view,
-            )?,
-            #[cfg(test)]
-            Self::Fixture(input) => {
-                return super::authoring::original_chain(
-                    developed,
-                    None,
-                    input.field.clone(),
-                    input,
-                    looks,
-                    target,
-                );
-            }
-        };
-        self.display(photograph, looks, target).await
     }
 
     pub(crate) fn input_transform(
@@ -433,41 +365,11 @@ impl PhotographRequest {
         Ok(image)
     }
 
-    pub(crate) async fn resident_output(
-        &self,
-        limits: &wgpu::Limits,
-        source: &ProcessingSource,
-        layout: [u32; 2],
-        corrections: &crate::photographic::stages::flat_field::resources::Cache,
-        looks: &Looks,
-        target: &drt::Target,
-    ) -> Result<Value, Error> {
-        self.display(
-            self.resident_processed(limits, source, layout, self.correction(corrections)?)?,
-            looks,
-            target,
-        )
-        .await
-    }
-
-    pub(crate) async fn proxy_output(
-        &self,
-        limits: &wgpu::Limits,
-        source: &ProcessingSource,
-        field: Option<Arc<GpuFlatField>>,
-        spec: &SourceRequest,
-        looks: &Looks,
-        target: &drt::Target,
-    ) -> Result<Value, Error> {
-        self.require_sampled(Some(&spec.identity))?;
-        let processed = self.proxy_processed(limits, source, field, spec.frame())?;
-        self.display(processed, looks, target).await
-    }
-
     pub(crate) fn proxy_processed(
         &self,
         limits: &wgpu::Limits,
         source: &ProcessingSource,
+
         field: Option<Arc<GpuFlatField>>,
         frame: crate::frame_raster::FrameRaster,
     ) -> Result<Value, Error> {
@@ -493,55 +395,9 @@ impl PhotographRequest {
         };
         Ok(processed)
     }
-
-    pub(crate) async fn preview_output(
-        &self,
-        device: &wgpu::Device,
-        corrections: &crate::photographic::stages::flat_field::resources::Cache,
-        developed: &Arc<DevelopedSource>,
-        (spec, quality): (&SourceRequest, PreviewQuality),
-        looks: &Looks,
-        target: &drt::Target,
-    ) -> Result<Value, Error> {
-        let limits = &device.limits();
-        let image = match self {
-            Self::Recipe(recipe) => composition::preview(
-                limits,
-                corrections,
-                developed,
-                recipe,
-                (spec.frame(), quality),
-            )?,
-            #[cfg(test)]
-            Self::Fixture(input) if input.is_positive() => {
-                authoring::PhotographTaps::preview_with_input(
-                    camera_source(developed)?,
-                    input.field.clone(),
-                    input,
-                    spec.frame(),
-                )?
-                .processed
-            }
-            Self::Inspection(view, _) => {
-                let neutral = self.original_neutral(
-                    camera_source(developed)?,
-                    self.correction(corrections)?,
-                    developed.camera_to_ap1(),
-                )?;
-                let neutral = reconstruct_view_input(neutral, spec.frame())?;
-                composition::inspection_view(neutral, view.parameters()?, spec.frame())?
-            }
-            #[cfg(test)]
-            Self::Fixture(input) => {
-                let source = self.source_view(developed, self.correction(corrections)?, spec)?;
-                Self::filtered_fixture(spec, source, input)?
-            }
-        };
-        self.display(image, looks, target).await
-    }
 }
 
-fn reconstruct_view_input(
+pub(super) fn reconstruct_view_input(
     input: Value,
     frame: crate::frame_raster::FrameRaster,
 ) -> Result<Value, Error> {

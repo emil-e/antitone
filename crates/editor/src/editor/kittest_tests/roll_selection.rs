@@ -524,9 +524,8 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
         wait_for(&mut h, |editor| {
             editor
                 .document
-                .source_input(first)
+                .source_key(first)
                 .ok()
-                .and_then(|input| input.cached_key())
                 .and_then(|key| editor.document.cache.get_proxy(&key))
                 .is_some()
         });

@@ -6,7 +6,7 @@ use crate::editor::{
 
 fn editor_with_source_provider() -> Editor {
     let mut editor = crate::editor::tests::fixture();
-    editor.developments = Some(crate::source::SourceLoader::new());
+    editor.source_backend = Some(crate::source::SourceLoader::new().provider(None));
     editor
 }
 
@@ -115,7 +115,7 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
         let visit = app.enter(|e, cx| {
             e.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             let visit = e.visit_lifetime();
-            assert!(e.document.source_input(new).unwrap().cached_key().is_none());
+            assert!(e.document.source_key(new).is_err());
             e.sort_photos(Sort::CaptureNewest, cx);
             assert!(e.document.roll_order.sorting());
             assert!(!e.interaction_blocked());
@@ -129,12 +129,13 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
 
         app.read(|e| {
             assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]);
-            let old_development = e.document.development_for(
-                e.document.project.source(old).unwrap(),
-                e.document.project.input.interpretation(),
+            assert!(
+                e.document
+                    .photo_facts(e.document.project.source(old).unwrap())
+                    .initial_orientation()
+                    .is_none()
             );
-            assert!(old_development.initial_photo().is_none());
-            assert!(old_development.resolved().is_err());
+            assert!(e.document.known_development(old).is_err());
             assert_eq!(e.export_ids(Scope::Selected), [old, missing]);
             assert_eq!(e.document.visit.current_source, Some(old));
             assert_eq!(
@@ -212,10 +213,13 @@ fn file_dates_from_development_are_reused_across_input_modes_without_orientation
         );
         let provider = editor.source_provider().unwrap();
         pollster::block_on(provider.inspect(request)).unwrap();
-        let development = editor
-            .document
-            .development_for(source, editor.document.project.input.interpretation());
-        assert!(development.initial_photo().is_none());
+        assert!(
+            editor
+                .document
+                .photo_facts(source)
+                .initial_orientation()
+                .is_none()
+        );
         std::fs::remove_file(path).unwrap();
         id
     };
@@ -253,17 +257,12 @@ fn header_completion_does_not_change_order_without_a_sort_command() {
         .unwrap();
     let file = editor.document.state.file_key(&path);
     let cache = editor.document.cache.clone();
-    let header = editor
-        .document
-        .source_input(last)
-        .unwrap()
-        .development()
-        .unwrap();
+    let captured = editor.document.capture();
     let sorted = by_name(&editor.document.project, false);
     let sources = editor.source_provider().unwrap();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| e.sort_photos(Sort::NameAscending, cx));
-        pollster::block_on(header.acquire(sources.as_ref())).unwrap();
+        captured.inspect_fixture(last, sources.clone());
         std::fs::remove_file(path).unwrap();
         assert_eq!(
             pollster::block_on(cache.capture_time(file)).unwrap(),

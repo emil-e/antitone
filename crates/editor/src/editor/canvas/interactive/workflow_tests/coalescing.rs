@@ -33,34 +33,31 @@ fn assert_coherent(editor: &mut Editor, wanted: &Demand) -> Arc<DisplayFrame> {
     rendered.clone()
 }
 
-fn fresh_pixels(
-    services: &source::Services,
-    kernels: &Arc<ViewKernels>,
-    wanted: &Demand,
-) -> Vec<[f32; 4]> {
+fn fresh_pixels(preview: &PreviewRenderer, wanted: &Demand) -> Vec<[f32; 4]> {
     // Bypass the coalescer and its retained products, not the production preview graph.
-    let context = evaluation::Context::new(
-        &services.device,
-        evaluation::CachePolicy { generated_bytes: 0 },
+    let context = crate::evaluation::Context::new(
+        preview.evaluation().device(),
+        crate::evaluation::CachePolicy { generated_bytes: 0 },
     );
-    let renderer = PreviewRenderer::new(context, services.queue.clone(), services.looks.clone());
-    let targets = services.display.targets().unwrap();
-    let work = pollster::block_on(ViewWork::new(
-        &renderer,
-        kernels.clone(),
-        &wanted.pixels.source,
+    let renderer = PreviewRenderer::new(
+        context,
+        preview.queue().clone(),
+        Arc::new(crate::photographic::stages::look::Looks::new(
+            preview.evaluation().device(),
+        )),
+    );
+    let work = pollster::block_on(renderer.working_view(
+        &wanted.pixels,
         &wanted.capture,
         wanted.frame,
-        targets.get(wanted.target),
+        wanted.target,
         None,
     ))
     .unwrap();
     let fill = work.fill();
-    let images = pollster::block_on(fill.produce(&services.queue, || false))
-        .unwrap()
-        .unwrap();
+    let images = pollster::block_on(fill.produce(|| false)).unwrap().unwrap();
     let rendered = images.detail.display().unwrap();
-    crate::preview_readback::frame_pixels(&services.device, &services.queue, &rendered)
+    crate::preview_readback::frame_pixels(preview.evaluation().device(), preview.queue(), &rendered)
 }
 
 fn assert_matching_pixels(actual: &[[f32; 4]], reference: &[[f32; 4]]) {
@@ -147,7 +144,7 @@ fn suspended_support_refresh_resumes_without_another_paint_and_keeps_previous_pi
         app.read(|editor| {
             let working = &editor.document.visit.working_view;
             assert!(Arc::ptr_eq(working.regional().unwrap(), &before));
-            assert!(working.preview_preparation().is_none());
+            assert!(!working.needs_preparation());
         });
     });
 }
@@ -155,9 +152,8 @@ fn suspended_support_refresh_resumes_without_another_paint_and_keeps_previous_pi
 #[test]
 fn resident_inputs_preserve_coherent_gamma_and_wb_snapshots() {
     let (editor, base) = fixture();
-    let services = editor.source_services.as_ref().unwrap().clone();
-    services.evaluation.set_retention_limit(8 << 20);
-    let kernels = pollster::block_on(ViewKernels::new(&services.device)).unwrap();
+    let preview = editor.renderer.clone().unwrap();
+    preview.evaluation().set_retention_limit(8 << 20);
     with_application(editor, |app| {
         let mut previous = Vec::new();
         for (gamma, wb) in [(0., 0.), (0.02, 0.15), (-0.01, -0.07), (-0.03, -0.2)] {
@@ -167,10 +163,13 @@ fn resident_inputs_preserve_coherent_gamma_and_wb_snapshots() {
                 e.document.visit.working_view.support_ready()
             });
             let rendered = app.update(|editor| assert_coherent(editor, &wanted));
-            let pixels =
-                crate::preview_readback::frame_pixels(&services.device, &services.queue, &rendered);
+            let pixels = crate::preview_readback::frame_pixels(
+                preview.evaluation().device(),
+                preview.queue(),
+                &rendered,
+            );
             assert!(pixels.iter().flatten().all(|v| v.is_finite()));
-            let reference = fresh_pixels(&services, &kernels, &wanted);
+            let reference = fresh_pixels(&preview, &wanted);
             assert_matching_pixels(&pixels, &reference);
             if !previous.is_empty() {
                 assert_ne!(
@@ -189,7 +188,7 @@ fn resident_inputs_preserve_coherent_gamma_and_wb_snapshots() {
                         .unwrap()
                         .clone()
                 }),
-                &services,
+                &preview,
             );
         }
     });
@@ -204,7 +203,7 @@ fn running_capture_coalesces_superseded_controls_and_finishes_with_the_latest_co
     let last = capture(&base, last_gamma, last_warmth);
     assert!(first.same_source(&last));
     assert!(!first.same_calculation(&last));
-    let services = editor.source_services.as_ref().unwrap().clone();
+    let preview = editor.renderer.clone().unwrap();
     let (entered, release) = park_production(&editor);
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(first.clone(), cx));
@@ -253,10 +252,12 @@ fn running_capture_coalesces_superseded_controls_and_finishes_with_the_latest_co
             std::thread::yield_now();
         }
         let rendered = app.update(|editor| assert_coherent(editor, &last));
-        let pixels =
-            crate::preview_readback::frame_pixels(&services.device, &services.queue, &rendered);
-        let kernels = pollster::block_on(ViewKernels::new(&services.device)).unwrap();
-        let reference = fresh_pixels(&services, &kernels, &last);
+        let pixels = crate::preview_readback::frame_pixels(
+            preview.evaluation().device(),
+            preview.queue(),
+            &rendered,
+        );
+        let reference = fresh_pixels(&preview, &last);
         assert_matching_pixels(&pixels, &reference);
         assert!(pixels.iter().flatten().all(|value| value.is_finite()));
         assert!(
@@ -270,7 +271,7 @@ fn running_capture_coalesces_superseded_controls_and_finishes_with_the_latest_co
             (first_gamma, last_warmth, "gamma only"),
             (last_gamma, first_warmth, "WB only"),
         ] {
-            let stale_pixels = fresh_pixels(&services, &kernels, &capture(&base, gamma, warmth));
+            let stale_pixels = fresh_pixels(&preview, &capture(&base, gamma, warmth));
             assert_eq!(stale_pixels.len(), reference.len());
             let differs = reference.iter().zip(&stale_pixels).any(|(latest, old)| {
                 (0..3).any(|channel| (latest[channel] - old[channel]).abs() > 0.001)

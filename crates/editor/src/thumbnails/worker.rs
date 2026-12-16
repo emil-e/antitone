@@ -1,12 +1,8 @@
 //! Decode and render work with visible-before-eager GPU submission.
 use super::{ImageKey, Product, Proxy, SourceKey, Version, disk};
 use crate::{
-    Error,
-    development_metadata::{inspect_development, resolve_development},
-    image_recipe::ImageRecipe,
-    project::SourceId,
-    rendering::preview::PreviewRenderer,
-    source::{self as source_loading, SourceFile, SourceKey as NativeKey, SourceProvider},
+    Error, image_recipe::ImageRecipe, photo_acquisition::Photos, project::SourceId,
+    rendering::preview::PreviewRenderer, source as source_loading,
 };
 use std::{
     path::{Path, PathBuf},
@@ -47,18 +43,13 @@ pub(crate) struct ThumbnailMetrics {
 pub(crate) async fn prepare_proxy(
     key: &SourceKey,
     locator: &Path,
-    sources: &dyn SourceProvider,
+    photos: &Photos,
     priority: source_loading::Priority,
     cached: Option<Arc<Proxy>>,
     recipe: Option<&mut Arc<ImageRecipe>>,
 ) -> Result<Arc<Proxy>, Error> {
-    let capture = &key.development;
-    let previously_bound = capture.resolved().is_ok();
-    let development = resolve_development(sources, capture).await?;
-    let native = NativeKey::from_file(
-        SourceFile::new(locator.to_owned(), key.file.clone()),
-        development,
-    );
+    let previously_bound = key.development().is_ok();
+    let native = photos.source_key(locator, &key.facts, key.mode).await?;
     if let Some(recipe) = &recipe {
         let binding = &recipe.neutral.binding;
         if !binding.matches_file(native.file().path())
@@ -72,7 +63,7 @@ pub(crate) async fn prepare_proxy(
 
     let proxy = match cached {
         Some(proxy) => proxy,
-        None => sources.load_proxy(native.clone(), priority).await?,
+        None => photos.sources.load_proxy(native.clone(), priority).await?,
     };
     if let Some(recipe) = recipe {
         if !native.matches_proxy(&proxy)
@@ -80,25 +71,14 @@ pub(crate) async fn prepare_proxy(
         {
             return Err(Error::Raw("proxy differs from requested source".into()));
         }
-        let input = recipe.neutral.input;
-        if !input.is_negative() && recipe.neutral.starting_exposure().is_none() {
-            let reference = capture.reference_slot();
-            let value = if let Some(known) = reference.get() {
-                Some(known.clone())
-            } else {
-                let preview = sources.load_preview(native).await;
-                let pixels = proxy.clone();
-                crate::background::run(move |_| {
-                    crate::photo_preparation::meter_proxy(&reference, input, &pixels, preview);
-                    reference.get().cloned()
-                })
-                .await
-                .map_err(|_| Error::UnusableSample("proxy preparation worker panicked"))?
-            };
-            Arc::make_mut(recipe).neutral.reference = value;
+        if !recipe.neutral.input.is_negative() && recipe.neutral.starting_exposure().is_none() {
+            let (value, _) = photos
+                .starting_exposure(&native, key.facts.clone(), Some(proxy.clone()), priority)
+                .await?;
+            Arc::make_mut(recipe).neutral.reference = Some(value);
         }
-    } else if previously_bound && sources.known_viewing(&native).is_none() {
-        inspect_development(sources, capture).await?;
+    } else if previously_bound && photos.sources.known_viewing(&native).is_none() {
+        photos.inspect(locator, &key.facts, key.mode).await?;
     }
     Ok(proxy)
 }
@@ -116,7 +96,7 @@ fn make_image(
     let tick = std::time::Instant::now();
     let image = gpu.resident_proxy(
         proxy,
-        job.key.source.development.resolved()?.layout.active_area,
+        job.key.source.development()?.layout.active_area,
         job.key.target,
     )?;
     metrics.image_seconds = tick.elapsed().as_secs_f64();
@@ -468,7 +448,7 @@ impl Worker {
                     prepare_proxy(
                         &job.key.source,
                         &job.locator,
-                        sources.as_ref(),
+                        &Photos { sources },
                         job.priority,
                         cached,
                         recipe,

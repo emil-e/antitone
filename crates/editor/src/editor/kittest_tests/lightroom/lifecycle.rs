@@ -236,16 +236,14 @@ fn lightroom_retirement_signals_a_return_waiting_on_cold_source_before_publicati
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked() && !editor.document.visit.source.pending()
         });
-        let backend = h.read(|editor| editor.source_services.as_ref().unwrap().provider(None));
+        let backend = h.read(|editor| editor.source_backend.clone().unwrap());
         let target = paths[0].clone();
         let (provider, held) = ProviderFixture::holding(backend, move |key, priority| {
             key.path() == target && priority == source_loading::Priority::Foreground
         });
         h.update(|editor| {
             editor.document.cache.set_budget(0);
-            let services = editor.source_services.as_mut().unwrap();
-            services.sources = provider;
-            editor.output_services = Some(crate::editor::output::Services::new(services.clone()));
+            editor.source_backend = Some(provider);
         });
         h.step();
         button(&mut h);

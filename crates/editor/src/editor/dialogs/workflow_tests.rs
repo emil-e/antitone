@@ -112,8 +112,9 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
         .ready
         .as_ref()
         .unwrap()
-        .path
-        .clone();
+        .key
+        .path()
+        .to_owned();
     let editor = crate::editor::tests::complete_reference_operation(
         editor,
         Duration::from_secs(5),
@@ -127,7 +128,15 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
     assert!(editor.document.flat_edit().is_none() && editor.test_pick().is_none());
     assert!(visit.upgrade().is_some());
     assert_eq!(
-        editor.document.visit.canvas.ready.as_ref().unwrap().path,
+        editor
+            .document
+            .visit
+            .canvas
+            .ready
+            .as_ref()
+            .unwrap()
+            .key
+            .path(),
         path
     );
     assert!(!editor.document.source);

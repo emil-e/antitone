@@ -267,7 +267,7 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
 #[test]
 fn corrected_nonuniform_source_coverage_matches_individually_transformed_originals() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
@@ -300,7 +300,7 @@ fn corrected_nonuniform_source_coverage_matches_individually_transformed_origina
     )
     .unwrap();
     let evidence = Evidence::from_samples(
-        camera_samples(gpu, &scan, Some(captured.gpu.clone()), coverage, &|| false).unwrap(),
+        camera_samples(gpu, &scan, Some(captured.clone()), coverage, &|| false).unwrap(),
     );
     let actual = evidence.mean(gpu, negative(1.), &|| false).unwrap();
     let mut sum = DVec3::ZERO;

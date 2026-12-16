@@ -8,8 +8,8 @@ pub use antitone_raw::Rect;
 #[cfg(feature = "gpu")]
 pub(crate) use antitone_raw::demosaic;
 pub use antitone_raw::{
-    DemosaicBackend, Developed, DevelopmentPriority, NativeMetadata, SonyLensData,
-    SonyLensDataStatus, version,
+    DEVELOPMENT_REVISION, DemosaicBackend, Developed, DevelopmentPriority, NativeMetadata,
+    SonyLensData, SonyLensDataStatus, version,
 };
 pub use antitone_raw::{EmbeddedThumbnail, ThumbnailFormat};
 

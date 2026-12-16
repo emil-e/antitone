@@ -18,28 +18,28 @@ fn reopens_with_the_selected_icc_and_distinct_bands_through_partial_edges() {
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let path = directory.path().join(format!("{target:?}.jpg"));
         let mut visits = Vec::new();
-        plan(target, JpegQuality::new(100).unwrap())
-            .write_blocks(
-                (&path, Overwrite::Refuse),
-                size,
-                (BlockOrder::RowMajor, [128, 127]),
-                |origin, extent| {
-                    visits.push((origin, extent));
-                    let colour = match origin {
-                        [0, 0] => [192, 48, 32],
-                        [128, 0] => [24, 112, 44],
-                        [0, 127] => [64, 96, 216],
-                        [128, 127] => [224, 180, 82],
-                        origin => panic!("unexpected block at {origin:?}"),
-                    };
-                    Ok(Samples::Rgb8(vec![
-                        colour;
-                        (extent[0] * extent[1]) as usize
-                    ]))
-                },
-                || Ok(()),
-            )
-            .unwrap();
+        crate::export::write_tiles(
+            plan(target, JpegQuality::new(100).unwrap()),
+            (&path, Overwrite::Refuse),
+            size,
+            (BlockOrder::RowMajor, [128, 127]),
+            |origin, extent| {
+                visits.push((origin, extent));
+                let colour = match origin {
+                    [0, 0] => [192, 48, 32],
+                    [128, 0] => [24, 112, 44],
+                    [0, 127] => [64, 96, 216],
+                    [128, 127] => [224, 180, 82],
+                    origin => panic!("unexpected block at {origin:?}"),
+                };
+                Ok(Samples::Rgb8(vec![
+                    colour;
+                    (extent[0] * extent[1]) as usize
+                ]))
+            },
+            || Ok(()),
+        )
+        .unwrap();
         assert_eq!(
             visits,
             [
@@ -88,7 +88,8 @@ fn later_band_failure_preserves_typed_error_and_existing_file() {
     let quality = JpegQuality::default();
     std::fs::write(&path, b"existing destination").unwrap();
     let mut visits = 0;
-    let result = plan(OutputTarget::Srgb, quality).write_blocks(
+    let result = crate::export::write_tiles(
+        plan(OutputTarget::Srgb, quality),
         (&path, Overwrite::Confirmed),
         size,
         (BlockOrder::RowMajor, CALLBACK_BLOCK),
@@ -136,18 +137,18 @@ fn quality_is_bounded_and_controls_the_written_quantization_tables() {
     let directory = tempfile::tempdir().unwrap();
     let first_quantizer = |quality| {
         let path = directory.path().join(format!("quality-{quality}.jpg"));
-        plan(OutputTarget::Srgb, JpegQuality::new(quality).unwrap())
-            .write_blocks(
-                (&path, Overwrite::Refuse),
-                ImageSize {
-                    width: 1,
-                    height: 1,
-                },
-                (BlockOrder::RowMajor, CALLBACK_BLOCK),
-                |_, _| Ok(Samples::Rgb8(vec![[32, 64, 96]])),
-                || Ok(()),
-            )
-            .unwrap();
+        crate::export::write_tiles(
+            plan(OutputTarget::Srgb, JpegQuality::new(quality).unwrap()),
+            (&path, Overwrite::Refuse),
+            ImageSize {
+                width: 1,
+                height: 1,
+            },
+            (BlockOrder::RowMajor, CALLBACK_BLOCK),
+            |_, _| Ok(Samples::Rgb8(vec![[32, 64, 96]])),
+            || Ok(()),
+        )
+        .unwrap();
         let bytes = std::fs::read(path).unwrap();
         let mut offset = 2;
         loop {

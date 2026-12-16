@@ -103,7 +103,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         app.read(|e| {
             assert_eq!(e.document.visit.current_source, Some(other));
             let ready = e.document.visit.canvas.ready.as_ref().expect(&e.status);
-            assert_eq!(ready.record.source.id, other);
+            assert_eq!(ready.key, e.document.source_key(other).unwrap());
             assert!(view.upgrade().is_some());
             assert!(e.document.analysis_review().is_none());
             assert_eq!(e.inspector_tab, crate::editor::ui::InspectorTab::Conversion);
@@ -302,15 +302,12 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
             .spawn(|_| async move { starts.await.unwrap() })
             .unwrap();
         app.update(|e| {
-            let services = e.source_services.as_ref().unwrap();
-            let evaluation = services.evaluation.clone();
-            let queue = services.queue.clone();
+            let crate::editor::GpuHandles { evaluation, queue } = e.gpu.clone().unwrap();
             let resources = super::fit::Resources {
                 correction: e.correction(),
                 hold_correction: None,
                 sources: e.source_provider().unwrap(),
                 sampling_inputs: e.document.sampling_inputs.access(),
-                initialization: e.document.initialization.clone(),
             };
             e.document.analysis_fit_work = Some(Box::new(move |request, cancelled| {
                 Box::pin(async move {

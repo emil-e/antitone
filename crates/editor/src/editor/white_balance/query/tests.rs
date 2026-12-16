@@ -11,10 +11,10 @@ fn weight_images_preserve_original_coordinates_for_identity_controls_and_disable
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
     let patch = SourceRegion {
-        x: ready.area.x + ready.area.width / 3,
-        y: ready.area.y + ready.area.height / 3,
-        width: ready.area.width / 3,
-        height: ready.area.height / 3,
+        x: ready.area().x + ready.area().width / 3,
+        y: ready.area().y + ready.area().height / 3,
+        width: ready.area().width / 3,
+        height: ready.area().height / 3,
     };
     let center = [
         f64::from(patch.x) + f64::from(patch.width) / 2.,
@@ -101,7 +101,7 @@ fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_lat
         InputSettings::Digital {},
     );
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let coverage = Coverage::rectangle(SourceRegion {
         x: area.x + area.width / 3,
         y: area.y + area.height / 3,
@@ -286,7 +286,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
         InputSettings::Digital {},
     );
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let coverage = Coverage::rectangle(SourceRegion {
         x: area.x + 8,
         y: area.y + 8,

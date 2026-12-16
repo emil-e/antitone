@@ -127,76 +127,6 @@ impl Request {
         }
         Ok(request)
     }
-
-    fn save_receipt(&self, document: &Document) -> Result<(), Error> {
-        let project = document
-            .path
-            .as_deref()
-            .ok_or_else(|| failure("project has not been saved"))?;
-        let requested_paths = self
-            .photos
-            .iter()
-            .filter_map(|photo| {
-                document
-                    .find_source(&photo.path)
-                    .map(|id| (id, &photo.path))
-            })
-            .collect::<HashMap<_, _>>();
-        let sources = document
-            .project
-            .source_ids()
-            .map(|id| {
-                let path = document.source_path(id)?;
-                let resolved = path.canonicalize().unwrap_or(path);
-                // Preserve the catalogue's locator for requested originals, including aliases.
-                let path = requested_paths
-                    .get(&id)
-                    .copied()
-                    .unwrap_or(&resolved)
-                    .clone();
-                Ok(Source {
-                    id: id.0.to_string(),
-                    path,
-                })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
-        write_receipt(
-            &self.receipt.with_file_name("saved.json"),
-            &SavedProject {
-                version: PROTOCOL_VERSION,
-                project,
-                sources,
-            },
-            true,
-        )
-    }
-
-    fn render_entries<'a>(
-        &'a self,
-        document: &Document,
-        renders: &'a [external_edit::Rendered],
-    ) -> Result<Vec<Render<'a>>, Error> {
-        if renders.len() != self.photos.len() {
-            return Err(failure("Lightroom render count mismatch"));
-        }
-        self.photos
-            .iter()
-            .zip(renders)
-            .map(|(photo, render)| {
-                let source = document
-                    .find_source(&photo.path)
-                    .ok_or_else(|| failure("requested source was removed"))?;
-                if render.source != source {
-                    return Err(failure("Lightroom render identity mismatch"));
-                }
-                Ok(Render {
-                    uuid: &photo.uuid,
-                    original: &photo.path,
-                    path: &render.path,
-                })
-            })
-            .collect()
-    }
 }
 
 fn write_receipt(path: &Path, receipt: &impl Serialize, replace: bool) -> Result<(), Error> {
@@ -284,20 +214,45 @@ impl external_edit::Input for Request {
 }
 
 struct Destination {
-    request: Request,
+    photos: Vec<Photo>,
+    receipt: PathBuf,
     project: OnceLock<PathBuf>,
     next_send: Mutex<u64>,
 }
 
 impl Destination {
-    fn new(mut request: Request) -> Self {
-        let project = request
-            .project
-            .take()
-            .map(OnceLock::from)
-            .unwrap_or_default();
+    fn render_entries<'a>(
+        &'a self,
+        document: &Document,
+        renders: &'a [external_edit::Rendered],
+    ) -> Result<Vec<Render<'a>>, Error> {
+        if renders.len() != self.photos.len() {
+            return Err(failure("Lightroom render count mismatch"));
+        }
+        self.photos
+            .iter()
+            .zip(renders)
+            .map(|(photo, render)| {
+                let source = document
+                    .find_source(&photo.path)
+                    .ok_or_else(|| failure("requested source was removed"))?;
+                if render.source != source {
+                    return Err(failure("Lightroom render identity mismatch"));
+                }
+                Ok(Render {
+                    uuid: &photo.uuid,
+                    original: &photo.path,
+                    path: &render.path,
+                })
+            })
+            .collect()
+    }
+
+    fn new(request: Request) -> Self {
+        let project = request.project.map(OnceLock::from).unwrap_or_default();
         Self {
-            request,
+            photos: request.photos,
+            receipt: request.receipt,
             project,
             next_send: Mutex::new(1),
         }
@@ -311,7 +266,6 @@ impl external_edit::Destination for Destination {
 
     fn output(&self, document: &Document, target: OutputTarget) -> Result<output::Options, Error> {
         let folders = self
-            .request
             .photos
             .iter()
             .map(|photo| {
@@ -343,7 +297,42 @@ impl external_edit::Destination for Destination {
         if project != path {
             return Ok(());
         }
-        self.request.save_receipt(document)
+        let requested_paths = self
+            .photos
+            .iter()
+            .filter_map(|photo| {
+                document
+                    .find_source(&photo.path)
+                    .map(|id| (id, &photo.path))
+            })
+            .collect::<HashMap<_, _>>();
+        let sources = document
+            .project
+            .source_ids()
+            .map(|id| {
+                let path = document.source_path(id)?;
+                let resolved = path.canonicalize().unwrap_or(path);
+                // Preserve the catalogue's locator for requested originals, including aliases.
+                let path = requested_paths
+                    .get(&id)
+                    .copied()
+                    .unwrap_or(&resolved)
+                    .clone();
+                Ok(Source {
+                    id: id.0.to_string(),
+                    path,
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        write_receipt(
+            &self.receipt.with_file_name("saved.json"),
+            &SavedProject {
+                version: PROTOCOL_VERSION,
+                project,
+                sources,
+            },
+            true,
+        )
     }
 
     fn publish(
@@ -351,9 +340,9 @@ impl external_edit::Destination for Destination {
         document: &Document,
         renders: &[external_edit::Rendered],
     ) -> Result<(), Error> {
-        let renders = self.request.render_entries(document, renders)?;
+        let renders = self.render_entries(document, renders)?;
         let mut index = self.next_send.lock().map_err(failure)?;
-        let path = send_receipt(&self.request.receipt, *index);
+        let path = send_receipt(&self.receipt, *index);
         write_receipt(
             &path,
             &Send {

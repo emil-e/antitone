@@ -27,7 +27,7 @@ fn input(device: &wgpu::Device, frame: FrameRaster, pipeline: Assembly) -> Autho
 fn ready_source(
     device: &wgpu::Device,
     renderer: &Arc<crate::render_fixture::RenderFixture>,
-    kernels: &Arc<ViewKernels>,
+
     spec: SourceRequest,
     frequency: f64,
 ) -> Arc<PreparedRaster> {
@@ -60,7 +60,6 @@ fn ready_source(
     Arc::new(PreparedRaster::from_neutral_samples(
         spec,
         renderer.clone(),
-        kernels.clone(),
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("independently integrated sinusoidal neutral cells"),
             contents: bytemuck::cast_slice(&values),
@@ -113,7 +112,7 @@ fn native_gaussian(sigma: f64, angular_frequency: f64) -> f64 {
 
 #[test]
 fn padded_f32_grids_near_zero_origins_preserve_valid_composed_mappings() {
-    let (device, queue, renderer, kernels) = pollster::block_on(context());
+    let (device, queue, renderer) = pollster::block_on(context());
     let composition = Composition::new(
         [0, 0, 240, 240].into(),
         Default::default(),
@@ -147,7 +146,7 @@ fn padded_f32_grids_near_zero_origins_preserve_valid_composed_mappings() {
         let spec = digital_samples(frame)
             .with_working_size([200; 2])
             .with_margin(margin);
-        let source = ready_source(&device, &renderer, &kernels, spec, 3.);
+        let source = ready_source(&device, &renderer, spec, 3.);
         let padded = source.spec.input_frame().unwrap();
         let domain = crate::evaluation::Domain {
             bounds: Some(crate::evaluation::CellRegion::new([0, 0], padded.output)),
@@ -181,7 +180,7 @@ fn padded_f32_grids_near_zero_origins_preserve_valid_composed_mappings() {
 
 #[test]
 fn refined_views_preserve_grain_pixels_when_field_retention_is_unavailable() {
-    let (device, queue, renderer, kernels) = pollster::block_on(context());
+    let (device, queue, renderer) = pollster::block_on(context());
     let composition = Composition::new(
         [0, 0, 6000, 6000].into(),
         Default::default(),
@@ -232,7 +231,7 @@ fn refined_views_preserve_grain_pixels_when_field_retention_is_unavailable() {
         let spec = digital_samples(frame)
             .with_working_size([128; 2])
             .with_margin(20);
-        let source = ready_source(&device, &renderer, &kernels, spec, 5.);
+        let source = ready_source(&device, &renderer, spec, 5.);
         let view = DisplayFrame::new(
             &device,
             source.clone(),
@@ -315,7 +314,7 @@ fn refined_views_preserve_grain_pixels_when_field_retention_is_unavailable() {
 
 #[test]
 fn display_grid_filtering_agrees_across_viewport_seams() {
-    let (device, queue, renderer, kernels) = pollster::block_on(context());
+    let (device, queue, renderer) = pollster::block_on(context());
     let fixture = crate::dng_fixture::Fixture {
         side: 1024,
         ramp: true,
@@ -388,7 +387,6 @@ fn display_grid_filtering_agrees_across_viewport_seams() {
                 &device,
                 &queue,
                 renderer.clone(),
-                kernels.clone(),
                 &scan,
                 None,
                 SourceRequest::new(frame, InputSettings::Digital {}, matrix, None)
@@ -457,7 +455,7 @@ fn display_grid_filtering_agrees_across_viewport_seams() {
 
 #[test]
 fn explicit_finer_grid_resolves_subpixel_mtf_and_halation_toward_native_response() {
-    let (device, queue, renderer, kernels) = pollster::block_on(context());
+    let (device, queue, renderer) = pollster::block_on(context());
     for side in [4096, 8192] {
         for output in [257, 512] {
             let composition = Composition::new(
@@ -497,7 +495,7 @@ fn explicit_finer_grid_resolves_subpixel_mtf_and_halation_toward_native_response
                     let fine = digital_samples(frame)
                         .with_working_size([output * 8, 10])
                         .with_margin(32);
-                    let source = ready_source(&device, &renderer, &kernels, fine, frequency);
+                    let source = ready_source(&device, &renderer, fine, frequency);
                     let clean = modulation(
                         &render(&device, &queue, source.clone(), Assembly::default()),
                         frame.output,
@@ -511,7 +509,6 @@ fn explicit_finer_grid_resolves_subpixel_mtf_and_halation_toward_native_response
                     let old_source = ready_source(
                         &device,
                         &renderer,
-                        &kernels,
                         digital_samples(frame).with_margin(16),
                         frequency,
                     );

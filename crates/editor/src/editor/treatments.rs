@@ -121,9 +121,9 @@ impl Editor {
                 crate::cancellation::Cancellation::default(),
             ));
         let limits = self
-            .source_services
+            .gpu
             .as_ref()
-            .map(|services| services.device.limits());
+            .map(|gpu| gpu.evaluation.device().limits());
         #[cfg(test)]
         let reporter = activity.reporter();
         #[cfg(test)]

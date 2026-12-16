@@ -87,7 +87,7 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
         let accepted = tests::asset(0.2);
         let chosen = tests::asset(0.7);
         editor.document.project.rendering.lut = Some(accepted.clone());
-        let services = editor.output_services.as_ref().unwrap().clone();
+        let services = editor.output_services().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let mut draft =
             super::super::export::Draft::new(OutputTarget::Srgb, directory.path().to_owned());
@@ -120,13 +120,7 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
                 request
             });
             assert_eq!(
-                captured.photos[0]
-                    .recipe
-                    .test_recipe()
-                    .unwrap()
-                    .luts
-                    .lut
-                    .as_ref(),
+                captured.photos[0].test_recipe().unwrap().luts.lut.as_ref(),
                 Some(if accept_before_capture {
                     &chosen
                 } else {
@@ -145,13 +139,7 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
                 editor.capture_export(&draft).unwrap()
             });
             assert_eq!(
-                after.photos[0]
-                    .recipe
-                    .test_recipe()
-                    .unwrap()
-                    .luts
-                    .lut
-                    .as_ref(),
+                after.photos[0].test_recipe().unwrap().luts.lut.as_ref(),
                 Some(&chosen)
             );
             let captured_path = captured.photos[0].path.clone();

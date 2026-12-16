@@ -622,7 +622,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
                     wait_for(&mut harness, |editor| !editor.interaction_blocked());
                     harness.read(|editor| assert!(editor.document.flat_edit().is_some()));
                     let area = harness
-                        .read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area);
+                        .read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area());
                     harness.update(|editor| {
                         editor.set_test_pick_region(Some(if kind == FailureCase::FlatSupport {
                             let x = f64::from(area.x) + 0.25;
@@ -758,12 +758,12 @@ fn wait_for_with_timeout(
         harness.read(|editor| {
             assert!(
                 Instant::now() < deadline,
-                "Editor wait timed out at {caller}: {}; working updating={} error={:?}, evaluations={:?}, original pending={:?}, active photo={:?}, crop layout={}, kernels={}, preview={}, source view={}",
+                "Editor wait timed out at {caller}: {}; working updating={} error={:?}, evaluations={:?}, original pending={:?}, active photo={:?}, crop layout={}, compositor={}, preview={}, source view={}",
                 editor.status, editor.document.visit.working_view.updating, editor.document.visit.working_view.error,
                 editor.dust_signature().map(|_| editor.dust_images().len()), editor.document.visit.canvas.original.refining(),
                 editor.document.visit.current_source,
                 editor.document.crop_edit().is_some_and(|edit| edit.layout.is_some()),
-                editor.document.visit.working_view.kernels.get().is_some(), editor.active_canvas().preview.rendered().is_some(), editor.document.source
+                editor.document.visit.working_view.compositor.is_some(), editor.active_canvas().preview.rendered().is_some(), editor.document.source
             )
         });
         if harness.read(&done) {
@@ -833,12 +833,11 @@ fn editor_harness_with_gpu<R>(
             .unwrap()
     });
     let mut editor = Editor::new(&device, &queue);
-    editor.document.thumbnails = (if thumbnails {
-        Thumbnails::without_disk_for_source(editor.source_services.as_ref().unwrap())
+    editor.document.thumbnails = if thumbnails {
+        editor.thumbnails_without_disk()
     } else {
-        Thumbnails::default()
-    })
-    .with_sources(editor.document.cache.clone());
+        Thumbnails::default().with_sources(editor.document.cache.clone())
+    };
     let capture = Rc::new(RefCell::new(FloatCapture::default()));
     let renderer = FloatRenderer::new(&device, &queue, capture.clone());
     let owner = RefCell::new(None);
@@ -1206,8 +1205,7 @@ fn save_existing_project(harness: &mut Harness<'_, Editor>) {
     });
     let (project, persisted) = harness.read(|editor| {
         let captured = editor.document.capture();
-        let mut persisted = captured.project.clone();
-        captured.apply_acquired_facts(&mut persisted);
+        let persisted = captured.persisted_project();
         (captured.project, persisted)
     });
     let publications = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1282,7 +1280,7 @@ fn draw_region(harness: &mut Harness<'_, Editor>, area: Rect) {
             editor
                 .test_pick_region()
                 .unwrap()
-                .exact_rectangle(editor.document.visit.canvas.ready.as_ref().unwrap().area),
+                .exact_rectangle(editor.document.visit.canvas.ready.as_ref().unwrap().area()),
             Some(area)
         )
     });

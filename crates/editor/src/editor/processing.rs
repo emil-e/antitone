@@ -61,9 +61,7 @@ pub(super) fn recipe_stages(
 impl Editor {
     pub(super) fn project_display_issue(&self) -> Option<crate::rendering::preview::DisplayIssue> {
         crate::rendering::preview::PreviewRenderer::display_issue(
-            self.source_services
-                .as_ref()
-                .map(|services| services.display.as_ref()),
+            self.renderer.as_deref(),
             &self.document.project.rendering.luts(),
         )
     }
@@ -102,18 +100,21 @@ impl Editor {
     ) -> Result<crate::image_recipe::ImageRecipe, Error> {
         let project = self.document.project_snapshot();
         let interpretation = input.interpretation();
-        let development = self.document.development_for(source, interpretation);
-        let active = development.resolved()?.layout.active_area.into();
+        let facts = self.document.photo_facts(source);
+        let binding =
+            facts.binding(crate::photo_acquisition::development_request(interpretation).mode)?;
+        let active = binding.development().layout.active_area.into();
         source.repairs.require_area(active)?;
-        let orientation = development.orientation(source)?;
+        let orientation =
+            crate::project::require_orientation(source.orientation, facts.initial_orientation())?;
         let repairs = self
             .dust_recipe_repairs(source)
             .unwrap_or_else(|| source.repairs.repairs().to_vec());
         Ok(crate::image_recipe::ImageRecipe {
             neutral: crate::image_recipe::SourceRecipe {
-                binding: development.binding()?,
+                binding,
                 input: interpretation,
-                reference: self.document.exposure_value(source),
+                reference: facts.reference.get().cloned(),
                 correction: input.flat_field().map(|correction| correction.map.clone()),
             },
             denoise: input.noise_reduction(),

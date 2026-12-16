@@ -79,7 +79,7 @@ impl SourceRecipe {
     #[cfg(feature = "raw")]
     pub fn require_source(&self, source: &crate::scan::DevelopedSource) -> Result<(), Error> {
         crate::photo_acquisition::require_compatible_white_balance(
-            self.input,
+            crate::photo_acquisition::development_request(self.input),
             source.white_balance(),
         )?;
         let binding = &self.binding;
@@ -185,7 +185,7 @@ impl Project {
     /// Bind accepted edits to an explicitly supplied development.
     pub fn image_recipe(&self, id: SourceId, binding: SourceBinding) -> Result<ImageRecipe, Error> {
         let source = self.source(id)?;
-        self.image_recipe_with_reference(source, binding, None, source.orientation)
+        self.image_recipe_with_reference(source, binding, None, None)
     }
 
     #[cfg(feature = "raw")]
@@ -216,12 +216,7 @@ impl Project {
     ) -> Result<ImageRecipe, Error> {
         let active_area = binding.development().layout.active_area.into();
         source.repairs.require_area(active_area)?;
-        let orientation = source
-            .orientation
-            .or(orientation)
-            .ok_or(Error::UnusableSample(
-                "photo orientation has not been acquired",
-            ))?;
+        let orientation = crate::project::require_orientation(source.orientation, orientation)?;
         let reference = source
             .starting_ev
             .map(crate::exposure_reference::ReferenceExposure::Recorded)

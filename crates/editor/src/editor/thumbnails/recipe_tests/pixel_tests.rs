@@ -105,26 +105,16 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         .development()
         .clone();
     development.mode = crate::source::DevelopmentWhiteBalance::AsShot;
-    let alternate = crate::development_metadata::Entry {
-        initial_photo: None,
-        source: id,
-        origin: fixture.exposure_origin(id).unwrap(),
-        development,
-    };
-    Arc::make_mut(&mut fixture.development_metadata)
-        .entries
-        .push(alternate);
+    fixture.record_development(id, development);
     let mut document: crate::editor::document_scope::DocumentScope = fixture.into();
     document.project.set_dmin(Some([0.8; 3]));
     let id = document.project.sources[0].id;
     document
-        .exposure_slot(&document.initialization, id)
+        .exposure_slot(id)
         .set(crate::exposure_reference::ReferenceExposure::Unavailable(
             crate::exposure_reference::UnavailableReference::NoUsablePreview,
         ))
         .unwrap();
-    let initialization = document.initialization.clone();
-    document.state.capture_initialization(&initialization);
     let layers = document
         .project
         .source_mut(id)

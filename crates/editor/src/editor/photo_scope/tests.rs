@@ -89,7 +89,7 @@ fn source_navigation_retires_measurement_independently_of_photographic_validatio
         app.pump();
         app.enter(|editor, access| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(access);
         });
@@ -130,13 +130,14 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         .ready
         .as_ref()
         .unwrap()
-        .path
-        .clone();
-    let services = editor.source_services.as_mut().unwrap();
-    let (provider, held) = ProviderFixture::holding(services.sources.clone(), move |key, _| {
-        key.path() == held_path
-    });
-    services.sources = provider;
+        .key
+        .path()
+        .to_owned();
+    let (provider, held) =
+        ProviderFixture::holding(editor.source_backend.clone().unwrap(), move |key, _| {
+            key.path() == held_path
+        });
+    editor.source_backend = Some(provider);
     let next = editor
         .document
         .register(crate::project::Source::new("next.dng".into()))
@@ -147,7 +148,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         app.pump();
         app.enter(|editor, access| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(access);
         });
@@ -207,7 +208,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
         app.pump();
         app.enter(|editor, access| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(access);
         });
@@ -248,7 +249,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                     .unwrap_or_else(|| {
                         panic!("revisit did not produce a source: {}", editor.status)
                     });
-                assert_eq!(ready.path, path);
+                assert_eq!(ready.key.path(), path);
             }
         });
         drop(hold);
@@ -264,7 +265,8 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                     .ready
                     .as_ref()
                     .unwrap_or_else(|| panic!("revisit failed: {}", editor.status))
-                    .path,
+                    .key
+                    .path(),
                 path
             );
             assert!(!editor.measurement_pending());
@@ -303,7 +305,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
         app.pump();
         app.enter(|editor, cx| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(cx);
         });

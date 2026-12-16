@@ -6,22 +6,13 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 #[test]
 fn equal_acquired_calculations_share_inspection_work_across_independent_view_handles() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let spec =
             SourceRequest::inspection_fixture(frame(&scan), scan.camera_to_ap1(), None).unwrap();
-        let source = PreparedRaster::prefix(
-            &device,
-            &queue,
-            renderer,
-            kernels,
-            &scan,
-            None,
-            spec,
-            || false,
-        )
-        .unwrap()
-        .unwrap();
+        let source = PreparedRaster::prefix(&device, &queue, renderer, &scan, None, spec, || false)
+            .unwrap()
+            .unwrap();
         let input = AuthoredPhotograph::from(ProcessingParameters::source());
         let first =
             DisplayFrame::inspection(&device, source.clone(), &input, OutputTarget::Srgb, None)
@@ -52,7 +43,7 @@ fn equal_acquired_calculations_share_inspection_work_across_independent_view_han
 #[test]
 fn submitted_positive_is_reused_by_an_independent_handle_without_regrading_or_changing_pixels() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let matrix = InputSettings::Digital {}
             .positive_matrix(scan.camera_to_ap1(), None)
@@ -90,18 +81,9 @@ fn submitted_positive_is_reused_by_an_independent_handle_without_regrading_or_ch
         let spec = SourceRequest::new(frame(&scan), InputSettings::Digital {}, matrix, None)
             .unwrap()
             .with_margin(16);
-        let source = PreparedRaster::prefix(
-            &device,
-            &queue,
-            renderer,
-            kernels,
-            &scan,
-            None,
-            spec,
-            || false,
-        )
-        .unwrap()
-        .unwrap();
+        let source = PreparedRaster::prefix(&device, &queue, renderer, &scan, None, spec, || false)
+            .unwrap()
+            .unwrap();
         let first =
             DisplayFrame::new(&device, source.clone(), &input, OutputTarget::Srgb, None).unwrap();
         first.ensure_submitted(&device, &queue, &|| {});
@@ -136,7 +118,7 @@ fn submitted_positive_is_reused_by_an_independent_handle_without_regrading_or_ch
 fn anonymous_supplied_values_with_equal_view_descriptions_do_not_alias_previous_photographic_work()
 {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let matrix = InputSettings::Digital {}
             .positive_matrix(scan.camera_to_ap1(), None)
@@ -148,7 +130,6 @@ fn anonymous_supplied_values_with_equal_view_descriptions_do_not_alias_previous_
             Arc::new(PreparedRaster::from_neutral_samples(
                 spec.clone(),
                 renderer.clone(),
-                kernels.clone(),
                 device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("actual anonymous supplied value"),
                     contents: bytemuck::cast_slice(&vec![
@@ -217,7 +198,7 @@ fn anonymous_supplied_values_with_equal_view_descriptions_do_not_alias_previous_
 #[test]
 fn original_adapter_rejects_a_different_capture_even_when_program_and_layout_match() {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue, renderer) = context().await;
         let scan = scan();
         let file = crate::dng_fixture::Fixture::default().write();
         let unrelated = DevelopedSource::open(file.path(), None).unwrap();
@@ -233,17 +214,7 @@ fn original_adapter_rejects_a_different_capture_even_when_program_and_layout_mat
             observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         });
         assert!(
-            PreparedRaster::prefix(
-                &device,
-                &queue,
-                renderer,
-                kernels,
-                &scan,
-                None,
-                spec,
-                || false
-            )
-            .is_err()
+            PreparedRaster::prefix(&device, &queue, renderer, &scan, None, spec, || false).is_err()
         );
         assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 0);
     });

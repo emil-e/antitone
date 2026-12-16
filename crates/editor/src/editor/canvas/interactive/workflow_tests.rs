@@ -29,11 +29,7 @@ fn fixture() -> (Editor, Demand) {
         [64, 48],
     )
     .unwrap();
-    let pixels = source::Context {
-        reference: None,
-        source: scan,
-        correction: Default::default(),
-    };
+    let pixels = scan;
     (editor, demand(frame, pixels, inspection(0.)))
 }
 
@@ -58,17 +54,19 @@ fn park_production(
     (entered, release)
 }
 
-fn complete_frame(frame: &Frame, services: &source::Services) {
-    let presentation = pollster::block_on(Presentation::new(&services.device)).unwrap();
+fn complete_frame(frame: &Frame, preview: &PreviewRenderer) {
+    let presentation =
+        pollster::block_on(Presentation::new(preview.evaluation().device())).unwrap();
     for image in frame.images() {
         let rendered = image.display().unwrap();
         let draw = rendered
             .bind(&presentation, TextureMapping::IDENTITY)
             .unwrap();
-        draw.prepare(&services.device, &services.queue, &|| {});
+        draw.prepare(preview.evaluation().device(), preview.queue(), &|| {});
     }
-    services
-        .device
+    preview
+        .evaluation()
+        .device()
         .poll(wgpu::PollType::wait_indefinitely())
         .unwrap();
 }
@@ -91,7 +89,7 @@ fn positive_demand(base: &Demand, halation_size: f64) -> Demand {
 
 fn assert_display_capture(view: &DisplayFrame, wanted: &Demand) {
     assert!(view.matches_photograph(&wanted.capture));
-    assert!(view.matches_camera(&wanted.pixels.source));
+    assert!(view.matches_camera(&wanted.pixels));
     assert_eq!(view.target(), wanted.target);
 }
 
@@ -184,7 +182,7 @@ fn growing_support_during_coarse_production_publishes_only_the_latest_capture() 
         .lock()
         .unwrap()
         .underlay_gate = Some(gate);
-    let context = editor.source_services.as_ref().unwrap().evaluation.clone();
+    let context = editor.renderer.as_ref().unwrap().evaluation().clone();
     context.set_retention_limit(0);
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(small.clone(), cx));
@@ -281,10 +279,10 @@ fn detail_can_present_while_underlay_is_parked() {
     let view = &mut editor.document.visit.working_view;
     view.mailbox.0.lock().unwrap().underlay_gate = Some(gate);
     editor
-        .source_services
+        .renderer
         .as_ref()
         .unwrap()
-        .evaluation
+        .evaluation()
         .set_retention_limit(0);
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(wanted.clone(), cx));
@@ -347,8 +345,8 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
         .film_baseline_mut()
         .unwrap()
         .exposure = 0.5;
-    let services = editor.source_services.as_ref().unwrap().clone();
-    services.evaluation.set_retention_limit(128 << 20);
+    let preview = editor.renderer.clone().unwrap();
+    preview.evaluation().set_retention_limit(128 << 20);
     let recipe = Arc::new(
         editor
             .view_recipe(editor.input(), editor.photo_settings())
@@ -358,7 +356,7 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
     frame.output = [32, 24];
     let requested = demand(
         frame,
-        editor.source_context().unwrap(),
+        editor.source_context().unwrap().source,
         PhotographRequest::Recipe(recipe),
     );
     let mut changed = requested.clone();
@@ -393,8 +391,13 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
             assert!(ready.underlay.as_ref().unwrap().matches_display(coarse));
             original.clone()
         });
-        let pixels =
-            |view| crate::preview_readback::frame_pixels(&services.device, &services.queue, view);
+        let pixels = |view| {
+            crate::preview_readback::frame_pixels(
+                preview.evaluation().device(),
+                preview.queue(),
+                view,
+            )
+        };
         let original = pixels(&shown);
         assert!(original.iter().flatten().all(|v| v.is_finite()));
         assert!(
@@ -430,7 +433,7 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
             "two presentations of one prepared product agree"
         );
 
-        services.evaluation.set_retention_limit(0);
+        preview.evaluation().set_retention_limit(0);
         app.update(|editor| editor.document.visit.working_view.clear());
         assert_eq!(
             pixels(&shown),
@@ -477,7 +480,7 @@ fn authored_donor_change_replaces_the_rendered_repair() {
     let frame = FrameRaster::new(recipe.composition, local(32.), local(64.), [32, 32]).unwrap();
     let initial = demand(
         frame,
-        editor.source_context().unwrap(),
+        editor.source_context().unwrap().source,
         PhotographRequest::Recipe(Arc::new(recipe.clone())),
     );
     let mut edited = recipe;
@@ -489,7 +492,7 @@ fn authored_donor_change_replaces_the_rendered_repair() {
         initial.pixels.clone(),
         PhotographRequest::Recipe(Arc::new(edited)),
     );
-    let services = editor.source_services.as_ref().unwrap().clone();
+    let preview = editor.renderer.clone().unwrap();
     with_application(editor, |app| {
         let mut frames = Vec::new();
         for wanted in [initial, changed] {
@@ -506,8 +509,8 @@ fn authored_donor_change_replaces_the_rendered_repair() {
                 rendered.clone()
             });
             frames.push(crate::preview_readback::frame_pixels(
-                &services.device,
-                &services.queue,
+                preview.evaluation().device(),
+                preview.queue(),
                 &rendered,
             ));
         }
@@ -532,8 +535,8 @@ fn authored_donor_change_replaces_the_rendered_repair() {
 #[test]
 fn queued_navigation_uses_latest_demand_and_resident_capture_refreshes_the_image() {
     let (editor, mut wanted) = fixture();
-    let services = editor.source_services.as_ref().unwrap().clone();
-    services.evaluation.set_retention_limit(128 << 20);
+    let preview = editor.renderer.clone().unwrap();
+    preview.evaluation().set_retention_limit(128 << 20);
     let hold = crate::background::testing::pause();
     with_application(editor, |app| {
         for _ in 0..40 {
@@ -555,7 +558,7 @@ fn queued_navigation_uses_latest_demand_and_resident_capture_refreshes_the_image
             assert_eq!(working.source().unwrap().frame(), wanted.frame);
             working.frame.as_ref().unwrap().clone()
         });
-        complete_frame(&before, &services);
+        complete_frame(&before, &preview);
         let mut edited = wanted.clone();
         edited.capture = inspection(1.2);
         assert!(before.request.capture != edited.capture);
@@ -574,8 +577,13 @@ fn queued_navigation_uses_latest_demand_and_resident_capture_refreshes_the_image
             assert_display_capture(working.underlay_rendered.as_ref().unwrap(), &edited);
             shown
         });
-        let pixels =
-            |frame| crate::preview_readback::frame_pixels(&services.device, &services.queue, frame);
+        let pixels = |frame| {
+            crate::preview_readback::frame_pixels(
+                preview.evaluation().device(),
+                preview.queue(),
+                frame,
+            )
+        };
         let previous = before.source.display().unwrap();
         assert!(
             pixels(&previous)
@@ -590,7 +598,7 @@ fn queued_navigation_uses_latest_demand_and_resident_capture_refreshes_the_image
 #[test]
 fn retiring_during_coarse_production_releases_the_old_source_and_only_the_revisit_presents() {
     let (editor, wanted) = fixture();
-    let leased = Arc::downgrade(&wanted.pixels.source);
+    let leased = Arc::downgrade(&wanted.pixels);
     let (_, mut latest) = fixture();
     latest.frame.min.0[0] += 1.;
     latest.frame.max.0[0] += 1.;
@@ -605,10 +613,10 @@ fn retiring_during_coarse_production_releases_the_old_source_and_only_the_revisi
         .unwrap()
         .underlay_gate = Some(gate);
     editor
-        .source_services
+        .renderer
         .as_ref()
         .unwrap()
-        .evaluation
+        .evaluation()
         .set_retention_limit(0);
 
     with_application(editor, |app| {
@@ -639,7 +647,7 @@ fn retiring_during_coarse_production_releases_the_old_source_and_only_the_revisi
 #[test]
 fn visit_retirement_drops_queued_support_and_cannot_restore_the_old_source() {
     let (editor, wanted) = fixture();
-    let source = Arc::downgrade(&wanted.pixels.source);
+    let source = Arc::downgrade(&wanted.pixels);
     let hold = crate::background::testing::pause();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(wanted, cx));
@@ -661,8 +669,8 @@ fn visit_retirement_drops_queued_support_and_cannot_restore_the_old_source() {
 fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.document.source = true;
-    let input = editor.source_context().unwrap();
-    let scan = input.source.clone();
+    let input = editor.source_context().unwrap().source;
+    let scan = input.clone();
     let composition =
         Composition::new(scan.area(), Default::default(), Default::default()).unwrap();
     let size = composition.size();
@@ -721,7 +729,7 @@ fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
                 "input modality must not withdraw captured physical demand"
             );
             let requested = editor.document.visit.working_view.wanted.clone().unwrap();
-            assert!(requested.pixels.source.identity() == input.source.identity());
+            assert!(requested.pixels.identity() == input.identity());
             assert!(requested.capture.is_inspection());
             requested
         });
@@ -898,11 +906,11 @@ fn repaired_previews_preserve_constant_light_across_pans_between_repairs() {
         };
         let left = pane(20.25);
         let right = pane(420.25);
-        let services = editor.source_services.as_ref().unwrap();
-        let device = services.device.clone();
-        let queue = services.queue.clone();
-        services.evaluation.set_retention_limit(capacity);
-        let pixels = editor.source_context().unwrap();
+        let preview = editor.renderer.as_ref().unwrap();
+        let device = preview.evaluation().device().clone();
+        let queue = preview.queue().clone();
+        preview.evaluation().set_retention_limit(capacity);
+        let pixels = editor.source_context().unwrap().source;
         let coverage = |frame: FrameRaster, x: f64| frame.min.0[0] <= x && x < frame.max.0[0];
         assert!(coverage(left, 90.) && !coverage(left, 500.));
         assert!(coverage(right, 500.) && !coverage(right, 90.));
@@ -1009,12 +1017,12 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
             rendering: OnceLock::new(),
             target: OutputTarget::Srgb,
             frame,
-            pixels: editor.source_context().unwrap(),
+            pixels: editor.source_context().unwrap().source,
             capture: PhotographRequest::Recipe(recipe),
         };
-        let services = editor.source_services.as_ref().unwrap().clone();
+        let preview = editor.renderer.clone().unwrap();
         let budget = 128 << 20;
-        services.evaluation.set_retention_limit(budget);
+        preview.evaluation().set_retention_limit(budget);
 
         with_application(editor, |app| {
             let mut first_pixels = None;
@@ -1038,7 +1046,11 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
                 assert_display_capture(&detail, &demand);
                 assert_display_capture(&underlay, &demand);
                 let read = |view| {
-                    crate::preview_readback::frame_pixels(&services.device, &services.queue, view)
+                    crate::preview_readback::frame_pixels(
+                        preview.evaluation().device(),
+                        preview.queue(),
+                        view,
+                    )
                 };
                 let actual = [read(&detail), read(&underlay)];
                 if revisit {
@@ -1050,15 +1062,15 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
                                 .upgrade()
                                 .is_none())
                     );
-                    services.evaluation.set_retention_limit(0);
+                    preview.evaluation().set_retention_limit(0);
                     assert_eq!(
                         [read(&detail), read(&underlay)],
                         actual,
                         "eviction cannot invalidate either held result"
                     );
-                    assert_eq!(services.evaluation.retained_bytes(), 0);
+                    assert_eq!(preview.evaluation().retained_bytes(), 0);
                 } else {
-                    let bytes = services.evaluation.retained_bytes();
+                    let bytes = preview.evaluation().retained_bytes();
                     assert!(0 < bytes && bytes <= budget);
                     old_owner = Some(owner.clone());
                     first_pixels = Some(actual);

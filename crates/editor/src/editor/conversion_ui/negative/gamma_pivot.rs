@@ -407,9 +407,7 @@ fn automatic_reference(editor: &Editor) -> Result<Option<Coverage>, String> {
             .ok()
             .and_then(|crop| crop.coverage().ok())
     {
-        let inputs = editor
-            .document
-            .spatial_inputs_with(&editor.document.initialization);
+        let inputs = editor.document.spatial_inputs();
         if spatial.matches_inputs(project, &inputs) {
             return Ok(Some(picture));
         }

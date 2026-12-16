@@ -7,7 +7,7 @@ use crate::rendering::preview::PhotographRequest;
 fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
     let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
-    let (source, _) = crate::photo_acquisition::open_source(
+    let (header, development) = crate::source::Development::read_header(
         &path,
         crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
     )
@@ -19,8 +19,9 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         .into(),
         ..Default::default()
     };
-    let development = source.development.clone();
-    let id = project.add_source(source.source).unwrap();
+    let mut source = crate::project::Source::new(path);
+    source.orientation = Some(crate::raw::photo_orientation(&header.metadata()).unwrap());
+    let id = project.add_source(source).unwrap();
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
@@ -43,15 +44,19 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
     for produce in [false, true] {
         let (device, queue, renderer) = crate::photographic::test_support::render_context();
         renderer.evaluation().set_retention_limit(0);
-        let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
-        let camera = UploadedCameraProxy::upload(&device, &proxy, area).unwrap();
-        let definition = pollster::block_on(camera.definition(
-            &device,
-            &crate::photographic::stages::flat_field::resources::Cache::new(&device),
-            &recipe,
-            renderer.looks(),
-            renderer.drt(OutputTarget::Srgb),
-        ))
+
+        let camera = ThumbnailSource::upload(&device, &proxy, area).unwrap();
+        let definition = pollster::block_on(
+            crate::photographic::graph::composition::preview::Preview {
+                limits: &device.limits(),
+                corrections: &Arc::new(
+                    crate::photographic::stages::flat_field::resources::Cache::new(&device),
+                ),
+                looks: renderer.looks(),
+                target: renderer.drt(OutputTarget::Srgb),
+            }
+            .thumbnail(&recipe, &camera.source, &camera.spec),
+        )
         .unwrap();
         let capture = PhotographRequest::Recipe(recipe.clone());
         let context = renderer.evaluation();
@@ -89,8 +94,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
                 "control: recording owns GPU dependencies"
             );
         }
-        let image =
-            PreparedRaster::recorded_thumbnail(kernels, camera, definition, recorded).unwrap();
+        let image = PreparedRaster::recorded_thumbnail(camera, definition, recorded).unwrap();
         if produce {
             assert_eq!(image.byte_len(), final_bytes);
         } else {

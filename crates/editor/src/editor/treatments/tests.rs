@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     application::test_support::with_application,
     colour_treatments::Lut3D,
-    editor::{FailureCase, document::Document, source, source_loading, tests::fixture},
+    editor::{FailureCase, document::Document, source_loading, tests::fixture},
     photographic::parameters::ProcessingParameters,
     rendering::preview::PhotographRequest,
 };
@@ -38,12 +38,12 @@ pub(super) fn editor_with_limits(limits: wgpu::Limits) -> (Editor, source_loadin
     });
     let scheduler = source_loading::SourceLoader::new();
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
-    e.source_services = Some(source::Services::fixture(
-        scheduler.clone(),
-        &device,
-        &queue,
-        &renderers,
-    ));
+    e.source_backend = Some(scheduler.provider(None));
+    e.gpu = Some(crate::editor::GpuHandles {
+        evaluation: renderers.evaluation().clone(),
+        queue: queue.clone(),
+    });
+    e.renderer = Some(renderers.renderer(&queue));
     (e, scheduler)
 }
 
@@ -215,10 +215,11 @@ fn device_preflight_rejects_an_unsupported_asset_without_remembering_or_recordin
         ..Default::default()
     });
     assert_eq!(
-        e.source_services
+        e.gpu
             .as_ref()
             .unwrap()
-            .device
+            .evaluation
+            .device()
             .limits()
             .max_storage_buffer_binding_size,
         1024
@@ -511,7 +512,7 @@ fn opening_retains_an_imported_lut_that_exceeds_device_limits() {
         max_storage_buffer_binding_size: 1024,
         ..Default::default()
     });
-    let device = e.source_services.as_ref().unwrap().device.clone();
+    let device = e.gpu.as_ref().unwrap().evaluation.device().clone();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("candidate.antitone");
     let make = |size| {

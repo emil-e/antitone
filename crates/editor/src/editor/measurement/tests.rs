@@ -18,7 +18,7 @@ fn fixture(name: &str) -> std::path::PathBuf {
 fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_and_document_departure()
  {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let gains = DVec3::new(1.1, 0.9, 1.05);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -40,7 +40,7 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
     let context = pollster::block_on(input).unwrap();
     let field = context.correction.gpu().unwrap();
     let shared = pollster::block_on(captured.acquire()).unwrap().unwrap();
-    assert!(Arc::ptr_eq(field.as_ref().unwrap(), &shared.gpu));
+    assert!(Arc::ptr_eq(field.as_ref().unwrap(), &shared));
     assert!(Arc::ptr_eq(context.correction.map().unwrap(), &map));
     let scan = context.source.clone();
     let scan_field = Some(map);
@@ -106,7 +106,18 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
             .await
             .unwrap();
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
-        let (ready, scan) = crate::editor::prepare_source(path.clone(), None, None, None).unwrap();
+        let mut editor = Editor::state();
+        let id = editor
+            .document
+            .register(crate::project::Source::new(path.clone()))
+            .unwrap();
+        let ready = crate::editor::prepare_source(
+            &editor.document,
+            id,
+            &crate::source::SourceLoader::new(),
+            None,
+        );
+        let scan = ready.developed.clone();
         let region = Coverage::rectangle(Rect {
             x: 16,
             y: 16,
@@ -115,17 +126,12 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
         });
         let expected = crate::sampling::camera::reference_coverage(&scan, None, region).unwrap();
         let lease = Arc::downgrade(&scan);
-        let mut editor = Editor::state();
+
         editor.gpu = Some(GpuHandles {
             evaluation: renderers.evaluation().clone(),
             queue,
         });
-        editor.document.visit.current_source = Some(
-            editor
-                .document
-                .register_resolved(ready.record.clone())
-                .unwrap(),
-        );
+        editor.document.visit.current_source = Some(id);
         editor.set_dmin(Some(expected * 1.05));
         editor.document.visit.canvas.ready = Some(ready);
 
@@ -199,7 +205,7 @@ fn cancelling_an_unpolled_measurement_releases_its_input_without_admission() {
         app.pump();
         app.update(|editor| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(&tasks);
             assert!(!editor.picking());
@@ -277,12 +283,12 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
                 .unwrap()
                 .developed,
         );
-        let services = editor.source_services.as_mut().unwrap();
         let replacement_path = fixture("patches.dng");
-        let (provider, held) = ProviderFixture::holding(services.sources.clone(), move |key, _| {
-            key.path() == replacement_path
-        });
-        services.sources = provider;
+        let (provider, held) =
+            ProviderFixture::holding(editor.source_backend.clone().unwrap(), move |key, _| {
+                key.path() == replacement_path
+            });
+        editor.source_backend = Some(provider);
         let replacement = editor
             .document
             .register(crate::project::Source::new(fixture("patches.dng")))
@@ -347,7 +353,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
                 });
                 app.read(|editor| {
                     let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
-                    assert_eq!(ready.path, fixture("patches.dng"));
+                    assert_eq!(ready.key.path(), fixture("patches.dng"));
                 });
             }
         });
@@ -375,7 +381,7 @@ fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() 
         app.pump();
         app.enter(|editor, cx| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(cx);
         });
@@ -475,24 +481,18 @@ fn pending_source_acquisition_does_not_block_independent_work() {
     drop(context);
 
     let id = editor.document.visit.current_source.unwrap();
-    let key = editor
-        .document
-        .source_input(id)
-        .unwrap()
-        .cached_key()
-        .unwrap();
+    let key = editor.document.source_key(id).unwrap();
     editor.document.cache.set_budget(0);
     editor.document.visit.canvas.ready = None;
     assert!(
         editor.document.cache.get(&key).is_none(),
         "exercise a cold acquisition"
     );
-    let services = editor.source_services.as_mut().unwrap();
-    let (provider, held) =
-        ProviderFixture::holding(services.sources.clone(), move |requested, _| {
-            *requested == key
-        });
-    services.sources = provider;
+    let (provider, held) = ProviderFixture::holding(
+        editor.source_backend.clone().unwrap(),
+        move |requested, _| *requested == key,
+    );
+    editor.source_backend = Some(provider);
     let source = editor.capture_source_context().unwrap();
     let gpu = editor.gpu.clone().unwrap();
     crate::application::test_support::with_application(editor, |app| {

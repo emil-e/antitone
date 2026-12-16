@@ -1,7 +1,5 @@
 use super::*;
 use crate::{
-    editor::Correction,
-    exposure_metadata::{Entry, Metadata},
     exposure_reference::{ReferenceExposure, StartingExposure},
     flat_field::FlatFieldSettings,
     processing::{Calibration, InputSettings},
@@ -22,22 +20,19 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     document.save(&path, Save::New).unwrap();
     let mut opened = Project::load(&path).unwrap();
     let id = opened.sources[0].id;
-    let row = opened.source(id).unwrap();
     let mode = crate::photo_acquisition::development_request(&opened.input).mode;
-    let capture = crate::development_metadata::Capture::for_source(
-        row,
-        raw.path(),
-        mode,
-        &Default::default(),
-    );
-    let development =
-        pollster::block_on(capture.acquire(&crate::source::SourceLoader::new())).unwrap();
-    let area = crate::geometry::SourceRegion::from(development.layout.active_area);
+    let facts =
+        crate::photo_acquisition::PhotoFacts::new(crate::source::FileKey::new(raw.path()), None);
+    let photos = crate::photo_acquisition::Photos {
+        sources: crate::source::SourceLoader::new().provider(None),
+    };
+    let key = pollster::block_on(photos.source_key(raw.path(), &facts, mode)).unwrap();
+    let area = crate::geometry::SourceRegion::from(key.development().layout.active_area);
     opened.source_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(
         [area.x + 8, area.y + 8, 24, 16].into(),
     ));
     assert!(matches!(
-        opened.image_recipe(id, capture.binding().unwrap()),
+        opened.image_recipe(id, facts.binding(mode).unwrap()),
         Err(Error::UnusableSample(
             "photo orientation has not been acquired"
         ))
@@ -45,16 +40,18 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     let composition = opened
         .image_recipe_with_reference(
             opened.source(id).unwrap(),
-            capture.binding().unwrap(),
+            facts.binding(mode).unwrap(),
             None,
-            capture.initial_photo().and_then(|photo| photo.orientation),
+            facts.initial_orientation(),
         )
         .unwrap()
         .composition;
     assert_eq!(composition.size(), [16, 24]);
 
     opened.source_mut(id).unwrap().orientation = Some(Default::default());
-    let recipe = opened.image_recipe(id, capture.binding().unwrap()).unwrap();
+    let recipe = opened
+        .image_recipe(id, facts.binding(mode).unwrap())
+        .unwrap();
     assert_eq!(recipe.composition.size(), [24, 16]);
 }
 
@@ -112,14 +109,7 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
         0.125
     );
     let loader = source_loading::SourceLoader::new();
-    let developed = Request {
-        source: opened.source_input(id, &Default::default()).unwrap(),
-        sources: None,
-        correction: Default::default(),
-    }
-    .load(&loader, &|| false)
-    .unwrap();
-    let scan = developed.context.source.clone();
+    let scan = crate::editor::prepare_source(&opened, id, &loader, None).developed;
     assert_eq!(scan.white_balance(), current_default.white_balance());
     assert_eq!(samples(&scan), samples(&current_default));
     loader.close();
@@ -140,26 +130,20 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     let scope: DocumentScope = document.into();
     let ev = 1.25;
     scope
-        .exposure_slot(&scope.initialization, id)
+        .exposure_slot(id)
         .set(ReferenceExposure::Recorded(ev))
         .unwrap();
     let loader = source_loading::SourceLoader::new();
     let load = |scope: &DocumentScope| {
-        Request {
-            source: scope.source_input(id).unwrap(),
-            sources: None,
-            correction: Default::default(),
-        }
-        .load(&loader, &|| false)
-        .unwrap()
+        pollster::block_on(acquire(scope, id, loader.provider(None)).unwrap()).unwrap()
     };
-    let first = load(&scope);
-    assert_eq!(first.context.source.white_balance(), [2., 1., 3., 1.]);
+    let (first, _) = load(&scope);
+    assert_eq!(first.developed.white_balance(), [2., 1., 3., 1.]);
     assert_eq!(
-        first.record.development.mode,
+        first.key.development().mode,
         crate::source::DevelopmentWhiteBalance::AsShot
     );
-    assert_eq!(&first.record.source, scope.project.source(id).unwrap());
+    assert_eq!(first.key, scope.source_key(id).unwrap());
 
     let path = directory.path().join("roll.antitone");
     scope.capture().save(&path, Save::New).unwrap();
@@ -169,16 +153,13 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
 
     std::fs::copy(updated.path(), &raw).unwrap();
     let reopened: DocumentScope = Document::open(&path).unwrap().into();
-    let second = load(&reopened);
-    assert_eq!(second.context.source.white_balance(), [4., 1., 2., 1.]);
-    assert_eq!(
-        second.context.reference,
-        Some(ReferenceExposure::Recorded(ev))
-    );
-    assert!(second.camera_proxy.is_none());
+    let (second, proxy) = load(&reopened);
+    assert_eq!(second.developed.white_balance(), [4., 1., 2., 1.]);
+    assert_eq!(second.reference, Some(ReferenceExposure::Recorded(ev)));
+    assert!(proxy.is_none());
     let recipe = reopened.image_recipe(id).unwrap();
     let (_, matrix) = recipe.neutral.processing_transform().unwrap();
-    assert_eq!(matrix, second.context.source.camera_to_ap1() * ev.exp2());
+    assert_eq!(matrix, second.developed.camera_to_ap1() * ev.exp2());
     assert!(!reopened.dirty());
     loader.close();
 }
@@ -199,12 +180,10 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     document.import(std::slice::from_ref(&raw)).unwrap();
     let id = document.project.sources[0].id;
     let ev = 0.75;
-    document.exposure_metadata = Arc::new(Metadata {
-        entries: vec![Entry {
-            source: id,
-            reference: ReferenceExposure::Recorded(ev),
-        }],
-    });
+    document
+        .exposure_slot(id)
+        .set(ReferenceExposure::Recorded(ev))
+        .unwrap();
     let original_matrix = DevelopedSource::open(&raw, None).unwrap().camera_to_ap1();
     let path = dir.path().join("roll.antitone");
     document.save(&path, Save::New).unwrap();
@@ -219,15 +198,9 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let reopened: DocumentScope = Document::open(&path).unwrap().into();
 
     let loader = source_loading::SourceLoader::new();
-    let acquired = Request {
-        source: reopened.source_input(id).unwrap(),
-        sources: None,
-        correction: Default::default(),
-    }
-    .load(&loader, &|| false)
-    .unwrap();
+    let acquired = crate::editor::prepare_source(&reopened, id, &loader, None);
     let preview = reopened.image_recipe(id).unwrap();
-    let current_matrix = acquired.context.source.camera_to_ap1();
+    let current_matrix = acquired.developed.camera_to_ap1();
     assert_ne!(original_matrix, current_matrix);
     assert_eq!(
         preview.neutral.processing_transform().unwrap().1,
@@ -236,7 +209,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
 
     let project = Project::load(&path).unwrap();
     let export = project
-        .image_recipe_for_native(id, &acquired.context.source, None)
+        .image_recipe_for_native(id, &acquired.developed, None)
         .unwrap();
     assert_eq!(
         export.neutral.processing_transform().unwrap().1,
@@ -310,9 +283,7 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             };
             document.import(std::slice::from_ref(&path)).unwrap();
             let id = document.project.sources[0].id;
-            let expected_wb = document.development_metadata.entries[0]
-                .development
-                .white_balance;
+            let expected_wb = document.known_development(id).unwrap().white_balance;
             assert_eq!(
                 crate::raw::RawFile::open(&path)
                     .unwrap()
@@ -347,12 +318,7 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
                 spread: 0.1,
             });
             if digital {
-                document.exposure_metadata = Arc::new(Metadata {
-                    entries: vec![Entry {
-                        source: id,
-                        reference: baseline.clone(),
-                    }],
-                });
+                document.exposure_slot(id).set(baseline.clone()).unwrap();
             }
             let project_path = directory
                 .path()
@@ -367,19 +333,23 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
                 digital.then(|| baseline.ev())
             );
             let opened: DocumentScope = opened.into();
-            let correction =
-                Correction::prepare(&device, opened.project.input.flat_field(), None).unwrap();
-            assert_eq!(correction.is_some(), !digital);
+            let correction = Arc::new(crate::editor::correction::Cache::new(&device)).prepare(
+                opened
+                    .project
+                    .input
+                    .flat_field()
+                    .map(|settings| &settings.map),
+            );
+            pollster::block_on(correction.clone().wait_until_ready()).unwrap();
+            assert_eq!(correction.prepared().is_some(), !digital);
             let loader = source_loading::SourceLoader::new();
-            let physical = opened.source_input(id).unwrap();
-            let developed = Request {
-                source: physical,
-                sources: Some(loader.provider(Some(opened.cache.clone()))),
-                correction: correction.clone().into(),
-            }
-            .load(&loader, &|| false)
-            .unwrap();
-            let context = developed.context.clone();
+            let ready =
+                crate::editor::prepare_source(&opened, id, &loader, Some(opened.cache.clone()));
+            let context = Context {
+                source: ready.developed.clone(),
+                reference: ready.reference.clone(),
+                correction,
+            };
             assert_eq!(
                 context.source.layout().unwrap().active_area,
                 document.fixture_area(id)
@@ -387,22 +357,21 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             assert_eq!(context.source.white_balance(), expected_wb);
             if digital {
                 assert_eq!(
-                    developed.context.reference,
+                    ready.reference,
                     Some(ReferenceExposure::Recorded(baseline.ev()))
                 );
             }
-            let ready = developed.into_ready();
-            assert_eq!(ready.area, context.source.area());
+            assert_eq!(ready.area(), context.source.area());
             let provider = loader.provider(None);
             assert!(
-                pollster::block_on(provider.load_preview(ready.key()))
+                pollster::block_on(provider.load_preview(ready.key.clone()))
                     .unwrap()
                     .is_some()
             );
             let recipe = reopened_project
                 .image_recipe_for_native(id, &ready.developed, None)
                 .unwrap();
-            assert_eq!(recipe.composition.area(), ready.area);
+            assert_eq!(recipe.composition.area(), ready.area());
             let prepared_recipe = recipe
                 .with_acquired_reference(&context.source, context.reference.as_ref())
                 .unwrap();

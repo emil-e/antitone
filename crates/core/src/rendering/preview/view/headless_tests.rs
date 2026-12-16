@@ -1,4 +1,4 @@
-use super::{DisplayFrame, FrameRaster, OutputTarget, PhotographRequest, ViewKernels, rendering};
+use super::{DisplayFrame, FrameRaster, OutputTarget, PhotographRequest, rendering};
 use crate::processing::InputSettings;
 use crate::project::{Project, Source, SourceId};
 use crate::rendering::preview::readback::image_pixels;
@@ -8,7 +8,7 @@ use std::time::Duration;
 
 #[test]
 fn preview_paths_reject_a_different_file_with_the_same_development() {
-    use crate::rendering::preview::{PreviewRenderer, ViewWork};
+    use crate::rendering::preview::PreviewRenderer;
     use crate::{
         Error,
         evaluation::Context,
@@ -55,16 +55,8 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
         Arc::new(Looks::new(&device)),
     );
     let target = OutputTarget::Srgb;
-    let targets = renderer.targets().unwrap();
-    let result = pollster::block_on(ViewWork::new(
-        &renderer,
-        pollster::block_on(ViewKernels::new(&device)).unwrap(),
-        &different,
-        &capture,
-        frame,
-        targets.get(target),
-        None,
-    ));
+    let result =
+        pollster::block_on(renderer.working_view(&different, &capture, frame, target, None));
     assert!(
         matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
     );
@@ -129,7 +121,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
         crate::photographic::stages::display_rendering::Targets::new(&device, &queue),
     )
     .unwrap();
-    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
+
     let target = OutputTarget::Srgb;
 
     let mut render =
@@ -153,15 +145,17 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
             let capture = PhotographRequest::Recipe(recipe);
             let request = pollster::block_on(rendering::Request::photograph(
                 context.clone(),
-                kernels.clone(),
                 &developed,
-                &crate::photographic::stages::flat_field::resources::Cache::new(&device),
-                rendering::Intent {
-                    capture: &capture,
-                    frame,
+                crate::photographic::graph::composition::preview::Preview {
+                    limits: &device.limits(),
+                    corrections: &Arc::new(
+                        crate::photographic::stages::flat_field::resources::Cache::new(&device),
+                    ),
                     looks: &looks,
-                    transform: targets.get(target),
+                    target: targets.get(target),
                 },
+                &capture,
+                frame,
                 None,
             ))
             .unwrap();
@@ -261,11 +255,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     let centre = camera.len() / 2;
     assert!(camera[centre][1] > 0. && camera[centre][3] == 1.);
 
-    let exposure =
-        crate::photo_preparation::native(None, &Default::default(), &project.input, &developed)
-            .unwrap()
-            .reference;
-    assert!(exposure.is_some());
+    let exposure = Some(crate::photo_acquisition::digital_reference(&developed));
     let recipe = Arc::new(
         project
             .image_recipe_for_native(id, &developed, exposure.clone())

@@ -13,7 +13,7 @@ use crate::{
 pub(super) fn authored_source(
     device: &wgpu::Device,
     renderer: Arc<crate::render_fixture::RenderFixture>,
-    kernels: Arc<ViewKernels>,
+
     values: &[[f32; 4]],
     frame: FrameRaster,
 ) -> Arc<PreparedRaster> {
@@ -26,7 +26,6 @@ pub(super) fn authored_source(
     Arc::new(PreparedRaster::from_neutral_samples(
         spec,
         renderer,
-        kernels,
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("identical signed/HDR acquired AP1, including provenance"),
             contents: bytemuck::cast_slice(values),

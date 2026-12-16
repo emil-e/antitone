@@ -2,11 +2,7 @@ use super::*;
 
 use crate::{
     application::test_support::{TestApplication, with_application},
-    editor::{
-        document::Document,
-        source::{self, provider_fixture::ProviderFixture},
-        tests::fixture,
-    },
+    editor::{document::Document, source::provider_fixture::ProviderFixture, tests::fixture},
     source::{SourceLoader, SourceProvider},
 };
 use std::sync::{Arc, atomic::Ordering};
@@ -33,15 +29,100 @@ fn editor_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
             .await
             .unwrap()
     });
+
+    e.source_backend = Some(provider);
+    e.renderer = Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
     e.document.visit.working_view =
-        crate::editor::working_view::WorkingView::new(device.clone(), queue.clone());
-    e.source_services = Some(source::Services::fixture_with_provider(
-        provider,
-        &device,
-        &queue,
-        &crate::editor::display::DisplayFixture::for_device(&device),
-    ));
+        crate::editor::working_view::WorkingView::new(e.renderer.clone().unwrap());
     e
+}
+
+#[test]
+fn flat_reuses_unity_pixels_without_initializing_a_registered_photo() {
+    let file = crate::raw_fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
+    let path = file.path().to_owned();
+    with_application(editor(), |app| {
+        let open = |app: &mut TestApplication<'_, Editor>| {
+            app.enter(|e, cx| e.begin_flat_edit(path.clone(), None, cx));
+            wait(app);
+            app.read(|e| {
+                let edit = e.document.flat_edit().expect("drawable reference");
+                edit.view.ready.as_ref().unwrap().source.clone()
+            })
+        };
+        let bare = open(app);
+        assert_eq!(bare.white_balance(), crate::source::UNITY_WB);
+        let id = app.update(|e| {
+            e.finish_flat_edit();
+            e.document.register(Source::new(path.clone())).unwrap()
+        });
+        let registered = open(app);
+        assert!(Arc::ptr_eq(&bare, &registered));
+        app.update(|e| {
+            assert!(e.document.source_key(id).is_err());
+            assert!(
+                e.document
+                    .photo_facts(e.document.project.source(id).unwrap())
+                    .initial_orientation()
+                    .is_none()
+            );
+            e.finish_flat_edit();
+            e.document.project.input = InputSettings::Digital {};
+        });
+        assert!(Arc::ptr_eq(&bare, &open(app)));
+        app.update(|e| {
+            assert!(e.document.source_key(id).is_err());
+            assert!(e.document.exposure_slot(id).get().is_none());
+            e.finish_flat_edit();
+            e.document.project.remove_from_filmstrip(id).unwrap();
+        });
+        assert!(Arc::ptr_eq(&bare, &open(app)));
+        app.read(|e| assert!(e.document.project.sources.is_empty()));
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn flat_resolves_the_chosen_locator_on_demand_and_keeps_its_name_when_reusing_a_photo() {
+    let directory = tempfile::tempdir().unwrap();
+    let alias = directory.path().join("scanner.dng");
+    with_application(editor(), |app| {
+        app.enter(|e, cx| e.add_raws(vec![path("bare-light.dng")], cx));
+        wait(app);
+        let photo = app.read(|e| {
+            e.document
+                .visit
+                .canvas
+                .ready
+                .as_ref()
+                .unwrap()
+                .developed
+                .clone()
+        });
+        app.enter(|e, cx| e.begin_flat_edit(alias.clone(), None, cx));
+        std::os::unix::fs::symlink(path("bare-light.dng"), &alias).unwrap();
+        wait(app);
+        app.read(|e| {
+            let edit = e.document.flat_edit().unwrap();
+            let reference = edit.view.ready.as_ref().unwrap();
+            assert!(Arc::ptr_eq(&photo, &reference.source));
+            assert_eq!(reference.path, alias);
+        });
+        apply(app);
+        wait(app);
+        app.read(|e| {
+            assert_eq!(
+                e.document
+                    .project
+                    .input
+                    .flat_field()
+                    .unwrap()
+                    .reference_name,
+                "scanner.dng"
+            );
+            assert_eq!(e.document.project.sources.len(), 1);
+        });
+    });
 }
 
 #[test]
@@ -142,17 +223,7 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
         app.read(|e| {
             assert_eq!(e.document.state.project, before);
             assert!(e.test_pick_region().is_some());
-            assert!(
-                e.document
-                    .flat_edit()
-                    .unwrap()
-                    .view
-                    .source()
-                    .unwrap()
-                    .correction
-                    .map()
-                    .is_none()
-            );
+            assert!(e.document.flat_edit().unwrap().view.ready.is_some());
             assert!(visit.upgrade().is_some());
         });
         apply(app);
@@ -167,7 +238,7 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
             assert_eq!(e.document.visit.canvas.viewport.zoom, Some(1.375));
             assert_eq!(e.document.state.project.dmin(), before.dmin());
             assert_eq!(
-                e.document.visit.canvas.ready.as_ref().unwrap().path,
+                e.document.visit.canvas.ready.as_ref().unwrap().key.path(),
                 path("illuminated-patches.dng")
             );
             assert!(visit.upgrade().is_some());
@@ -431,6 +502,7 @@ fn departed_reference_waiter_cannot_publish_into_a_new_setup_for_the_same_source
         begin(app, "bare-light.dng");
         let current = held.wait_in(app, Duration::from_secs(15));
         assert_eq!(current.key, retired.key);
+        assert_eq!(current.priority, Priority::Foreground);
         assert!(!retired.resume(), "retired preparation cannot publish");
         app.read(|e| assert!(e.document.flat_edit().unwrap().view.ready.is_none()));
         assert!(current.resume());
@@ -522,7 +594,7 @@ fn history_keeps_the_prepared_reference_and_apply_uses_the_restored_document() {
         let (reference, region) = app.read(|e| {
             let state = e.document.flat_edit().unwrap();
             (
-                state.view.ready.as_ref().unwrap().source.developed.clone(),
+                state.view.ready.as_ref().unwrap().source.clone(),
                 state.region,
             )
         });
@@ -532,7 +604,7 @@ fn history_keeps_the_prepared_reference_and_apply_uses_the_restored_document() {
             let state = e.document.flat_edit().unwrap();
             assert!(Arc::ptr_eq(
                 &reference,
-                &state.view.ready.as_ref().unwrap().source.developed
+                &state.view.ready.as_ref().unwrap().source
             ));
             assert_eq!(state.region, region);
         });
@@ -581,7 +653,7 @@ fn switching_an_empty_corrected_document_clears_the_map_and_undo_restores_it_wit
         app.read(|e| {
             assert_eq!(e.document.project, corrected);
             assert_eq!(
-                e.correction().prepared().unwrap().gpu.field().clone(),
+                e.correction().prepared().unwrap().field().clone(),
                 corrected.input.flat_field().unwrap().map
             );
             assert!(e.document.project.sources.is_empty());
@@ -709,7 +781,7 @@ fn invalid_measured_support_fails_without_accepting_reference_records_or_history
                 .as_ref()
                 .unwrap()
                 .source
-                .area;
+                .area();
             e.set_test_pick_region(Some(crate::coverage::Coverage::rectangle(
                 crate::raw::Rect {
                     x: area.x,
@@ -766,7 +838,7 @@ fn failed_replacement_preserves_the_previous_correction_and_adds_no_history_entr
                 .as_ref()
                 .unwrap()
                 .source
-                .area;
+                .area();
             editor.set_test_pick_region(Some(crate::coverage::Coverage::rectangle(
                 crate::raw::Rect {
                     x: area.x,
@@ -1092,7 +1164,7 @@ fn apply_captures_support_before_the_correction_task_runs() {
                 .as_ref()
                 .unwrap()
                 .source
-                .area;
+                .area();
             let chosen = e.test_pick_region().unwrap().exact_rectangle(area).unwrap();
             e.apply_flat_edit(cx);
             let later = crate::raw::Rect {
@@ -1122,12 +1194,12 @@ fn apply_captures_support_before_the_correction_task_runs() {
 }
 
 #[test]
-fn correction_after_reference_selection_does_not_require_source_services() {
+fn correction_after_reference_selection_does_not_require_a_source_provider() {
     with_application(editor(), |app| {
         import(app);
         begin(app, "bare-light.dng");
         wait(app);
-        app.update(|e| e.source_services = None);
+        app.update(|e| e.source_backend = None);
         apply(app);
         wait(app);
         app.read(|e| {
@@ -1290,7 +1362,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 );
                 assert_eq!(e.document.state.project.dmin(), before.dmin());
                 assert_eq!(
-                    e.document.visit.canvas.ready.as_ref().unwrap().path,
+                    e.document.visit.canvas.ready.as_ref().unwrap().key.path(),
                     path("illuminated-patches.dng")
                 );
                 assert!(
