@@ -30,10 +30,17 @@ fn look_pixel(pixel: vec4f) -> vec4f {
             p.minimum.xyz,
             p.maximum.xyz,
         );
-    let position = clamp((value - p.minimum.xyz) * p.reciprocal.xyz, vec3f(0.), vec3f(1.))
-        * f32(p.dimensions.y - 1u);
-    var cell = min(vec3u(position), vec3u(p.dimensions.y - 2u));
-    let f = position - vec3f(cell);
+    // Measure from the nearer endpoint so the full grid index doesn't
+    // consume the low bits of the fractional coordinate on steep LUTs.
+    let low = value - p.minimum.xyz;
+    let high = p.maximum.xyz - value;
+    let upper = high < low;
+    let last = p.dimensions.y - 1u;
+    let position = min(low, high) * p.reciprocal.xyz * f32(last);
+    let offset = vec3u(position);
+    var cell = select(offset, vec3u(last - 1u) - offset, upper);
+    let fraction = position - vec3f(offset);
+    let f = select(fraction, vec3f(1.) - fraction, upper);
     var order = array<u32, 3>(0u, 1u, 2u);
     if f[order[0]] < f[order[1]] {
         let a = order[0];

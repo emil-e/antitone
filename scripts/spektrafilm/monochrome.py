@@ -173,6 +173,42 @@ def audit_source(source):
     return {"constraints": len(distances), "max_density_outside_ink_interval": maximum}
 
 
+def material_label(source):
+    material = source["material"]
+    label = {
+        "id": material["id"],
+        "name": material["name"],
+        "citation": source["publication"] + ", " + source["url"],
+    }
+    if material["kind"] == "paper":
+        label["medium"] = source["medium"]
+    return label
+
+
+def ordered_sources():
+    papers, negatives = [], []
+    for path in SOURCES:
+        source = json.loads(path.read_text())
+        kind = source["material"]["kind"]
+        if kind + "s" != path.parent.parent.name:
+            raise ValueError(f"wrong material kind in {path}")
+        (papers if kind == "paper" else negatives).append(source)
+    filters = ["00", "0", "1", "2", "3", "4", "5"]
+    families = {}
+    for paper in papers:
+        medium = paper["medium"]
+        names = families.setdefault(medium["id"], {})
+        grade = medium["filter"]
+        if not medium["id"] or not medium["name"] or grade not in filters or grade in names:
+            raise ValueError(f"invalid or duplicate paper filter: {medium}")
+        names[grade] = medium["name"]
+    for grades in families.values():
+        if "2" not in grades or len(grades) < 2 or len(set(grades.values())) != 1:
+            raise ValueError(f"invalid variable contrast paper: {grades}")
+    papers.sort(key=lambda p: (p["medium"]["id"], filters.index(p["medium"]["filter"])))
+    return {"paper": papers, "negative": negatives}
+
+
 def check(candidate):
     provenance = json.loads((candidate / "provenance.json").read_text())
     if provenance["upstream_revision"] != build.REVISION:
@@ -192,11 +228,12 @@ def check(candidate):
             raise ValueError("paper output changed: " + name)
     catalogue = json.loads(zlib.decompress((candidate / "components.json.z").read_bytes()))
     index = json.loads((candidate / "index.json").read_text())
-    for kind, root in [("paper", "papers"), ("negative", "negatives")]:
-        sources = [json.loads(p.read_text()) for p in SOURCES if p.parent.parent.name == root]
+    for kind, sources in ordered_sources().items():
         if [s["material"] for s in sources] != [p["material"] for p in catalogue[kind]]:
             raise ValueError("material identities differ from source")
-        if [p["material"]["id"] for p in catalogue[kind]] != [p["id"] for p in index[kind]]:
+        if len({s["material"]["id"] for s in sources}) != len(sources):
+            raise ValueError("duplicate material identity")
+        if [material_label(s) for s in sources] != index[kind]:
             raise ValueError("catalogue index differs")
         for source in sources:
             audit_source(source)
@@ -233,7 +270,7 @@ def generate(upstream, output, scratch):
     conversions = importlib.import_module("spektrafilm.utils.conversions")
     config = importlib.import_module("spektrafilm.config")
     illuminants = importlib.import_module("spektrafilm.model.illuminants")
-    gamut = importlib.import_module("spektrafilm.utils.gamut_compression")
+    interpolate = importlib.import_module("scipy.interpolate")
 
     reference = json.loads((ROOT / "assets/ocio/authoring-reference.json").read_text())[
         "reference"
@@ -278,21 +315,14 @@ def generate(upstream, output, scratch):
             raise ValueError("invalid authoring-reference result")
         return result
 
-    def cct(values):
-        values = np.asarray(values)
-        return np.where(
-            values <= 0.0078125,
-            10.5402377416545 * values + 0.0729055341958355,
-            (np.log2(np.maximum(values, 1e-300)) + 9.72) / 17.52,
-        )
-
     spectral = importlib.import_module("spektrafilm.utils.spectral_upsampling")
-    sources = [(path, json.loads(path.read_text())) for path in SOURCES]
-    audits = {s["material"]["id"]: audit_source(s) for _, s in sources}
+    sources = [s for group in ordered_sources().values() for s in group]
+    audits = {s["material"]["id"]: audit_source(s) for s in sources}
 
     def curve_component(source):
         h_min, h_max = source["material"]["log_exposure_range"]
-        axis = np.linspace(h_min, h_max, 2049)
+        count = 4097 if source["material"]["kind"] == "paper" else 2049
+        axis = np.linspace(h_min, h_max, count)
         densities = np.array([source_density(source, h) for h in axis])
         if not np.isfinite(densities).all() or np.any(np.diff(densities) < 0):
             raise ValueError("generated characteristic table is not finite and monotone")
@@ -311,29 +341,11 @@ def generate(upstream, output, scratch):
             raise ValueError(f"characteristic table approximation exceeds budget: {error}")
         return {"min": h_min, "max": h_max, "density": densities.tolist()}, density, error
 
-    # Only global finishing defaults are read here. None of either colour
-    # material's sensitivities, curves, densities, DIR or reference corrections
-    # enters the one-absorber calculation below.
+    # Only input gamut compression is borrowed from the upstream defaults.
     defaults = api.init_params("kodak_portra_400", "kodak_portra_endura")
-    finishing = defaults.io.output_gamut_compress
     observer = config.STANDARD_OBSERVER_CMFS[:]
     light = np.asarray(illuminants.standard_illuminant("D50"))
     normalization = np.sum(light * observer[:, 1])
-    white_xyz = light @ observer / normalization
-    ref_xyz = colour.normalised_primary_matrix(
-        np.array(reference[1:7]).reshape(3, 2), np.array(reference[7:9])
-    )
-    srgb = colour.RGB_COLOURSPACES["sRGB"]
-    srgb_xyz = colour.normalised_primary_matrix(srgb.primaries, srgb.whitepoint)
-    to_reference = (
-        np.linalg.inv(ref_xyz)
-        @ colour.adaptation.matrix_chromatic_adaptation_VonKries(
-            colour.xy_to_XYZ(srgb.whitepoint),
-            colour.xy_to_XYZ(reference[7:9]),
-            transform="Bradford",
-        )
-        @ srgb_xyz
-    )
 
     def reflection_xyz(density_values):
         values = np.asarray(density_values).reshape(1, -1, 1)
@@ -346,21 +358,45 @@ def generate(upstream, output, scratch):
             raise ValueError("neutral reflection differs from one total density")
         return xyz
 
-    def readout(density_values):
-        xyz = reflection_xyz(density_values)
-        # ScanningStage retains this finite-light epsilon before RGB conversion.
-        xyz = 10 ** np.log10(np.maximum(xyz, 0) + 1e-10)
-        rgb = colour.XYZ_to_RGB(
-            xyz,
-            colourspace="sRGB",
-            apply_cctf_encoding=False,
-            illuminant=colour.XYZ_to_xy(white_xyz),
-        )
-        rgb = gamut.compress_rgb(rgb, finishing, output_color_space="sRGB")
-        return rgb.reshape(-1, 3) @ to_reference.T
+    # Match neutral CIECAM16 lightness between a diffusely lit print and a
+    # dim-surround monitor. Full adaptation keeps the lightness axis neutral.
+    def lightness(y, xy, adapting_luminance, surround):
+        white = colour.xy_to_XYZ(xy) * 100
+        return colour.appearance.XYZ_to_CIECAM16(
+            y[:, None] * white,
+            white,
+            adapting_luminance,
+            20,
+            colour.appearance.VIEWING_CONDITIONS_CIECAM16[surround],
+            discount_illuminant=True,
+            compute_H=False,
+        ).J
+
+    axis = np.linspace(0, 1, 100001)
+    print_j = lightness(axis, [0.34567, 0.35850], 0.2 * 500 / np.pi, "Average")
+    display_j = lightness(axis, reference[7:9], 20, "Dim")
+    matched = np.interp(print_j, display_j, axis)
+    if not np.all(np.diff(matched) > 0):
+        raise ValueError("nonmonotone neutral appearance match")
+
+    # Invert only the neutral axis. Widely spaced knots avoid following
+    # single-precision channel noise as the authoring DRT flattens near white.
+    stops = np.linspace(-8, 7, 513)
+    luminance = ocio(np.repeat(np.exp2(stops)[:, None], 3, axis=1), "forward")[:, 1]
+    inverse = interpolate.PchipInterpolator(luminance, stops, extrapolate=False)
+
+    def readout(reflection):
+        y = np.interp(reflection, axis, matched)
+        log_signal = inverse(y)
+        if not np.all(log_signal > -7):
+            raise ValueError("neutral signal outside logarithmic ACEScct branch")
+        return y, (log_signal + 9.72) / 17.52
 
     gray = PARAMETERS["gray"]
-    target = float(ocio([[gray] * 3], "forward")[0] @ ref_xyz[1])
+    # Match bypass in AP1 after viewing compensation. Each paper curve
+    # reaches this common density at its own printing exposure.
+    gray_code = (np.log2(gray) + 9.72) / 17.52
+    gray_density = optimize.brentq(lambda d: readout(10.0**-d)[1] - gray_code, 0.1, 1.5, xtol=1e-13)
     catalogue = {"paper": [], "negative": []}
     index = {"paper": [], "negative": []}
     paper_models, film_models, raw_parts = [], [], []
@@ -373,21 +409,16 @@ def generate(upstream, output, scratch):
         chromatic_adaptation_transform="CAT16",
         apply_cctf_decoding=False,
     ).T
-    for path, source in sources:
+    for source in sources:
         material = source["material"]
-        kind = "paper" if path.parent.parent.name == "papers" else "negative"
+        kind = material["kind"]
         exposure, density, error = curve_component(source)
         curve_errors[material["id"]] = error
-        label = {
-            "id": material["id"],
-            "name": material["name"],
-            "citation": source["publication"] + ", " + source["url"],
-        }
-        index[kind].append(label)
+        index[kind].append(material_label(source))
         component = {"material": material, "exposure": exposure}
         if kind == "paper":
             gray_h = optimize.brentq(
-                lambda h: float(readout(density([h]))[0] @ ref_xyz[1]) - target,
+                lambda h: float(density([h])[0]) - gray_density,
                 exposure["min"],
                 exposure["max"],
                 xtol=1e-13,
@@ -448,16 +479,19 @@ def generate(upstream, output, scratch):
 
     d_min = min(p["exposure"]["density"][0] for p in catalogue["paper"])
     d_max = max(p["exposure"]["density"][-1] for p in catalogue["paper"])
-    density_axis = np.linspace(d_min, d_max, 2049)
-    encoded = cct(ocio(readout(density_axis), "inverse"))
+    density_axis = np.linspace(d_min, d_max, 65537)
+    y, encoded = readout(10.0**-density_axis)
+    linear = np.exp2(17.52 * encoded - 9.72)
+    viewed = ocio(np.repeat(linear[:, None], 3, axis=1), "forward")
+    round_trip_error = float(np.max(np.abs(viewed - y[:, None])))
+    if round_trip_error > 3e-6:
+        raise ValueError(f"neutral DRT round trip exceeds budget: {round_trip_error}")
     catalogue["readout"] = {"min": d_min, "max": d_max, "encoded": encoded.tolist()}
-    dense_density = np.linspace(d_min, d_max, 16385)
-    exact_encoded = cct(ocio(readout(dense_density), "inverse"))
-    interpolated = np.column_stack(
-        [np.interp(dense_density, density_axis, encoded[:, c]) for c in range(3)]
-    )
+    dense_density = np.linspace(d_min, d_max, 262145)
+    _, exact_encoded = readout(10.0**-dense_density)
+    interpolated = np.interp(dense_density, density_axis, encoded)
     readout_error = float(np.max(np.abs(interpolated - exact_encoded)))
-    if readout_error > 2e-5:
+    if readout_error > 1e-6:
         raise ValueError(f"neutral readout approximation exceeds budget: {readout_error}")
     ap1 = colour.RGB_COLOURSPACES["ACEScg"]
     ap1_y = colour.normalised_primary_matrix(ap1.primaries, ap1.whitepoint)[1]
@@ -495,7 +529,7 @@ def generate(upstream, output, scratch):
     fixture = {
         "inputs": inputs.tolist(),
         "cases": [],
-        "reference": "Pinned upstream unwindowed Hanatos projection, scalar develop_simple, neutral transmission/reflection, D50/CIE1931, scan conversion/finishing and inverse authoring DRT. Numerical reference, not physical measurements.",
+        "reference": "Pinned upstream unwindowed Hanatos projection, scalar develop_simple, neutral transmission/reflection, D50/CIE1931, CIECAM16 lightness match and inverse neutral authoring DRT. Numerical reference, not physical measurements.",
     }
     for paper, paper_density in paper_models:
         for film_model in [None, *film_models]:
@@ -515,7 +549,8 @@ def generate(upstream, output, scratch):
                 gray_d = float(film_density([film["gray_log_h"] + np.log10(1 + 1e-10)])[0])
                 h = paper["positive"]["gray_log_h"] + gray_d - film_d
             d = paper_density(h)
-            rgb = readout(d)
+            reflection = reflection_xyz(d)[0, :, 1]
+            y, encoded = readout(reflection)
             fixture["cases"].append(
                 {
                     "negative": film_id,
@@ -525,9 +560,9 @@ def generate(upstream, output, scratch):
                     "film_density": None if film_d is None else film_d.tolist(),
                     "log_h": h.tolist(),
                     "density": d.tolist(),
-                    "reflection_y": reflection_xyz(d)[0, :, 1].tolist(),
-                    "encoded": cct(ocio(rgb, "inverse")).tolist(),
-                    "reference_rgb": rgb.tolist(),
+                    "reflection_y": reflection.tolist(),
+                    "encoded": np.repeat(encoded[:, None], 3, axis=1).tolist(),
+                    "reference_rgb": np.repeat(y[:, None], 3, axis=1).tolist(),
                 }
             )
     output.mkdir()
@@ -547,19 +582,19 @@ def generate(upstream, output, scratch):
         "upstream_revision": build.REVISION,
         "inputs": {p.relative_to(ROOT).as_posix(): sha(p) for p in PRODUCERS},
         "dependencies": dependencies,
-        "conditions": {s["material"]["id"]: s["conditions"] for _, s in sources},
-        "model": "Scalar total film density with neutral transmission; fixed-grade paper total reflection density, no extra base. Paper-only uses luminance and0.6-stop exposure convention. No colour-stock data, DIR, invented paper sensitivities or tint.",
+        "conditions": {s["material"]["id"]: s["conditions"] for s in sources},
+        "model": "Scalar total film density with neutral transmission; filter-specific paper total reflection density, no extra base. Paper-only uses AP1 luminance and the reference negative. No colour-stock data, DIR, invented paper sensitivities or tint.",
         "spectral": "Shared Hanatos family, no stock-adaptation window/surface, CAT16/D55 input and configured input-gamut compression; published sensitivity support only. Estimated scene spectrum, not recovered radiance.",
-        "finishing": str(finishing),
-        "viewing": "D50, CIE1931, CAT02 to linear sRGB, global upstream finishing, shared inverse authoring DRT",
+        "viewing": "D50/CIE 1931 reflection; CIECAM16 J match from a 500 lux average-surround print to a D65 100 cd/m² dim-surround display. 20% background and adaptation luminance fraction, fully discounted illuminants. Inverse neutral authoring DRT.",
         "calibration": {
-            "reference_gray_y": target,
+            "paper_gray_density": gray_density,
             "film_gray_placement_stops_above_Dmin_plus_0_1": 4,
-            "print_time": "Paper gray logH plus developed film density at AP1gray0.18; only scalar printing exposure changes.",
+            "print_time": "Paper gray logH plus developed film density at AP1 gray 0.18; only scalar printing exposure changes.",
         },
         "approximation": {
             "max_density_errors": curve_errors,
             "max_encoded_readout_error": readout_error,
+            "max_linear_drt_round_trip_error": round_trip_error,
         },
         "source_audit": audits,
         "outputs": {name: sha(output / name) for name in payloads},

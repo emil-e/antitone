@@ -102,6 +102,53 @@ fn title_aligned_content_leaves_the_trailing_control_edge_in_place() {
 }
 
 #[test]
+fn mixed_sections_separate_controls_from_the_parameter_grid_only_once() {
+    for (width, scale) in [(270., 2.), (315., 1.)] {
+        let context = Context::default();
+        context.set_pixels_per_point(scale);
+        let draw = || {
+            frame(&context, width, true, vec![], |ui| {
+                ui.vertical(|ui| {
+                    super::inspector_spacing(ui);
+                    let header = SectionHeader {
+                        summary: "",
+                        changed: false,
+                        reset: None,
+                        tool: None,
+                        default_open: Some(true),
+                    };
+                    section_mixed(ui, "mixed", "Print", header, SectionLead::First, |body| {
+                        let dropdown = body.controls(|ui| {
+                            super::inspector_dropdown(ui, "paper", "Paper", "Glossy", |_| ())
+                                .response
+                                .rect
+                        });
+                        // Measure the section boundary independently of spacing inside ParameterRow.
+                        let row = |ui: &mut Ui| {
+                            ui.allocate_space(egui::vec2(80., super::INSPECTOR_ROW_HEIGHT))
+                                .1
+                        };
+                        let first = body.parameters(row);
+                        let next = body.parameters(row);
+                        (dropdown, first, next)
+                    })
+                    .0
+                    .unwrap()
+                })
+                .inner
+            })
+            .0
+        };
+        draw();
+        let (dropdown, first, next) = draw();
+        let group_gap = first.top() - dropdown.bottom();
+        let row_gap = next.top() - first.bottom();
+        assert_eq!(row_gap, super::INSPECTOR_ITEM_GAP);
+        assert_eq!(group_gap - row_gap, super::PARAMETER_GROUP_GAP);
+    }
+}
+
+#[test]
 fn inspector_rows_share_a_name_column_and_return_native_control_interactions() {
     for scale in [1., 2.] {
         for width in [270., 315.] {

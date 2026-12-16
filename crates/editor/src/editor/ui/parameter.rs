@@ -27,6 +27,7 @@ pub(in crate::editor) struct ParameterRow<'a> {
     unit: Option<&'a str>,
     help: Option<&'a str>,
     slider_help: Option<&'a str>,
+    step_names: Option<&'a [&'a str]>,
 }
 
 pub(in crate::editor) struct ParameterResponse {
@@ -66,7 +67,19 @@ impl<'a> ParameterRow<'a> {
             unit: None,
             help: None,
             slider_help: None,
+            step_names: None,
         }
+    }
+
+    /// Named whole steps. The value is a zero-based index, not the displayed number.
+    pub fn choices(id: impl egui::AsId, label: &'a str, names: &'a [&'a str]) -> Self {
+        assert!(names.len() >= 2);
+        let mut row = Self::new(id, label, 0.0..=(names.len() - 1) as f64)
+            .step(1.)
+            .speed(0.1)
+            .decimals(0);
+        row.step_names = Some(names);
+        row
     }
 
     /// Enables name gestures and the numeric context-menu reset.
@@ -165,6 +178,7 @@ fn name_reset_gesture(ui: &Ui, label: &Response) -> bool {
 /// The track: absolute drag normally, slow relative travel when the press began with Shift.
 fn track(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64, width: f32) -> Response {
     let (shift, focused) = ui.input(|input| (input.modifiers.shift, input.focused));
+    let shift = shift && row.step_names.is_none();
     let step = if shift { row.step * 0.1 } else { row.step };
     ui.scope(|ui| {
         ui.spacing_mut().slider_width = width;
@@ -242,6 +256,10 @@ fn track(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64, width: f32) -> Re
     .inner
 }
 
+fn choice_index(value: f64, names: &[&str]) -> usize {
+    (value.round() as usize).min(names.len() - 1)
+}
+
 fn numeric_field(
     ui: &mut Ui,
     row: &ParameterRow<'_>,
@@ -263,7 +281,11 @@ fn numeric_field(
                 .max_decimals(decimals)
                 .update_while_editing(false)
                 .custom_formatter(|value, precision| {
-                    let text = formatter.format(value, precision);
+                    let text = match row.step_names {
+                        // DragValue formats keyboard increments before enforcing its range.
+                        Some(names) => names[choice_index(value, names)].to_owned(),
+                        None => formatter.format(value, precision),
+                    };
                     displayed.borrow_mut().clone_from(&text);
                     text
                 })
@@ -271,6 +293,12 @@ fn numeric_field(
                     // DragValue parses on blur even if the user left the text untouched.
                     if text == displayed.borrow().as_str() {
                         return None;
+                    }
+                    if let Some(names) = row.step_names {
+                        return names
+                            .iter()
+                            .position(|name| *name == text.trim())
+                            .map(|i| i as f64);
                     }
                     text.chars()
                         .filter(|c| !c.is_whitespace())
@@ -286,7 +314,14 @@ fn numeric_field(
             ui.allocate_ui_with_layout(
                 egui::vec2(PARAMETER_NUMERIC_WIDTH, height),
                 egui::Layout::right_to_left(egui::Align::Center).with_main_justify(true),
-                |ui| ui.add(field),
+                |ui| {
+                    // DragValue also uses speed for keyboard and accessibility increments.
+                    // Keep the slower pointer sensitivity only during a drag.
+                    if row.step_names.is_some() && !ui.ctx().is_being_dragged(ui.next_auto_id()) {
+                        field = field.speed(1.);
+                    }
+                    ui.add(field)
+                },
             )
             .inner
         })
@@ -355,6 +390,9 @@ fn parameter_row(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64) -> Parame
         };
         if response.enabled && !response.cancelled {
             *value = if number { numeric_value } else { slider_value };
+            if let Some(names) = row.step_names {
+                *value = choice_index(*value, names) as f64;
+            }
             response.changed = *value != previous
                 || (!number
                     && slider.is_pointer_button_down_on()

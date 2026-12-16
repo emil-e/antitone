@@ -11,6 +11,8 @@ const INSPECTOR_TAB_HEIGHT: f32 = 36.;
 pub(in crate::editor) const INSPECTOR_ITEM_GAP: f32 = 4.;
 pub(in crate::editor) const INSPECTOR_SECTION_GAP: f32 = 5.;
 pub(in crate::editor) const INSPECTOR_BODY_GAP: f32 = 3.;
+/// Extra separation where title-aligned controls give way to the parameter grid.
+const PARAMETER_GROUP_GAP: f32 = 6.;
 const DISCLOSURE_GUTTER: i8 = 24;
 pub(in crate::editor) const PARAMETER_SLIDER_HEIGHT: f32 = 20.;
 pub(in crate::editor) const PARAMETER_NUMERIC_WIDTH: f32 = 58.;
@@ -498,11 +500,13 @@ impl SectionLead {
 pub(in crate::editor) struct SectionBody<'a> {
     ui: &'a mut Ui,
     title_inset: i8,
+    after_controls: bool,
 }
 
 impl SectionBody<'_> {
     /// Standalone controls start under the title without moving the trailing edge.
     pub fn controls<R>(&mut self, draw: impl FnOnce(&mut Ui) -> R) -> R {
+        self.after_controls = true;
         egui::Frame::NONE
             .inner_margin(egui::Margin {
                 left: self.title_inset,
@@ -514,11 +518,16 @@ impl SectionBody<'_> {
 
     /// Use the shared label, track and value columns at their full width.
     pub fn parameters<R>(&mut self, draw: impl FnOnce(&mut Ui) -> R) -> R {
+        if self.after_controls {
+            self.ui.add_space(PARAMETER_GROUP_GAP);
+            self.after_controls = false;
+        }
         draw(self.ui)
     }
 
     /// Group child disclosures on a single inset, independent of standalone controls.
     pub fn subsections(&mut self, id: &str, draw: impl FnOnce(&mut Ui)) {
+        self.after_controls = false;
         self.ui.indent(id, draw);
     }
 }
@@ -585,7 +594,13 @@ pub(in crate::editor) fn section_with_trailing_tools<R, T: Copy>(
         header,
         SectionPresentation::Inspector(lead),
         tools,
-        |ui| contents(&mut SectionBody { ui, title_inset }),
+        |ui| {
+            contents(&mut SectionBody {
+                ui,
+                title_inset,
+                after_controls: false,
+            })
+        },
     )
 }
 

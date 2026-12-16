@@ -10,13 +10,18 @@
       1.6918475552690841
     ]
   },
+  "medium": {
+    "id": "foma_fomabrom_variant_glossy",
+    "name": "Fomabrom Variant glossy",
+    "filter": "2"
+  },
   "publication": "FOMA FOMABROM VARIANT technical sheet,04/25",
   "url": "https://www.foma.cz/en/fomabrom-variant",
   "pdf_sha256": "cd8bfa179122945cbace3c4cc71dc8ad5d847e408163c4fa98c460e9e284969a",
   "characteristic_page": 2,
   "conditions": {
     "surface": "glossy",
-    "filter": "ILFORD MULTIGRADE 2 (special contrast grade)",
+    "filter": "Plotted grade 2",
     "characteristic_process": "Not specified separately in the plotted curves",
     "recommended_manual_process": {
       "developer": "Fomatol LQN 1+7",

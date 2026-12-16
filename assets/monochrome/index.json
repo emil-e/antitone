@@ -1,24 +1,264 @@
 {
   "paper": [
     {
+      "id": "foma_fomabrom_variant_glossy_filter_0",
+      "name": "Fomabrom Variant glossy \u00b7 filter 0",
+      "citation": "FOMA FOMABROM VARIANT technical sheet,04/25, https://www.foma.cz/en/fomabrom-variant",
+      "medium": {
+        "id": "foma_fomabrom_variant_glossy",
+        "name": "Fomabrom Variant glossy",
+        "filter": "0"
+      }
+    },
+    {
+      "id": "foma_fomabrom_variant_glossy_filter_1",
+      "name": "Fomabrom Variant glossy \u00b7 filter 1",
+      "citation": "FOMA FOMABROM VARIANT technical sheet,04/25, https://www.foma.cz/en/fomabrom-variant",
+      "medium": {
+        "id": "foma_fomabrom_variant_glossy",
+        "name": "Fomabrom Variant glossy",
+        "filter": "1"
+      }
+    },
+    {
       "id": "foma_fomabrom_variant_glossy_filter_2",
       "name": "Fomabrom Variant glossy \u00b7 filter 2",
-      "citation": "FOMA FOMABROM VARIANT technical sheet,04/25, https://www.foma.cz/en/fomabrom-variant"
+      "citation": "FOMA FOMABROM VARIANT technical sheet,04/25, https://www.foma.cz/en/fomabrom-variant",
+      "medium": {
+        "id": "foma_fomabrom_variant_glossy",
+        "name": "Fomabrom Variant glossy",
+        "filter": "2"
+      }
+    },
+    {
+      "id": "foma_fomabrom_variant_glossy_filter_3",
+      "name": "Fomabrom Variant glossy \u00b7 filter 3",
+      "citation": "FOMA FOMABROM VARIANT technical sheet,04/25, https://www.foma.cz/en/fomabrom-variant",
+      "medium": {
+        "id": "foma_fomabrom_variant_glossy",
+        "name": "Fomabrom Variant glossy",
+        "filter": "3"
+      }
+    },
+    {
+      "id": "foma_fomabrom_variant_glossy_filter_4",
+      "name": "Fomabrom Variant glossy \u00b7 filter 4",
+      "citation": "FOMA FOMABROM VARIANT technical sheet,04/25, https://www.foma.cz/en/fomabrom-variant",
+      "medium": {
+        "id": "foma_fomabrom_variant_glossy",
+        "name": "Fomabrom Variant glossy",
+        "filter": "4"
+      }
+    },
+    {
+      "id": "foma_fomabrom_variant_glossy_filter_5",
+      "name": "Fomabrom Variant glossy \u00b7 filter 5",
+      "citation": "FOMA FOMABROM VARIANT technical sheet,04/25, https://www.foma.cz/en/fomabrom-variant",
+      "medium": {
+        "id": "foma_fomabrom_variant_glossy",
+        "name": "Fomabrom Variant glossy",
+        "filter": "5"
+      }
+    },
+    {
+      "id": "foma_fomaspeed_variant_glossy_filter_0",
+      "name": "Fomaspeed Variant glossy \u00b7 filter 0",
+      "citation": "FOMA FOMASPEED VARIANT technical sheet,04/25, https://www.foma.cz/en/fomaspeed-variant",
+      "medium": {
+        "id": "foma_fomaspeed_variant_glossy",
+        "name": "Fomaspeed Variant glossy",
+        "filter": "0"
+      }
+    },
+    {
+      "id": "foma_fomaspeed_variant_glossy_filter_1",
+      "name": "Fomaspeed Variant glossy \u00b7 filter 1",
+      "citation": "FOMA FOMASPEED VARIANT technical sheet,04/25, https://www.foma.cz/en/fomaspeed-variant",
+      "medium": {
+        "id": "foma_fomaspeed_variant_glossy",
+        "name": "Fomaspeed Variant glossy",
+        "filter": "1"
+      }
     },
     {
       "id": "foma_fomaspeed_variant_glossy_filter_2",
       "name": "Fomaspeed Variant glossy \u00b7 filter 2",
-      "citation": "FOMA FOMASPEED VARIANT technical sheet,04/25, https://www.foma.cz/en/fomaspeed-variant"
+      "citation": "FOMA FOMASPEED VARIANT technical sheet,04/25, https://www.foma.cz/en/fomaspeed-variant",
+      "medium": {
+        "id": "foma_fomaspeed_variant_glossy",
+        "name": "Fomaspeed Variant glossy",
+        "filter": "2"
+      }
+    },
+    {
+      "id": "foma_fomaspeed_variant_glossy_filter_3",
+      "name": "Fomaspeed Variant glossy \u00b7 filter 3",
+      "citation": "FOMA FOMASPEED VARIANT technical sheet,04/25, https://www.foma.cz/en/fomaspeed-variant",
+      "medium": {
+        "id": "foma_fomaspeed_variant_glossy",
+        "name": "Fomaspeed Variant glossy",
+        "filter": "3"
+      }
+    },
+    {
+      "id": "foma_fomaspeed_variant_glossy_filter_4",
+      "name": "Fomaspeed Variant glossy \u00b7 filter 4",
+      "citation": "FOMA FOMASPEED VARIANT technical sheet,04/25, https://www.foma.cz/en/fomaspeed-variant",
+      "medium": {
+        "id": "foma_fomaspeed_variant_glossy",
+        "name": "Fomaspeed Variant glossy",
+        "filter": "4"
+      }
+    },
+    {
+      "id": "foma_fomaspeed_variant_glossy_filter_5",
+      "name": "Fomaspeed Variant glossy \u00b7 filter 5",
+      "citation": "FOMA FOMASPEED VARIANT technical sheet,04/25, https://www.foma.cz/en/fomaspeed-variant",
+      "medium": {
+        "id": "foma_fomaspeed_variant_glossy",
+        "name": "Fomaspeed Variant glossy",
+        "filter": "5"
+      }
+    },
+    {
+      "id": "ilford_multigrade_fb_classic_filter_00",
+      "name": "Ilford FB Classic \u00b7 filter 00",
+      "citation": "ILFORD MULTIGRADE FB CLASSIC Technical Information, October 2013, Japanese manufacturer edition, https://ilford.co.jp/photo/wp-content/uploads/2023/02/TDS_MULTIGRADE_FB_CLASSIC.pdf",
+      "medium": {
+        "id": "ilford_multigrade_fb_classic",
+        "name": "Ilford FB Classic",
+        "filter": "00"
+      }
+    },
+    {
+      "id": "ilford_multigrade_fb_classic_filter_0",
+      "name": "Ilford FB Classic \u00b7 filter 0",
+      "citation": "ILFORD MULTIGRADE FB CLASSIC Technical Information, October 2013, Japanese manufacturer edition, https://ilford.co.jp/photo/wp-content/uploads/2023/02/TDS_MULTIGRADE_FB_CLASSIC.pdf",
+      "medium": {
+        "id": "ilford_multigrade_fb_classic",
+        "name": "Ilford FB Classic",
+        "filter": "0"
+      }
+    },
+    {
+      "id": "ilford_multigrade_fb_classic_filter_1",
+      "name": "Ilford FB Classic \u00b7 filter 1",
+      "citation": "ILFORD MULTIGRADE FB CLASSIC Technical Information, October 2013, Japanese manufacturer edition, https://ilford.co.jp/photo/wp-content/uploads/2023/02/TDS_MULTIGRADE_FB_CLASSIC.pdf",
+      "medium": {
+        "id": "ilford_multigrade_fb_classic",
+        "name": "Ilford FB Classic",
+        "filter": "1"
+      }
     },
     {
       "id": "ilford_multigrade_fb_classic_filter_2",
-      "name": "Ilford Multigrade FB Classic \u00b7 filter 2",
-      "citation": "ILFORD MULTIGRADE FB CLASSIC Technical Information, October 2013, Japanese manufacturer edition, https://ilford.co.jp/photo/wp-content/uploads/2023/02/TDS_MULTIGRADE_FB_CLASSIC.pdf"
+      "name": "Ilford FB Classic \u00b7 filter 2",
+      "citation": "ILFORD MULTIGRADE FB CLASSIC Technical Information, October 2013, Japanese manufacturer edition, https://ilford.co.jp/photo/wp-content/uploads/2023/02/TDS_MULTIGRADE_FB_CLASSIC.pdf",
+      "medium": {
+        "id": "ilford_multigrade_fb_classic",
+        "name": "Ilford FB Classic",
+        "filter": "2"
+      }
+    },
+    {
+      "id": "ilford_multigrade_fb_classic_filter_3",
+      "name": "Ilford FB Classic \u00b7 filter 3",
+      "citation": "ILFORD MULTIGRADE FB CLASSIC Technical Information, October 2013, Japanese manufacturer edition, https://ilford.co.jp/photo/wp-content/uploads/2023/02/TDS_MULTIGRADE_FB_CLASSIC.pdf",
+      "medium": {
+        "id": "ilford_multigrade_fb_classic",
+        "name": "Ilford FB Classic",
+        "filter": "3"
+      }
+    },
+    {
+      "id": "ilford_multigrade_fb_classic_filter_4",
+      "name": "Ilford FB Classic \u00b7 filter 4",
+      "citation": "ILFORD MULTIGRADE FB CLASSIC Technical Information, October 2013, Japanese manufacturer edition, https://ilford.co.jp/photo/wp-content/uploads/2023/02/TDS_MULTIGRADE_FB_CLASSIC.pdf",
+      "medium": {
+        "id": "ilford_multigrade_fb_classic",
+        "name": "Ilford FB Classic",
+        "filter": "4"
+      }
+    },
+    {
+      "id": "ilford_multigrade_fb_classic_filter_5",
+      "name": "Ilford FB Classic \u00b7 filter 5",
+      "citation": "ILFORD MULTIGRADE FB CLASSIC Technical Information, October 2013, Japanese manufacturer edition, https://ilford.co.jp/photo/wp-content/uploads/2023/02/TDS_MULTIGRADE_FB_CLASSIC.pdf",
+      "medium": {
+        "id": "ilford_multigrade_fb_classic",
+        "name": "Ilford FB Classic",
+        "filter": "5"
+      }
+    },
+    {
+      "id": "ilford_multigrade_rc_deluxe_filter_00",
+      "name": "Ilford RC Deluxe \u00b7 filter 00",
+      "citation": "Ilford MULTIGRADE RC Papers J20, October 2020, https://www.ilfordphoto.com/wp/wp-content/uploads/2021/01/MULTIGRADE-RC-Papers-J20.pdf",
+      "medium": {
+        "id": "ilford_multigrade_rc_deluxe",
+        "name": "Ilford RC Deluxe",
+        "filter": "00"
+      }
+    },
+    {
+      "id": "ilford_multigrade_rc_deluxe_filter_0",
+      "name": "Ilford RC Deluxe \u00b7 filter 0",
+      "citation": "Ilford MULTIGRADE RC Papers J20, October 2020, https://www.ilfordphoto.com/wp/wp-content/uploads/2021/01/MULTIGRADE-RC-Papers-J20.pdf",
+      "medium": {
+        "id": "ilford_multigrade_rc_deluxe",
+        "name": "Ilford RC Deluxe",
+        "filter": "0"
+      }
+    },
+    {
+      "id": "ilford_multigrade_rc_deluxe_filter_1",
+      "name": "Ilford RC Deluxe \u00b7 filter 1",
+      "citation": "Ilford MULTIGRADE RC Papers J20, October 2020, https://www.ilfordphoto.com/wp/wp-content/uploads/2021/01/MULTIGRADE-RC-Papers-J20.pdf",
+      "medium": {
+        "id": "ilford_multigrade_rc_deluxe",
+        "name": "Ilford RC Deluxe",
+        "filter": "1"
+      }
     },
     {
       "id": "ilford_multigrade_rc_deluxe_filter_2",
-      "name": "Ilford Multigrade RC Deluxe \u00b7 filter 2",
-      "citation": "Ilford MULTIGRADE RC Papers J20, October 2020, https://www.ilfordphoto.com/wp/wp-content/uploads/2021/01/MULTIGRADE-RC-Papers-J20.pdf"
+      "name": "Ilford RC Deluxe \u00b7 filter 2",
+      "citation": "Ilford MULTIGRADE RC Papers J20, October 2020, https://www.ilfordphoto.com/wp/wp-content/uploads/2021/01/MULTIGRADE-RC-Papers-J20.pdf",
+      "medium": {
+        "id": "ilford_multigrade_rc_deluxe",
+        "name": "Ilford RC Deluxe",
+        "filter": "2"
+      }
+    },
+    {
+      "id": "ilford_multigrade_rc_deluxe_filter_3",
+      "name": "Ilford RC Deluxe \u00b7 filter 3",
+      "citation": "Ilford MULTIGRADE RC Papers J20, October 2020, https://www.ilfordphoto.com/wp/wp-content/uploads/2021/01/MULTIGRADE-RC-Papers-J20.pdf",
+      "medium": {
+        "id": "ilford_multigrade_rc_deluxe",
+        "name": "Ilford RC Deluxe",
+        "filter": "3"
+      }
+    },
+    {
+      "id": "ilford_multigrade_rc_deluxe_filter_4",
+      "name": "Ilford RC Deluxe \u00b7 filter 4",
+      "citation": "Ilford MULTIGRADE RC Papers J20, October 2020, https://www.ilfordphoto.com/wp/wp-content/uploads/2021/01/MULTIGRADE-RC-Papers-J20.pdf",
+      "medium": {
+        "id": "ilford_multigrade_rc_deluxe",
+        "name": "Ilford RC Deluxe",
+        "filter": "4"
+      }
+    },
+    {
+      "id": "ilford_multigrade_rc_deluxe_filter_5",
+      "name": "Ilford RC Deluxe \u00b7 filter 5",
+      "citation": "Ilford MULTIGRADE RC Papers J20, October 2020, https://www.ilfordphoto.com/wp/wp-content/uploads/2021/01/MULTIGRADE-RC-Papers-J20.pdf",
+      "medium": {
+        "id": "ilford_multigrade_rc_deluxe",
+        "name": "Ilford RC Deluxe",
+        "filter": "5"
+      }
     }
   ],
   "negative": [

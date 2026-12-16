@@ -1,15 +1,37 @@
 {
   "upstream_revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
   "inputs": {
-    "scripts/spektrafilm/monochrome.py": "532ab97ad56b398e0dc97b972788f0694c59c32643600e84afc95950100fcda5",
+    "scripts/spektrafilm/monochrome.py": "17632c1105114e726b918ed2de9fa0f5ebb6d5adcc03940f1842b0239bccefc2",
     "scripts/spektrafilm/build.py": "b48a7bd12bf29025c0de3643610e9e7dc805aa51dab67fc6f0cb75c26a7b999a",
     "scripts/spektrafilm/requirements.lock": "e1182ee0eb7b0aeb29fa75a4b11ec33ba776570f60cebba10bd74cbd2d1841f8",
     "scripts/spektrafilm/characteristic.py": "45b0784723093edfb0715e88fa1f74c8fb5b51491b5ec0f0100c562cd86c9d4d",
     "assets/looks/reference-negative.json": "efdca4026d604ea042019778730ffaf6bb3e47f03f3f5160db2e78f91c11cc5b",
-    "assets/papers/fomabrom-variant-glossy-filter-2/source.json": "ba3f73d627f1c9fa548e3ce79e7065b2468b99db6d41659dbfaaa51f944192a6",
-    "assets/papers/fomaspeed-variant-glossy-filter-2/source.json": "e76c3d90a36c27e2753580efdd8e6dcbed94bdbd5cf75759c098633f82d46f12",
-    "assets/papers/ilford-multigrade-fb-classic-filter-2/source.json": "68d3d4e58d66fce790c20f70491890ac76449e39defd82421a998761858a4324",
-    "assets/papers/ilford-multigrade-rc-deluxe-filter-2/source.json": "b808bc1a4bfe5c68f974207537b94e4afd8fa5318e16bdfb11ed09552deb1116",
+    "assets/papers/fomabrom-variant-glossy-filter-0/source.json": "b75c8d0eed4a9004bee4902dcbc9c51426e06551d7bc3b6de19da6b26ee622ed",
+    "assets/papers/fomabrom-variant-glossy-filter-1/source.json": "d04764fbac09c9a9070d545692d96a7223d5ac2257491de8e793715ed4f08f6c",
+    "assets/papers/fomabrom-variant-glossy-filter-2/source.json": "f35dbadf0088bfef3064a7870f4d8cc1b5cedcca19cdc897fe6aadf759b7c51d",
+    "assets/papers/fomabrom-variant-glossy-filter-3/source.json": "4a879fe01943cc901a8de39b1343856d8264f612a30ff4a39d1b559b38bec4f3",
+    "assets/papers/fomabrom-variant-glossy-filter-4/source.json": "e98d7bf2cb8ebbc8bbd68b680e799c882f7995c4e82cdffdeaad776bf6e4c068",
+    "assets/papers/fomabrom-variant-glossy-filter-5/source.json": "e1a878c149cca65b258126aa7e4c7df1beec8cd1ebb723ebea67a4152ddacfe1",
+    "assets/papers/fomaspeed-variant-glossy-filter-0/source.json": "f50d539285a84008edd796ca0140507a38020506cc2ec4e3196f86d4fd4cb9d1",
+    "assets/papers/fomaspeed-variant-glossy-filter-1/source.json": "d210a56d89348c74c4dd20381f778b853e879264b56ebabcab46ff1fb008456f",
+    "assets/papers/fomaspeed-variant-glossy-filter-2/source.json": "7ed8c0bea0c13de5b40ebfcf253445e41ef34831b1275c916be37e9da26e7572",
+    "assets/papers/fomaspeed-variant-glossy-filter-3/source.json": "c049278de0b0e7773730aff9dd912cbe604be7306067007a143177617c2b90c6",
+    "assets/papers/fomaspeed-variant-glossy-filter-4/source.json": "0be1f038a9bc4f62a5d533f24f90bcc52ead1ce640063c9c406427af47f4e417",
+    "assets/papers/fomaspeed-variant-glossy-filter-5/source.json": "66f6285e9ee400e3a51ef883147817abc8a4b31488f8ef2d9ee878b5edacd847",
+    "assets/papers/ilford-multigrade-fb-classic-filter-0/source.json": "192167e648f75b8880ac261c23282801b1be6aeafa5fea4d7bf664becb2227d5",
+    "assets/papers/ilford-multigrade-fb-classic-filter-00/source.json": "8a9935bb1f757230f555b89311a36eab27cc5240fac2830142878743bf043f2a",
+    "assets/papers/ilford-multigrade-fb-classic-filter-1/source.json": "c9602235969d889cc70f24867385fbe11758dd8de1b3011a829a6bd5c6ec25ce",
+    "assets/papers/ilford-multigrade-fb-classic-filter-2/source.json": "02d8d31bbfc4ac0b50c2df739c8d77a944bf030c4d458ba92b2fac0a74802bfa",
+    "assets/papers/ilford-multigrade-fb-classic-filter-3/source.json": "446c671d9796d198fd238910cc9bb411de546d710f191c83a4493af65ae5fd35",
+    "assets/papers/ilford-multigrade-fb-classic-filter-4/source.json": "a0c2a1095c2a6928185fa73abbb96b16c7ebf8bbc553770ca695573c58bf5cbe",
+    "assets/papers/ilford-multigrade-fb-classic-filter-5/source.json": "b6e187af8d3ee4aaadd88a00761e12fd8a5421ec576ae738d9211f11e4b1ba5a",
+    "assets/papers/ilford-multigrade-rc-deluxe-filter-0/source.json": "e6f117949fef1b3a354d28d05a21dbfacd49dd32bc1b3eea7b8b516f83f709fa",
+    "assets/papers/ilford-multigrade-rc-deluxe-filter-00/source.json": "acf98e1eb5a505b5acbf158a11eacf04b9251d8a873985493aa4f24a5ae4212d",
+    "assets/papers/ilford-multigrade-rc-deluxe-filter-1/source.json": "379d1477536bbee4b7c2ebedad3745bd3a9f848829595e14252dc923d4bf40ed",
+    "assets/papers/ilford-multigrade-rc-deluxe-filter-2/source.json": "8b4e1f981ff24fb424f549fdd881e88229bf20f9d67119e09279881081ded06c",
+    "assets/papers/ilford-multigrade-rc-deluxe-filter-3/source.json": "4251e05726abfdc433a9f30640716bf5ab7f5f1599b7338210da9d8a021fcbe4",
+    "assets/papers/ilford-multigrade-rc-deluxe-filter-4/source.json": "1fa2ef678ea11278b83faa40ce315dfd23f8fd53a3be9bf200731fd9cb2f3248",
+    "assets/papers/ilford-multigrade-rc-deluxe-filter-5/source.json": "d323d9ba19f4eefde3af9edb7083e58ec8168adb619d440b2f1ebb9e150c3801",
     "assets/negatives/ilford-delta-100-id11-8m30s/source.json": "bebc5e1dded16105070778a5b37f39a0c8c6f65bbd1913d9f0f0802f276af0a6",
     "assets/negatives/ilford-delta-400-id11-8m-24c/source.json": "40c7d7355c04c116dc567bbb73487860c85510e277d63d3c2bad1f22a067be7d",
     "assets/negatives/ilford-fp4-plus-ilfotec-hc-8m/source.json": "810380b35afad0b58b7726bcb4a572a60612be7e90943e5d6f912fefe3d9c89a",
@@ -50,9 +72,9 @@
     "tzdata": "2026.6"
   },
   "conditions": {
-    "foma_fomabrom_variant_glossy_filter_2": {
+    "foma_fomabrom_variant_glossy_filter_0": {
       "surface": "glossy",
-      "filter": "ILFORD MULTIGRADE 2 (special contrast grade)",
+      "filter": "Plotted grade 0",
       "characteristic_process": "Not specified separately in the plotted curves",
       "recommended_manual_process": {
         "developer": "Fomatol LQN 1+7",
@@ -64,9 +86,79 @@
       },
       "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
     },
-    "foma_fomaspeed_variant_glossy_filter_2": {
+    "foma_fomabrom_variant_glossy_filter_1": {
       "surface": "glossy",
-      "filter": "ILFORD MULTIGRADE 2 (special contrast grade)",
+      "filter": "Plotted grade 1",
+      "characteristic_process": "Not specified separately in the plotted curves",
+      "recommended_manual_process": {
+        "developer": "Fomatol LQN 1+7",
+        "temperature_C": 20,
+        "development_s": [
+          100,
+          130
+        ]
+      },
+      "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
+    },
+    "foma_fomabrom_variant_glossy_filter_2": {
+      "surface": "glossy",
+      "filter": "Plotted grade 2",
+      "characteristic_process": "Not specified separately in the plotted curves",
+      "recommended_manual_process": {
+        "developer": "Fomatol LQN 1+7",
+        "temperature_C": 20,
+        "development_s": [
+          100,
+          130
+        ]
+      },
+      "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
+    },
+    "foma_fomabrom_variant_glossy_filter_3": {
+      "surface": "glossy",
+      "filter": "Plotted grade 3",
+      "characteristic_process": "Not specified separately in the plotted curves",
+      "recommended_manual_process": {
+        "developer": "Fomatol LQN 1+7",
+        "temperature_C": 20,
+        "development_s": [
+          100,
+          130
+        ]
+      },
+      "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
+    },
+    "foma_fomabrom_variant_glossy_filter_4": {
+      "surface": "glossy",
+      "filter": "Plotted grade 4",
+      "characteristic_process": "Not specified separately in the plotted curves",
+      "recommended_manual_process": {
+        "developer": "Fomatol LQN 1+7",
+        "temperature_C": 20,
+        "development_s": [
+          100,
+          130
+        ]
+      },
+      "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
+    },
+    "foma_fomabrom_variant_glossy_filter_5": {
+      "surface": "glossy",
+      "filter": "Plotted grade 5",
+      "characteristic_process": "Not specified separately in the plotted curves",
+      "recommended_manual_process": {
+        "developer": "Fomatol LQN 1+7",
+        "temperature_C": 20,
+        "development_s": [
+          100,
+          130
+        ]
+      },
+      "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
+    },
+    "foma_fomaspeed_variant_glossy_filter_0": {
+      "surface": "glossy",
+      "filter": "Plotted grade 0",
       "characteristic_process": "Not specified separately in the plotted curves",
       "recommended_manual_process": {
         "developer": "Fomatol LQN 1+7",
@@ -78,6 +170,112 @@
       },
       "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
     },
+    "foma_fomaspeed_variant_glossy_filter_1": {
+      "surface": "glossy",
+      "filter": "Plotted grade 1",
+      "characteristic_process": "Not specified separately in the plotted curves",
+      "recommended_manual_process": {
+        "developer": "Fomatol LQN 1+7",
+        "temperature_C": 20,
+        "development_s": [
+          60,
+          90
+        ]
+      },
+      "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
+    },
+    "foma_fomaspeed_variant_glossy_filter_2": {
+      "surface": "glossy",
+      "filter": "Plotted grade 2",
+      "characteristic_process": "Not specified separately in the plotted curves",
+      "recommended_manual_process": {
+        "developer": "Fomatol LQN 1+7",
+        "temperature_C": 20,
+        "development_s": [
+          60,
+          90
+        ]
+      },
+      "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
+    },
+    "foma_fomaspeed_variant_glossy_filter_3": {
+      "surface": "glossy",
+      "filter": "Plotted grade 3",
+      "characteristic_process": "Not specified separately in the plotted curves",
+      "recommended_manual_process": {
+        "developer": "Fomatol LQN 1+7",
+        "temperature_C": 20,
+        "development_s": [
+          60,
+          90
+        ]
+      },
+      "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
+    },
+    "foma_fomaspeed_variant_glossy_filter_4": {
+      "surface": "glossy",
+      "filter": "Plotted grade 4",
+      "characteristic_process": "Not specified separately in the plotted curves",
+      "recommended_manual_process": {
+        "developer": "Fomatol LQN 1+7",
+        "temperature_C": 20,
+        "development_s": [
+          60,
+          90
+        ]
+      },
+      "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
+    },
+    "foma_fomaspeed_variant_glossy_filter_5": {
+      "surface": "glossy",
+      "filter": "Plotted grade 5",
+      "characteristic_process": "Not specified separately in the plotted curves",
+      "recommended_manual_process": {
+        "developer": "Fomatol LQN 1+7",
+        "temperature_C": 20,
+        "development_s": [
+          60,
+          90
+        ]
+      },
+      "rendering": "neutral-density interpretation; manufacturer recommends neutral-working developers for neutral tone"
+    },
+    "ilford_multigrade_fb_classic_filter_00": {
+      "filter": "ILFORD MULTIGRADE 00",
+      "developer": "ILFORD MULTIGRADE",
+      "dilution": "1+9",
+      "temperature_C": 20,
+      "development_s": 120,
+      "surface": "Publication covers 1K glossy and 5K matt; characteristic plot does not separately identify its surface or drying geometry",
+      "exposure_axis": "relative exposure abscissa interpreted as log10 exposure, as used by the characteristic/ISO-range convention; arbitrary relative origin retained",
+      "density": "one total reflection density as plotted, no extra base",
+      "toning": "untoned characteristic curve; no selenium/other toner added",
+      "endpoint": "constant extension outside the plotted range; shared estimate of unexposed density across filters"
+    },
+    "ilford_multigrade_fb_classic_filter_0": {
+      "filter": "ILFORD MULTIGRADE 0",
+      "developer": "ILFORD MULTIGRADE",
+      "dilution": "1+9",
+      "temperature_C": 20,
+      "development_s": 120,
+      "surface": "Publication covers 1K glossy and 5K matt; characteristic plot does not separately identify its surface or drying geometry",
+      "exposure_axis": "relative exposure abscissa interpreted as log10 exposure, as used by the characteristic/ISO-range convention; arbitrary relative origin retained",
+      "density": "one total reflection density as plotted, no extra base",
+      "toning": "untoned characteristic curve; no selenium/other toner added",
+      "endpoint": "constant extension outside the plotted range; shared estimate of unexposed density across filters"
+    },
+    "ilford_multigrade_fb_classic_filter_1": {
+      "filter": "ILFORD MULTIGRADE 1",
+      "developer": "ILFORD MULTIGRADE",
+      "dilution": "1+9",
+      "temperature_C": 20,
+      "development_s": 120,
+      "surface": "Publication covers 1K glossy and 5K matt; characteristic plot does not separately identify its surface or drying geometry",
+      "exposure_axis": "relative exposure abscissa interpreted as log10 exposure, as used by the characteristic/ISO-range convention; arbitrary relative origin retained",
+      "density": "one total reflection density as plotted, no extra base",
+      "toning": "untoned characteristic curve; no selenium/other toner added",
+      "endpoint": "constant extension outside the plotted range; shared estimate of unexposed density across filters"
+    },
     "ilford_multigrade_fb_classic_filter_2": {
       "filter": "ILFORD MULTIGRADE 2",
       "developer": "ILFORD MULTIGRADE",
@@ -88,13 +286,97 @@
       "exposure_axis": "relative exposure abscissa interpreted as log10 exposure, as used by the characteristic/ISO-range convention; arbitrary relative origin retained",
       "density": "one total reflection density as plotted, no extra base",
       "toning": "untoned characteristic curve; no selenium/other toner added",
-      "endpoint": "constant numerical extension outside the published plotted curve; no common black/white adjustment"
+      "endpoint": "constant extension outside the plotted range; shared estimate of unexposed density across filters"
+    },
+    "ilford_multigrade_fb_classic_filter_3": {
+      "filter": "ILFORD MULTIGRADE 3",
+      "developer": "ILFORD MULTIGRADE",
+      "dilution": "1+9",
+      "temperature_C": 20,
+      "development_s": 120,
+      "surface": "Publication covers 1K glossy and 5K matt; characteristic plot does not separately identify its surface or drying geometry",
+      "exposure_axis": "relative exposure abscissa interpreted as log10 exposure, as used by the characteristic/ISO-range convention; arbitrary relative origin retained",
+      "density": "one total reflection density as plotted, no extra base",
+      "toning": "untoned characteristic curve; no selenium/other toner added",
+      "endpoint": "constant extension outside the plotted range; shared estimate of unexposed density across filters"
+    },
+    "ilford_multigrade_fb_classic_filter_4": {
+      "filter": "ILFORD MULTIGRADE 4",
+      "developer": "ILFORD MULTIGRADE",
+      "dilution": "1+9",
+      "temperature_C": 20,
+      "development_s": 120,
+      "surface": "Publication covers 1K glossy and 5K matt; characteristic plot does not separately identify its surface or drying geometry",
+      "exposure_axis": "relative exposure abscissa interpreted as log10 exposure, as used by the characteristic/ISO-range convention; arbitrary relative origin retained",
+      "density": "one total reflection density as plotted, no extra base",
+      "toning": "untoned characteristic curve; no selenium/other toner added",
+      "endpoint": "constant extension outside the plotted range; shared estimate of unexposed density across filters"
+    },
+    "ilford_multigrade_fb_classic_filter_5": {
+      "filter": "ILFORD MULTIGRADE 5",
+      "developer": "ILFORD MULTIGRADE",
+      "dilution": "1+9",
+      "temperature_C": 20,
+      "development_s": 120,
+      "surface": "Publication covers 1K glossy and 5K matt; characteristic plot does not separately identify its surface or drying geometry",
+      "exposure_axis": "relative exposure abscissa interpreted as log10 exposure, as used by the characteristic/ISO-range convention; arbitrary relative origin retained",
+      "density": "one total reflection density as plotted, no extra base",
+      "toning": "untoned characteristic curve; no selenium/other toner added",
+      "endpoint": "constant extension outside the plotted range; shared estimate of unexposed density across filters"
+    },
+    "ilford_multigrade_rc_deluxe_filter_00": {
+      "developer": "ILFORD MULTIGRADE 1+9",
+      "temperature_C": 20,
+      "development_s": 60,
+      "filter": "ILFORD MULTIGRADE 00",
+      "emulsion": "NEW MULTIGRADE RC DELUXE & PORTFOLIO, bottom row, not legacy IV",
+      "rendering": "neutral scalar reflectance interpretation, not measured image/base colour"
+    },
+    "ilford_multigrade_rc_deluxe_filter_0": {
+      "developer": "ILFORD MULTIGRADE 1+9",
+      "temperature_C": 20,
+      "development_s": 60,
+      "filter": "ILFORD MULTIGRADE 0",
+      "emulsion": "NEW MULTIGRADE RC DELUXE & PORTFOLIO, bottom row, not legacy IV",
+      "rendering": "neutral scalar reflectance interpretation, not measured image/base colour"
+    },
+    "ilford_multigrade_rc_deluxe_filter_1": {
+      "developer": "ILFORD MULTIGRADE 1+9",
+      "temperature_C": 20,
+      "development_s": 60,
+      "filter": "ILFORD MULTIGRADE 1",
+      "emulsion": "NEW MULTIGRADE RC DELUXE & PORTFOLIO, bottom row, not legacy IV",
+      "rendering": "neutral scalar reflectance interpretation, not measured image/base colour"
     },
     "ilford_multigrade_rc_deluxe_filter_2": {
       "developer": "ILFORD MULTIGRADE 1+9",
       "temperature_C": 20,
       "development_s": 60,
-      "filter": 2,
+      "filter": "ILFORD MULTIGRADE 2",
+      "emulsion": "NEW MULTIGRADE RC DELUXE & PORTFOLIO, bottom row, not legacy IV",
+      "rendering": "neutral scalar reflectance interpretation, not measured image/base colour"
+    },
+    "ilford_multigrade_rc_deluxe_filter_3": {
+      "developer": "ILFORD MULTIGRADE 1+9",
+      "temperature_C": 20,
+      "development_s": 60,
+      "filter": "ILFORD MULTIGRADE 3",
+      "emulsion": "NEW MULTIGRADE RC DELUXE & PORTFOLIO, bottom row, not legacy IV",
+      "rendering": "neutral scalar reflectance interpretation, not measured image/base colour"
+    },
+    "ilford_multigrade_rc_deluxe_filter_4": {
+      "developer": "ILFORD MULTIGRADE 1+9",
+      "temperature_C": 20,
+      "development_s": 60,
+      "filter": "ILFORD MULTIGRADE 4",
+      "emulsion": "NEW MULTIGRADE RC DELUXE & PORTFOLIO, bottom row, not legacy IV",
+      "rendering": "neutral scalar reflectance interpretation, not measured image/base colour"
+    },
+    "ilford_multigrade_rc_deluxe_filter_5": {
+      "developer": "ILFORD MULTIGRADE 1+9",
+      "temperature_C": 20,
+      "development_s": 60,
+      "filter": "ILFORD MULTIGRADE 5",
       "emulsion": "NEW MULTIGRADE RC DELUXE & PORTFOLIO, bottom row, not legacy IV",
       "rendering": "neutral scalar reflectance interpretation, not measured image/base colour"
     },
@@ -175,21 +457,42 @@
       "shoulder": "Not measured to a plateau; constant numerical extension outside the published curve extent."
     }
   },
-  "model": "Scalar total film density with neutral transmission; fixed-grade paper total reflection density, no extra base. Paper-only uses luminance and0.6-stop exposure convention. No colour-stock data, DIR, invented paper sensitivities or tint.",
+  "model": "Scalar total film density with neutral transmission; filter-specific paper total reflection density, no extra base. Paper-only uses AP1 luminance and the reference negative. No colour-stock data, DIR, invented paper sensitivities or tint.",
   "spectral": "Shared Hanatos family, no stock-adaptation window/surface, CAT16/D55 input and configured input-gamut compression; published sensitivity support only. Estimated scene spectrum, not recovered radiance.",
-  "finishing": "OutputGamutCompressSpec(algorithm='cam16ucs', knee=(0.0, 1.0, 6.0), lightness_compression=(0.7, 1.0, 2.2))",
-  "viewing": "D50, CIE1931, CAT02 to linear sRGB, global upstream finishing, shared inverse authoring DRT",
+  "viewing": "D50/CIE 1931 reflection; CIECAM16 J match from a 500 lux average-surround print to a D65 100 cd/m\u00b2 dim-surround display. 20% background and adaptation luminance fraction, fully discounted illuminants. Inverse neutral authoring DRT.",
   "calibration": {
-    "reference_gray_y": 0.09999930348057195,
+    "paper_gray_density": 0.856975326631975,
     "film_gray_placement_stops_above_Dmin_plus_0_1": 4,
-    "print_time": "Paper gray logH plus developed film density at AP1gray0.18; only scalar printing exposure changes."
+    "print_time": "Paper gray logH plus developed film density at AP1 gray 0.18; only scalar printing exposure changes."
   },
   "approximation": {
     "max_density_errors": {
+      "foma_fomabrom_variant_glossy_filter_0": 1.3098328333072118e-07,
+      "foma_fomabrom_variant_glossy_filter_1": 8.349364000181936e-08,
       "foma_fomabrom_variant_glossy_filter_2": 2.220446049250313e-16,
+      "foma_fomabrom_variant_glossy_filter_3": 2.46296346317898e-07,
+      "foma_fomabrom_variant_glossy_filter_4": 1.1228792429207601e-07,
+      "foma_fomabrom_variant_glossy_filter_5": 2.703843717810628e-07,
+      "foma_fomaspeed_variant_glossy_filter_0": 7.87371878807619e-08,
+      "foma_fomaspeed_variant_glossy_filter_1": 1.0364499547499406e-07,
       "foma_fomaspeed_variant_glossy_filter_2": 4.440892098500626e-16,
-      "ilford_multigrade_fb_classic_filter_2": 2.705331129115862e-06,
-      "ilford_multigrade_rc_deluxe_filter_2": 4.292286168050552e-06,
+      "foma_fomaspeed_variant_glossy_filter_3": 2.5028589134556967e-07,
+      "foma_fomaspeed_variant_glossy_filter_4": 1.1050464485129474e-07,
+      "foma_fomaspeed_variant_glossy_filter_5": 1.7006785402173819e-07,
+      "ilford_multigrade_fb_classic_filter_00": 1.4379066293201959e-07,
+      "ilford_multigrade_fb_classic_filter_0": 1.584610342109105e-07,
+      "ilford_multigrade_fb_classic_filter_1": 4.52301578413028e-07,
+      "ilford_multigrade_fb_classic_filter_2": 6.724215033671044e-07,
+      "ilford_multigrade_fb_classic_filter_3": 9.783093575244095e-07,
+      "ilford_multigrade_fb_classic_filter_4": 8.579438506295389e-07,
+      "ilford_multigrade_fb_classic_filter_5": 9.209426916623187e-07,
+      "ilford_multigrade_rc_deluxe_filter_00": 3.6460531033233323e-07,
+      "ilford_multigrade_rc_deluxe_filter_0": 5.827068632058285e-07,
+      "ilford_multigrade_rc_deluxe_filter_1": 9.978775372676552e-07,
+      "ilford_multigrade_rc_deluxe_filter_2": 1.5226311038674112e-06,
+      "ilford_multigrade_rc_deluxe_filter_3": 2.042293445247978e-06,
+      "ilford_multigrade_rc_deluxe_filter_4": 2.289346476391785e-06,
+      "ilford_multigrade_rc_deluxe_filter_5": 2.9323358099464514e-06,
       "ilford_delta_100_id11_8m30s": 2.220446049250313e-16,
       "ilford_delta_400_id11_8m_24c": 3.146932257003243e-07,
       "ilford_fp4_plus_ilfotec_hc_8m": 2.220446049250313e-16,
@@ -198,24 +501,113 @@
       "kodak_tmax_400_d76_8m": 4.440892098500626e-16,
       "kodak_trix_400_d76_8m": 4.440892098500626e-16
     },
-    "max_encoded_readout_error": 8.166914444718287e-07
+    "max_encoded_readout_error": 4.016333654544013e-08,
+    "max_linear_drt_round_trip_error": 1.5651980782571684e-06
   },
   "source_audit": {
+    "foma_fomabrom_variant_glossy_filter_0": {
+      "constraints": 257,
+      "max_density_outside_ink_interval": 0.006688091791794859
+    },
+    "foma_fomabrom_variant_glossy_filter_1": {
+      "constraints": 257,
+      "max_density_outside_ink_interval": 0.0045605568762010495
+    },
     "foma_fomabrom_variant_glossy_filter_2": {
       "constraints": 257,
       "max_density_outside_ink_interval": 0
+    },
+    "foma_fomabrom_variant_glossy_filter_3": {
+      "constraints": 257,
+      "max_density_outside_ink_interval": 0.013650978587143425
+    },
+    "foma_fomabrom_variant_glossy_filter_4": {
+      "constraints": 257,
+      "max_density_outside_ink_interval": 0.006889714549275783
+    },
+    "foma_fomabrom_variant_glossy_filter_5": {
+      "constraints": 257,
+      "max_density_outside_ink_interval": 0.022457891775473027
+    },
+    "foma_fomaspeed_variant_glossy_filter_0": {
+      "constraints": 257,
+      "max_density_outside_ink_interval": 0.005623297449472764
+    },
+    "foma_fomaspeed_variant_glossy_filter_1": {
+      "constraints": 257,
+      "max_density_outside_ink_interval": 0.004996591994269606
     },
     "foma_fomaspeed_variant_glossy_filter_2": {
       "constraints": 257,
       "max_density_outside_ink_interval": 0
     },
-    "ilford_multigrade_fb_classic_filter_2": {
+    "foma_fomaspeed_variant_glossy_filter_3": {
       "constraints": 257,
-      "max_density_outside_ink_interval": 0.019500482284460663
+      "max_density_outside_ink_interval": 0.013399691367409039
+    },
+    "foma_fomaspeed_variant_glossy_filter_4": {
+      "constraints": 257,
+      "max_density_outside_ink_interval": 0.005832588187339227
+    },
+    "foma_fomaspeed_variant_glossy_filter_5": {
+      "constraints": 257,
+      "max_density_outside_ink_interval": 0.0067467111039021255
+    },
+    "ilford_multigrade_fb_classic_filter_00": {
+      "constraints": 350,
+      "max_density_outside_ink_interval": 0.016821131326671956
+    },
+    "ilford_multigrade_fb_classic_filter_0": {
+      "constraints": 353,
+      "max_density_outside_ink_interval": 0.02427883009530607
+    },
+    "ilford_multigrade_fb_classic_filter_1": {
+      "constraints": 333,
+      "max_density_outside_ink_interval": 0.016436936487696174
+    },
+    "ilford_multigrade_fb_classic_filter_2": {
+      "constraints": 334,
+      "max_density_outside_ink_interval": 0.013453950205502219
+    },
+    "ilford_multigrade_fb_classic_filter_3": {
+      "constraints": 314,
+      "max_density_outside_ink_interval": 0.010827070972943886
+    },
+    "ilford_multigrade_fb_classic_filter_4": {
+      "constraints": 305,
+      "max_density_outside_ink_interval": 0.012701213415621693
+    },
+    "ilford_multigrade_fb_classic_filter_5": {
+      "constraints": 314,
+      "max_density_outside_ink_interval": 0.01183280304115586
+    },
+    "ilford_multigrade_rc_deluxe_filter_00": {
+      "constraints": 297,
+      "max_density_outside_ink_interval": 0.01731978373044929
+    },
+    "ilford_multigrade_rc_deluxe_filter_0": {
+      "constraints": 297,
+      "max_density_outside_ink_interval": 0.008542161443715113
+    },
+    "ilford_multigrade_rc_deluxe_filter_1": {
+      "constraints": 297,
+      "max_density_outside_ink_interval": 0.023254255955803993
     },
     "ilford_multigrade_rc_deluxe_filter_2": {
       "constraints": 476,
-      "max_density_outside_ink_interval": 0.023010645828494575
+      "max_density_outside_ink_interval": 0.0029201199551085466
+    },
+    "ilford_multigrade_rc_deluxe_filter_3": {
+      "constraints": 297,
+      "max_density_outside_ink_interval": 0.015608264580893483
+    },
+    "ilford_multigrade_rc_deluxe_filter_4": {
+      "constraints": 289,
+      "max_density_outside_ink_interval": 0.019485471885645533
+    },
+    "ilford_multigrade_rc_deluxe_filter_5": {
+      "constraints": 289,
+      "max_density_outside_ink_interval": 0.02265159885244139
     },
     "ilford_delta_100_id11_8m30s": {
       "constraints": 350,
@@ -247,9 +639,9 @@
     }
   },
   "outputs": {
-    "components.json.z": "4bdc8ce049e96e784e71f886881b32d8450762ed16227ddb4f793f5ce9b3398a",
+    "components.json.z": "495d03eac351b4442cd388cf70e3e9670a468f3faf0dee0e3e3a4226db3529a5",
     "spectral.f32.z": "7c538f1b8ec36deb4bced3ae68d33aec57fa2bb2d0512c93a16a701f97fb1c73",
-    "index.json": "1916036a5e06acd92a2926129937abd16c499281d7e18ed4be1278c7cde3a76d",
-    "conformance.json.z": "42542d7d18fefa423b51535348cb15d83e485a7d258701f3dafb8bf0c1a911e7"
+    "index.json": "59e1ee113da43dc51885d75400be292f7def841d0b463182f7eb58cf8f713e8e",
+    "conformance.json.z": "8c3e663c648e6f2b2bef3d18a34e7d7aa55b389ec64e9585a4d59f1867c060be"
   }
 }

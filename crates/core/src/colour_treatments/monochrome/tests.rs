@@ -100,6 +100,7 @@ fn paper_only_identity_and_baking_preserve_numeric_assets_without_catalogue_or_c
     let m = model();
     let paper = Paper::default();
     assert_eq!(paper.id(), "ilford_multigrade_rc_deluxe_filter_2");
+    assert_eq!(paper.filter(), "2");
     let selection = Selection::from(paper);
     let mut invalid_pair = selection.provenance();
     let Provenance::Photochemical { negative, .. } = &mut invalid_pair else {
@@ -128,6 +129,33 @@ fn paper_only_identity_and_baking_preserve_numeric_assets_without_catalogue_or_c
     assert!(m.bake(super::super::MAX_GRID_SIZE + 1, &cancel).is_err());
     cancel.store(true, Ordering::Relaxed);
     assert!(m.bake(3, &cancel).is_err());
+}
+
+#[test]
+fn filter_labels_resolve_within_their_paper_and_round_trip_independently_of_position() {
+    let mut count = 0;
+    for medium in Paper::media() {
+        assert_eq!(medium.filter(), "2");
+        let expected = if medium.medium_name().starts_with("Ilford") {
+            vec!["00", "0", "1", "2", "3", "4", "5"]
+        } else {
+            vec!["0", "1", "2", "3", "4", "5"]
+        };
+        assert_eq!(
+            medium.responses().map(Paper::filter).collect::<Vec<_>>(),
+            expected
+        );
+        for grade in expected {
+            let paper = medium.with_filter(grade).unwrap();
+            assert_eq!(paper.medium_name(), medium.medium_name());
+            assert_eq!(paper.filter(), grade);
+            assert_eq!(paper.default_response(), medium);
+            let selection = super::super::reproduction::Selection::from(Selection::from(paper));
+            assert_eq!(selection.record().resolve().unwrap(), selection);
+            count += 1;
+        }
+    }
+    assert_eq!(count, 26);
 }
 
 mod catalogue;

@@ -1,4 +1,3 @@
-use glam::DVec3;
 use serde::Deserialize;
 use std::{io::Read, sync::OnceLock};
 
@@ -16,10 +15,24 @@ pub(super) struct Label {
     pub name: String,
     pub citation: String,
 }
+
+#[derive(Deserialize)]
+pub(super) struct PaperLabel {
+    #[serde(flatten)]
+    pub label: Label,
+    pub medium: Medium,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Medium {
+    pub id: String,
+    pub name: String,
+    pub filter: String,
+}
 #[derive(Deserialize)]
 pub(super) struct Labels {
     pub negative: Vec<Label>,
-    pub paper: Vec<Label>,
+    pub paper: Vec<PaperLabel>,
 }
 pub(super) fn labels() -> &'static Labels {
     static VALUE: OnceLock<Labels> = OnceLock::new();
@@ -69,7 +82,7 @@ pub(super) struct Film {
 pub(super) struct Readout {
     pub min: f64,
     pub max: f64,
-    pub encoded: Vec<DVec3>,
+    pub encoded: Vec<f64>,
 }
 #[derive(Deserialize)]
 pub(super) struct Catalog {
@@ -113,15 +126,16 @@ pub(super) fn catalog() -> &'static Catalog {
             offset += film.raw_size * film.raw_size;
         }
         assert_eq!(offset, value.raw.len());
-        for (paper, label) in value.paper.iter().zip(&labels().paper) {
-            assert_eq!(paper.material.id, label.id);
-            paper.exposure.validate();
-            let p = &paper.positive;
-            assert!(p.gray_log_h.is_finite());
-        }
         let r = &value.readout;
         assert!(r.min.is_finite() && r.max.is_finite() && r.min < r.max);
         assert!(r.encoded.len() >= 2 && r.encoded.iter().all(|v| v.is_finite()));
+        for (paper, label) in value.paper.iter().zip(&labels().paper) {
+            assert_eq!(paper.material.id, label.label.id);
+            paper.exposure.validate();
+            assert!(paper.positive.gray_log_h.is_finite());
+            let densities = &paper.exposure.density;
+            assert!(densities[0] >= r.min && *densities.last().unwrap() <= r.max);
+        }
         value
     })
 }

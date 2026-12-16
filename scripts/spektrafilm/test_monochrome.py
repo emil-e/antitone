@@ -221,10 +221,49 @@ class Monochrome(unittest.TestCase):
         self.assertEqual(source["conditions"]["temperature_C"], 20)
         self.assertEqual(source["conditions"]["development_s"], 120)
         # The cyan stroke's separate toe fragments lie on the zero-density baseline.
-        self.assertAlmostEqual(monochrome.source_density(source, 0.05), 0.0, delta=0.005)
+        baseline = source["constraints"][0]
+        self.assertAlmostEqual(baseline["log_exposure"], 0.0)
+        self.assertAlmostEqual(baseline["coverage_intervals"][0][0], 0.0, delta=0.005)
+        family = [
+            p
+            for p in monochrome.ordered_sources()["paper"]
+            if p["medium"]["id"] == source["medium"]["id"]
+        ]
+        self.assertEqual(len(family), 7)
+        base = sum(p["constraints"][0]["coverage_intervals"][0][0] for p in family) / len(family)
+        for paper in family:
+            self.assertAlmostEqual(monochrome.source_density(paper, 0), base)
+        self.assertAlmostEqual(monochrome.source_density(source, 0.05), base, delta=0.005)
         # Published cyan2 differs from adjacent green1/red3 at mid exposure.
         for exposure, density in [(0.5, 0.2), (1.0, 1.25), (1.5, 2.06), (2.0, 2.08)]:
             self.assertAlmostEqual(monochrome.source_density(source, exposure), density, delta=0.06)
+
+    def test_filter_endpoints_and_grade_two_match_published_midtone_slopes(self):
+        # Approximate D=0.5 to 1.5 secants from the charts, not ISO range targets.
+        expected = {
+            "ilford_multigrade_rc_deluxe": {"00": 1.2, "2": 2.5, "5": 4.7},
+            "ilford_multigrade_fb_classic": {"00": 1.1, "2": 2.5, "5": 4.7},
+            "foma_fomabrom_variant_glossy": {"0": 1.2, "2": 1.6, "5": 2.3},
+            "foma_fomaspeed_variant_glossy": {"0": 1.2, "2": 1.6, "5": 2.3},
+        }
+
+        def exposure(paper, d):
+            low, high = paper["material"]["log_exposure_range"]
+            for _ in range(32):
+                mid = (low + high) / 2
+                if monochrome.source_density(paper, mid) < d:
+                    low = mid
+                else:
+                    high = mid
+            return low
+
+        for paper in monochrome.ordered_sources()["paper"]:
+            medium = paper["medium"]
+            slope = expected[medium["id"]].pop(medium["filter"], None)
+            if slope is not None:
+                measured = 1 / (exposure(paper, 1.5) - exposure(paper, 0.5))
+                self.assertAlmostEqual(measured, slope, delta=0.2, msg=medium)
+        self.assertFalse(any(expected.values()))
 
     def test_every_fixture_reflectance_is_one_total_neutral_density(self):
         fixture = json.loads(zlib.decompress(monochrome.FIXTURE.read_bytes()))
@@ -240,6 +279,11 @@ class Monochrome(unittest.TestCase):
             self.assertEqual(len(fixture["inputs"]), len(case["density"]))
             self.assertEqual(len(case["density"]), len(case["reflection_y"]))
             self.assertGreater(max(case["density"]) - min(case["density"]), 0.5)
+            gray = fixture["inputs"].index([0.18] * 3)
+            for channel in case["encoded"][gray]:
+                self.assertAlmostEqual(2 ** (17.52 * channel - 9.72), 0.18, places=12)
+            for channel in case["reference_rgb"][gray]:
+                self.assertAlmostEqual(channel, 0.1, delta=3e-6)
             for density, reflection in zip(case["density"], case["reflection_y"]):
                 self.assertTrue(math.isfinite(reflection))
                 self.assertLess(abs(reflection - 10 ** (-density)), 1e-12)

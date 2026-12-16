@@ -6,10 +6,10 @@ For new graph-derived materials, reconstruct a smooth mean density-versus-log-ex
 
 | Material | Maintained source |
 | --- | --- |
-| Ilford Multigrade RC Deluxe · filter 2 | [ILFORD J20, October 2020, p3](ilford-multigrade-rc-deluxe-filter-2/source.json): MULTIGRADE 1+9, 20 °C, 60 seconds, new-generation RC DELUXE/PORTFOLIO |
-| Ilford Multigrade FB Classic · filter 2 | [ILFORD, October 2013, p2](ilford-multigrade-fb-classic-filter-2/source.json): MULTIGRADE 1+9, 20 °C, 120 seconds; Japanese manufacturer edition |
-| Fomaspeed Variant glossy · filter 2 | [FOMA 04/25, p2](fomaspeed-variant-glossy-filter-2/source.json) |
-| Fomabrom Variant glossy · filter 2 | [FOMA 04/25, p2](fomabrom-variant-glossy-filter-2/source.json) |
+| Ilford Multigrade RC Deluxe · 00, 0–5 | [ILFORD J20, October 2020, p3](ilford-multigrade-rc-deluxe-filter-2/source.json): MULTIGRADE 1+9, 20 °C, 60 seconds, new-generation RC DELUXE/PORTFOLIO |
+| Ilford Multigrade FB Classic · 00, 0–5 | [ILFORD, October 2013, p2](ilford-multigrade-fb-classic-filter-2/source.json): MULTIGRADE 1+9, 20 °C, 120 seconds; Japanese manufacturer edition |
+| Fomaspeed Variant glossy · 0–5 | [FOMA 04/25, p2](fomaspeed-variant-glossy-filter-2/source.json) |
+| Fomabrom Variant glossy · 0–5 | [FOMA 04/25, p2](fomabrom-variant-glossy-filter-2/source.json) |
 | Ilford FP4 Plus · Ilfotec HC 8 min | [ILFORD, November 2018, p5](../negatives/ilford-fp4-plus-ilfotec-hc-8m/source.json): HC 1+31, 20 °C, intermittent agitation |
 | Ilford HP5 Plus · Ilfotec HC 6½ min | [ILFORD, November 2018, p5](../negatives/ilford-hp5-plus-ilfotec-hc-6m30s/source.json): HC 1+31, 20 °C, intermittent agitation |
 | Ilford Delta 100 · ID-11 8½ min | [ILFORD, November 2018, p4](../negatives/ilford-delta-100-id11-8m30s/source.json): stock developer, 20 °C, intermittent agitation |
@@ -18,7 +18,9 @@ For new graph-derived materials, reconstruct a smooth mean density-versus-log-ex
 | Kodak T-Max 100 · D-76 7½ min | [Kodak F-4016, June 2018](../negatives/kodak-tmax-100-d76-7m30s/source.json): stock developer, 20 °C, small tank |
 | Kodak Tri-X 400 · D-76 8 min | [Kodak F-4017, December 2016](../negatives/kodak-trix-400-d76-8m/source.json): 400TX/35mm, stock developer, 20 °C, large tank |
 
-The FOMA plots identify filtration but do not separately specify development conditions; recommended processing ranges in their records are not exact curve-process claims.
+The paper links show grade 2; each plotted grade has a sibling source record. A project stores the selected response ID. The [catalogue](../monochrome/index.json) groups responses by medium and gives each a filter label, including distinct `00` and `0`. The slider follows those labels in soft-to-hard order, not a continuous contrast scale.
+
+Ilford RC curve crossings and merged toes require estimated centerlines. The FB Classic strokes start at slightly different densities; their mean estimates the common unexposed base. FOMA publishes six glossy grades but no separate 00 trace. Its graphs imply longer exposure ranges than its filter tables, so the reconstructions follow the curves without rescaling to ISO R. The plots do not specify development separately; the recommended processing ranges are not exact curve conditions.
 
 ## Formation and printing
 
@@ -26,15 +28,17 @@ Ilford's spectral plots are interpreted as linear relative sensitivity, with the
 
 The [native provider](../../crates/core/src/colour_treatments/monochrome.rs) projects the shared unwindowed Hanatos scene-spectrum family through each negative's scalar sensitivity. CAT16/D55 and configured input-gamut compression precede exposure; colour-stock adaptation windows, dyes and DIR are absent. Spectra remain estimates from RGB. Sensitivity outside the published wavelength extent is set to zero rather than extrapolated.
 
-Film development supplies one total density, interpreted as neutral transmission `T(λ) = 10^(-D)`. With fixed printing light and filtration, this gives paper log exposure equal to a calibrated constant minus negative density. Fixed-grade paper curves therefore suffice for this neutral-negative model without inventing paper emulsion channels. The [Black & white print controls](../../docs/editor.md#colour-selection-prepares-before-acceptance) offer only monochrome stocks and papers.
+Film development supplies one total density, interpreted as neutral transmission `T(λ) = 10^(-D)`. For a given printing light and filter, paper log exposure is a calibrated constant minus negative density. Each filter selects its own published response, so the model needs neither filter spectra nor simulated paper emulsion channels.
 
-The relative film exposure convention places AP1 gray 0.18 four stops above the retained reading's Dmin+0.1 point; a fitted response uses the original trace for this placement, so reconstructing its toe does not shift exposure calibration. Scalar print time anchors gray to the shared authoring view. Without a synthetic negative, AP1 luminance enters the [shared reference-negative curve](../../crates/core/src/colour_treatments/characteristic.rs), then prints as neutral transmission. Fixed printing time places AP1 gray 0.18 at the shared authoring gray; the curve's parameters are [rendering choices shared with colour entry](../spektrafilm/README.md#data-and-execution). Neither convention changes source density endpoints. Curves extend constantly outside their published range; an endpoint without a plateau is not measured film Dmax.
+The relative film exposure convention places AP1 gray 0.18 four stops above the retained reading's Dmin+0.1 point; a fitted response uses the original trace for this placement, so reconstructing its toe does not shift exposure calibration. Without a synthetic negative, AP1 luminance enters the [shared reference-negative curve](../../crates/core/src/colour_treatments/characteristic.rs), then prints as neutral transmission. The reference curve's parameters are [rendering choices shared with colour entry](../spektrafilm/README.md#data-and-execution). Both paths calibrate print time per response so neutral AP1 0.18 returns to 0.18 after viewing compensation. This places middle gray at about 0.857 total paper density. Neither convention changes source density endpoints. Curves extend constantly outside their published range; an endpoint without a plateau is not measured film Dmax.
 
-Paper total density becomes neutral reflection `R(λ) = 10^(-D)`, with no additional base. Measured paper-white/image-tone spectra are unavailable. Pinned Spektrafilm algorithms supply interpolation, one-absorber density-to-light conversion, D50/CIE1931 readout, CAT02 adaptation and configured CAM16-UCS finishing. The shared inverse authoring DRT produces styled AP1; final LUTs bake on demand for ordinary tetrahedral execution.
+Paper total density becomes neutral reflection `R(λ) = 10^(-D)`, with no additional base. Measured paper-white/image-tone spectra are unavailable. Pinned Spektrafilm algorithms supply interpolation and one-absorber density-to-light conversion. Integrating the D50 reflection with the CIE 1931 observer gives relative luminance equal to reflectance.
+
+The viewing transform matches neutral CIECAM16 lightness from a D50 print at 500 lux in average surround to a D65 display at 100 cd/m² in dim surround. Both assume full adaptation, 20% background and adapting luminance one fifth of white. These assumed conditions deepen shadows (10% reflectance maps to about 6.8% display luminance) without changing paper density or stretching endpoints. The generator inverts the neutral axis of the shared authoring DRT; ordinary selected-output ACES still follows the baked LUT.
 
 ## Add a film or paper
 
-Record publication, process, exposure range, graph coverage intervals and reading uncertainty in a source record. For negatives, also retain the spectral readings and their declared scale. Retain a monotone characteristic trace in `reconstruction.samples` with family `tabulated`; record uncertainty from the source before fitting.
+Record publication, process, exposure range, graph coverage intervals and reading uncertainty in a source record. For paper, supply the medium ID, name and nominal filter as a string. For negatives, retain the spectral readings and their declared scale. Retain a monotone characteristic trace in `reconstruction.samples` with family `tabulated`; record uncertainty from the source before fitting.
 
 Propose a smooth reconstruction with the standard-library [authoring tool](../../scripts/spektrafilm/reconstruct.py):
 

@@ -30,7 +30,10 @@ Choose a **Process** to apply it to the whole project:
 
 - **None** bypasses reproduction. This is the starting setting.
 - **Colour print** and **Black & white print** start with a default **Paper**.
-  Choose another paper to compare prints.
+  Choose another paper to compare prints. In **Black & white print**, move **Filter**
+  left for softer contrast or right for harder contrast. It starts at **2**. Changing
+  filters keeps middle gray steady. The same number can look quite different across
+  papers. Switching from Ilford **00** to Foma selects **0**, its softest grade.
 - **Frontier** starts with **Standard**. Set **Variant** to **Soft** for more open
   shadows and gentler midtone contrast.
 
