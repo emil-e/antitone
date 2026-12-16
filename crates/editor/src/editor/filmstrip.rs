@@ -28,9 +28,7 @@ impl Editor {
             self.document.roll_order.cancel_drag(ui.ctx());
             return thumbnails::ThumbnailProvider::begin(self, Default::default(), ui.ctx());
         }
-        let preview = self
-            .with_current_tool(|tool, editor| tool.roll_preview(editor))
-            .unwrap_or_default();
+        let preview = self.roll_preview();
         show_preview(self, ui, preview, cx)
     }
 
@@ -189,8 +187,7 @@ fn show_cards(
                             .warnings
                             .iter()
                             .find(|(source, _)| *source == id)
-                            .map(|(_, reason)| reason.clone())
-                            .or_else(|| editor.source_tool_warning(id)),
+                            .map(|(_, reason)| reason.clone()),
                         outline: preview
                             .outlines
                             .iter()

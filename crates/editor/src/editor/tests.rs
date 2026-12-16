@@ -2159,26 +2159,6 @@ fn contextual_crop_reset_preserves_orientation_grade_and_accepted_state_until_ap
     );
 }
 
-#[test]
-fn navigation_invalidates_pending_export_dialog() {
-    let editor = fixture();
-    crate::application::test_support::with_application(editor, |app| {
-        app.enter(|editor, cx| {
-            editor.document.export.form = Some(export::Form::new(
-                export::Draft::new(OutputTarget::DisplayP3, PathBuf::new()),
-                &editor.workspace_input,
-            ));
-            let id = editor
-                .document
-                .register(Source::new("another.arw".into()))
-                .unwrap();
-            editor.browse_photo(id, cx);
-            assert!(editor.document.export.form.is_none());
-            assert!(editor.document.visit.source.pending());
-        });
-    });
-}
-
 fn patch() -> Coverage {
     Coverage::rectangle(Rect {
         x: 12,

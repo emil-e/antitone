@@ -281,11 +281,7 @@ impl Editor {
             self.document.visit.current_source,
         );
         self.document.visit.canvas.last_layout = None;
-        self.document.export.form = None;
-        #[cfg(test)]
-        {
-            self.document.export.summary = None;
-        }
+
         self.document.visit.return_notice = None;
         self.document.visit.canvas.ready = None;
         self.document.visit.canvas.selection_timing =

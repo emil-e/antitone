@@ -177,7 +177,12 @@ fn drawing_a_missing_picture_does_not_invent_an_opening() {
             let id = e.document.visit.current_source.unwrap();
             let areas = e.review_areas(id).unwrap();
             assert!(areas.opening.is_none() && areas.picture_edited);
-            assert!(e.source_tool_warning(id).is_none());
+            assert!(
+                !e.roll_preview()
+                    .warnings
+                    .iter()
+                    .any(|(source, _)| *source == id)
+            );
         });
         click_label(app, &ctx, "Analyze roll");
         assert!(app.read(|e| e.analysis_fitting()));
@@ -572,7 +577,13 @@ fn valid_sampling_exceptions_have_no_inspect_badge_or_extra_photo_warning() {
             areas.opening_exception = true;
             assert!(areas.ready() && areas.needs_inspection());
             let id = editor.document.visit.current_source.unwrap();
-            assert!(editor.source_tool_warning(id).is_none());
+            assert!(
+                !editor
+                    .roll_preview()
+                    .warnings
+                    .iter()
+                    .any(|(source, _)| *source == id)
+            );
             let context = egui::Context::default();
             let labels = super::super::super::tests::app_frame(editor, &context, vec![]);
             assert!(

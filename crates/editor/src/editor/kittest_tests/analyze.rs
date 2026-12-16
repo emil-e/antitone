@@ -741,6 +741,7 @@ fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitti
             assert!(editor.document.analysis_operation().is_none());
             assert_eq!(editor.document.project, before);
         });
+
     });
 }
 
@@ -810,9 +811,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         let scopes_visible = harness.read(|editor| editor.scopes.visible);
         open_recovery(&mut harness);
         draw_region(&mut harness, ROLL_PICTURE);
-        let preview = harness
-            .update(|editor| editor.with_current_tool(|tool, editor| tool.roll_preview(editor)))
-            .unwrap();
+        let preview = harness.read(Editor::roll_preview);
         assert_eq!(preview.images.compositions.len(), before.sources.len());
         assert_eq!(preview.outlines.len(), before.sources.len());
         assert!(preview.warnings.is_empty());

@@ -139,13 +139,6 @@ impl Editor {
         ProcessingParameters::source_preview(exposure, transform)
     }
 
-    pub(in crate::editor) fn source_tool_warning(&self, id: SourceId) -> Option<String> {
-        if self.document.visit.current_source == Some(id) && self.cropping() {
-            return self.current_tool()?.presentation().warning;
-        }
-        None
-    }
-
     pub(super) fn show_viewer_bar(
         &mut self,
         ui: &mut egui::Ui,

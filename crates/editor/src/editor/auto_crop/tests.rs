@@ -857,25 +857,22 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
             assert_eq!(e.document.state.project, before);
             assert_eq!(e.document.visit.canvas.viewport, viewport);
             assert!(e.status.contains("Crop unchanged"));
-            assert!(
-                e.source_tool_warning(photo)
-                    .unwrap()
-                    .contains("Automatic crop unavailable")
-            );
+            let warnings = e.roll_preview().warnings;
+            assert!(matches!(warnings.as_slice(), [(id, message)]
+                if *id == photo && message.contains("Automatic crop unavailable")));
 
             e.document.visit.canvas.ready.as_mut().unwrap().key =
                 e.document.source_key(photo).unwrap();
         });
         suggest_photo_crop(app);
         app.update(|e| {
-            let photo = e.document.visit.current_source.unwrap();
             assert_ne!(e.document.crop_edit().unwrap().draft, small());
             assert!(
-                e.source_tool_warning(photo).is_none(),
+                e.roll_preview().warnings.is_empty(),
                 "successful retry retires the cue"
             );
             e.hosted_action(tool::Action::Dismiss);
-            assert!(e.source_tool_warning(photo).is_none());
+            assert!(e.roll_preview().warnings.is_empty());
         });
     });
 }

@@ -57,6 +57,31 @@ fn choose(harness: &mut Harness<'_, Editor>, name: &str, value: &str) {
 }
 
 #[test]
+fn export_blocks_photo_navigation_until_the_form_is_dismissed() {
+    fixture_editor(|mut harness, _| {
+        let active = harness.read(|editor| editor.document.visit.current_source);
+        open(&mut harness);
+        harness.key_press(egui::Key::ArrowRight);
+        harness.step();
+        harness.read(|editor| {
+            assert_eq!(editor.document.visit.current_source, active);
+            assert!(editor.document.export.form.is_some());
+        });
+
+        harness.get_by_label("Cancel").click();
+        harness.step();
+        harness.try_run_realtime().unwrap();
+        harness.read(|editor| assert!(!editor.workspace_input.is_blocked()));
+        harness.key_press(egui::Key::ArrowRight);
+        harness.step();
+        harness.read(|editor| {
+            assert!(editor.document.export.form.is_none());
+            assert_ne!(editor.document.visit.current_source, active);
+        });
+    });
+}
+
+#[test]
 fn dialog_preserves_project_state_and_exports_all_with_its_own_target() {
     fixture_editor(|mut harness, directory| {
         let accepted = harness.read(|editor| editor.document.state.project.clone());
