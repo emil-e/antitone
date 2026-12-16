@@ -255,7 +255,7 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
             assert_eq!(e.document.visit.canvas.viewport.zoom, Some(1.375));
             assert_eq!(e.document.state.project.dmin(), before.dmin());
             assert_eq!(
-                e.document.visit.canvas.ready.as_ref().unwrap().path,
+                e.document.visit.canvas.ready.as_ref().unwrap().key.path(),
                 path("illuminated-patches.dng")
             );
             assert!(visit.upgrade().is_some());
@@ -1379,7 +1379,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 );
                 assert_eq!(e.document.state.project.dmin(), before.dmin());
                 assert_eq!(
-                    e.document.visit.canvas.ready.as_ref().unwrap().path,
+                    e.document.visit.canvas.ready.as_ref().unwrap().key.path(),
                     path("illuminated-patches.dng")
                 );
                 assert!(

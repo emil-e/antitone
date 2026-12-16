@@ -13,8 +13,6 @@ use std::{
     sync::Arc,
 };
 
-#[cfg(test)]
-pub(super) use crate::photo_acquisition::open_source;
 mod ids;
 type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -36,6 +34,19 @@ pub(super) struct Document {
     pub(super) fixture_directory: Option<Arc<tempfile::TempDir>>,
     #[cfg(test)]
     pub(super) write_observer: Option<Arc<super::save::WriteObserver>>,
+}
+
+pub(super) fn registered_recipe(
+    project: &Project,
+    source: &Source,
+    facts: &PhotoFacts,
+) -> Result<crate::image_recipe::ImageRecipe> {
+    project.image_recipe_with_reference(
+        source,
+        facts.binding(development_request(&project.input).mode)?,
+        facts.reference.get().cloned(),
+        facts.initial_orientation(),
+    )
 }
 
 impl Default for Document {
@@ -116,10 +127,7 @@ impl Document {
             area,
             glam::DMat3::IDENTITY.to_cols_array_2d(),
         );
-        self.register_resolved(crate::photo_acquisition::ResolvedSource {
-            source,
-            development,
-        })
+        self.register_resolved(source, development)
     }
 }
 
@@ -219,25 +227,7 @@ impl Document {
     pub(super) fn image_recipe(&self, id: SourceId) -> Result<crate::image_recipe::ImageRecipe> {
         let source = self.project.source(id)?;
         let facts = self.photo_facts(source);
-        self.project.image_recipe_with_reference(
-            source,
-            facts.binding(development_request(&self.project.input).mode)?,
-            facts.reference.get().cloned(),
-            facts.initial_orientation(),
-        )
-    }
-
-    pub(super) fn source_input(
-        &self,
-        id: SourceId,
-    ) -> Result<crate::photo_acquisition::CapturedInput> {
-        let source = self.project.source(id)?;
-        Ok(crate::photo_acquisition::CapturedInput::photo(
-            self.source_path(id)?,
-            &self.project.input,
-            source.clone(),
-            self.photo_facts(source),
-        ))
+        registered_recipe(&self.project, source, &facts)
     }
 
     #[cfg(test)]
@@ -328,11 +318,11 @@ impl Document {
     pub fn import(&mut self, paths: &[PathBuf]) -> Result<()> {
         for path in paths {
             if self.find_source(path).is_none() {
-                let (photo, _) = open_source(
+                let (photo, development, _) = open_source(
                     path,
                     crate::photo_acquisition::development_request(&self.project.input),
                 )?;
-                self.register_resolved(photo)?;
+                self.register_resolved(photo, development)?;
             }
         }
         Ok(())
@@ -366,10 +356,11 @@ impl Document {
     #[cfg(test)]
     pub fn register_resolved(
         &mut self,
-        source: crate::photo_acquisition::ResolvedSource,
+        source: Source,
+        development: Development,
     ) -> Result<SourceId> {
-        let id = self.register(source.source)?;
-        self.record_development(id, source.development);
+        let id = self.register(source)?;
+        self.record_development(id, development);
         Ok(id)
     }
 
@@ -545,11 +536,24 @@ fn rebase_relative(path: &Path, old_parent: &Path, new_parent: &Path) -> Result<
 }
 
 #[cfg(test)]
+pub(super) fn open_source(
+    path: &Path,
+    request: crate::source::DevelopmentRequest,
+) -> Result<(Source, Development, crate::raw::RawFile)> {
+    let path = absolute(path)?;
+    let (header, development) = Development::read_header(&path, request)
+        .map_err(|error| failure(format!("{}: {error}", path.display())))?;
+    let mut source = Source::new(path);
+    source.orientation = Some(crate::raw::photo_orientation(&header.metadata())?);
+    Ok((source, development, header))
+}
+
+#[cfg(test)]
 pub(super) fn read_source(
     path: &Path,
     request: crate::source::DevelopmentRequest,
 ) -> Result<Source> {
-    open_source(path, request).map(|(source, _)| source.source)
+    open_source(path, request).map(|(source, _, _)| source)
 }
 
 #[cfg(test)]

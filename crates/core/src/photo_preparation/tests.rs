@@ -1,5 +1,6 @@
 use super::*;
-use crate::processing::InputSettings;
+#[cfg(all(feature = "gpu", feature = "render"))]
+use crate::processing::{InputInterpretation, InputSettings};
 #[cfg(feature = "ocio-reference")]
 use crate::source::SourceCache;
 
@@ -62,19 +63,6 @@ fn positive_low_signal_matches_the_same_preview_without_a_decoder_precision_thre
         estimate(&zero, &reference),
         ReferenceExposure::Unavailable(Unavailable::InsufficientSamples)
     );
-}
-
-#[test]
-fn negative_preparation_does_not_require_a_file_preview_or_an_exposure_memo() {
-    let proxy_data = Arc::new(flat(96, 64));
-    let memo = OnceLock::new();
-    meter_proxy(
-        &memo,
-        InputSettings::default().interpretation(),
-        &proxy_data,
-        Ok(None),
-    );
-    assert!(memo.get().is_none());
 }
 
 #[cfg(all(feature = "gpu", feature = "render"))]
@@ -240,12 +228,7 @@ fn a_recorded_unavailable_baseline_is_not_replaced_when_preview_support_improves
     ));
     let recorded = ReferenceExposure::Unavailable(Unavailable::NoUsablePreview);
     let memo = OnceLock::from(recorded.clone());
-    meter_proxy(
-        &memo,
-        InputInterpretation::Digital,
-        &data,
-        Ok(Some(preview)),
-    );
+    meter(&memo, Ok(Some(preview)), || panic!("already resolved"));
     assert_eq!(memo.get(), Some(&recorded));
 }
 
@@ -264,22 +247,16 @@ fn source_exposure_survives_pixel_eviction_and_does_not_re_meter_a_later_proxy()
         .unwrap();
     let data = Arc::new(data);
     let memo = OnceLock::new();
-    meter_proxy(
-        &memo,
-        InputInterpretation::Digital,
-        &data,
-        Ok(store.get_preview(&file)),
-    );
+    meter(&memo, Ok(store.get_preview(&file)), || Ok(data));
     let initial = memo.get().unwrap().clone();
     assert!((initial.ev() - 0.7).abs() < 0.025);
     store.set_budget(0);
     assert_eq!(store.charges().retained, 0);
     let changed = Arc::new(flat(96, 64));
-    meter_proxy(
+    meter(
         &memo,
-        InputInterpretation::Digital,
-        &changed,
         Err("recorded exposure must not be recalculated".into()),
+        || Ok(changed),
     );
     assert_eq!(memo.get(), Some(&initial));
     assert_eq!(

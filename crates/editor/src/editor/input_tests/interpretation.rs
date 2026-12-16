@@ -4,12 +4,10 @@ fn acquire(
     scope: &DocumentScope,
     id: SourceId,
     loader: &source_loading::SourceLoader,
-) -> Result<crate::photo_acquisition::Acquired, Error> {
-    let input = scope.source_input(id)?;
-    pollster::block_on(input.source(
-        loader.provider(Some(scope.cache.clone())).as_ref(),
-        source_loading::Priority::Foreground,
-    ))
+) -> Result<crate::photo_acquisition::NativePhoto, Error> {
+    let load =
+        crate::editor::source::acquire(scope, id, loader.provider(Some(scope.cache.clone())))?;
+    pollster::block_on(load).map(|(photo, _)| photo)
 }
 
 #[test]
@@ -128,8 +126,8 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
             .read(|editor| acquire(&editor.document, ids[0], &loader))
             .unwrap();
         assert_ne!(
-            digital_b.developed().camera_to_ap1(),
-            negative_a.developed().camera_to_ap1()
+            digital_b.developed.camera_to_ap1(),
+            negative_a.developed.camera_to_ap1()
         );
         app.update(|editor| {
             let mut edit = editor.edit_project("Calibration fixture").unwrap();
@@ -285,14 +283,14 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
             let provider = loader.provider(Some(document.cache.clone()));
             camera_thumbnail_proxy(document, id, provider.as_ref());
         });
-        let (record, header) = crate::photo_acquisition::open_source(
+        let (header, development) = crate::source::Development::read_header(
             raw.path(),
             crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
         )
         .unwrap();
         let expected = header
             .metadata()
-            .source_preview(record.development.white_balance)
+            .source_preview(development.white_balance)
             .transform(crate::raw::SourceWhiteBalance::AsShot);
         assert_ne!(
             expected,

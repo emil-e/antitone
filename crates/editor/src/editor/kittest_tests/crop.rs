@@ -25,7 +25,7 @@ fn assert_crop_patch_pixels(harness: &mut Harness<'_, Editor>, capture: &RefCell
                         editor.document.project.input.clone(),
                         editor.document.project.input.film_baseline(),
                         layers,
-                        DMat3::from_cols_array_2d(&ready.record.development.camera_to_ap1),
+                        DMat3::from_cols_array_2d(&ready.key.development().camera_to_ap1),
                     )
                 })
                 .unwrap(),
@@ -982,7 +982,7 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
                 )
             });
             let (accepted, normal, draft, source_point) = h.update(|editor| {
-                let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+                let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
                 let draft = Crop {
                     size: [area.width * 3 / 5, area.height * 3 / 5],
                     angle: 0.17,

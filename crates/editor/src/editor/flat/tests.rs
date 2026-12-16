@@ -156,7 +156,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
         app.enter(|e, cx| e.begin_flat_edit(reference, None, cx));
         app.run_until(Duration::from_secs(10), |e| !e.interaction_blocked());
         app.enter(|e, cx| {
-            let area = e.document.visit.canvas.ready.as_ref().unwrap().area;
+            let area = e.document.visit.canvas.ready.as_ref().unwrap().area();
             e.set_test_pick_region(Some(Coverage::rectangle(Rect {
                 x: area.x,
                 y: area.y,
@@ -216,7 +216,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     });
     editor.document.visit.canvas.viewport.zoom = Some(1.375);
     let composition = Composition::with_crop(
-        editor.document.visit.canvas.ready.as_ref().unwrap().area,
+        editor.document.visit.canvas.ready.as_ref().unwrap().area(),
         editor.document.project.input.scan_orientation(),
         editor.photo_orientation(),
         editor.photo_crop(),
@@ -341,7 +341,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
             );
             assert_eq!(e.document.visit.canvas.viewport, viewport);
             assert!(!e.document.source && e.document.flat_edit().is_none());
-            let working_area = e.document.visit.canvas.ready.as_ref().unwrap().area;
+            let working_area = e.document.visit.canvas.ready.as_ref().unwrap().area();
             assert_eq!(
                 e.normal_canvas_composition(working_area).unwrap(),
                 composition

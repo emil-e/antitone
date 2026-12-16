@@ -88,6 +88,16 @@ fn starting_ev_is_missing(ev: &Option<f64>) -> bool {
     !ev.is_some_and(f64::is_finite)
 }
 
+/// An explicit orientation, including identity, takes precedence over the capture pose.
+pub fn require_orientation(
+    authored: Option<Orientation>,
+    initial: Option<Orientation>,
+) -> Result<Orientation> {
+    authored.or(initial).ok_or(Error::UnusableSample(
+        "photo orientation has not been acquired",
+    ))
+}
+
 impl Source {
     pub fn new(path: PathBuf) -> Self {
         Self {
@@ -99,13 +109,6 @@ impl Source {
             orientation: None,
             crop: None,
         }
-    }
-
-    /// An explicit orientation, including identity, takes precedence over the capture pose.
-    pub fn require_orientation(&self, initial: Option<Orientation>) -> Result<Orientation> {
-        self.orientation.or(initial).ok_or(Error::UnusableSample(
-            "photo orientation has not been acquired",
-        ))
     }
 
     fn validate(&self) -> Result<()> {

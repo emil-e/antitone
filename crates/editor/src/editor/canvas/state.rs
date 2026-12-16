@@ -1,4 +1,4 @@
-use crate::editor::{Editor, Ready, Viewport, original_view::OriginalView};
+use crate::editor::{Editor, NativePhoto, Viewport, original_view::OriginalView};
 use crate::{
     Error,
     application::{Task, UiContext},
@@ -213,7 +213,7 @@ pub(in crate::editor) struct CanvasView {
 
 #[derive(Default)]
 pub(in crate::editor) struct CanvasInput {
-    pub ready: Option<Ready>,
+    pub ready: Option<NativePhoto>,
     pub developed_proxy: Option<GpuProxy>,
     pub proxy_task: Option<Task<()>>,
     pub proxy_error: Option<Error>,

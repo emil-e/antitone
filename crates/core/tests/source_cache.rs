@@ -15,7 +15,7 @@ const WB: [f64; 4] = [1.0; 4];
 
 struct Input {
     file: crate::fixture::FixturePath,
-    record: antitone::photo_acquisition::ResolvedSource,
+    record: Source,
     key: SourceKey,
 }
 
@@ -38,11 +38,7 @@ impl Input {
             crop: None,
             orientation: Some(Default::default()),
         };
-        let record = antitone::photo_acquisition::ResolvedSource {
-            source: record,
-            development,
-        };
-        let key = SourceKey::capture(file.path(), &record.development).unwrap();
+        let key = SourceKey::capture(file.path(), &development).unwrap();
         Self { file, record, key }
     }
 
@@ -310,7 +306,7 @@ fn proxy_basis_rejection_does_not_replace_a_working_entry() {
         .publish_proxy(input.key.clone(), proxy.clone())
         .unwrap()
         .unwrap();
-    let mut expected = input.record.development.clone();
+    let mut expected = input.key.development().clone();
     expected.camera_to_ap1[0][0] += 0.01;
     let wrong = SourceKey::capture(input.file.path(), &expected).unwrap();
     assert!(store.publish_proxy(wrong, proxy.clone()).is_err());
@@ -321,20 +317,20 @@ fn proxy_basis_rejection_does_not_replace_a_working_entry() {
 fn exact_keys_follow_the_locator_and_development_not_the_grade() {
     let mut input = Input::new();
     let before = input.key.clone();
-    input.record.source.id = SourceId(99);
-    let layers = input.record.source.adjustment_layers.as_mut().unwrap();
+    input.record.id = SourceId(99);
+    let layers = input.record.adjustment_layers.as_mut().unwrap();
     layers
         .edit(layers.records()[0].id, |layer| layer.grade.exposure = 2.0)
         .unwrap();
     assert_eq!(
-        SourceKey::capture(input.file.path(), &input.record.development).unwrap(),
+        SourceKey::capture(input.file.path(), input.key.development()).unwrap(),
         before
     );
     let directory = tempfile::tempdir().unwrap();
     assert_ne!(
         SourceKey::new(
             &directory.path().join("missing.dng"),
-            &input.record.development
+            input.key.development()
         ),
         before
     );
@@ -343,7 +339,7 @@ fn exact_keys_follow_the_locator_and_development_not_the_grade() {
         let alias = directory.path().join("alias.dng");
         std::os::unix::fs::symlink(input.file.path(), &alias).unwrap();
         assert_eq!(
-            SourceKey::capture(&alias, &input.record.development).unwrap(),
+            SourceKey::capture(&alias, input.key.development()).unwrap(),
             before
         );
     }
@@ -359,20 +355,20 @@ fn mismatched_native_basis_geometry_wb_and_processing_never_replace_working_entr
         .unwrap()
         .unwrap();
     let mut wrong_sources = Vec::new();
-    let mut source_key = input.record.development.clone();
+    let mut source_key = input.key.development().clone();
     source_key.layout.dimensions[0] += 1;
     wrong_sources.push(source_key);
-    let mut source_key = input.record.development.clone();
+    let mut source_key = input.key.development().clone();
     source_key.layout.active_area[0] += 1;
     wrong_sources.push(source_key);
-    let mut source_key = input.record.development.clone();
+    let mut source_key = input.key.development().clone();
     source_key.camera_to_ap1[0][0] += 0.01;
     wrong_sources.push(source_key);
     for expected in wrong_sources {
         let key = SourceKey::capture(input.file.path(), &expected).unwrap();
         assert!(store.publish(key, source.clone(), 10).is_err());
     }
-    let mut wrong_wb = input.record.development.clone();
+    let mut wrong_wb = input.key.development().clone();
     wrong_wb.white_balance = [2., 1., 1., 1.];
     let key = SourceKey::capture(input.file.path(), &wrong_wb).unwrap();
     assert!(store.publish(key, source.clone(), 10).is_err());
@@ -611,7 +607,7 @@ fn cache_reuses_the_same_immutable_source_and_preserves_its_active_lease() {
         .publish(input.key.clone(), source.clone(), 10)
         .unwrap()
         .unwrap();
-    let reopened = SourceKey::new(input.file.path(), &input.record.development);
+    let reopened = SourceKey::new(input.file.path(), input.key.development());
     assert!(Arc::ptr_eq(&store.get(&reopened).unwrap(), &source));
     assert!(Arc::ptr_eq(
         &store
@@ -640,11 +636,11 @@ fn alias_identity_is_captured_when_opened_not_reinterpreted_by_the_store() {
     let directory = tempfile::tempdir().unwrap();
     let alias = directory.path().join("alias.dng");
     std::os::unix::fs::symlink(a.file.path(), &alias).unwrap();
-    let captured = SourceKey::capture(&alias, &a.record.development).unwrap();
+    let captured = SourceKey::capture(&alias, a.key.development()).unwrap();
     let source = a.source();
     std::fs::remove_file(&alias).unwrap();
     std::os::unix::fs::symlink(b.file.path(), &alias).unwrap();
-    let reopened = SourceKey::capture(&alias, &b.record.development).unwrap();
+    let reopened = SourceKey::capture(&alias, b.key.development()).unwrap();
     assert_ne!(captured, reopened);
     let store = SourceCache::new(10);
     store

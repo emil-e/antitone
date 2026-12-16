@@ -145,7 +145,7 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
 fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through_rotated_crops() {
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         harness.update(|editor| {
-            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
             editor
                 .document
                 .project

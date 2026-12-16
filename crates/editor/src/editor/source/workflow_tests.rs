@@ -116,7 +116,7 @@ fn retiring_the_visit_drops_its_pending_canvas_proxy() {
         app.read(|editor| {
             let canvas = &editor.document.visit.canvas;
             let ready = canvas.ready.as_ref().unwrap();
-            assert_eq!(ready.path, other_path);
+            assert_eq!(ready.key.path(), other_path);
             assert!(canvas.developed_proxy.is_some());
             assert!(canvas.proxy_error.is_none());
         });
@@ -308,6 +308,32 @@ fn retiring_source_ownership_does_not_clear_an_unrelated_document_activity() {
 }
 
 #[test]
+fn selected_native_pixels_need_only_the_source_loader() {
+    let mut editor = Editor::state();
+    editor.developments = Some(source_loading::SourceLoader::new());
+    let id = editor
+        .document
+        .register(crate::project::Source::new(path()))
+        .unwrap();
+    with_application(editor, |app| {
+        start(app);
+        app.run_until(Duration::from_secs(10), |e| {
+            !e.document.visit.source.pending()
+        });
+        app.read(|e| {
+            let canvas = &e.document.visit.canvas;
+            let ready = canvas
+                .ready
+                .as_ref()
+                .unwrap_or_else(|| panic!("{}", e.status));
+            assert!(e.document.source_key(id).unwrap().matches(&ready.developed));
+            assert!(canvas.developed_proxy.is_none());
+            assert!(canvas.proxy_task.is_none());
+        });
+    });
+}
+
+#[test]
 fn requested_source_becomes_ready_without_painting_and_preserves_authored_pixels() {
     let scheduler = source_loading::SourceLoader::new();
     let editor = editor(scheduler.provider(None));
@@ -318,7 +344,7 @@ fn requested_source_becomes_ready_without_painting_and_preserves_authored_pixels
         });
         app.read(|e| {
             let ready = e.document.visit.canvas.ready.as_ref().unwrap();
-            assert_eq!(ready.path, path());
+            assert_eq!(ready.key.path(), path());
             assert!(!e.document.visit.source.pending());
             assert!(e.activities.view().is_none());
             assert_eq!(e.document.cache.charges().retained, 0);
@@ -396,7 +422,7 @@ fn browsing_retires_acquired_source_delivery_without_blocking_unrelated_cpu_work
         app.read(|e| {
             assert_eq!(e.document.visit.current_source, Some(next));
             assert_eq!(
-                e.document.visit.canvas.ready.as_ref().unwrap().path,
+                e.document.visit.canvas.ready.as_ref().unwrap().key.path(),
                 next_path
             );
         });
@@ -484,13 +510,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
             });
             let mut reply = Some(reply);
             if complete_first {
-                assert!(
-                    reply
-                        .take()
-                        .unwrap()
-                        .send(Ok(Box::new(ready.clone())))
-                        .is_ok()
-                );
+                assert!(reply.take().unwrap().send(Ok(ready.clone())).is_ok());
                 app.pump();
                 app.read(|editor| assert!(editor.document.visit.canvas.ready.is_some()));
             }
@@ -531,7 +551,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                 let result = if late_error {
                     Err("retired source error".into())
                 } else {
-                    Ok(Box::new(ready))
+                    Ok(ready)
                 };
                 assert!(reply.send(result).is_err());
             }
@@ -579,7 +599,7 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
                     .unwrap()
                     .exposure = 0.5;
                 if complete_first {
-                    e.source_result(Ok(Box::new(ready.clone())));
+                    e.source_result(Ok(ready.clone()));
                     assert!(e.document.visit.canvas.ready.is_some() && e.interaction_blocked());
                 }
                 (view, captured)
@@ -589,7 +609,7 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
             app.run_until(Duration::from_secs(15), |e| !e.document.write.pending());
             app.update(|e| {
                 if !complete_first {
-                    e.source_result(Ok(Box::new(ready)));
+                    e.source_result(Ok(ready));
                 }
                 assert!(view.upgrade().is_some());
                 assert!(e.document.visit.canvas.ready.is_some());

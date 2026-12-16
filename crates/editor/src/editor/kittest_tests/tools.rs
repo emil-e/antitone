@@ -141,7 +141,7 @@ pub(super) fn crop_draft(harness: &mut Harness<'_, Editor>) -> Crop {
     harness.read(|editor| {
         assert_ne!(
             draft,
-            Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area)
+            Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area())
         )
     });
     draft
@@ -510,7 +510,7 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                 harness.read(|editor| {
                     assert_eq!(
                         editor.test_pick_region().unwrap().exact_rectangle(
-                            editor.document.visit.canvas.ready.as_ref().unwrap().area
+                            editor.document.visit.canvas.ready.as_ref().unwrap().area()
                         ),
                         Some(expected),
                         "oriented={oriented}, initial={initial:?}"

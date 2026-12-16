@@ -67,7 +67,8 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
                     .ready
                     .as_ref()
                     .unwrap()
-                    .path
+                    .key
+                    .path()
                     .ends_with("roll-1.dng")
             );
             assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
@@ -162,7 +163,7 @@ fn undoing_the_input_mode_requests_a_different_development_for_the_same_photo() 
             assert_eq!(editor.document.visit.current_source, Some(id));
             assert!(editor.document.project.input.is_negative());
             let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
-            assert_eq!(ready.record.development.mode, Unity);
+            assert_eq!(ready.key.development().mode, Unity);
         });
     });
 }
@@ -189,7 +190,15 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
         });
         app.read(|editor| {
             assert_eq!(
-                editor.document.visit.canvas.ready.as_ref().unwrap().path,
+                editor
+                    .document
+                    .visit
+                    .canvas
+                    .ready
+                    .as_ref()
+                    .unwrap()
+                    .key
+                    .path(),
                 copy
             )
         });
@@ -205,7 +214,15 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
         app.read(|editor| {
             assert_eq!(editor.document.visit.current_source, Some(id));
             assert_eq!(
-                editor.document.visit.canvas.ready.as_ref().unwrap().path,
+                editor
+                    .document
+                    .visit
+                    .canvas
+                    .ready
+                    .as_ref()
+                    .unwrap()
+                    .key
+                    .path(),
                 original
             );
         });
@@ -259,7 +276,8 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                             .ready
                             .as_ref()
                             .unwrap()
-                            .path
+                            .key
+                            .path()
                             .ends_with("roll-1.dng")
                     )
                 });
@@ -297,7 +315,8 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                         .ready
                         .as_ref()
                         .unwrap()
-                        .path
+                        .key
+                        .path()
                         .ends_with("roll-0.dng")
                 )
             });
@@ -323,7 +342,8 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                         .ready
                         .as_ref()
                         .unwrap()
-                        .path
+                        .key
+                        .path()
                         .ends_with("roll-0.dng")
                 );
                 assert_eq!(

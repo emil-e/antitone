@@ -663,22 +663,18 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
     let (document, _sources) = document(1);
     let id = document.project.sources[0].id;
     let path = document.source_path(id).unwrap();
-    let source = document.source_input(id).unwrap();
+
     let scheduler = source_loading::SourceLoader::new();
     let (backend, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
     let disk = tempfile::tempdir().unwrap();
+    let load = crate::editor::source::acquire(&document, id, backend.clone()).unwrap();
     let mut editor = editor(document, disk.path(), scheduler);
-    editor.document.thumbnails.backend = Some(backend.clone());
+    editor.document.thumbnails.backend = Some(backend);
 
     with_application(editor, |app| {
         let foreground = app
             .access()
-            .spawn(move |_| async move {
-                source
-                    .source(backend.as_ref(), Priority::Foreground)
-                    .await
-                    .map(|acquired| acquired.into_parts().2)
-            })
+            .spawn(move |_| async move { load.await.map(|(photo, _)| photo.key.file().clone()) })
             .unwrap();
         let other_request = control.wait_in(app, Duration::from_secs(10));
         assert_eq!(other_request.priority, Priority::Foreground);

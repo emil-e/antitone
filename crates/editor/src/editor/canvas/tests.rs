@@ -37,7 +37,7 @@ fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, b
         context.run_ui(Default::default(), |ui| {
             app.enter(|editor, cx| {
                 let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
-                let composition = editor.canvas_composition(ready.area);
+                let composition = editor.canvas_composition(ready.area());
                 let size = composition.size();
                 let canvas = egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -71,14 +71,14 @@ fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, b
 fn source_sampling_demand_uses_acquired_pixels_while_the_cached_proxy_is_still_selected() {
     let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
     let ready = editor.active_canvas_mut().ready.take().unwrap();
-    let area = ready.area;
+    let area = ready.area();
     let id = editor.document.visit.current_source.unwrap();
     let services = editor.source_services.as_ref().unwrap();
     let thumbnails = Thumbnails::without_disk_for_source(services);
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     editor.document.thumbnails.seed(
-        &ready.record.development,
-        ready.file.clone(),
+        ready.key.development(),
+        ready.key.file().clone(),
         Arc::new(crate::scan::CameraPixels::from_source(&ready.developed).unwrap()),
     );
     editor.document.visit.pending_preview = Some(

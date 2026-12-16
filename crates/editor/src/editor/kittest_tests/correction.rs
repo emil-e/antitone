@@ -336,13 +336,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
                 .capture_output_photo(id, directory.path().join("photo.tif"))
                 .unwrap();
             assert_eq!(
-                output
-                    .recipe
-                    .test_recipe()
-                    .unwrap()
-                    .neutral
-                    .correction
-                    .as_ref(),
+                output.test_recipe().unwrap().neutral.correction.as_ref(),
                 Some(&map)
             );
         });
@@ -480,7 +474,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
             );
             assert_ne!(
                 shown_area,
-                e.document.visit.canvas.ready.as_ref().unwrap().area
+                e.document.visit.canvas.ready.as_ref().unwrap().area()
             );
             assert!(e.with_tool_viewport(|viewport| *viewport).zoom.is_none());
             assert!(
@@ -1179,7 +1173,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             let frame = rendered.frame();
             assert!(
                 frame.bounds().unwrap().width
-                    < editor.active_canvas().ready.as_ref().unwrap().area.width
+                    < editor.active_canvas().ready.as_ref().unwrap().area().width
             );
             // Physical 100% fixes pixel pitch, not the integer bounding ROI: fractional window edges
             // can require an extra original row/column without adding a display pixel.

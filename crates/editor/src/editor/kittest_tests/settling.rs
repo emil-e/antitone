@@ -22,12 +22,7 @@ impl HeldPhoto {
 
     pub(super) fn revisit(harness: &Harness<'_, Editor>, id: SourceId) -> Self {
         let held = harness.update(|editor| {
-            let key = editor
-                .document
-                .source_input(id)
-                .unwrap()
-                .cached_key()
-                .unwrap();
+            let key = editor.document.source_key(id).unwrap();
             let cache = &editor.document.cache;
             let proxy = cache
                 .get_proxy(&key)

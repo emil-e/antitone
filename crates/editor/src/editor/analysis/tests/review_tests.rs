@@ -45,16 +45,13 @@ fn add_review_photo(editor: &mut Editor, source: Source) -> SourceId {
         .ready
         .as_ref()
         .unwrap()
-        .record
-        .development
+        .key
+        .development()
         .clone();
     editor
         .document
         .state
-        .register_resolved(crate::photo_acquisition::ResolvedSource {
-            source,
-            development,
-        })
+        .register_resolved(source, development)
         .unwrap()
 }
 
@@ -104,7 +101,7 @@ fn resizing_the_picture_leaves_the_internal_opening_and_accepted_areas_unchanged
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             prepared(editor, cx);
-            let active = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+            let active = editor.document.visit.canvas.ready.as_ref().unwrap().area();
             let opening = Coverage::rectangle(active);
             let picture = Coverage::rectangle(Rect {
                 x: active.x + active.width / 4,
@@ -172,7 +169,7 @@ fn drawing_a_missing_picture_does_not_invent_an_opening() {
             approved.entries[0].areas = Areas::default();
             e.prepared_analysis_review(approved, cx);
             e.set_test_pick_region(Some(Coverage::rectangle(
-                e.document.visit.canvas.ready.as_ref().unwrap().area,
+                e.document.visit.canvas.ready.as_ref().unwrap().area(),
             )));
         });
         super::super::super::tests::app_frame(app, &ctx, vec![]);
@@ -281,33 +278,24 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 .ready
                 .as_ref()
                 .unwrap()
-                .record
-                .development
+                .key
+                .development()
                 .clone();
             let other = editor
                 .document
-                .register_resolved(crate::photo_acquisition::ResolvedSource {
-                    source: other,
-                    development: development.clone(),
-                })
+                .register_resolved(other, development)
                 .unwrap();
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             prepared(editor, cx);
             let before = editor.document.state.project.clone();
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
-            let record = crate::photo_acquisition::ResolvedSource {
-                source: editor.document.project.source(other).unwrap().clone(),
-                development,
-            };
-            let ready = Ready {
+
+            let ready = NativePhoto {
                 reference: None,
                 developed: crate::editor::tests::developed_fixture(),
-                file: thumbnails::FileKey::new(&record.source.path),
-                path: record.source.path.clone(),
-                area: record.development.layout.active_area.into(),
-                record,
+                key: editor.document.source_key(other).unwrap(),
             };
-            crate::editor::source::testing::complete(editor, Ok(Box::new(ready)));
+            crate::editor::source::testing::complete(editor, Ok(ready));
             editor.confirm_analysis_review(cx);
             assert!(editor.analysis_fitting());
             (before, first, other)

@@ -197,14 +197,11 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let sampling_inputs = scope.sampling_inputs.access();
         let mut acquired_matrices = Vec::new();
         for id in scope.project.source_ids() {
-            let acquired = pollster::block_on(
-                scope
-                    .source_input(id)
-                    .unwrap()
-                    .source(sources.as_ref(), source_loading::Priority::Foreground),
+            let (photo, _) = pollster::block_on(
+                crate::editor::source::acquire(&scope, id, sources.clone()).unwrap(),
             )
             .unwrap();
-            let matrix = acquired.developed().camera_to_ap1();
+            let matrix = photo.developed.camera_to_ap1();
             let samples = pollster::block_on(sampling_inputs.acquire(
                 &scope.state,
                 id,

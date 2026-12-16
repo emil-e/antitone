@@ -124,8 +124,7 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
         app.pump();
         app.read(|e| {
             assert!(e.document.write.pending());
-            let input = e.document.source_input(id).unwrap();
-            pollster::block_on(input.source(&loader, crate::source::Priority::Foreground)).unwrap();
+            crate::editor::prepare_source(&e.document, id, &loader, None);
             assert!(e.document.image_recipe(id).is_ok());
         });
         drop(hold);
@@ -368,18 +367,15 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
     parent.publish_source(key.clone(), scan.clone()).unwrap();
     let loader = crate::source::SourceLoader::new();
     let provider = loader.provider(Some(parent.clone()));
-    let input = document.source_input(source).unwrap();
-    let acquired =
-        pollster::block_on(input.source(provider.as_ref(), crate::source::Priority::Foreground))
-            .unwrap();
-    assert!(Arc::ptr_eq(&acquired.developed().clone(), &scan));
+    let (acquired, _) = pollster::block_on(
+        crate::editor::source::acquire(&document, source, provider.clone()).unwrap(),
+    )
+    .unwrap();
+    assert!(Arc::ptr_eq(&acquired.developed, &scan));
     let mut candidate = document.clone();
     candidate.project.source_mut(source).unwrap().path = "missing-source.dng".into();
-    let input = candidate.source_input(source).unwrap();
-    assert!(
-        pollster::block_on(input.source(provider.as_ref(), crate::source::Priority::Foreground))
-            .is_err()
-    );
+    let load = crate::editor::source::acquire(&candidate, source, provider).unwrap();
+    assert!(pollster::block_on(load).is_err());
     assert_eq!(document.project, accepted);
     assert!(Arc::ptr_eq(&parent.get(&key).unwrap(), &scan));
     loader.close();

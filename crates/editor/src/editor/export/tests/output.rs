@@ -186,7 +186,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             match format {
                 OutputFormat::Tiff(target) => {
                     let mut decoder = Decoder::new(std::fs::File::open(&path).unwrap()).unwrap();
-                    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+                    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
                     let size = [area.width, area.height];
                     assert_eq!(decoder.dimensions().unwrap(), (size[0], size[1]));
                     assert_eq!(
@@ -292,7 +292,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
         );
         editor.set_dmin(Some(DVec3::splat(0.8)));
         *editor.document.project.input.film_baseline_mut().unwrap() = FilmBaseline::default();
-        let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+        let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
         *editor.photo_crop_mut() = Some(Crop {
             center: [
                 f64::from(area.x) + f64::from(area.width) / 2.,

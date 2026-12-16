@@ -36,7 +36,7 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
             tint: 0.2,
         }
     });
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let region = crate::coverage::Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -160,10 +160,10 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
     editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(selected));
     let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
     let region = Coverage::rectangle(Rect {
-        x: ready.area.x + ready.area.width / 3,
-        y: ready.area.y + ready.area.height / 3,
-        width: ready.area.width / 3,
-        height: ready.area.height / 3,
+        x: ready.area().x + ready.area().width / 3,
+        y: ready.area().y + ready.area().height / 3,
+        width: ready.area().width / 3,
+        height: ready.area().height / 3,
     });
     let captured = LayerInput::capture(&editor).unwrap();
     let captured_image = editor.source_context().unwrap();
@@ -222,10 +222,10 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
     let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
     let developed = ready.developed.clone();
     let patch = Rect {
-        x: ready.area.x + ready.area.width / 3,
-        y: ready.area.y + ready.area.height / 3,
-        width: ready.area.width / 3,
-        height: ready.area.height / 3,
+        x: ready.area().x + ready.area().width / 3,
+        y: ready.area().y + ready.area().height / 3,
+        width: ready.area().width / 3,
+        height: ready.area().height / 3,
     };
     let center = [
         f64::from(patch.x) + f64::from(patch.width) / 2.,
@@ -391,7 +391,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let region = Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -638,7 +638,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
         .add("Other".into(), AdjustmentLayer::global(second_settings))
         .unwrap();
     editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(first));
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let region = Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,

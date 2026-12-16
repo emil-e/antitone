@@ -836,7 +836,7 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         let source = editor
             .document
             .project
-            .source(ready.record.source.id)
+            .source(editor.document.visit.current_source.unwrap())
             .unwrap();
         let view = ready
             .developed
@@ -2085,7 +2085,7 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
             .renderer(&queue)
             .resident_proxy(
                 &pixels,
-                ready.record.development.layout.active_area,
+                ready.key.development().layout.active_area,
                 editor.document.target(),
             )
             .unwrap();

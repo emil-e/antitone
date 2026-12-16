@@ -119,7 +119,7 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
     editor = round_trip(editor, &before_crop, &cropped);
 
     editor.begin_dust_cleanup();
-    let active = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let active = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let geometry = editor.document.visit.canvas.viewport.layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
         Composition::new(active, Default::default(), Default::default()).unwrap(),
@@ -427,11 +427,9 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     let restored = document.file_key(&document.source_path(removed).unwrap());
     assert_eq!(restored, identity);
     let loader = crate::source::SourceLoader::new();
-    let physical = document.source_input(removed).unwrap();
-    let acquired =
-        pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground)).unwrap();
+    let acquired = crate::editor::prepare_source(&document, removed, &loader, None);
     assert_eq!(
-        acquired.into_parts().1.development.layout.active_area,
+        acquired.key.development().layout.active_area,
         document.fixture_area(removed)
     );
     loader.close();
@@ -868,8 +866,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         editor.document = state.into();
         editor.document.visit.current_source = Some(id);
         assert!(editor.source_services.is_none() && editor.developments.is_none());
-        let physical = editor.document.source_input(id).unwrap();
-        assert!(physical.known_development().is_err());
+        assert!(editor.document.known_development(id).is_err());
         if resolved {
             let loader = crate::source::SourceLoader::new();
             assert!(
@@ -882,7 +879,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
                 .unwrap()
                 .is_some()
             );
-            assert!(physical.known_development().is_ok());
+            assert!(editor.document.known_development(id).is_ok());
             loader.close();
         }
         let before = editor.history_snapshot();

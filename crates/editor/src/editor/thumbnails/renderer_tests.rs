@@ -315,7 +315,8 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             .source(document.project.sources[2].id)
             .unwrap();
         let ready = prepare_source(
-            document.source_input(source.id).unwrap(),
+            &document,
+            source.id,
             &source_loading::SourceLoader::new(),
             None,
         );
@@ -328,7 +329,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             Some(disk::DiskCache::at(directory.path().into())),
         );
         let proxy = Arc::new(Proxy::from_source(&native).unwrap());
-        seeded.seed_proxy(ready.key(), proxy.clone());
+        seeded.seed_proxy(ready.key.clone(), proxy.clone());
         let key = tests::key(&document, source.id);
 
         let image = renderers
@@ -342,7 +343,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         let photograph = PhotographRequest::Recipe(key.version.recipe().unwrap().clone());
         let calculation = image.capture_calculation(&photograph).await.unwrap();
         let composition = Composition::with_crop(
-            ready.area,
+            ready.area(),
             document.project.input.scan_orientation(),
             source.orientation.unwrap_or_default(),
             source.crop,

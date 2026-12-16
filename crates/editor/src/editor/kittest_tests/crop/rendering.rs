@@ -111,7 +111,7 @@ fn proxy_then_rendering(repaired: bool) {
             let ready = editor.active_canvas().ready.as_ref().unwrap();
             assert_eq!(
                 view.frame().composition,
-                Composition::new(ready.area, Default::default(), Default::default()).unwrap(),
+                Composition::new(ready.area(), Default::default(), Default::default()).unwrap(),
                 "render the full native-axis source beneath Crop's draft"
             );
         });

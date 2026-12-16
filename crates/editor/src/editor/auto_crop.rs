@@ -23,9 +23,9 @@ fn review_inputs(editor: &Editor) -> Inputs<'_> {
             .ready
             .as_ref()
             .map(|ready| LoadedPhoto {
-                file: &ready.file,
-                development: &ready.record.development,
-                area: ready.area,
+                file: ready.key.file(),
+                development: ready.key.development(),
+                area: ready.area(),
             }),
     });
     Inputs::new(scope, selected)

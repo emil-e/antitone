@@ -64,11 +64,7 @@ fn ordinary_photo_loading_retains_the_native_lease_in_the_fresh_document_cache()
                 .ready
                 .as_ref()
                 .expect("opened source ready");
-            let key = crate::source::SourceKey::for_load(
-                &ready.path,
-                ready.file.clone(),
-                &ready.record.development,
-            );
+            let key = ready.key.clone();
             assert!(Arc::ptr_eq(
                 &e.document.cache.get(&key).unwrap(),
                 &ready.developed
@@ -192,39 +188,34 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
             app.run_until(Duration::from_secs(15), |e| {
                 !e.interaction_blocked() && e.document.input_change.is_none()
             });
-            let (requests, provider) = app.read(|e| {
+            let (snapshot, provider) = app.read(|e| {
                 assert_eq!(e.document.project.input, target, "{}", e.status);
                 assert_eq!(
                     e.document.project.sources, baseline,
                     "switching does not rewrite saved photos"
                 );
-                let inputs: Vec<_> = e
-                    .document
-                    .project
-                    .source_ids()
-                    .map(|id| e.document.source_input(id).unwrap())
-                    .collect();
-                (inputs, e.source_provider().unwrap())
+                (e.document.capture(), e.source_provider().unwrap())
             });
-            for input in requests {
-                let expected = crate::photo_acquisition::open_source(
-                    input.path(),
+            for id in snapshot.project.source_ids() {
+                let expected = crate::source::Development::read_header(
+                    &snapshot.source_path(id).unwrap(),
                     crate::photo_acquisition::development_request(&target),
                 )
                 .unwrap()
-                .0
-                .development;
-                let (prepared, record, _) = pollster::block_on(
-                    input.source(provider.as_ref(), source_loading::Priority::Foreground),
+                .1;
+                let (photo, _) = pollster::block_on(
+                    crate::editor::source::acquire(&snapshot, id, provider.clone()).unwrap(),
                 )
-                .unwrap()
-                .into_parts();
+                .unwrap();
                 assert_eq!(
-                    record.development.layout.active_area,
-                    prepared.source.layout().unwrap().active_area
+                    photo.key.development().layout.active_area,
+                    photo.developed.layout().unwrap().active_area
                 );
-                assert_eq!(record.development.white_balance, expected.white_balance);
-                assert_eq!(prepared.source.white_balance(), expected.white_balance);
+                assert_eq!(
+                    photo.key.development().white_balance,
+                    expected.white_balance
+                );
+                assert_eq!(photo.developed.white_balance(), expected.white_balance);
             }
             app.read(|e| {
                 assert_eq!(e.document.project.sources, baseline);
@@ -285,10 +276,10 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         let (negative, correction, expected_pixels) = app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
             let services = e.source_services.as_ref().unwrap();
-            let ready = e.document.visit.canvas.ready.as_ref().unwrap();
             let cold = crate::editor::display::DisplayFixture::for_device(&services.device);
             let uncorrected = crate::editor::prepare_source(
-                e.document.source_input(ready.record.source.id).unwrap(),
+                &e.document,
+                e.document.visit.current_source.unwrap(),
                 &crate::source::SourceLoader::new(),
                 None,
             );
@@ -419,7 +410,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
 
     fn digital_proxy_pixels(
         e: &Editor,
-        ready: &crate::editor::Ready,
+        ready: &crate::editor::NativePhoto,
         proxy: &crate::rendering::preview::GpuProxy,
         field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
     ) -> Vec<[f32; 4]> {
@@ -428,7 +419,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         let services = e.source_services.as_ref().unwrap();
         let (device, queue) = (&services.device, &services.queue);
         let composition =
-            crate::geometry::Composition::new(ready.area, Default::default(), Default::default())
+            crate::geometry::Composition::new(ready.area(), Default::default(), Default::default())
                 .unwrap();
         let mut frame = crate::frame_raster::FrameRaster::full(composition).unwrap();
         frame.output = proxy.size();
@@ -439,12 +430,16 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         };
         project.rendering.grain.enabled = false;
         project.rendering.halation.enabled = false;
-        let source = ready.record.clone().source;
+        let source = e
+            .document
+            .project
+            .source(e.document.visit.current_source.unwrap())
+            .unwrap();
         let mut recipe = project
             .image_recipe_with_reference(
-                &source,
+                source,
                 crate::image_recipe::SourceBinding::from_file(
-                    ready.record.development.clone(),
+                    ready.key.development().clone(),
                     ready.developed.path(),
                 ),
                 ready.reference.clone().or(Some(
@@ -452,7 +447,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                         crate::exposure_reference::UnavailableReference::NoUsablePreview,
                     ),
                 )),
-                source.orientation,
+                e.document.photo_facts(source).initial_orientation(),
             )
             .unwrap();
         recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());

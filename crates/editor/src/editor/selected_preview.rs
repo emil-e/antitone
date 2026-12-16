@@ -119,7 +119,7 @@ impl Editor {
             .canvas
             .ready
             .as_ref()
-            .map(|ready| ready.area)
+            .map(|ready| ready.area())
             .or_else(|| visit.pending_preview.as_ref().map(|preview| preview.area()))
     }
 }

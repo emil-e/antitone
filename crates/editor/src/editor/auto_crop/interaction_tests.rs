@@ -148,13 +148,15 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
         let path = editor.document.source_path(id).unwrap();
         let alias = directory.path().join("alias");
         std::fs::create_dir(&alias).unwrap();
-        editor.document.visit.canvas.ready.as_mut().unwrap().path =
-            alias.join("..").join(path.file_name().unwrap());
+        let locator = alias.join("..").join(path.file_name().unwrap());
         std::fs::remove_dir(&alias).unwrap();
-        if foreign {
-            editor.document.visit.canvas.ready.as_mut().unwrap().file =
-                thumbnails::FileKey::from_locator(&directory.path().join("foreign.ARW"));
-        }
+        let ready = editor.document.visit.canvas.ready.as_mut().unwrap();
+        let file = if foreign {
+            thumbnails::FileKey::from_locator(&directory.path().join("foreign.ARW"))
+        } else {
+            ready.key.file().clone()
+        };
+        ready.key = crate::source::SourceKey::for_load(&locator, file, ready.key.development());
         let before = editor.document.state.project.clone();
         editor.begin_auto_crop_review(vec![id], "Entry selection");
         if foreign {

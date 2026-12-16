@@ -225,7 +225,7 @@ fn crop_can_accept_its_draft_before_any_projection_query_or_paint() {
     crate::editor::tests::add_ready_fixture(&mut editor);
 
     let source = editor.document.visit.current_source.unwrap();
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let draft = Crop {
         size: [area.width / 2, area.height / 2],
         ..Crop::from_region(area)

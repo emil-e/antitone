@@ -351,7 +351,7 @@ fn matching_success_retires_source_and_measurement_activity() {
             }
             assert!(app.read(|editor| editor.activities.view().is_some()));
             if let Some(ready) = source_completion {
-                app.update(|e| crate::editor::source::testing::complete(e, Ok(Box::new(ready))));
+                app.update(|e| crate::editor::source::testing::complete(e, Ok(ready)));
             }
             app.pump();
             drop(hold);

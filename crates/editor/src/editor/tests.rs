@@ -382,7 +382,7 @@ fn original_view_worker_renders_the_captured_source() {
             editor.status
         );
         let view = ViewRequest {
-            area: editor.document.visit.canvas.ready.as_ref().unwrap().area,
+            area: editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             output: [16, 16],
             frame: None,
         };
@@ -587,12 +587,12 @@ pub(super) fn developed_fixture() -> Arc<crate::scan::DevelopedSource> {
 // service behavior use begin_flat_edit with a live application instead.
 pub(super) fn paused_reference_fixture(
     editor: &mut Editor,
-    reference: Ready,
+    reference: NativePhoto,
     region: Option<Rect>,
 ) {
     let mut view = super::canvas::SourceView::default();
     view.ready = Some(canvas::ReferenceImage {
-        path: reference.path,
+        path: reference.key.path().to_owned(),
         source: reference.developed,
         proxy: editor
             .document
@@ -663,20 +663,16 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         orientation: Some(editor.photo_orientation()),
         crop: editor.photo_crop(),
     };
-    let record = crate::photo_acquisition::ResolvedSource {
-        source: registration,
-        development,
-    };
-    editor.document.visit.current_source =
-        Some(editor.document.register_resolved(record.clone()).unwrap());
+    let id = editor
+        .document
+        .register_resolved(registration, development)
+        .unwrap();
+    editor.document.visit.current_source = Some(id);
     crate::editor::source::testing::capture_selected_demand(editor);
-    editor.document.visit.canvas.ready = Some(Ready {
+    editor.document.visit.canvas.ready = Some(NativePhoto {
         reference: None,
         developed: developed_fixture(),
-        file: thumbnails::FileKey::new(&record.source.path),
-        path: record.source.path.clone(),
-        area: record.development.layout.active_area.into(),
-        record,
+        key: editor.document.source_key(id).unwrap(),
     });
     editor.document.visit.canvas.developed_proxy = Some(proxy);
 }
@@ -1285,7 +1281,7 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
     );
     editor.begin_crop();
     editor.document.crop_edit_mut().unwrap().draft =
-        Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area);
+        Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area());
     editor.hosted_action(tool::Action::Primary);
     assert!(editor.photo_crop().is_none());
 }
@@ -1315,7 +1311,7 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
         editor.dmin(),
     );
     editor.begin_crop();
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     editor.document.crop_edit_mut().unwrap().draft = crop.straightened(area, -0.19).unwrap();
     editor.hosted_action(tool::Action::Dismiss);
     assert_eq!(editor.photo_crop(), Some(crop));
@@ -1409,7 +1405,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         .flip_horizontal = true;
 
     editor.document.source = false;
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let composition = Composition::with_crop(
         area,
         editor.document.project.input.scan_orientation(),
@@ -1484,7 +1480,6 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
             "crop.tif".into(),
         )
         .unwrap()
-        .recipe
         .test_recipe()
         .unwrap();
     let (roll, photo, composition) = (recipe.baseline, recipe.grade, recipe.composition);
@@ -1526,7 +1521,7 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
                 .turn_clockwise();
             let roll_orientation = editor.document.project.input.scan_orientation();
             let composition = Composition::new(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
                 editor.document.project.input.scan_orientation(),
                 editor.photo_orientation(),
             )
@@ -1591,7 +1586,6 @@ fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
             "snapshot.tif".into(),
         )
         .unwrap()
-        .recipe
         .test_recipe()
         .unwrap();
     let grade = recipe.grade;
@@ -1641,7 +1635,6 @@ fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
             "tiny-mask.tif".into(),
         )
         .unwrap()
-        .recipe
         .test_recipe()
         .unwrap();
     assert_eq!(
@@ -1671,7 +1664,6 @@ fn export_holds_the_accepted_orientation_snapshot() {
             "output.tif".into(),
         )
         .unwrap()
-        .recipe
         .test_recipe()
         .unwrap();
     let (roll, photo, composition) = (recipe.baseline, recipe.grade, recipe.composition);
@@ -1728,7 +1720,7 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
         "Turn left",
     ] {
         let before = Composition::with_crop(
-            editor.document.visit.canvas.ready.as_ref().unwrap().area,
+            editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             editor.document.project.input.scan_orientation(),
             editor.photo_orientation(),
             editor.photo_crop(),
@@ -1738,7 +1730,7 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
         click_section_button(&mut editor, &context, "Composition", label);
         assert!(editor.document.visit.canvas.viewport.zoom.is_none());
         let after = Composition::with_crop(
-            editor.document.visit.canvas.ready.as_ref().unwrap().area,
+            editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             editor.document.project.input.scan_orientation(),
             editor.photo_orientation(),
             editor.photo_crop(),
@@ -2082,12 +2074,11 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
                 .ready
                 .as_ref()
                 .expect(&editor.status);
-            let area = ready.area;
+            let area = ready.area();
             assert_ne!(area.width, area.height);
             let recipe = editor
                 .capture_output_photo(id, "turned.tif".into())
                 .unwrap()
-                .recipe
                 .test_recipe()
                 .unwrap();
             let composition = recipe.composition;
@@ -2107,7 +2098,6 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
             let updated = editor
                 .capture_output_photo(id, "unturned.tif".into())
                 .unwrap()
-                .recipe
                 .test_recipe()
                 .unwrap();
             assert_eq!(updated.composition.size(), [area.width, area.height]);

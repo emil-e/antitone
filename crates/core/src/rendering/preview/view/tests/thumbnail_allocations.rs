@@ -7,7 +7,7 @@ use crate::rendering::preview::PhotographRequest;
 fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
     let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
-    let (source, _) = crate::photo_acquisition::open_source(
+    let (header, development) = crate::source::Development::read_header(
         &path,
         crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
     )
@@ -19,8 +19,9 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         .into(),
         ..Default::default()
     };
-    let development = source.development.clone();
-    let id = project.add_source(source.source).unwrap();
+    let mut source = crate::project::Source::new(path);
+    source.orientation = Some(crate::raw::photo_orientation(&header.metadata()).unwrap());
+    let id = project.add_source(source).unwrap();
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;

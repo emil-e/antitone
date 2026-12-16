@@ -85,8 +85,8 @@ fn cancelling_cold_export_retires_acquisition_and_preserves_a_readers_correction
     editor.document.visit.canvas.ready = None;
     let request = editor.capture_export(&draft(directory.path())).unwrap();
     let mut services = editor.output_services.take().unwrap();
-    let (provider, held) = ProviderFixture::holding(services.sources.sources.clone(), |_, _| true);
-    services.sources.sources = provider;
+    let (provider, held) = ProviderFixture::holding(services.sources.clone(), |_, _| true);
+    services.sources = provider;
     with_application(editor, |app| {
         let cancelled = Cancellation::default();
         let worker_cancel = cancelled.clone();

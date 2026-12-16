@@ -694,7 +694,8 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
 
     fixture_editor(|mut harness, capture| {
         let source = harness.read(|editor| editor.document.visit.current_source.unwrap());
-        let area = harness.read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area);
+        let area =
+            harness.read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area());
         let repair = harness.update(|editor| {
             editor
                 .document

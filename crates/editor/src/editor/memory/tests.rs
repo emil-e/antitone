@@ -25,11 +25,7 @@ fn pressure_scales_both_optional_retention_budgets() {
 fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let ready = editor.document.visit.canvas.ready.clone().unwrap();
-    let key = crate::source::SourceKey::for_load(
-        &ready.path,
-        ready.file.clone(),
-        &ready.record.development,
-    );
+    let key = ready.key.clone();
     let limits = CacheLimits {
         cpu_bytes: 37 << 20,
         gpu_bytes: 1 << 20,
@@ -95,7 +91,11 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
             assert!(!Arc::ptr_eq(&previous_cache, &editor.document.cache));
             assert!(editor.fullscreen_requested());
             assert!(editor.memory_watch.is_some());
-            editor.document.cache_ready(&ready);
+            editor
+                .document
+                .cache
+                .publish_source(key.clone(), ready.developed.clone())
+                .unwrap();
             assert!(editor.document.cache.charges().retained > 0);
         });
         app.pump();

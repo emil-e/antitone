@@ -161,7 +161,7 @@ fn reopened_edits_bind_to_the_current_decoder_rectangle() {
                 .ready
                 .as_ref()
                 .expect(&editor.status);
-            let active = ready.record.development.layout.active_area;
+            let active = ready.key.development().layout.active_area;
             assert_ne!(active, original_area);
             let composition = editor.document.image_recipe(id).unwrap().composition;
             assert_eq!(composition.area(), active.into());

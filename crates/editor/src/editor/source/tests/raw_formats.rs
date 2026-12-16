@@ -11,7 +11,7 @@ use crate::{
         OutputTarget,
         preview::{PhotographRequest, ViewKernels},
     },
-    source::{Priority, SourceProvider},
+    source::SourceProvider,
 };
 use glam::DVec3;
 use std::sync::atomic::AtomicUsize;
@@ -45,10 +45,7 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
             .iter()
             .zip([[2048., 1024., 1536.], [4096., 1024., 2048.]])
         {
-            let physical = document.source_input(source.id).unwrap();
-            let acquired =
-                pollster::block_on(physical.source(&loader, Priority::Foreground)).unwrap();
-            let scan = acquired.developed();
+            let scan = crate::editor::prepare_source(&document, source.id, &loader, None).developed;
             let expected = if input.is_negative() {
                 crate::source::UNITY_WB
             } else {
@@ -163,19 +160,13 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 crate::raw::photo_orientation(&header).unwrap()
             );
             let loader = source_loading::SourceLoader::new();
-            let load = |document: &DocumentScope,
-                        loader: &source_loading::SourceLoader,
-                        backend: Arc<dyn SourceProvider>| {
-                Request {
-                    source: document.source_input(id).unwrap(),
-                    sources: Some(document.cache.provider(backend)),
-                    correction: Default::default(),
-                }
-                .load(loader, &|| false)
-                .unwrap()
+            let load = |document: &DocumentScope, backend: Arc<dyn SourceProvider>| {
+                pollster::block_on(acquire(document, id, document.cache.provider(backend)).unwrap())
+                    .unwrap()
+                    .0
             };
-            let developed = load(&document, &loader, loader.provider(None));
-            let scan = developed.context.source.clone();
+            let developed = load(&document, loader.provider(None));
+            let scan = developed.developed.clone();
             assert_eq!(scan.area(), header.image_area().unwrap());
             let [width, height] = header.source_dimensions().unwrap();
             assert_eq!(scan.dimensions().unwrap(), (width, height));
@@ -189,12 +180,8 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             );
             assert!(scan.camera_to_ap1().is_finite());
             if digital {
-                assert!(developed.context.reference.is_some());
-                eprintln!(
-                    "{} brightness={:?}",
-                    path.display(),
-                    developed.context.reference
-                );
+                assert!(developed.reference.is_some());
+                eprintln!("{} brightness={:?}", path.display(), developed.reference);
             }
             let (_, _, pixels) = scan.preview_source(128).unwrap();
             assert!(
@@ -280,10 +267,10 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 observed.fetch_add(1, Ordering::Relaxed);
             });
             let reopened_scope = reopened;
-            let reopened = load(&reopened_scope, &reload, provider);
+            let reopened = load(&reopened_scope, provider);
             let mut export_recipe = reopened_scope.image_recipe(id).unwrap();
             assert_eq!(misses.load(Ordering::Relaxed), 1);
-            let reopened_scan = reopened.context.source.clone();
+            let reopened_scan = reopened.developed.clone();
             assert!(
                 !Arc::ptr_eq(&reopened_scan, &scan),
                 "cold reopen must acquire an independent source lease"
@@ -295,12 +282,10 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             );
             assert_eq!(
                 reopened
-                    .context
                     .reference
                     .as_ref()
                     .map(crate::exposure_reference::ReferenceExposure::ev),
                 developed
-                    .context
                     .reference
                     .as_ref()
                     .map(crate::exposure_reference::ReferenceExposure::ev)

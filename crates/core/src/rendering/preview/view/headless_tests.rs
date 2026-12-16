@@ -261,11 +261,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     let centre = camera.len() / 2;
     assert!(camera[centre][1] > 0. && camera[centre][3] == 1.);
 
-    let exposure =
-        crate::photo_preparation::native(None, &Default::default(), &project.input, &developed)
-            .unwrap()
-            .reference;
-    assert!(exposure.is_some());
+    let exposure = Some(crate::photo_preparation::digital_reference(&developed));
     let recipe = Arc::new(
         project
             .image_recipe_for_native(id, &developed, exposure.clone())

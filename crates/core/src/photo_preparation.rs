@@ -1,68 +1,58 @@
 //! Worker-side source preparation. Acquisition resolves Digital exposure once;
 //! AP1 production uses the completed normalization without IO or re-metering accepted edits.
+#[cfg(all(
+    test,
+    any(all(feature = "gpu", feature = "render"), feature = "ocio-reference")
+))]
+use crate::scan::DevelopedSource;
 #[cfg(all(test, feature = "ocio-reference"))]
 use crate::source::FileKey;
 use crate::{
     Error,
     embedded_preview::Preview,
     exposure_reference::{self, ReferenceExposure, UnavailableReference as Unavailable},
-    processing::{InputInterpretation, exposure_multiplier},
-    scan::{CameraPixels, DevelopedSource},
+    processing::exposure_multiplier,
+    scan::CameraPixels,
     source::PreviewResult,
 };
 use std::sync::{Arc, OnceLock};
 
-pub struct PreparedSource {
-    pub source: Arc<DevelopedSource>,
-    pub reference: Option<ReferenceExposure>,
-    pub proxy: Option<Arc<CameraPixels>>,
-}
-
-/// Resolve missing Digital exposure from supplied camera data and preview.
-pub fn prepare_developed(
-    store: Option<&Arc<CameraPixels>>,
-    reference: &OnceLock<ReferenceExposure>,
-    input: impl Into<InputInterpretation>,
-    source: &Arc<DevelopedSource>,
-    preview: PreviewResult,
-) -> Result<PreparedSource, Error> {
-    let input = input.into();
-    crate::photo_acquisition::require_compatible_white_balance(input, source.white_balance())?;
-    if input.is_negative() {
-        return Ok(PreparedSource {
-            source: source.clone(),
-            reference: None,
-            proxy: None,
+/// Use the same Digital baseline for native and proxy consumers. Only a
+/// usable preview needs camera samples; warm hits require no worker dispatch.
+#[cfg(feature = "gpu")]
+pub async fn starting_exposure(
+    provider: &dyn crate::source::SourceProvider,
+    key: &crate::source::SourceKey,
+    facts: Arc<crate::photo_acquisition::PhotoFacts>,
+    mut proxy: Option<Arc<CameraPixels>>,
+    priority: crate::source::Priority,
+) -> Result<(ReferenceExposure, Option<Arc<CameraPixels>>), Error> {
+    if let Some(value) = facts.reference.get() {
+        return Ok((value.clone(), proxy));
+    }
+    let preview = provider.load_preview(key.clone()).await;
+    if let Some(value) = facts.reference.get() {
+        return Ok((value.clone(), proxy));
+    }
+    if proxy.is_none() && matches!(preview, Ok(Some(_))) {
+        proxy = Some(provider.load_proxy(key.clone(), priority).await?);
+    }
+    crate::background::run(move |_| {
+        let value = meter(&facts.reference, preview, || {
+            Ok(proxy.clone().expect("usable preview has camera samples"))
         });
-    }
-    let mut sampled = None;
-    let value = reference.get_or_init(|| {
-        resolve(preview, || {
-            let proxy = store
-                .cloned()
-                .map_or_else(|| CameraPixels::from_source(source).map(Arc::new), Ok)?;
-            sampled = Some(proxy.clone());
-            Ok(proxy)
-        })
-    });
-    Ok(PreparedSource {
-        source: source.clone(),
-        reference: Some(value.clone()),
-        proxy: sampled,
+        (value, proxy)
     })
+    .await
+    .map_err(|_| Error::UnusableSample("source preparation panicked"))
 }
 
-/// Resolve and memoize Digital starting exposure from an acquired camera proxy.
-#[cfg(any(feature = "gpu", test))]
-pub fn meter_proxy(
+fn meter(
     reference: &OnceLock<ReferenceExposure>,
-    input: InputInterpretation,
-    proxy: &Arc<CameraPixels>,
     preview: PreviewResult,
-) {
-    if !input.is_negative() {
-        reference.get_or_init(|| resolve(preview, || Ok(proxy.clone())));
-    }
+    sample: impl FnOnce() -> Result<Arc<CameraPixels>, Error>,
+) -> ReferenceExposure {
+    reference.get_or_init(|| resolve(preview, sample)).clone()
 }
 
 fn resolve(
@@ -86,24 +76,22 @@ fn resolve(
     }
 }
 
-#[cfg(test)]
-pub(crate) fn native(
-    store: Option<&Arc<CameraPixels>>,
-    reference: &OnceLock<ReferenceExposure>,
-    input: impl Into<InputInterpretation>,
-    source: &Arc<DevelopedSource>,
-) -> Result<PreparedSource, Error> {
-    let input = input.into();
-    let preview = if !input.is_negative() && reference.get().is_none() {
-        let development = crate::source::Development::from_developed(
-            source,
-            crate::photo_acquisition::development_request(input).mode,
-        )?;
-        crate::embedded_preview::read(source.path(), &development)
-    } else {
-        Ok(None)
-    };
-    prepare_developed(store, reference, input, source, preview)
+#[cfg(all(
+    test,
+    any(all(feature = "gpu", feature = "render"), feature = "ocio-reference")
+))]
+pub(crate) fn digital_reference(source: &DevelopedSource) -> ReferenceExposure {
+    let development = crate::source::Development::from_developed(
+        source,
+        crate::source::DevelopmentWhiteBalance::AsShot,
+    )
+    .unwrap();
+    let preview = crate::embedded_preview::read(source.path(), &development);
+    resolve(preview, || {
+        CameraPixels::from_source(source)
+            .map(Arc::new)
+            .map_err(Into::into)
+    })
 }
 
 #[cfg(test)]

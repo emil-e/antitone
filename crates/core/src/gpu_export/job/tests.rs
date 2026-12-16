@@ -562,15 +562,9 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
                 .iter()
                 .all(|layer| layer.grade.exposure == 0.)
         );
-        let prepared = crate::photo_preparation::native(
-            None,
-            &std::sync::OnceLock::new(),
-            &project.input,
-            &scan,
-        )
-        .unwrap();
+        let reference = crate::photo_preparation::digital_reference(&scan);
         let recipe = project
-            .image_recipe_for_native(id, &scan, prepared.reference)
+            .image_recipe_for_native(id, &scan, Some(reference))
             .unwrap();
         let healed = crate::repair_source::evaluate(
             &crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap(),

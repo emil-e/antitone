@@ -107,7 +107,8 @@ impl Editor {
             facts.binding(crate::photo_acquisition::development_request(interpretation).mode)?;
         let active = binding.development().layout.active_area.into();
         source.repairs.require_area(active)?;
-        let orientation = source.require_orientation(facts.initial_orientation())?;
+        let orientation =
+            crate::project::require_orientation(source.orientation, facts.initial_orientation())?;
         let repairs = self
             .dust_recipe_repairs(source)
             .unwrap_or_else(|| source.repairs.repairs().to_vec());

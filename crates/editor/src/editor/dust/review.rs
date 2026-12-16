@@ -170,7 +170,10 @@ impl Review {
         }
 
         let (area, native) = if let Some(ready) = &editor.active_canvas().input.ready {
-            (ready.area, NativeSource::Acquired(ready.developed.clone()))
+            (
+                ready.area(),
+                NativeSource::Acquired(ready.developed.clone()),
+            )
         } else {
             // With no resident lease, the same resolved development supplies the
             // framing grid and the provider's pixel request.

@@ -149,7 +149,7 @@ fn workload(
     let mut document = Document::default();
     for name in ["DSC04378.ARW", "DSC04393.ARW"] {
         monitor.check()?;
-        let (source, raw) = document::open_source(
+        let (source, development, raw) = document::open_source(
             &samples.join(name),
             crate::photo_acquisition::development_request(&document.project.input),
         )
@@ -157,7 +157,7 @@ fn workload(
         calibration::source_bound(&raw.metadata())?;
         drop(raw);
         document
-            .register_resolved(source)
+            .register_resolved(source, development)
             .map_err(|e| e.to_string())?;
     }
     let count = Arc::new(AtomicUsize::new(0));

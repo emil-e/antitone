@@ -22,12 +22,10 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
     project.grade.exposure = -1.;
 
     let unresolved = project.image_recipe_for_native(id, &source, None).unwrap();
-    let prepared =
-        crate::photo_preparation::native(None, &Default::default(), &project.input, &source)
-            .unwrap();
+    let reference = crate::photo_preparation::digital_reference(&source);
     let recipe = Arc::new(
         project
-            .image_recipe_for_native(id, &source, prepared.reference)
+            .image_recipe_for_native(id, &source, Some(reference))
             .unwrap(),
     );
     // Once bound, all consumers must work with pixels alone.
@@ -209,18 +207,11 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                 scan.area().y + scan.area().height / 2,
             ];
             let camera = scan.pixel(point[0], point[1]).unwrap();
-            let starting_exposure = crate::photo_preparation::native(
-                None,
-                &known
-                    .clone()
-                    .map_or_else(std::sync::OnceLock::new, std::sync::OnceLock::from),
-                &project.input,
-                &scan,
-            )
-            .unwrap()
-            .reference;
+            let starting_exposure = known
+                .clone()
+                .unwrap_or_else(|| crate::photo_preparation::digital_reference(&scan));
             let recipe = project
-                .image_recipe_for_native(id, &scan, starting_exposure)
+                .image_recipe_for_native(id, &scan, Some(starting_exposure))
                 .unwrap();
             write(
                 &graph_renderer(&queue, &renderer),

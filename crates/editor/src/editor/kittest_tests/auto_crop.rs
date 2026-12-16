@@ -93,7 +93,7 @@ fn click_action(h: &mut Harness<'_, Editor>, label: &str) {
 
 fn prior_crop(h: &mut Harness<'_, Editor>) -> Crop {
     let crop = h.update(|e| {
-        let a = e.document.visit.canvas.ready.as_ref().unwrap().area;
+        let a = e.document.visit.canvas.ready.as_ref().unwrap().area();
         let crop = Crop::from_region(Rect {
             x: a.x + a.width / 4,
             y: a.y + a.height / 4,

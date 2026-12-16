@@ -10,7 +10,7 @@ fn reinterpret_fixture(editor: &mut Editor) {
     let ready = editor.document.visit.canvas.ready.take();
     editor.reinterpret_photo();
     if let Some(ready) = ready {
-        crate::editor::source::testing::complete(editor, Ok(Box::new(ready)));
+        crate::editor::source::testing::complete(editor, Ok(ready));
     }
 }
 
@@ -60,15 +60,12 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
             .ready
             .as_ref()
             .unwrap()
-            .record
-            .development
+            .key
+            .development()
             .clone();
         let other = editor
             .document
-            .register_resolved(crate::photo_acquisition::ResolvedSource {
-                source: other,
-                development,
-            })
+            .register_resolved(other, development)
             .unwrap();
         editor.document.visit.current_source = Some(other);
         let changed = editor

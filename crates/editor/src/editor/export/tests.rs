@@ -47,14 +47,14 @@ impl Editor {
         let Some(photo) = self.capture_ready_export_photo(path)? else {
             return Ok(None);
         };
-        let Input::Ready(input) = photo.input else {
+        let Input::Ready(input) = &photo.input else {
             return Ok(None);
         };
-        let recipe = photo.recipe.bind_native(&input, None)?;
+        let recipe = photo.test_recipe()?;
         let ready = self.document.visit.canvas.ready.as_ref().unwrap();
-        debug_assert_eq!(recipe.composition.area(), ready.area);
+        debug_assert_eq!(recipe.composition.area(), ready.area());
         Ok(Some(PhotoRequest {
-            source: input,
+            source: input.clone(),
             path: photo.path,
             plan: format.plan(),
             recipe,
@@ -172,7 +172,7 @@ fn fixture() -> Editor {
             )
         });
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+        let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
         *editor.photo_crop_mut() = Some(Crop {
             center: [
                 f64::from(area.x) + f64::from(area.width) / 2.,
@@ -732,18 +732,14 @@ fn a_shared_write_preparation_failure_stops_tiff_before_acquiring_later_photos()
     );
     settings.scope = Scope::All;
     settings.kind = Kind::Tiff;
-    let mut request = editor.capture_export(&settings).unwrap();
-    let Input::Acquire(second) = &mut request.photos[1].input else {
-        panic!("second photo must exercise cold acquisition");
-    };
-    second.sources = None;
+    let request = editor.capture_export(&settings).unwrap();
+    assert!(matches!(request.photos[1].input, Input::Acquire(_)));
     let mut services = editor.output_services.take().unwrap();
     let acquisitions = Arc::new(AtomicUsize::new(0));
     let observed = acquisitions.clone();
-    services.sources.sources =
-        ProviderFixture::observing(services.sources.sources.clone(), move |_, _| {
-            observed.fetch_add(1, Ordering::Relaxed);
-        });
+    services.sources = ProviderFixture::observing(services.sources.clone(), move |_, _| {
+        observed.fetch_add(1, Ordering::Relaxed);
+    });
     let injected = crate::Error::Gpu("controlled shared write preparation failure".into());
     let failure = injected.clone();
     services.before_write = Some(Arc::new(move |_| Err(failure.clone())));

@@ -235,10 +235,9 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
     let scope: DocumentScope = document.into();
     let id = scope.project.sources[0].id;
     let before = scope.project.clone();
-    let first = scope.source_input(id).unwrap();
-    let second = scope.source_input(id).unwrap();
-    assert!(first.known_development().is_err());
-    assert!(second.known_development().is_err());
+    let second = scope.capture();
+    assert!(scope.known_development(id).is_err());
+    assert!(second.known_development(id).is_err());
     let starts = Arc::new(AtomicUsize::new(0));
     let observed = starts.clone();
     let loader = source_loading::SourceLoader::new();
@@ -247,13 +246,12 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
             observed.fetch_add(1, Ordering::SeqCst);
         });
     let provider = scope.cache.provider(backend);
-    let acquired =
-        pollster::block_on(first.source(provider.as_ref(), source_loading::Priority::Foreground))
-            .unwrap();
-    let scan = acquired.developed().clone();
+    let load = source::acquire(&scope, id, provider.clone()).unwrap();
+    let (photo, _) = pollster::block_on(load).unwrap();
+    let scan = photo.developed;
     assert_eq!(scan.white_balance(), [2., 1., 3., 1.]);
     assert_eq!(
-        second.known_development().unwrap().white_balance,
+        second.known_development(id).unwrap().white_balance,
         scan.white_balance()
     );
     let proxy = camera_thumbnail_proxy(&scope, id, provider.as_ref());
@@ -291,15 +289,10 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
     );
     let reopened: DocumentScope = reopened.into();
     let cold = source_loading::SourceLoader::new();
-    let physical = reopened.source_input(id).unwrap();
-    let acquired = pollster::block_on(physical.source(
-        cold.provider(None).as_ref(),
-        source_loading::Priority::Foreground,
-    ))
-    .unwrap();
-    assert_eq!(acquired.developed().white_balance(), [4., 1., 2., 1.]);
+    let acquired = prepare_source(&reopened, id, &cold, None);
+    assert_eq!(acquired.developed.white_balance(), [4., 1., 2., 1.]);
     assert_eq!(
-        acquired.developed().pixel(point[0], point[1]).unwrap(),
+        acquired.developed.pixel(point[0], point[1]).unwrap(),
         changed_default.pixel(point[0], point[1]).unwrap(),
     );
     cold.close();
@@ -366,7 +359,7 @@ fn input_accepts_while_old_acquisition_delivery_is_held_and_only_the_new_wb_can_
                 .expect("new interpretation");
             assert_eq!(ready.developed.white_balance(), [2., 1., 3., 1.]);
             assert_eq!(
-                ready.record.development.mode,
+                ready.key.development().mode,
                 crate::source::DevelopmentWhiteBalance::AsShot
             );
             assert_eq!(editor.document.project.input, InputSettings::Digital {});

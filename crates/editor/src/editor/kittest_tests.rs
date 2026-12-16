@@ -622,7 +622,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
                     wait_for(&mut harness, |editor| !editor.interaction_blocked());
                     harness.read(|editor| assert!(editor.document.flat_edit().is_some()));
                     let area = harness
-                        .read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area);
+                        .read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area());
                     harness.update(|editor| {
                         editor.set_test_pick_region(Some(if kind == FailureCase::FlatSupport {
                             let x = f64::from(area.x) + 0.25;
@@ -1281,7 +1281,7 @@ fn draw_region(harness: &mut Harness<'_, Editor>, area: Rect) {
             editor
                 .test_pick_region()
                 .unwrap()
-                .exact_rectangle(editor.document.visit.canvas.ready.as_ref().unwrap().area),
+                .exact_rectangle(editor.document.visit.canvas.ready.as_ref().unwrap().area()),
             Some(area)
         )
     });

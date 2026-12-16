@@ -19,9 +19,8 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
         wait_for(&mut h, |editor| {
             editor
                 .document
-                .source_input(first)
+                .source_key(first)
                 .ok()
-                .and_then(|input| input.cached_key())
                 .and_then(|key| editor.document.cache.get_proxy(&key))
                 .is_some()
         });

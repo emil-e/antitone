@@ -115,7 +115,7 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
         let visit = app.enter(|e, cx| {
             e.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             let visit = e.visit_lifetime();
-            assert!(e.document.source_input(new).unwrap().cached_key().is_none());
+            assert!(e.document.source_key(new).is_err());
             e.sort_photos(Sort::CaptureNewest, cx);
             assert!(e.document.roll_order.sorting());
             assert!(!e.interaction_blocked());

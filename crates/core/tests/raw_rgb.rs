@@ -229,36 +229,6 @@ fn prebalanced_camera_light_reaches_scene_linear_gpu_output() {
 }
 
 #[cfg(feature = "project")]
-fn record(
-    scan: &DevelopedSource,
-    path: &std::path::Path,
-) -> antitone::photo_acquisition::ResolvedSource {
-    use antitone::{
-        project::{Source, SourceId},
-        source::Development,
-    };
-    let metadata = scan.metadata();
-    let development =
-        Development::from_developed(scan, antitone::source::DevelopmentWhiteBalance::AsShot)
-            .unwrap();
-    let registration = Source {
-        starting_ev: None,
-
-        id: SourceId(0),
-        path: path.into(),
-
-        adjustment_layers: None,
-        repairs: Default::default(),
-        orientation: Some(antitone::raw::photo_orientation(&metadata).unwrap()),
-        crop: None,
-    };
-    antitone::photo_acquisition::ResolvedSource {
-        source: registration,
-        development,
-    }
-}
-
-#[cfg(feature = "project")]
 #[test]
 fn accepted_wb_separates_cache_entries_with_the_same_geometry_basis_and_precision() {
     use antitone::source::{SourceCache, SourceKey};
@@ -266,13 +236,14 @@ fn accepted_wb_separates_cache_entries_with_the_same_geometry_basis_and_precisio
     let fixture = sony_ycc::source();
     let unity = DevelopedSource::open(fixture.path(), Some([1.; 4])).unwrap();
     let digital = DevelopedSource::open(fixture.path(), None).unwrap();
-    let unity_record = record(&unity, fixture.path());
-    let digital_record = record(&digital, fixture.path());
-    let mut without_balance = digital_record.development.clone();
-    without_balance.white_balance = unity_record.development.white_balance;
-    assert_eq!(unity_record.development, without_balance);
-    let unity_key = SourceKey::capture(fixture.path(), &unity_record.development).unwrap();
-    let digital_key = SourceKey::capture(fixture.path(), &digital_record.development).unwrap();
+    use antitone::source::{Development, DevelopmentWhiteBalance::AsShot};
+    let unity_basis = Development::from_developed(&unity, AsShot).unwrap();
+    let digital_basis = Development::from_developed(&digital, AsShot).unwrap();
+    let mut without_balance = digital_basis.clone();
+    without_balance.white_balance = unity_basis.white_balance;
+    assert_eq!(unity_basis, without_balance);
+    let unity_key = SourceKey::capture(fixture.path(), &unity_basis).unwrap();
+    let digital_key = SourceKey::capture(fixture.path(), &digital_basis).unwrap();
     assert_ne!(unity_key, digital_key);
     let cache = SourceCache::new(u64::MAX);
     cache
@@ -318,7 +289,10 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
             input: input.clone(),
             ..Default::default()
         };
-        let id = project.add_source(record(&scan, path).source).unwrap();
+        let mut source = antitone::project::Source::new(path.into());
+        source.orientation = Some(antitone::raw::photo_orientation(&scan.metadata()).unwrap());
+        source.adjustment_layers = None;
+        let id = project.add_source(source).unwrap();
         assert!(!scan.metadata().uses_sdk());
         let saved = directory.path().join("prebalanced.antitone");
         project.save(&saved, Save::Replace).unwrap();

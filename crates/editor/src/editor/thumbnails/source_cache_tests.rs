@@ -7,9 +7,7 @@ const BUDGET: u64 = 8 << 20;
 
 fn document(path: &std::path::Path) -> super::document_scope::DocumentScope {
     let mut document = Document::default();
-    let development = crate::photo_acquisition::development_request(&document.project.input);
-    let (source, _) = document::open_source(path, development).unwrap();
-    document.register_resolved(source).unwrap();
+    document.import(&[path.into()]).unwrap();
     let document: super::document_scope::DocumentScope = document.into();
     document.cache.set_budget(BUDGET);
     document
@@ -43,10 +41,11 @@ async fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
 fn prepare(
     document: &Document,
     cache: &Arc<crate::source::SourceCache>,
-) -> (Ready, Arc<DevelopedSource>) {
+) -> (NativePhoto, Arc<DevelopedSource>) {
     let id = document.project.sources[0].id;
     let ready = prepare_source(
-        document.source_input(id).unwrap(),
+        document,
+        id,
         &source_loading::SourceLoader::new(),
         Some(cache.clone()),
     );
@@ -105,7 +104,7 @@ fn foreground_and_candidate_reads_share_the_scope_cache() {
         assert!(Arc::ptr_eq(&scan, &warm));
         assert_eq!(codes(&scan), codes(&warm));
         assert_eq!(
-            *first.white_balance(),
+            first.developed.white_balance(),
             document.project.acquisition_wb().unwrap()
         );
         let before = document.cache.charges();
@@ -277,10 +276,14 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             let background = held.wait_in(app, Duration::from_secs(5));
             assert_eq!(background.key, key.source.store_key().unwrap());
             thumbnails.processed.cancel();
-            let input = document.source_input(id).unwrap();
-            let cache = document.cache.clone();
+            let load = source::acquire(
+                &document,
+                id,
+                developments.provider(Some(document.cache.clone())),
+            )
+            .unwrap();
             std::thread::scope(|scope| {
-                let foreground = scope.spawn(|| prepare_source(input, &developments, Some(cache)));
+                let foreground = scope.spawn(|| pollster::block_on(load).unwrap().0);
                 let scan = foreground.join().unwrap().developed;
                 assert!(!background.is_retired());
                 assert!(background.resume());
@@ -304,9 +307,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
         let a = raw_fixture::bayer_dng();
         let b = raw_fixture::bayer_dng();
         let mut document = document(a.path());
-        let development = crate::photo_acquisition::development_request(&document.project.input);
-        let (record, _) = document::open_source(b.path(), development).unwrap();
-        document.register_resolved(record).unwrap();
+        document.import(&[b.path().into()]).unwrap();
         document.cache.set_budget(0);
         let path_a = document
             .source_path(document.project.sources[0].id)
@@ -373,38 +374,32 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
 }
 
 #[test]
-fn source_readiness_leaves_support_lazy_and_explicit_service_preserves_exact_samples() {
+fn support_measured_after_native_acquisition_preserves_exact_samples() {
     pollster::block_on(async {
         let file = raw_fixture::bayer_dng();
         let document = document(file.path());
-        let (device, queue) = gpu().await;
-        let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
         let (_, reference) = prepare(&document, &document.cache);
         let expected = crate::flat_field::reference::suggest_region(&reference).unwrap();
         let before = codes(&reference);
         let scheduler = source_loading::SourceLoader::new();
-        let services = source::Services::fixture(scheduler.clone(), &device, &queue, &renderers);
         let id = document.project.sources[0].id;
-        let acquired = services
-            .acquire(
-                source::Request {
-                    source: document.source_input(id).unwrap(),
-                    correction: Default::default(),
-                    sources: Some(scheduler.provider(Some(document.cache.clone()))),
-                },
-                crate::cancellation::Cancellation::default(),
-            )
-            .await
-            .unwrap();
+        let (acquired, _) = source::acquire(
+            &document,
+            id,
+            scheduler.provider(Some(document.cache.clone())),
+        )
+        .unwrap()
+        .await
+        .unwrap();
         let support = crate::background::run(move |_| {
-            crate::flat_field::reference::suggest_region(&acquired.source)
+            crate::flat_field::reference::suggest_region(&acquired.developed)
         })
         .await
         .unwrap()
         .unwrap();
         assert_eq!(
             support, expected,
-            "service extraction must preserve the existing exact estimator result"
+            "sharing the native source must preserve the support estimate"
         );
         assert_eq!(codes(&reference), before);
         scheduler.close();

@@ -1133,13 +1133,20 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
                 height: 32,
             })));
             let current = editor.document.visit.current_source.unwrap();
-            let request = editor.document.source_input(current).unwrap();
+            let facts = editor
+                .document
+                .photo_facts(editor.document.project.source(current).unwrap());
             editor.browse_photo(second, cx);
             assert_eq!(editor.document.visit.current_source, Some(second));
             editor.browse_photo(current, cx);
             let selected = editor.document.visit.current_source.unwrap();
             assert_eq!(selected, current);
-            assert!(request.same_request(&editor.document.source_input(selected).unwrap()));
+            assert!(Arc::ptr_eq(
+                &facts,
+                &editor
+                    .document
+                    .photo_facts(editor.document.project.source(selected).unwrap())
+            ));
             assert_eq!(editor.document.state.project, before);
             assert!(!editor.document.dirty());
         });

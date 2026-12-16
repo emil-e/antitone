@@ -19,14 +19,7 @@ fn an_edit_in_progress_observes_discovery_without_republishing_or_copying_facts(
     let candidate = scope.capture();
     assert!(candidate.image_recipe(id).is_err());
     let loader = source_loading::SourceLoader::new();
-    let acquired = pollster::block_on(
-        scope
-            .source_input(id)
-            .unwrap()
-            .source(&loader, source_loading::Priority::Foreground),
-    )
-    .unwrap();
-    drop(acquired);
+    pollster::block_on(acquire(&scope, id, loader.provider(None)).unwrap()).unwrap();
     loader.close();
     let recipe = candidate.image_recipe(id).unwrap();
     assert!((recipe.neutral.reference.as_ref().unwrap().ev() - 1.3).abs() < 0.03);
@@ -55,15 +48,20 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     let provider = ProviderFixture::observing(scheduler.provider(None), move |_, _| {
         observed.fetch_add(1, Ordering::SeqCst);
     });
-    let request = |document: &DocumentScope| Request {
-        source: document.source_input(first_id).unwrap(),
-        sources: Some(document.cache.provider(provider.clone())),
-        correction: Default::default(),
+    let load = |document: &DocumentScope| {
+        pollster::block_on(
+            acquire(
+                document,
+                first_id,
+                document.cache.provider(provider.clone()),
+            )
+            .unwrap(),
+        )
+        .unwrap()
     };
-    let developed = request(&document).load(&scheduler, &|| false).unwrap();
-    let source = developed.context.source;
+    let (developed, _) = load(&document);
+    let source = developed.developed;
     let reference = developed
-        .context
         .reference
         .as_ref()
         .expect("acquisition must resolve before publication")
@@ -81,8 +79,8 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         .unwrap();
     let key = document.source_key(second_record.id).unwrap();
     assert!(document.cache.get(&key).is_none());
-    let again = request(&document).load(&scheduler, &|| false).unwrap();
-    assert!(Arc::ptr_eq(&source, &again.context.source));
+    let (again, _) = load(&document);
+    assert!(Arc::ptr_eq(&source, &again.developed));
     assert_eq!(requests.load(Ordering::SeqCst), 1);
     document
         .project
@@ -95,8 +93,8 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         })
         .unwrap(),
     );
-    let edited = request(&document).load(&scheduler, &|| false).unwrap();
-    assert_eq!(edited.context.reference.as_ref(), Some(&reference));
+    let (edited, _) = load(&document);
+    assert_eq!(edited.reference.as_ref(), Some(&reference));
     assert_eq!(
         document
             .project
@@ -141,13 +139,13 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
             .iter()
             .all(|source| source.starting_ev.is_none())
     );
-    let reacquired = request(&reopened).load(&scheduler, &|| false).unwrap();
+    let (reacquired, proxy) = load(&reopened);
     assert_eq!(
-        reacquired.context.reference,
+        reacquired.reference,
         Some(ReferenceExposure::Recorded(reference.ev()))
     );
     assert!(
-        reacquired.camera_proxy.is_none(),
+        proxy.is_none(),
         "saved exposure should not re-sample the RAW"
     );
 }
@@ -165,15 +163,13 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
     editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
     let id = editor.document.state.project.sources[1].id;
     let loader = source_loading::SourceLoader::new();
-    let native = Request {
-        source: editor.document.source_input(id).unwrap(),
-        sources: Some(loader.provider(Some(editor.document.cache.clone()))),
-        correction: Default::default(),
-    }
-    .load(&loader, &|| false)
-    .unwrap()
-    .context
-    .source
+    let native = crate::editor::prepare_source(
+        &editor.document,
+        id,
+        &loader,
+        Some(editor.document.cache.clone()),
+    )
+    .developed
     .camera_to_ap1();
     loader.close();
     // Completed derived metadata must suffice even with no offscreen pixels or readable file.

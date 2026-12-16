@@ -4,6 +4,7 @@ use crate::gpu::submission::Queue;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::rendering::preview::PhotographRequest;
 use crate::rendering::preview::{CameraCalculation, DisplayTexture, PreviewRenderer};
+#[cfg(test)]
 pub(super) use crate::source::FileKey;
 use crate::source::SourceKey as NativeKey;
 use crate::thumbnails::{

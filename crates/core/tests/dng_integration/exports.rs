@@ -47,8 +47,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
         input: InputSettings::negative(calibration),
         ..Project::default()
     };
-    let registered = record(file.path(), &scan);
-    let id = project.add_source(registered.source).unwrap();
+    let id = project.add_source(record(file.path())).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let project_path = directory.path().join("sdk.antitone");
     project.save(&project_path, Save::New).unwrap();
@@ -64,10 +63,10 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
     .unwrap();
 
     assert_eq!(development.white_balance, [1.; 4]);
-    assert_eq!(development.layout, registered.development.layout);
+    assert_eq!(development.layout, scan.layout().unwrap());
     assert_eq!(
         development.camera_to_ap1,
-        registered.development.camera_to_ap1
+        scan.camera_to_ap1().to_cols_array_2d()
     );
     for y in scan.area().y..scan.area().y + scan.area().height {
         for x in scan.area().x..scan.area().x + scan.area().width {

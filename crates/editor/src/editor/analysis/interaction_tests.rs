@@ -136,20 +136,15 @@ fn held_work<I: 'static, T: Send + 'static>(
             // This scripted task acquires an unviewed original to probe physical-input
             // cleanup, not to model production review assembly's metadata-only input.
             let document = document(request);
-            let physical = document
-                .source_input(document.project.sources[1].id)
-                .map_err(|error| error.to_string())?;
+            let physical =
+                crate::editor::source::acquire(&document, document.project.sources[1].id, sources)
+                    .map_err(|error| error.to_string())?;
             let scan = futures_lite::future::or(
                 async {
                     stopped.wait().await;
                     Ok(None)
                 },
-                async {
-                    physical
-                        .source(sources.as_ref(), crate::source::Priority::Foreground)
-                        .await
-                        .map(|acquired| Some(acquired.developed().clone()))
-                },
+                async { physical.await.map(|(photo, _)| Some(photo.developed)) },
             )
             .await
             .map_err(|error| error.to_string())?

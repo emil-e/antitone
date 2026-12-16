@@ -103,7 +103,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         app.read(|e| {
             assert_eq!(e.document.visit.current_source, Some(other));
             let ready = e.document.visit.canvas.ready.as_ref().expect(&e.status);
-            assert_eq!(ready.record.source.id, other);
+            assert_eq!(ready.key, e.document.source_key(other).unwrap());
             assert!(view.upgrade().is_some());
             assert!(e.document.analysis_review().is_none());
             assert_eq!(e.inspector_tab, crate::editor::ui::InspectorTab::Conversion);

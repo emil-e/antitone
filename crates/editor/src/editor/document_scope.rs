@@ -1,6 +1,5 @@
 use super::{
-    Ready, document::Document, history::History, photo_scope::PhotoScope,
-    source_sampling::SamplingInputs,
+    document::Document, history::History, photo_scope::PhotoScope, source_sampling::SamplingInputs,
 };
 use crate::project::SourceId;
 use std::{
@@ -160,15 +159,6 @@ impl DocumentScope {
             return Default::default();
         };
         self.cache.source_viewing(&key).unwrap_or_default()
-    }
-
-    pub fn cache_ready(&self, ready: &Ready) {
-        if let Err(error) = self
-            .cache
-            .publish_source(ready.key(), ready.developed.clone())
-        {
-            log::warn!(error = error.to_string().as_str(); "source_cache_publication_failed");
-        }
     }
 }
 

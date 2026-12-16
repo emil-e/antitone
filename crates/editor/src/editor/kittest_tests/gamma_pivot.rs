@@ -295,7 +295,7 @@ fn roll_colour(h: &Harness<'_, Editor>, patch: Rect) -> DVec3 {
     h.read(|editor| {
         let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
         let coverage = crate::coverage::Coverage::rectangle(patch);
-        let source = editor.document.find_source(&ready.path).unwrap();
+        let source = editor.document.find_source(ready.key.path()).unwrap();
         let developed = &ready.developed;
         let recipe = editor
             .positive_recipe_for_source(
@@ -349,7 +349,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
                 .canvas
                 .ready
                 .as_ref()
-                .is_some_and(|ready| ready.path.file_name().unwrap() == "patches.dng")
+                .is_some_and(|ready| ready.key.path().file_name().unwrap() == "patches.dng")
         });
         stage(&mut h, "Conversion");
 
@@ -463,7 +463,7 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
                 .canvas
                 .ready
                 .as_ref()
-                .is_some_and(|ready| ready.path.file_name().unwrap() == "patches.dng")
+                .is_some_and(|ready| ready.key.path().file_name().unwrap() == "patches.dng")
         });
         h.update(|editor| {
             let id = editor.document.project.sources[1].id;
@@ -489,7 +489,7 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
                 .canvas
                 .ready
                 .as_ref()
-                .is_some_and(|ready| ready.path == second)
+                .is_some_and(|ready| ready.key.path() == second)
         });
         h.read(|editor| {
             assert!(editor.document.gamma_pivot.calculating());

@@ -76,7 +76,7 @@ pub(super) fn calibrated_workflow<R>(
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(document::same_path(
-                &editor.active_canvas().ready.as_ref().unwrap().path,
+                editor.active_canvas().ready.as_ref().unwrap().key.path(),
                 &photo
             ));
             assert!(!editor.document.source);
@@ -273,7 +273,8 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     .ready
                     .as_ref()
                     .unwrap()
-                    .path
+                    .key
+                    .path()
                     .file_name()
                     .unwrap(),
                 name
@@ -339,7 +340,8 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     .ready
                     .as_ref()
                     .unwrap()
-                    .path
+                    .key
+                    .path()
                     .file_name()
                     .unwrap(),
                 "working-photo.dng"
@@ -509,7 +511,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                         .ready
                         .as_ref()
                         .unwrap()
-                        .area
+                        .area()
                         .width
             )
         });
@@ -544,7 +546,8 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     .ready
                     .as_ref()
                     .unwrap()
-                    .path
+                    .key
+                    .path()
                     .file_name()
                     .unwrap(),
                 "working-photo.dng"
@@ -571,7 +574,15 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             let reference = editor.document.find_source(&fixture("patches.dng"));
             assert_eq!(editor.document.visit.current_source, reference);
             assert_eq!(
-                editor.document.visit.canvas.ready.as_ref().unwrap().path,
+                editor
+                    .document
+                    .visit
+                    .canvas
+                    .ready
+                    .as_ref()
+                    .unwrap()
+                    .key
+                    .path(),
                 fixture("patches.dng")
             );
             reference
@@ -625,7 +636,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 .unwrap()
         });
         let source_id = harness.read(|editor| editor.document.visit.current_source.unwrap());
-        let original_layers = harness.read(|editor| {
+        let original_pixels = harness.read(|editor| {
             editor
                 .document
                 .visit
@@ -633,12 +644,11 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 .ready
                 .as_ref()
                 .unwrap()
-                .record
-                .source
-                .adjustment_layers
+                .developed
                 .clone()
         });
-        let area = harness.read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area);
+        let area =
+            harness.read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area());
         let mut layers = AdjustmentLayers::default();
         for exposure in [0.5, -0.25] {
             layers
@@ -709,19 +719,10 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 assert!(same_detail(editor, displayed, &initial));
                 assert_eq!(displayed.capture().recipe().unwrap().as_ref(), &input);
                 assert!(editor.document.visit.working_view.task.is_none());
-                assert_eq!(
-                    editor
-                        .document
-                        .visit
-                        .canvas
-                        .ready
-                        .as_ref()
-                        .unwrap()
-                        .record
-                        .source
-                        .adjustment_layers,
-                    original_layers,
-                    "Ready remains the original accepted-load record"
+                let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+                assert!(
+                    std::sync::Arc::ptr_eq(&original_pixels, &ready.developed),
+                    "layer edits must keep the original native pixels"
                 );
             });
         }

@@ -2,6 +2,7 @@
 use super::*;
 use crate::{
     embedded_preview,
+    processing::InputInterpretation,
     source::{Development, SourceCache},
 };
 use crate::{ocio::CpuRenderer, rendering::OutputTarget};
@@ -40,24 +41,18 @@ fn photographic_reference_initialization() {
         let develop_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
         let memo = OnceLock::new();
-        let prepared = prepare_developed(
-            None,
-            &memo,
-            InputInterpretation::Digital,
-            &source,
-            Ok(preview.clone()),
-        )
-        .unwrap();
-        let proxy = prepared.proxy;
+        let mut proxy = None;
+        let reference = meter(&memo, Ok(preview.clone()), || {
+            let pixels = Arc::new(CameraPixels::from_source(&source)?);
+            proxy = Some(pixels.clone());
+            Ok(pixels)
+        });
         let prepare_ms = tick.elapsed().as_secs_f64() * 1000.;
-        let reference = memo.get().unwrap();
         let tick = Instant::now();
         for _ in 0..10 {
-            assert!(
-                prepare_developed(None, &memo, InputInterpretation::Digital, &source, Ok(None))
-                    .unwrap()
-                    .proxy
-                    .is_none()
+            assert_eq!(
+                meter(&memo, Ok(None), || panic!("already metered")),
+                reference
             );
         }
         let cached_us = tick.elapsed().as_secs_f64() * 100_000.;

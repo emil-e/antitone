@@ -64,20 +64,17 @@ impl Resources {
         index: usize,
         cancelled: Cancellation,
     ) -> Result<Option<Arc<DevelopedSource>>, Error> {
-        let physical = request
-            .document
-            .source_input(request.document.project.sources[index].id)?;
+        let physical = crate::editor::source::acquire(
+            &request.document,
+            request.document.project.sources[index].id,
+            self.sources.clone(),
+        )?;
         futures_lite::future::or(
             async {
                 cancelled.wait().await;
                 Ok(None)
             },
-            async {
-                physical
-                    .source(self.sources.as_ref(), crate::source::Priority::Foreground)
-                    .await
-                    .map(|acquired| Some(acquired.developed().clone()))
-            },
+            async { physical.await.map(|(photo, _)| Some(photo.developed)) },
         )
         .await
     }

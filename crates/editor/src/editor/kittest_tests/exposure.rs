@@ -174,7 +174,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             (
                 editor.document.visit.current_source,
                 ready.developed.clone(),
-                ready.record.development.clone(),
+                ready.key.development().clone(),
             )
         });
         h.enter(|editor, cx| editor.add_raws(vec![second], cx));
@@ -216,11 +216,11 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             use crate::{source::DevelopmentWhiteBalance, source::SourceKey};
             assert_eq!(development.mode, DevelopmentWhiteBalance::Unity);
             assert_eq!(
-                ready.record.development.mode,
+                ready.key.development().mode,
                 DevelopmentWhiteBalance::AsShot
             );
             assert_eq!(
-                SourceKey::new(first.path(), &ready.record.development),
+                SourceKey::new(first.path(), ready.key.development()),
                 SourceKey::new(first.path(), &development),
                 "identical physical development remains reusable across the two policies"
             );
@@ -256,8 +256,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
     let id = document.project.sources[0].id;
     let document: crate::editor::document_scope::DocumentScope = document.into();
     let loader = crate::source::SourceLoader::new();
-    let input = document.source_input(id).unwrap();
-    pollster::block_on(input.source(&loader, crate::source::Priority::Foreground)).unwrap();
+    crate::editor::prepare_source(&document, id, &loader, None);
     document.capture().save(&first, Save::New).unwrap();
     let mut saved = Project::load(&first).unwrap();
     let source = saved.source_mut(id).unwrap();

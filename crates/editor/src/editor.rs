@@ -53,7 +53,7 @@ mod preferences;
 mod recent_projects;
 mod tool;
 mod ui;
-use crate::photo_acquisition::ResolvedSource;
+use crate::photo_acquisition::NativePhoto;
 use crate::project::{Source, SourceId};
 use document::Document;
 mod files;
@@ -155,41 +155,16 @@ use roll_selection::RollSelection;
 #[cfg(test)]
 use tests::{FailureCase, PickerCase};
 
-#[derive(Clone)]
-struct Ready {
-    developed: Arc<crate::scan::DevelopedSource>,
-    reference: Option<crate::exposure_reference::ReferenceExposure>,
-    file: thumbnails::FileKey,
-    path: PathBuf,
-    area: Rect,
-    record: ResolvedSource,
-}
-
-impl Ready {
-    fn key(&self) -> crate::source::SourceKey {
-        crate::source::SourceKey::for_load(&self.path, self.file.clone(), &self.record.development)
-    }
-
-    #[cfg(test)]
-    fn white_balance(&self) -> &[f64; 4] {
-        &self.record.development.white_balance
-    }
-}
-
 #[cfg(test)]
 fn prepare_source(
-    input: crate::photo_acquisition::CapturedInput,
+    document: &Document,
+    id: SourceId,
     loader: &source_loading::SourceLoader,
     cache: Option<Arc<crate::source::SourceCache>>,
-) -> Ready {
-    source::Request {
-        source: input,
-        correction: Default::default(),
-        sources: Some(loader.provider(cache)),
-    }
-    .load(loader, &|| false)
-    .unwrap()
-    .into_ready()
+) -> NativePhoto {
+    pollster::block_on(source::acquire(document, id, loader.provider(cache)).unwrap())
+        .unwrap()
+        .0
 }
 
 #[derive(Clone)]

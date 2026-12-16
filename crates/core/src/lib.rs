@@ -75,7 +75,7 @@ mod numeric_fixture;
 pub mod photo_acquisition;
 #[cfg(feature = "photo-inference")]
 pub mod photo_inference;
-#[cfg(all(feature = "raw", feature = "project"))]
+#[cfg(all(feature = "raw", feature = "project", any(feature = "gpu", test)))]
 pub mod photo_preparation;
 pub mod photographic;
 #[cfg(all(test, feature = "project"))]

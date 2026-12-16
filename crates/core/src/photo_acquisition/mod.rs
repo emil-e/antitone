@@ -1,8 +1,7 @@
-//! Connect captured photographic inputs to physical source acquisition.
+//! Resolve the RAW development and starting exposure for a photograph.
 use crate::{
     processing::InputInterpretation,
-    project::Source,
-    source::{Development, DevelopmentRequest, DevelopmentWhiteBalance},
+    source::{DevelopmentRequest, DevelopmentWhiteBalance},
 };
 
 /// Negative inversion consumes unbalanced camera light; Digital starts from as-shot WB.
@@ -18,10 +17,10 @@ pub fn development_request(input: impl Into<InputInterpretation>) -> Development
 /// Validate supplied pixels at the photographic boundary, not in the decoder.
 #[cfg(feature = "raw")]
 pub(crate) fn require_compatible_white_balance(
-    input: InputInterpretation,
+    request: DevelopmentRequest,
     applied: [f64; 4],
 ) -> Result<(), crate::Error> {
-    if development_request(input)
+    if request
         .white_balance()
         .is_some_and(|required| applied != required)
     {
@@ -32,25 +31,12 @@ pub(crate) fn require_compatible_white_balance(
     Ok(())
 }
 
-/// A photo record paired with the development used by a consumer.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ResolvedSource {
-    pub source: Source,
-    pub development: Development,
-}
-
 #[cfg(all(feature = "gpu", feature = "raw"))]
 mod facts;
 #[cfg(all(feature = "gpu", feature = "raw"))]
 mod input;
-#[cfg(all(feature = "gpu", feature = "raw"))]
-mod registration;
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
 pub use facts::{PhotoFacts, inspect_development, resolve_development};
 #[cfg(all(feature = "gpu", feature = "raw"))]
-pub use input::{Acquired, CapturedInput};
-#[cfg(all(test, feature = "gpu", feature = "raw"))]
-pub(crate) use registration::developed_record;
-#[cfg(all(feature = "gpu", feature = "raw"))]
-pub use registration::open_source;
+pub use input::{NativePhoto, acquire};

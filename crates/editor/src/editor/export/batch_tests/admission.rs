@@ -157,7 +157,7 @@ fn unavailable_reproduction_blocks_display_but_not_scene_linear_export() {
         scene
             .photos
             .iter()
-            .all(|photo| { photo.recipe.test_recipe().unwrap().luts.reproduction == selection })
+            .all(|photo| { photo.test_recipe().unwrap().luts.reproduction == selection })
     );
 
     editor.document.state.project.rendering.reproduction = None;
@@ -210,13 +210,13 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
         .reconcile(&editor.document.state.project, Some(id));
 
     let source_path = editor.document.source_path(id).unwrap();
-    let physical = editor.document.source_input(id).unwrap();
+
     let mut options = draft(directory.path());
     options.scope = Scope::Selected;
     options.precision = ExrPrecision::Full;
     let request = editor.capture_export(&options).unwrap();
     assert!(matches!(request.photos[0].input, Input::Acquire(_)));
-    assert!(physical.known_development().is_err());
+    assert!(editor.document.known_development(id).is_err());
     assert!(reads.lock().unwrap().is_empty());
 
     editor.document.project.source_mut(id).unwrap().crop = None;

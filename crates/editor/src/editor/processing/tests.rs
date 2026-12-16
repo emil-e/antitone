@@ -38,11 +38,11 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         orientation: Some(Default::default()),
         crop: None,
     };
-    let record = crate::photo_acquisition::ResolvedSource {
-        source: registration,
-        development,
-    };
-    let id = editor.document.register_resolved(record.clone()).unwrap();
+    let id = editor
+        .document
+        .register_resolved(registration, development)
+        .unwrap();
+    let key = editor.document.source_key(id).unwrap();
     editor.document.visit.current_source = Some(id);
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     let display = crate::editor::display::DisplayFixture::for_device(&device);
@@ -56,15 +56,12 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     );
     let proxy = display
         .renderer(&queue)
-        .camera_proxy(&pixels, record.development.layout.active_area)
+        .camera_proxy(&pixels, key.development().layout.active_area)
         .unwrap();
-    editor.document.visit.canvas.ready = Some(Ready {
+    editor.document.visit.canvas.ready = Some(NativePhoto {
         reference: None,
         developed: crate::editor::tests::developed_fixture(),
-        file: thumbnails::FileKey::new(&record.source.path),
-        path: record.source.path.clone(),
-        area: record.development.layout.active_area.into(),
-        record,
+        key,
     });
     editor.document.visit.canvas.developed_proxy = Some(proxy);
     editor.document.source = false;
@@ -108,7 +105,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     editor.document.visit.canvas.last_layout = Some((
         editor.document.visit.canvas.viewport.layout(
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
-            editor.document.visit.canvas.ready.as_ref().unwrap().area,
+            editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             1.,
         ),
         1.,
@@ -273,15 +270,12 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
             .ready
             .as_ref()
             .unwrap()
-            .record
-            .development
+            .key
+            .development()
             .clone();
         let second = editor
             .document
-            .register_resolved(crate::photo_acquisition::ResolvedSource {
-                source,
-                development,
-            })
+            .register_resolved(source, development)
             .unwrap();
         let calibration = Calibration {
             dmin: editor.dmin().unwrap() * 1.1,
@@ -692,10 +686,7 @@ fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
             let id = editor
                 .document
                 .state
-                .register_resolved(crate::photo_acquisition::ResolvedSource {
-                    source,
-                    development: development.clone(),
-                })
+                .register_resolved(source, development.clone())
                 .unwrap();
             let source = editor.document.project.source(id).unwrap();
             let input = Arc::new(

@@ -79,27 +79,16 @@ pub(crate) async fn prepare_proxy(
         {
             return Err(Error::Raw("proxy differs from requested source".into()));
         }
-        let input = recipe.neutral.input;
-        if !input.is_negative() && recipe.neutral.starting_exposure().is_none() {
-            let facts = key.facts.clone();
-            let value = if let Some(known) = facts.reference.get() {
-                Some(known.clone())
-            } else {
-                let preview = sources.load_preview(native).await;
-                let pixels = proxy.clone();
-                crate::background::run(move |_| {
-                    crate::photo_preparation::meter_proxy(
-                        &facts.reference,
-                        input,
-                        &pixels,
-                        preview,
-                    );
-                    facts.reference.get().cloned()
-                })
-                .await
-                .map_err(|_| Error::UnusableSample("proxy preparation worker panicked"))?
-            };
-            Arc::make_mut(recipe).neutral.reference = value;
+        if !recipe.neutral.input.is_negative() && recipe.neutral.starting_exposure().is_none() {
+            let (value, _) = crate::photo_preparation::starting_exposure(
+                sources,
+                &native,
+                key.facts.clone(),
+                Some(proxy.clone()),
+                priority,
+            )
+            .await?;
+            Arc::make_mut(recipe).neutral.reference = Some(value);
         }
     } else if previously_bound && sources.known_viewing(&native).is_none() {
         inspect_development(sources, &key.facts, key.mode).await?;

@@ -22,7 +22,7 @@ fn layout(e: &mut Editor) -> crate::viewport::CanvasLayout {
     e.document.visit.canvas.viewport.layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(864., 576.)),
         Composition::new(
-            e.document.visit.canvas.ready.as_ref().unwrap().area,
+            e.document.visit.canvas.ready.as_ref().unwrap().area(),
             Default::default(),
             Default::default(),
         )
@@ -122,7 +122,7 @@ fn pending_stroke_has_no_donor_or_saved_instruction_then_accepts_only_the_search
 fn failed_heal_keeps_the_completed_search_donor_draggable() {
     with_search(coherent_editor(), |app, gate| {
         let origin = app.read(|e| {
-            let a = e.document.visit.canvas.ready.as_ref().unwrap().area;
+            let a = e.document.visit.canvas.ready.as_ref().unwrap().area();
             [a.x, a.y]
         });
         let stroke = app.enter(|e, cx| queue(e, origin, cx));
@@ -354,7 +354,10 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
                 width: 96,
                 height: 96,
             };
-            e.document.visit.canvas.ready.as_mut().unwrap().area = active;
+            let ready = e.document.visit.canvas.ready.as_mut().unwrap();
+            let mut development = ready.key.development().clone();
+            development.layout.active_area = [active.x, active.y, active.width, active.height];
+            ready.key = crate::source::SourceKey::new(ready.key.path(), &development);
 
             let before = e.history_snapshot();
             e.begin_dust_mask(None);
@@ -838,7 +841,7 @@ fn real_search_uses_tool_resources_without_source_services_and_reports_a_nonfata
     assert!(e.gpu.take().is_some());
     with_application(e, |app| {
         let stroke = app.enter(|e, cx| {
-            let active = e.document.visit.canvas.ready.as_ref().unwrap().area;
+            let active = e.document.visit.canvas.ready.as_ref().unwrap().area();
             queue(e, [active.x, active.y], cx)
         });
         app.run_until(Duration::from_secs(10), |e| !e.dust_search_pending());

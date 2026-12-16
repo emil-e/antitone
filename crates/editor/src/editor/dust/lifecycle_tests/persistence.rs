@@ -127,7 +127,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
 fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
     let mut e = super::acceptance::coherent_editor();
     let source = e.document.visit.current_source.unwrap();
-    let active = e.document.visit.canvas.ready.as_ref().unwrap().area;
+    let active = e.document.visit.canvas.ready.as_ref().unwrap().area();
     e.dust_repairs_mut(source)
         .insert(
             RepairMask::new([active.x, active.y], [3, 3], vec![true; 9]).unwrap(),

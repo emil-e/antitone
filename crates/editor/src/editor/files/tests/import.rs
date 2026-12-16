@@ -197,7 +197,7 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
             let id = e.document.project.sources[1].id;
             let source = e.document.project.source(id).unwrap();
             assert!(source.orientation.is_none());
-            assert!(e.document.source_input(id).unwrap().cached_key().is_none());
+            assert!(e.document.source_key(id).is_err());
             let path = directory.path().join("before.antitone");
             e.document
                 .capture()
@@ -236,7 +236,7 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
                     .photo_orientation_for(e.document.project.source(id).unwrap()),
                 initial
             );
-            assert!(e.document.source_input(id).unwrap().cached_key().is_some());
+            assert!(e.document.source_key(id).is_ok());
         });
 
         app.enter(|e, cx| e.browse_photo(id, cx));
@@ -429,12 +429,9 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
         app.enter(|e, cx| e.add_raws(vec![added], cx));
         app.pump();
         // Acquire against the reopened registration after Import captured its edit.
-        app.enter(|e, _| {
-            let loader = crate::source::SourceLoader::new();
-            let ready =
-                crate::editor::prepare_source(e.document.source_input(id).unwrap(), &loader, None);
-            loader.close();
-            crate::editor::source::testing::complete(e, Ok(Box::new(ready)));
+        app.enter(|e, cx| e.start_source_acquisition(id, cx));
+        app.run_until(Duration::from_secs(10), |e| {
+            !e.document.visit.source.pending()
         });
         app.read(|e| {
             assert_eq!(

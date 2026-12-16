@@ -162,7 +162,8 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                         .ready
                         .as_ref()
                         .unwrap()
-                        .path
+                        .key
+                        .path()
                         .file_name()
                         .unwrap(),
                     "second-patches.dng"

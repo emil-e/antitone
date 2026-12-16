@@ -669,11 +669,10 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
-    let prepared =
-        crate::photo_preparation::native(None, &Default::default(), &project.input, &scan).unwrap();
+    let reference = crate::photo_preparation::digital_reference(&scan);
     let recipe = Arc::new(
         project
-            .image_recipe_for_native(id, &scan, prepared.reference)
+            .image_recipe_for_native(id, &scan, Some(reference))
             .unwrap(),
     );
     let proxy = renderer.developed_proxy(&scan, 1024).unwrap();

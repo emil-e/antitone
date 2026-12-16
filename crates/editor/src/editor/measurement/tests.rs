@@ -18,7 +18,7 @@ fn fixture(name: &str) -> std::path::PathBuf {
 fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_and_document_departure()
  {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let gains = DVec3::new(1.1, 0.9, 1.05);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -112,7 +112,8 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
             .register(crate::project::Source::new(path.clone()))
             .unwrap();
         let ready = crate::editor::prepare_source(
-            editor.document.source_input(id).unwrap(),
+            &editor.document,
+            id,
             &crate::source::SourceLoader::new(),
             None,
         );
@@ -204,7 +205,7 @@ fn cancelling_an_unpolled_measurement_releases_its_input_without_admission() {
         app.pump();
         app.update(|editor| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(&tasks);
             assert!(!editor.picking());
@@ -352,7 +353,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
                 });
                 app.read(|editor| {
                     let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
-                    assert_eq!(ready.path, fixture("patches.dng"));
+                    assert_eq!(ready.key.path(), fixture("patches.dng"));
                 });
             }
         });
@@ -380,7 +381,7 @@ fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() 
         app.pump();
         app.enter(|editor, cx| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area,
+                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(cx);
         });
@@ -480,12 +481,7 @@ fn pending_source_acquisition_does_not_block_independent_work() {
     drop(context);
 
     let id = editor.document.visit.current_source.unwrap();
-    let key = editor
-        .document
-        .source_input(id)
-        .unwrap()
-        .cached_key()
-        .unwrap();
+    let key = editor.document.source_key(id).unwrap();
     editor.document.cache.set_budget(0);
     editor.document.visit.canvas.ready = None;
     assert!(

@@ -644,7 +644,7 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             assert!(editor.document.visit.pending_preview.is_some());
             assert!(!editor.interaction_blocked());
             editor.document.source = false;
-            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
             editor.document.visit.canvas.last_layout = Some((
                 editor.document.visit.canvas.viewport.layout(
                     egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
