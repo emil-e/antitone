@@ -1082,6 +1082,82 @@ fn disabled_track_ignores_pointer_input() {
 }
 
 #[test]
+fn named_steps_accept_exact_labels_and_shift_never_selects_a_fractional_choice() {
+    let row = ParameterRow::choices("grade", "Filter", &["00", "0", "1", "2"]);
+    let context = egui::Context::default();
+    let mut value = 2.;
+    let draw = |value: &mut f64, events| {
+        frame(
+            &context,
+            value,
+            &row,
+            315.,
+            true,
+            events,
+            egui::Modifiers::NONE,
+        )
+    };
+    for (text, index) in [("00", 0.), ("0", 1.), ("1.5", 1.), ("2", 3.)] {
+        let (_, numeric, _) = draw(&mut value, vec![]);
+        for pressed in [true, false] {
+            draw(&mut value, pointer(numeric.rect.center(), pressed));
+        }
+        draw(&mut value, vec![egui::Event::Text(text.into())]);
+        draw(
+            &mut value,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        assert_eq!(value, index, "typed {text}");
+    }
+
+    let (slider, _, _) = draw(&mut value, vec![]);
+    slider.request_focus();
+    draw(&mut value, vec![]);
+    frame(
+        &context,
+        &mut value,
+        &row,
+        315.,
+        true,
+        vec![key(egui::Key::ArrowLeft, egui::Modifiers::SHIFT)],
+        egui::Modifiers::SHIFT,
+    );
+    assert_eq!(value, 2.);
+}
+
+#[test]
+fn named_numeric_steps_move_by_one_and_stop_at_both_ends() {
+    let context = egui::Context::default();
+    let row = ParameterRow::choices("grade", "Filter", &["00", "0", "1"]);
+    let mut value = 0.;
+    let draw = |value: &mut f64, events| {
+        frame(
+            &context,
+            value,
+            &row,
+            315.,
+            true,
+            events,
+            egui::Modifiers::NONE,
+        )
+    };
+    let (_, numeric, _) = draw(&mut value, vec![]);
+    numeric.request_focus();
+    draw(&mut value, vec![]);
+    for (key_code, expected) in [
+        (egui::Key::ArrowDown, 0.),
+        (egui::Key::ArrowUp, 1.),
+        (egui::Key::ArrowUp, 2.),
+        (egui::Key::ArrowUp, 2.),
+        (egui::Key::ArrowDown, 1.),
+    ] {
+        let (_, numeric, _) = draw(&mut value, vec![key(key_code, egui::Modifiers::NONE)]);
+        assert!(numeric.has_focus());
+        assert_eq!(value, expected);
+    }
+}
+
+#[test]
 fn keyboard_steps_stop_at_supplied_endpoints() {
     for (initial, edge_key) in [(0.4, egui::Key::ArrowLeft), (1.6, egui::Key::ArrowRight)] {
         let context = egui::Context::default();

@@ -54,6 +54,12 @@ fn all_source_materials_and_pairs_match_executed_projection_development_and_read
     for case in &fixtures.cases {
         assert!(seen.insert((case.negative.clone(), case.paper.clone())));
         let model = Model::new(case.selection());
+        let gray = DVec3::splat(0.18);
+        let output = model
+            .encoded(gray)
+            .unwrap()
+            .map(crate::photographic::stages::look::decode);
+        assert!((output - gray).abs().max_element() < 1e-7);
         for values in [&case.encoded, &case.reference_rgb] {
             assert_eq!(count, values.len());
         }

@@ -10,13 +10,18 @@
       1.7415133040832744
     ]
   },
+  "medium": {
+    "id": "foma_fomaspeed_variant_glossy",
+    "name": "Fomaspeed Variant glossy",
+    "filter": "2"
+  },
   "publication": "FOMA FOMASPEED VARIANT technical sheet,04/25",
   "url": "https://www.foma.cz/en/fomaspeed-variant",
   "pdf_sha256": "24fe9510caa35847f78151383457c062dc84aa2b3c330782af58b9b3b9e81c85",
   "characteristic_page": 2,
   "conditions": {
     "surface": "glossy",
-    "filter": "ILFORD MULTIGRADE 2 (special contrast grade)",
+    "filter": "Plotted grade 2",
     "characteristic_process": "Not specified separately in the plotted curves",
     "recommended_manual_process": {
       "developer": "Fomatol LQN 1+7",

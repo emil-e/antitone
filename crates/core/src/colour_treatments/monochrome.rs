@@ -1,4 +1,4 @@
-//! Scalar B&W film formation and fixed-grade printing, through ordinary LUT assets.
+//! Scalar B&W film formation and variable-contrast printing, through ordinary LUT assets.
 //!
 //! Manufacturer characteristic curves supply total density; silver transmission
 //! and paper reflection are neutral approximations. Shared Hanatos reconstruction
@@ -26,6 +26,7 @@ impl Negative {
         &data::labels().negative[self.0].name
     }
 }
+/// One response at a specific filtration. Its opaque ID is the saved paper choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Paper(usize);
 impl Paper {
@@ -36,15 +37,46 @@ impl Paper {
         Self::all().find(|v| v.id() == id)
     }
     pub fn id(self) -> &'static str {
-        &data::labels().paper[self.0].id
+        &data::labels().paper[self.0].label.id
     }
     pub fn name(self) -> &'static str {
-        &data::labels().paper[self.0].name
+        &data::labels().paper[self.0].label.name
+    }
+
+    fn medium(self) -> &'static data::Medium {
+        &data::labels().paper[self.0].medium
+    }
+
+    pub fn medium_name(self) -> &'static str {
+        &self.medium().name
+    }
+
+    pub fn filter(self) -> &'static str {
+        &self.medium().filter
+    }
+
+    /// Published responses for this medium, softest first.
+    pub fn responses(self) -> impl Iterator<Item = Self> {
+        Self::all().filter(move |p| p.medium().id == self.medium().id)
+    }
+
+    pub fn with_filter(self, filter: &str) -> Option<Self> {
+        self.responses().find(|p| p.filter() == filter)
+    }
+
+    pub fn default_response(self) -> Self {
+        self.with_filter("2").expect("every paper has filter 2")
+    }
+
+    /// One entry per medium, represented by its default response.
+    pub fn media() -> impl Iterator<Item = Self> {
+        Self::all().filter(|p| p.filter() == "2")
     }
 }
+
 impl Default for Paper {
     fn default() -> Self {
-        Self::from_id("ilford_multigrade_rc_deluxe_filter_2").expect("canonical B&W paper")
+        Self::from_id("ilford_multigrade_rc_deluxe_filter_2").expect("default B&W paper")
     }
 }
 
@@ -73,7 +105,7 @@ impl Selection {
     }
 
     pub fn provenance(self) -> Provenance {
-        let mut citation = data::labels().paper[self.paper.0].citation.clone();
+        let mut citation = data::labels().paper[self.paper.0].label.citation.clone();
         if let Some(negative) = self.negative {
             citation.push_str("; ");
             citation.push_str(&data::labels().negative[negative.0].citation);
@@ -197,7 +229,7 @@ impl Model {
         let r = &data::catalog().readout;
         let encoded = data::interpolate(density, r.min, r.max, &r.encoded);
         require(encoded.is_finite(), "nonfinite B&W output")?;
-        Ok(encoded)
+        Ok(DVec3::splat(encoded))
     }
     pub fn bake(&self, size: u32, cancel: &AtomicBool) -> Result<LutAsset, Error> {
         super::authoring::bake(self.selection.name(), size, cancel, &|rgb| {

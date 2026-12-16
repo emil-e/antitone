@@ -105,7 +105,7 @@ fn named_bw_paper_persists_exports_and_only_admits_supported_material_choices() 
         choose_component(&mut h, "Process", "Colour print");
         choose_component(&mut h, "Simulated negative", "Kodak Portra 400");
         open_component(&mut h, "Paper");
-        assert!(h.query_by_label(paper.name()).is_none());
+        assert!(h.query_by_label(paper.medium_name()).is_none());
         assert!(h.query_by_label(Paper::default().name()).is_some());
         h.key_press(egui::Key::Escape);
         h.step();
@@ -115,6 +115,87 @@ fn named_bw_paper_persists_exports_and_only_admits_supported_material_choices() 
                 Negative::from_id("kodak_portra_400")
             )
         });
+    });
+}
+
+fn drag_filter(h: &mut Harness<'_, Editor>, steps: &[usize]) {
+    let role = egui::accesskit::Role::Slider;
+    h.get_by_role_and_label(role, "Filter").scroll_to_me();
+    h.try_run_realtime().unwrap();
+    let rect = h.get_by_role_and_label(role, "Filter").rect();
+    let choices: Vec<_> = h.read(|e| selected_bw(e).unwrap().paper.responses().collect());
+    let last = (choices.len() - 1) as f32;
+    let point = |step: usize| {
+        rect.left_center() + egui::vec2(6. + (rect.width() - 12.) * step as f32 / last, 0.)
+    };
+    let press = |pressed, pos| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.hover_at(point(steps[0]));
+    h.event(press(true, point(steps[0])));
+    h.step();
+    for &step in &steps[1..] {
+        h.hover_at(point(step));
+        h.step();
+    }
+    h.event(press(false, point(*steps.last().unwrap())));
+    h.step();
+    paint_until(h, positive_ready);
+    assert_eq!(
+        h.read(|e| selected_bw(e).unwrap().paper),
+        choices[*steps.last().unwrap()]
+    );
+}
+
+#[test]
+fn contrast_steps_group_drag_and_follow_the_paper() {
+    fixture_editor(|mut h, _| {
+        choose_component(&mut h, "Process", "Black & white print");
+        drag_filter(&mut h, &[3, 2, 1, 0]);
+        assert_eq!(
+            h.read(|e| selected_bw(e).unwrap().paper.id()),
+            "ilford_multigrade_rc_deluxe_filter_00"
+        );
+        if let Some(folder) = std::env::var_os("ANTITONE_UI_CAPTURE") {
+            h.render()
+                .unwrap()
+                .save(PathBuf::from(folder).join("grades.png"))
+                .unwrap();
+        }
+        h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
+        paint_until(&mut h, positive_ready);
+        assert_eq!(
+            h.read(|e| selected_bw(e).unwrap().paper),
+            MonochromePaper::default()
+        );
+        drag_filter(&mut h, &[6]);
+        choose_component(&mut h, "Paper", "Ilford FB Classic");
+        assert_eq!(
+            h.read(|e| selected_bw(e).unwrap().paper.id()),
+            "ilford_multigrade_fb_classic_filter_5"
+        );
+        choose_component(&mut h, "Paper", "Fomaspeed Variant glossy");
+        assert_eq!(h.read(|e| selected_bw(e).unwrap().paper.filter()), "5");
+        drag_filter(&mut h, &[5, 4, 3, 2]);
+        choose_component(&mut h, "Paper", "Ilford RC Deluxe");
+        assert_eq!(h.read(|e| selected_bw(e).unwrap().paper.filter()), "2");
+        drag_filter(&mut h, &[0]);
+        choose_component(&mut h, "Paper", "Fomabrom Variant glossy");
+        assert_eq!(h.read(|e| selected_bw(e).unwrap().paper.filter()), "0");
+        if let Some(folder) = std::env::var_os("ANTITONE_UI_CAPTURE") {
+            h.render()
+                .unwrap()
+                .save(PathBuf::from(folder).join("brom.png"))
+                .unwrap();
+        }
+        choose_component(&mut h, "Process", "Colour print");
+        assert!(
+            h.query_by_role_and_label(egui::accesskit::Role::Slider, "Filter")
+                .is_none()
+        );
     });
 }
 
@@ -139,30 +220,35 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
         assert!(h.query_by_label("None").is_none());
         assert!(h.query_by_label(Paper::default().name()).is_none());
         assert!(
-            h.query_by_label(MonochromePaper::default().name())
+            h.query_by_label(MonochromePaper::default().medium_name())
                 .is_some()
         );
         h.key_press(egui::Key::Escape);
         h.step();
         let mut selections = Vec::new();
-        for paper in MonochromePaper::all() {
-            choose_component(&mut h, "Paper", paper.name());
-            for negative in BwNegative::all() {
-                choose_component(&mut h, "Simulated negative", negative.name());
-                h.read(|e| {
-                    assert!(!e.dialogs.is_open());
+        for family in MonochromePaper::media() {
+            if h.read(|e| selected_bw(e).unwrap().paper.default_response()) != family {
+                choose_component(&mut h, "Paper", family.medium_name());
+            }
+            for (step, paper) in family.responses().enumerate() {
+                drag_filter(&mut h, &[step]);
+                for negative in BwNegative::all() {
+                    choose_component(&mut h, "Simulated negative", negative.name());
+                    h.read(|e| {
+                        assert!(!e.dialogs.is_open());
 
-                    let selection = BwSelection {
-                        negative: Some(negative),
-                        paper,
-                    };
-                    assert_eq!(selected_bw(e), Some(selection));
+                        let selection = BwSelection {
+                            negative: Some(negative),
+                            paper,
+                        };
+                        assert_eq!(selected_bw(e), Some(selection));
 
-                    assert_eq!(e.document.project.input, input);
-                    assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
-                    assert_eq!(e.document.project.rendering.grain, before.rendering.grain);
-                    selections.push(selection);
-                });
+                        assert_eq!(e.document.project.input, input);
+                        assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
+                        assert_eq!(e.document.project.rendering.grain, before.rendering.grain);
+                        selections.push(selection);
+                    });
+                }
             }
         }
         assert_eq!(
@@ -171,9 +257,10 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
         );
         let persisted = BwSelection {
             negative: BwNegative::from_id("ilford_delta_400_id11_8m_24c"),
-            paper: MonochromePaper::from_id("ilford_multigrade_fb_classic_filter_2").unwrap(),
+            paper: MonochromePaper::from_id("foma_fomabrom_variant_glossy_filter_4").unwrap(),
         };
-        choose_component(&mut h, "Paper", persisted.paper.name());
+        choose_component(&mut h, "Paper", persisted.paper.medium_name());
+        drag_filter(&mut h, &[4]);
         choose_component(
             &mut h,
             "Simulated negative",

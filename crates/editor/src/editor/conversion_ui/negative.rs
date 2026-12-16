@@ -66,7 +66,6 @@ impl Editor {
             |body| {
                 body.controls(|ui| self.film_base_controls(ui, cx, dmin, can_pick));
                 body.parameters(|ui| {
-                    ui.add_space(1.5 * ui.spacing().item_spacing.y);
                     ui.add_enabled_ui(editable, |ui| {
                         let response =
                             ui::ParameterRow::new("gamma", "Gamma", MIN_GAMMA..=MAX_GAMMA)
