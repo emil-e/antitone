@@ -1,4 +1,4 @@
-//! Supplied native candidates exercise preparation/qualification, not blind line discovery.
+//! Most fixtures supply native candidates; tight negatives exercise line discovery too.
 use super::*;
 use crate::{
     project::SourceId, scan_regions::film_support::Cell, source::Development,
@@ -106,11 +106,245 @@ fn run(frames: Vec<FrameInput>) -> Metadata {
     prepare_spatial(frames, [1.; 4], || Ok(())).unwrap()
 }
 
+fn tight_negative(input: &Input, strips: [bool; 4], base: [f32; 3]) -> FrameInput {
+    let size = [320, 240];
+    let pixels = (0..240)
+        .flat_map(|y| {
+            (0..320).map(move |x| {
+                if [x < 7, x >= 313, y < 7, y >= 233]
+                    .into_iter()
+                    .zip(strips)
+                    .any(|(edge, strip)| edge && strip)
+                {
+                    base
+                } else {
+                    // Include a strong parallel line in the picture; it has no clear film outside it.
+                    let k = if x < 22 { 0.35 } else { 0.55 } + ((x + 2 * y) % 9) as f32 * 0.01;
+                    [21000., 10000., 5000.].map(|v| v * k)
+                }
+            })
+        })
+        .collect::<Vec<_>>();
+    let evidence = Evidence::observe(size, &pixels).unwrap();
+    FrameInput::new(input.clone(), size, pixels, evidence).unwrap()
+}
+
+#[test]
+fn thin_masked_rebates_supply_only_the_visible_picture_edges() {
+    let (_dir, inputs) = inputs();
+    for strips in [
+        [true, true, false, false],
+        [false, false, true, true],
+        [false, true, false, false],
+    ] {
+        let metadata = run(vec![tight_negative(
+            &inputs[0],
+            strips,
+            [30000., 12000., 7200.],
+        )]);
+        let group = metadata.roll.as_ref().unwrap();
+        let source = &group.sources[0];
+        let crop = crate::auto_crop::propose_spatial(source).unwrap();
+        let picture = source.picture.as_ref().unwrap();
+        for (index, edge) in picture.boundaries.iter().enumerate() {
+            if strips[index] {
+                assert!(edge.is_measured());
+            } else {
+                assert!(matches!(edge, Boundary::CameraClipped));
+            }
+        }
+        for axis in 0..2 {
+            let removed = strips[2 * axis..2 * axis + 2]
+                .iter()
+                .filter(|&&b| b)
+                .count() as u32;
+            assert_eq!(group.common_size.extent[axis].is_some(), removed == 2);
+            assert!(
+                crop.size[axis].abs_diff([1280, 960][axis] - removed * 28) <= 8,
+                "{crop:?}"
+            );
+        }
+        assert!(source.picture_sampling(8.).is_ok());
+        assert!(source.holder_opening.is_none());
+        assert!(source.sampling.film_support.is_some());
+    }
+}
+
+#[test]
+fn an_opposing_pair_and_a_single_strip_remain_usable_together() {
+    let (_dir, inputs) = inputs();
+    let base = [30000., 12000., 7200.];
+    let metadata = run(vec![
+        tight_negative(&inputs[0], [true, true, false, false], base),
+        tight_negative(&inputs[1], [false, true, false, false], base),
+    ]);
+    let group = metadata.roll.as_ref().unwrap();
+    assert_eq!(group.common_size.observations[0], [inputs[0].source]);
+    for (source, width) in group.sources.iter().zip([1224, 1252]) {
+        let crop = crate::auto_crop::propose_spatial(source).unwrap();
+        assert!(crop.size[0].abs_diff(width) <= 8, "{crop:?}");
+        assert!(source.picture.as_ref().unwrap().boundaries[1].is_measured());
+    }
+}
+
+#[test]
+fn different_canvases_supply_complementary_source_pixel_dimensions_to_a_cut_frame() {
+    let (_dir, inputs) = inputs();
+    let make = || {
+        let donor = |index: usize,
+                     size: [u32; 2],
+                     active: [u32; 4],
+                     bounds: [f64; 4],
+                     hidden: [usize; 2]| {
+            let mut input = inputs[index].clone();
+            input.development.layout.active_area = active;
+            input.development.layout.dimensions = [active[0] + active[2], active[1] + active[3]];
+            let (capture, mut evidence, _) = super::tests::fixture(size, bounds, None, true);
+            for side in hidden {
+                evidence
+                    .lines
+                    .get_mut(crate::scan_regions::lines::SIDES[side])
+                    .unwrap()
+                    .clear();
+            }
+            FrameInput::new(input, size, capture.rgb, evidence).unwrap()
+        };
+        // Same 960 x 720 picture at 10 and 5 source pixels per analysis cell.
+        // Neither donor contains the whole frame. The cut photo needs the
+        // width from another origin to locate its unavailable right edge.
+        let width = donor(
+            0,
+            [128, 60],
+            [31, 6, 1280, 600],
+            [16., 112., -6., 66.],
+            [2, 3],
+        );
+        let height = donor(
+            1,
+            [160, 192],
+            [17, 22, 800, 960],
+            [-16., 176., 24., 168.],
+            [0, 1],
+        );
+        let cut = frames(&inputs[2..], "cut_member").remove(0);
+        vec![width, height, cut]
+    };
+    let expected = run(make());
+    let mut reversed = make();
+    reversed.reverse();
+    assert_eq!(expected, run(reversed));
+    let roll = expected.roll.unwrap();
+    for (actual, expected) in roll.common_size.extent.into_iter().zip([960., 720.]) {
+        assert!((actual.unwrap() - expected).abs() < 1e-8);
+    }
+    assert_eq!(roll.common_size.observations[0], [inputs[0].source]);
+    assert!(roll.common_size.observations[1].contains(&inputs[1].source));
+    let cut = &roll.sources[2];
+    assert!(matches!(
+        cut.picture.as_ref().unwrap().boundaries[1],
+        Boundary::Inferred { .. }
+    ));
+    assert_eq!(
+        cut.picture_crop()
+            .unwrap()
+            .region([11, 17, 1280, 960].into())
+            .unwrap(),
+        SourceRegion::from([171, 137, 960, 720])
+    );
+    assert!(cut.film.as_ref().unwrap().boundaries[1].is_measured());
+}
+
+#[test]
+fn a_contradictory_picture_in_another_raster_can_defeat_a_plausible_strip() {
+    let (_dir, inputs) = inputs();
+    let compare = |transmission| {
+        let strip = tight_negative(
+            &inputs[0],
+            [true, false, false, false],
+            [30000., 12000., 7200.],
+        );
+        let mut input = inputs[1].clone();
+        input.development.layout.active_area = [20, 10, 1100, 800];
+        let size = [275, 200];
+        let rgb = (0..size[0] * size[1])
+            .map(|i| {
+                let x = (i % size[0]) as f32;
+                let y = (i / size[0]) as f32;
+                let value = if (85. ..130.).contains(&x) && (60. ..100.).contains(&y) {
+                    transmission
+                } else {
+                    0.44 + 0.1
+                        * ((0.15 * x + 0.21 * y).sin()
+                            + (0.19 * x - 0.08 * y).cos()
+                            + (0.07 * x + 0.13 * y).cos())
+                };
+                [30000., 12000., 7200.].map(|v| v * value)
+            })
+            .collect::<Vec<_>>();
+        let evidence = Evidence::observe(size, &rgb).unwrap();
+        run(vec![
+            strip,
+            FrameInput::new(input, size, rgb, evidence).unwrap(),
+        ])
+    };
+    let compatible = compare(1.1);
+    assert!(compatible.sources()[0].picture_crop().is_ok());
+    assert!(compatible.sources()[0].sampling.film_support.is_some());
+    let contradicted = compare(2.);
+    assert!(contradicted.sources()[1].sampling_areas().picture.is_some());
+    for source in contradicted.sources() {
+        assert!(source.picture.is_none() && source.observation.is_none());
+        assert!(source.film.is_none() && source.material.is_none());
+        assert!(source.sampling.film_support.is_none());
+    }
+}
+
+#[test]
+fn a_roll_colour_can_corroborate_a_strip_with_green_above_red() {
+    let (_dir, inputs) = inputs();
+    let green = [27000., 30000., 12500.];
+    let edge = |input: &Input| tight_negative(input, [true, false, false, false], green);
+    assert!(run(vec![edge(&inputs[0])]).sources()[0].picture.is_none());
+    let mut shifted = inputs[1].clone();
+    shifted.development.layout.active_area = [5, 7, 1250, 940];
+    let roll = run(vec![edge(&inputs[0]), edge(&shifted)]);
+    for source in roll.sources() {
+        assert!(source.picture.as_ref().unwrap().boundaries[0].is_measured());
+        assert!(source.picture_crop().is_ok());
+    }
+}
+
+#[test]
+fn a_different_exterior_plateau_cannot_dilute_a_thin_rebate_on_another_scan() {
+    let (_dir, inputs) = inputs();
+    let edge = [false, true, false, false];
+    let metadata = run(vec![
+        tight_negative(&inputs[0], edge, [30000., 12000., 7200.]),
+        tight_negative(&inputs[1], edge, [48000., 48000., 28800.]),
+    ]);
+    let sources = metadata.sources();
+    assert!(sources[0].picture.as_ref().unwrap().boundaries[1].is_measured());
+    assert!(sources[1].picture.is_none());
+}
+
+#[test]
+fn a_lone_cut_into_bare_light_does_not_supply_a_film_base() {
+    let (_dir, inputs) = inputs();
+    let metadata = run(vec![tight_negative(
+        &inputs[0],
+        [false, true, false, false],
+        [65535.; 3],
+    )]);
+    let source = &metadata.sources()[0];
+    assert!(source.picture.is_none());
+    assert!(source.sampling.film_support.is_none());
+}
+
 #[test]
 fn shared_preparation_produces_common_geometry_and_independent_consumer_insets() {
     let (_dir, inputs) = inputs();
     let metadata = run(frames(&inputs, "complete"));
-    let group = &metadata.groups[0];
+    let group = metadata.roll.as_ref().unwrap();
     assert!((group.common_size.extent[0].unwrap() - 960.).abs() < 1e-8);
     assert!((group.common_size.extent[1].unwrap() - 720.).abs() < 1e-8);
     assert_eq!(group.sources.len(), 3);
@@ -225,7 +459,7 @@ fn native_frames_choose_clear_film_over_recurring_bare_light_after_roll_rgb_scal
         assert!(baseline.opening.is_some());
         assert!(baseline.select(0, &frames[0].capture).is_none());
         let metadata = run(frames);
-        let group = &metadata.groups[0];
+        let group = metadata.roll.as_ref().unwrap();
         let recovered = group.sources[0].sampling_areas();
         assert!(recovered.opening_shared && recovered.opening.is_some());
         assert!(recovered.material.is_some());
@@ -263,7 +497,7 @@ fn native_frames_choose_clear_film_over_recurring_bare_light_after_roll_rgb_scal
 fn a_weak_native_cue_can_supply_height_but_an_interior_cue_cannot() {
     let (_dir, inputs) = inputs();
     let recovered = run(frames(&inputs, "weak_top"));
-    let group = &recovered.groups[0];
+    let group = recovered.roll.as_ref().unwrap();
     assert_eq!(group.common_size.extent[1], Some(720.));
     assert_eq!(group.common_size.observations[1].len(), 3);
     for source in &group.sources {
@@ -271,9 +505,15 @@ fn a_weak_native_cue_can_supply_height_but_an_interior_cue_cannot() {
     }
 
     let unsupported = run(frames(&inputs, "weak_interior"));
-    assert_eq!(unsupported.groups[0].common_size.extent[1], None);
+    assert_eq!(
+        unsupported.roll.as_ref().unwrap().common_size.extent[1],
+        None
+    );
     assert!(
-        unsupported.groups[0]
+        unsupported
+            .roll
+            .as_ref()
+            .unwrap()
             .sources
             .iter()
             .all(|source| crate::auto_crop::propose_spatial(source).is_err())
@@ -284,7 +524,7 @@ fn a_weak_native_cue_can_supply_height_but_an_interior_cue_cannot() {
 fn all_clipped_photos_can_supply_both_dimensions_and_use_native_joint_fit_without_complete_peers() {
     let (_dir, inputs) = inputs();
     let metadata = run(frames(&inputs, "mixed_clipped"));
-    let group = &metadata.groups[0];
+    let group = metadata.roll.as_ref().unwrap();
     assert!((group.common_size.extent[0].unwrap() - 960.).abs() < 1e-8);
     assert!((group.common_size.extent[1].unwrap() - 720.).abs() < 1e-8);
     for source in &group.sources {
@@ -311,9 +551,9 @@ fn all_clipped_photos_can_supply_both_dimensions_and_use_native_joint_fit_withou
 fn common_height_can_stay_unknown_while_camera_limited_visible_picture_remains_usable() {
     let (_dir, inputs) = inputs();
     let metadata = run(frames(&inputs, "top_clipped"));
-    assert!((metadata.groups[0].common_size.extent[0].unwrap() - 960.).abs() < 1e-8);
-    assert_eq!(metadata.groups[0].common_size.extent[1], None);
-    for source in &metadata.groups[0].sources {
+    assert!((metadata.roll.as_ref().unwrap().common_size.extent[0].unwrap() - 960.).abs() < 1e-8);
+    assert_eq!(metadata.roll.as_ref().unwrap().common_size.extent[1], None);
+    for source in metadata.sources() {
         let picture = source.picture.as_ref().unwrap();
         assert!(matches!(picture.boundaries[2], Boundary::CameraClipped));
         assert!(picture.physical_quad().is_none());
@@ -326,7 +566,7 @@ fn common_height_can_stay_unknown_while_camera_limited_visible_picture_remains_u
         );
     }
     let unknown = run(frames(&inputs, "top_unknown"));
-    for source in &unknown.groups[0].sources {
+    for source in unknown.sources() {
         assert!(matches!(
             source.picture.as_ref().unwrap().boundaries[2],
             Boundary::Unknown
@@ -339,7 +579,7 @@ fn common_height_can_stay_unknown_while_camera_limited_visible_picture_remains_u
 fn a_three_pixel_camera_strip_separated_by_base_does_not_certify_picture_continuation() {
     let (_dir, inputs) = inputs();
     let metadata = run(frames(&inputs, "edge_strip"));
-    for source in &metadata.groups[0].sources {
+    for source in metadata.sources() {
         assert!(matches!(
             source.picture.as_ref().unwrap().boundaries[2],
             Boundary::Unknown
@@ -352,7 +592,7 @@ fn a_three_pixel_camera_strip_separated_by_base_does_not_certify_picture_continu
 fn camera_continuation_does_not_require_uniform_density_along_the_available_picture_edge() {
     let (_dir, inputs) = inputs();
     let metadata = run(frames(&inputs, "top_heterogeneous"));
-    for source in &metadata.groups[0].sources {
+    for source in metadata.sources() {
         assert!(matches!(
             source.picture.as_ref().unwrap().boundaries[2],
             Boundary::CameraClipped
@@ -367,15 +607,24 @@ fn blank_or_unreferenced_cut_claims_cannot_establish_a_frame_from_one_bright_edg
     for kind in ["blank", "cut"] {
         let metadata = run(frames(&inputs, kind));
         assert!(
-            metadata.groups[0]
+            metadata
+                .roll
+                .as_ref()
+                .unwrap()
                 .sources
                 .iter()
                 .all(|source| source.observation.is_none() && source.picture.is_none()),
             "{kind}: {metadata:#?}"
         );
-        assert_eq!(metadata.groups[0].common_size.extent, [None, None]);
+        assert_eq!(
+            metadata.roll.as_ref().unwrap().common_size.extent,
+            [None, None]
+        );
         assert!(
-            metadata.groups[0]
+            metadata
+                .roll
+                .as_ref()
+                .unwrap()
                 .sources
                 .iter()
                 .all(|source| source.film.is_none()),
@@ -388,8 +637,11 @@ fn blank_or_unreferenced_cut_claims_cannot_establish_a_frame_from_one_bright_edg
 fn unreferenced_cut_preserves_credible_height_but_cannot_invent_missing_width() {
     let (_dir, inputs) = inputs();
     let metadata = run(frames(&inputs, "cut_unobserved"));
-    assert_eq!(metadata.groups[0].common_size.extent, [None, Some(720.)]);
-    for source in &metadata.groups[0].sources {
+    assert_eq!(
+        metadata.roll.as_ref().unwrap().common_size.extent,
+        [None, Some(720.)]
+    );
+    for source in metadata.sources() {
         let observation = source.observation.as_ref().unwrap();
         assert!(
             observation.boundaries[2..]
@@ -410,13 +662,16 @@ fn learning_common_dimensions_does_not_erase_an_opposite_only_camera_limited_mem
     let (_dir, inputs) = inputs();
     let metadata = run(frames(&inputs, "opposite_member"));
     assert!(
-        metadata.groups[0]
+        metadata
+            .roll
+            .as_ref()
+            .unwrap()
             .common_size
             .extent
             .iter()
             .all(Option::is_some)
     );
-    let source = &metadata.groups[0].sources[0];
+    let source = &metadata.sources()[0];
     let observed = source.observation.as_ref().unwrap();
     assert!(observed.boundaries[..2].iter().all(Boundary::is_measured));
     assert!(
@@ -440,7 +695,7 @@ fn known_dimensions_recover_nominal_picture_without_measuring_the_cut_as_its_edg
     // Two complete sources supply20000-code base;40000-code shine-through occurs
     // only on the cut source, so brightness is not circularly learned as film base.
     let metadata = run(frames(&inputs, "cut_member"));
-    let cut = &metadata.groups[0].sources[0];
+    let cut = &metadata.sources()[0];
     let picture = cut
         .picture
         .as_ref()
@@ -454,14 +709,16 @@ fn known_dimensions_recover_nominal_picture_without_measuring_the_cut_as_its_edg
             .unwrap(),
         SourceRegion::from([171, 137, 960, 720])
     );
-    assert!(!metadata.groups[0].common_size.observations[0].contains(&cut.input.source));
+    assert!(
+        !metadata.roll.as_ref().unwrap().common_size.observations[0].contains(&cut.input.source)
+    );
     let film = cut.film.as_ref().expect("supported film-limit candidate");
     assert!(film.boundaries[1].is_measured());
     let [a, b, c] = film.boundaries[1].plane().unwrap();
     assert!((a * 1011. + b * 497. - c).abs() < 1e-8);
     assert!(film.physical_quad().is_none());
     assert!(
-        metadata.groups[0].sources[1..]
+        metadata.sources()[1..]
             .iter()
             .all(|source| source.picture.is_some())
     );

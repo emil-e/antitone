@@ -1,6 +1,6 @@
 # From camera RGB to a graded photograph
 
-An input stage interprets developed camera RGB before shared photographic grading. **Negative** inverts light transmitted through film using measured calibration: denser film becomes a brighter positive. **Digital** treats the RAW as a scene-referred positive, without density inversion or anchors. [Roll analysis](roll-analysis.md) chooses starting calibration and grading for Negative.
+An input stage interprets developed camera RGB before shared photographic grading. **Negative** inverts light transmitted through film using a film-base reference: denser film becomes a brighter positive. **Digital** treats the RAW as a scene-referred positive, without density inversion or anchors. [Roll analysis](roll-analysis.md) chooses starting calibration and grading for Negative.
 
 The processing pipeline is:
 
@@ -33,6 +33,8 @@ LibRaw undoes any declared capture-time WB before applying the requested balance
 Negative inverts before the camera-to-working-space matrix: a matrix mixes channels, while inversion applies a different nonlinear response to each channel. An optional [flat-field map](flat-field.md) corrects scan illumination in these camera coordinates before inversion.
 
 ### Direct DNG development
+
+The editor [checks the first TIFF directory](../crates/dng-sdk/src/identify.rs) for `DNGVersion`, regardless of filename. That declaration selects Adobe’s SDK for validation, capture metadata, preview extraction and development. Other RAWs bypass the serialized SDK parser. A scanner negative can develop with unity WB even if it lacks the `AsShotNeutral` needed for as-shot development.
 
 The SDK backend develops compatible unsigned 8–16-bit Bayer and three-plane LinearRaw files, uncompressed or lossless JPEG. It applies the LinearRaw sample linearization table, when present, without demosaicing. Profile tone curves, profile gain tables and semantic masks are not part of the linear camera-RGB result.
 
@@ -76,7 +78,7 @@ The estimator compares interior luminance quantiles from an as-shot AP1 proxy be
 
 ## Film base and nominal exposure
 
-**Dmin** is a positive, linear camera-RGB measurement of film base, not an optical density. It sets zero in each channel. Denser samples produce more light in the positive, with headroom above one. If any inverted camera channel is negative, the entire pixel maps to black before camera conversion so film-base overshoot cannot become false colour in the grade or paper look. Analysis and gamma fitting use the signed response. The dense-tail statistic used in [Analyze](roll-analysis.md#2-measure-film-base-and-the-dense-tail) informs gamma balance; it does not set the exposure scale.
+**Dmin** is a positive, linear camera-RGB reference for film base, not an optical density. It sets zero in each channel. Denser samples produce more light in the positive, with headroom above one. If any inverted camera channel is negative, the entire pixel maps to black before camera conversion so film-base overshoot cannot become false colour in the grade or paper look. Analysis and gamma fitting use the signed response. The dense-tail statistic used in [Analyze](roll-analysis.md#2-measure-film-base-and-the-dense-tail) informs gamma balance; it does not set the exposure scale.
 
 For camera transmission `s`, base `B`, channel gamma `g`, toe `t` and `h = Shoulder / ln(10)`, let `l = ln(B/s)` and `q = t*l/(g-h*l)`. The unscaled response is `sign(q) * abs(expm1(q))^(1/t)`. Toe 1 with no shoulder reduces this to `(B/s)^(1/g) - 1`. New grades and gamma resets start at **0.60**, a shared response prior rather than a measured film slope.
 

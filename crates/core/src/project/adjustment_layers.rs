@@ -42,21 +42,39 @@ impl<'de> Deserialize<'de> for AdjustmentLayers {
 }
 
 impl AdjustmentLayers {
+    const GLOBAL_NAME: &str = "Global";
+
     pub fn with_default_global() -> Self {
-        Self::global_record(AdjustmentLayer::global(GradeSettings::default()))
+        Self::global_record(
+            AdjustmentLayerId(1),
+            AdjustmentLayer::global(GradeSettings::default()),
+        )
     }
 
     pub fn with_global(grade: GradeSettings) -> Result<Self> {
+        Self::with_global_id(AdjustmentLayerId(1), grade)
+    }
+
+    /// Build a replacement stack using a fresh identity allocated by the document.
+    pub fn with_global_id(id: AdjustmentLayerId, grade: GradeSettings) -> Result<Self> {
+        require(id.0 > 0, "invalid adjustment-layer ID")?;
         Ok(Self::global_record(
+            id,
             AdjustmentLayer::global(grade).validate()?,
         ))
     }
 
-    fn global_record(adjustment: AdjustmentLayer) -> Self {
+    /// A fresh identity is not an edit. Renaming or removing the initial layer is.
+    pub fn is_default_global(&self) -> bool {
+        matches!(self.records(), [record] if record.name == Self::GLOBAL_NAME
+            && record.adjustment == AdjustmentLayer::global(GradeSettings::default()))
+    }
+
+    fn global_record(id: AdjustmentLayerId, adjustment: AdjustmentLayer) -> Self {
         Self {
             records: vec![AdjustmentLayerRecord {
-                id: AdjustmentLayerId(1),
-                name: "Global".into(),
+                id,
+                name: Self::GLOBAL_NAME.into(),
                 adjustment,
             }],
         }
@@ -180,5 +198,27 @@ impl Source {
             .map(|record| record.adjustment)
             .collect();
         GradingSnapshot::from_accepted(layers)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_global_depends_on_content_not_document_identity() {
+        let id = AdjustmentLayerId(42);
+        let mut layers = AdjustmentLayers::with_global_id(id, GradeSettings::default()).unwrap();
+        assert_eq!(layers.records()[0].id, id);
+        assert!(layers.is_default_global());
+        assert!(AdjustmentLayers::with_default_global().is_default_global());
+        layers.rename(id, "Portrait".into()).unwrap();
+        assert!(!layers.is_default_global());
+        layers.remove(id).unwrap();
+        assert!(!layers.is_default_global());
+        assert!(
+            AdjustmentLayers::with_global_id(AdjustmentLayerId(0), GradeSettings::default())
+                .is_err()
+        );
     }
 }

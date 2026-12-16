@@ -34,6 +34,16 @@ pub(super) struct Exterior {
     pub(super) samples: usize,
 }
 
+impl From<&Base> for Exterior {
+    fn from(base: &Base) -> Self {
+        Self {
+            mean: base.mean,
+            spread: base.spread,
+            samples: 0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Material {
     Base,
@@ -87,7 +97,7 @@ pub(super) struct Template {
     pub(super) size: [u32; 2],
 }
 
-pub(super) fn axis_scales(angle: f64, scale: [f64; 2]) -> [f64; 2] {
+pub(in super::super) fn axis_scales(angle: f64, scale: [f64; 2]) -> [f64; 2] {
     let (s, c) = angle.to_radians().sin_cos();
     [
         (scale[0] * c).hypot(scale[1] * s),

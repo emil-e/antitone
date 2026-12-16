@@ -9,7 +9,7 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
     let mut metadata = supplied(&mut editor);
     // Leave film for Dmin, but too little film within either authored picture
     // window to estimate the dense tail, even when their samples are pooled.
-    for source in &mut metadata.groups[0].sources {
+    for source in &mut metadata.roll.as_mut().unwrap().sources {
         source.film = Some(Region {
             angle: 0.,
             skew: 0.,
@@ -36,7 +36,7 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
     let dirty = editor.document.dirty();
     let undo = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
-        app.enter(|editor, cx| editor.request_analysis(cx));
+        app.enter(|editor, cx| editor.request_manual_analysis(cx));
         app.run_until(LIMIT, |editor| {
             editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
         });
@@ -75,17 +75,11 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
     let mut editor = fixture(scheduler.clone());
     let mut metadata = supplied(&mut editor);
     let rebate = analysis::testing::AuthoredRebate::Roll.metadata(&editor.document.capture());
-    let peer = &mut metadata.groups[0].sources[1];
+    let roll = metadata.roll.as_mut().unwrap();
+    let peer = &mut roll.sources[1];
     // The clipped photo still supplies geometry; a supporting peer supplies the roll's Dmin.
-    peer.sampling = rebate
-        .groups
-        .iter()
-        .flat_map(|group| &group.sources)
-        .find(|row| row.input.source == peer.input.source)
-        .unwrap()
-        .sampling
-        .clone();
-    let source = &mut metadata.groups[0].sources[0];
+    peer.sampling = rebate.source(peer.input.source).unwrap().sampling.clone();
+    let source = &mut roll.sources[0];
     source.observation.as_mut().unwrap().boundaries[0] = Boundary::Unknown;
     source.picture.as_mut().unwrap().boundaries[0] = Boundary::Inferred {
         plane: [1., 0., 96.],
@@ -102,7 +96,7 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
             Boundary::Unknown,
         ],
     });
-    metadata.groups[0].common_size = CommonSize::fit(&metadata.groups[0].sources);
+    roll.common_size = CommonSize::fit(&roll.sources);
     let inputs = editor.document.spatial_inputs();
     let scope = &mut editor.document;
     let pending = scope.spatial.begin().unwrap();
@@ -143,7 +137,7 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
             assert_eq!(*editor.document.spatial.ready(), metadata);
             editor.document.state.project.clone()
         });
-        app.enter(|editor, cx| editor.request_analysis(cx));
+        app.enter(|editor, cx| editor.request_manual_analysis(cx));
         app.run_until(LIMIT, |editor| {
             editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
         });
@@ -176,7 +170,8 @@ fn analyze_uses_an_independent_shared_picture_inset() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
     let mut metadata = supplied(&mut editor);
-    for row in &mut metadata.groups[0].sources {
+    let roll = metadata.roll.as_mut().unwrap();
+    for row in &mut roll.sources {
         assert_eq!(row.input.development.layout.active_area, [8, 8, 496, 496]);
         let picture = Region {
             angle: 0.,
@@ -192,7 +187,7 @@ fn analyze_uses_an_independent_shared_picture_inset() {
         row.observation = Some(picture.clone());
         row.picture = Some(picture);
     }
-    metadata.groups[0].common_size = CommonSize::fit(&metadata.groups[0].sources);
+    roll.common_size = CommonSize::fit(&roll.sources);
     let inputs = editor.document.spatial_inputs();
     let scope = &mut editor.document;
     let request = scope.spatial.begin().unwrap();
@@ -204,19 +199,15 @@ fn analyze_uses_an_independent_shared_picture_inset() {
     );
     let accepted = editor.document.state.project.clone();
     with_application(editor, |app| {
+        let mut reply = app.update(crate::editor::analysis::testing::fitting);
         app.enter(|editor, cx| editor.request_analysis(cx));
-        app.run_until(LIMIT, |editor| {
-            editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
-        });
+        let request = crate::editor::analysis::testing::request(app, &mut reply);
         app.read(|editor| {
-            let review = editor
-                .document
-                .analysis_review()
-                .expect("shared-prepared sampling review");
+            assert!(editor.document.analysis_review().is_none());
             // The measured bounds are x=120..392, y=128..384. The sampling margin
             // rounds to two source pixels per side on this fixture.
             let expected = [[122., 130.], [390., 130.], [390., 382.], [122., 382.]];
-            for entry in &review.approved.entries {
+            for entry in &request.areas.entries {
                 assert_eq!(entry.areas.picture, Some(expected));
                 assert!(!entry.areas.picture_edited);
             }

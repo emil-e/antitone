@@ -20,7 +20,7 @@ For camera and file support, see the [README](../README.md#current-state).
 | [Project](grading.md#grading-controls) | One shared grade after individual adjustments |
 | [Rendering](rendering-and-export.md) | Project-wide film texture, creative LUT, reproduction, and display target |
 | [Viewer](viewer.md) | Single Photo, Lightbox, source inspection, filmstrip and scopes |
-| [Analyze](analyze.md) | Review the sampling areas and establish the Film baseline |
+| [Analyze](analyze.md) | Set the Film baseline automatically or choose a picture area |
 | [Export](rendering-and-export.md#export) | Select photographs, format, colour space and destination |
 | [Projects and saving](projects.md) | What an Antitone project keeps and how to save it |
 | [Shortcuts](shortcuts.md) | macOS and Windows keys and gestures |

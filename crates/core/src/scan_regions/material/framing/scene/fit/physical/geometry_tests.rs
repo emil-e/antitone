@@ -36,19 +36,20 @@ fn available_picture_qualification_excludes_an_outer_holder_but_not_interior_non
 }
 
 #[test]
-fn native_flags_do_not_turn_a_known_holder_limit_into_a_measured_picture_side() {
+fn a_native_line_at_a_known_holder_limit_is_not_a_measured_picture_side() {
     let (capture, _, mut scene) = fixture([64, 48], [8., 56., 6., 42.], None, true);
     for y in 0..48 {
         for x in 0..8 {
             scene.holder[y * 64 + x] = true;
         }
     }
-    let baseline = Areas {
-        picture_geometry: Some(geometry(capture.size, [8., 56., 6., 42.])),
-        picture_observed: [true; 4],
-        ..Areas::default()
-    };
-    let observed = observe_native(&scene, &capture, &scene.roles(&capture), &baseline).unwrap();
+    let observed = observe_native(
+        scene.base.as_ref().unwrap(),
+        &capture,
+        &scene.roles(&capture),
+        geometry(capture.size, [8., 56., 6., 42.]),
+    )
+    .unwrap();
     assert_eq!(observed.sides, [None, Some(56.), Some(6.), Some(42.)]);
 }
 

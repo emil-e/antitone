@@ -81,8 +81,8 @@ current aspect ratio and **Option / Alt** to resize from the centre.
 ### Auto-crop
 
 Use **Auto-crop** in **Crop & straighten** to propose a crop and angle for one film
-frame. Check the draft, adjust if needed, then click **Apply**. It works without
-Analyze and can reuse the areas reviewed there.
+frame. Check the draft, adjust if needed, then click **Apply**. It uses detected frame edges, independently of
+any picture area you draw for Analyze.
 
 For a whole roll, use **Auto-crop roll** in **Conversion → Scan geometry**. In the review,
 change **Margin** or drag the outline inwards to trim the same margin from the

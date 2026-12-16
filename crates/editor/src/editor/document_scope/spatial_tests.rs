@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     project::Save,
-    spatial_metadata::{CommonSize, Group, Metadata, Region, SourceRegions, VERSION},
+    spatial_metadata::{CommonSize, Metadata, Region, RollRegions, SourceRegions, VERSION},
 };
 
 fn metadata(document: &Document, inset: f64) -> Metadata {
@@ -38,11 +38,11 @@ fn metadata(document: &Document, inset: f64) -> Metadata {
     );
     let value = Metadata {
         version: VERSION,
-        groups: vec![Group {
+        roll: Some(RollRegions {
             white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
-        }],
+        }),
     };
     value.validate().unwrap();
     value
@@ -91,11 +91,11 @@ fn automatic_regions_stay_in_memory_and_reopen_without_evidence_or_precision_fie
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(payload.get("spatial_metadata").is_none());
     assert!(payload["sources"][0].get("precision_floor").is_none());
-    assert!(reopened.spatial_metadata.groups.is_empty());
+    assert!(reopened.spatial_metadata.roll.is_none());
     assert_eq!(*scope.spatial.ready(), regions);
     assert!(!reopened.dirty());
     let restored: DocumentScope = reopened.into();
-    assert!(restored.spatial.ready().groups.is_empty());
+    assert!(restored.spatial.ready().roll.is_none());
 }
 
 #[test]
@@ -113,8 +113,8 @@ fn a_captured_save_excludes_later_regions_and_completion_preserves_the_live_resu
         Document::open(&path)
             .unwrap()
             .spatial_metadata
-            .groups
-            .is_empty()
+            .roll
+            .is_none()
     );
     scope.accept_save(saved);
     assert!(!scope.dirty());
@@ -124,8 +124,8 @@ fn a_captured_save_excludes_later_regions_and_completion_preserves_the_live_resu
         Document::open(&path)
             .unwrap()
             .spatial_metadata
-            .groups
-            .is_empty()
+            .roll
+            .is_none()
     );
 }
 
@@ -144,7 +144,7 @@ fn accepted_crop_survives_without_automatic_evidence() {
     scope.capture().save(&path, Save::New).unwrap();
     let reopened = Document::open(&path).unwrap();
     assert_eq!(reopened.project, accepted);
-    assert!(reopened.spatial_metadata.groups.is_empty());
+    assert!(reopened.spatial_metadata.roll.is_none());
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn save_as_rebases_paths_without_rebinding_region_identity_or_replacing_publicat
         Document::open(&path)
             .unwrap()
             .spatial_metadata
-            .groups
-            .is_empty()
+            .roll
+            .is_none()
     );
 }

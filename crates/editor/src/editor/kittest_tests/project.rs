@@ -1061,16 +1061,13 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
             Some(Toggled::True)
         );
         assert!(harness.query_by_label("Calibration").is_none());
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Button, "Analyze roll…")
-                .is_none()
-        );
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Button, "Auto-crop roll")
-                .is_none()
-        );
+        for label in ["Analyze roll…", analyze::MANUAL, "Auto-crop roll"] {
+            assert!(
+                harness
+                    .query_by_role_and_label(Role::Button, label)
+                    .is_none()
+            );
+        }
         assert!(harness.query_by_label("White balance").is_none());
 
         harness.enter(|editor, cx| editor.add_raws(vec![path.clone()], cx));

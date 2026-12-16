@@ -1,12 +1,12 @@
 # Analyze roll: estimating a starting grade
 
-Analyze turns a roll of camera scans into a shared colour and exposure baseline. It aims to make manual grading start from somewhere useful—not to finish every image or measure the film's physical response.
+Analyze turns a roll of negative scans into a shared colour and exposure baseline. It aims to make manual grading start from somewhere useful—not to finish every image or measure the film's physical response.
 
 The distinction from [processing](processing.md) matters: processing transforms pixels using supplied settings; analysis **estimates those settings** from sampled images.
 
 ```text
 eligible camera samples
-  → measured film base and independent-channel dense tail
+  → film-base reference and independent-channel dense tail
   → density spans for channel balance; picture shadows for effective Dmin
   → bounded working positive; shared photo inference for Film WB and optional turns
   → median picture luminance for shared Film EV; Photo EV zero
@@ -16,21 +16,25 @@ eligible camera samples
 
 Analysis retains two regular grids of uncorrected original camera samples: up to 1024 pixels on the long edge for regions and statistics, and up to 384 for photo inference. Both capture camera RGB f32 directly at original sites from the same development lease. A small source can share one grid. Accepted scan correction is evaluated at the original coordinates when measurements are requested.
 
-Rebate and picture statistics select bounded two-dimensional strata on this source-wide grid, then check their respective support. Rebate samples supply the low-density reference; picture samples supply dense tails and WB evidence. Reviewed regions can move or resize without recapturing either population.
+Picture statistics use a fixed two-dimensional pattern of up to 8,192 sites per frame, filtered by eligibility. A narrow rebate can fall between those rows. For rebate statistics the [sampler](../crates/core/src/scan/analysis/input.rs) instead marks eligible sites across the grid in a bitmap. It takes all of them up to 8,192 per frame; above that it divides the eligible population in raster order into equal-count bins and varies the offset deterministically within each bin. This limits the influence of a wide border without missing a thin one. Neither selection needs a new capture when the picture window changes.
 
 Spatial support excludes the holder and unsuitable material. Pooled density and colour statistics limit the influence of isolated extremes.
 
-**Analyze roll…** in Conversion's Calibration section requests reusable [shared film/picture metadata and automatic sampling windows](spatial-metadata.md), then opens one review for the roll. Analyzing, cropping and orienting can each prepare the shared description without accepting another feature’s edits. The viewer shows the full source in its scan and photo orientation with one editable picture outline. Draw or drag the picture area on the canvas and resize it by its edges or corners. Film-support and holder geometry stay internal to sampling. Warning icons identify missing picture areas and the consequence of replacing existing Photo adjustments. Browsing, selection and reordering remain available during review. Reviewed areas follow source IDs, so reordering neither retargets the areas nor changes which photos Analyze fits. Browse to edit individual exceptions, then confirm with **Analyze roll**. Missing areas are warnings, not a block on fitting. Cancel leaves the grade unchanged. Finishing or cancelling keeps the currently displayed photo.
+**Analyze roll…** in Conversion's Calibration section requests [shared film/picture metadata and automatic sampling windows](spatial-metadata.md), then fits from the available pictures. If none have a window, it opens **Set picture area for roll**, also available directly beside Analyze. Draw one area inside the picture on an uncropped scan. Browse other photos to check it, then choose **Analyze roll**. Moving or resizing the outline anywhere changes it for the entire roll.
 
-The suggestions assume photographs from one actual roll/stock and a consistent scanning setup. Compatible captures strengthen one conservative holder interior — recurring edge-connected darkness supplies pooled exterior evidence, and an inscribed rectangle avoids rounded corners and terminal intrusions rather than merely intersecting four fitted rails. Opposing measured rails can support a translated photo exception; substantial inward departures stay local, and uncorroborated evidence can abstain and leave coverage bounds for review. Picture evidence remains independent inside that opening: own-source transitions, recurring material appearance and peer layout suggest frame edges and holder/gap exclusions, but weak transitions can supply statistical support without certifying a physical frame or crop. The film base supported by framing also qualifies material exclusions for sampling, without moving the holder evidence. These estimates define statistical support, not an exact physical aperture or every pixel's material identity.
+The [roll search](spatial-metadata.md#preparation-and-common-dimensions) shares film colour and nominal dimensions but fits picture and holder position and rotation separately for each scan. A measured frame can supply a sampling window, as can picture content without a visible border. Neither a statistical window nor a holder edge establishes a crop.
 
-Picture edits replace the suggestion for that run without moving shared physical boundaries. Each new review starts from automatic suggestions, reusing compatible detection when available. Picture statistics still obey known picture boundaries.
+The selection maps proportionally between active source rectangles, independently of display orientation and project crops. It replaces inferred picture bounds for this run. Measured picture edges still keep known rebate out of the picture, and film, material and holder restrictions still apply. The selection supplies no evidence of clear film and does not change Auto-crop.
 
 When framing supports a film-base colour, Analyze uses it to distinguish likely clear film, attenuated film and excluded cells in the spatial preview. The full sample footprint and a source-scaled safety band must fit the mask. A bright opening can be excluded without identifying a sprocket pattern. The preview supplies eligibility, never the numerical samples. A photo can supply rebate samples, picture samples, both or neither; any installed grade applies to every ordered photo.
 
 ## 2. Measure film base and the dense tail
 
-**Film base** is the per-channel median of clear-film samples on the rebate side of measured picture boundaries. Analyze needs at least 64 qualifying rebate samples across the roll. If there are too few, it reports the missing evidence and leaves the grade unchanged.
+**Measured film base** is the per-channel median of at least 64 clear-film samples on the rebate side of measured picture boundaries, pooled across the roll.
+
+When too little rebate qualifies, Analyze estimates the reference from [picture shadows](../crates/core/src/roll_analysis/gpu/fit/picture_base.rs). Each frame contributes the eighth-highest median per channel from eligible disjoint 3×3 patches of corrected original samples. This discounts isolated bright defects. To reject flat pictures, each channel also needs eight patches below 80% of its estimated reference. The frame with the largest product of the three channel estimates supplies the whole reference. If neither method yields a usable reference, the grade stays unchanged.
+
+Analyze reports when it uses shadows. Even a consistent shadow can retain dye: the picture alone cannot establish absolute film density. Prefer a manual Dmin pick on clear film when available.
 
 **Dmax** is each channel's 0.5% picture quantile, after equal-count sampling gives contributing photos equal population weight. The fit uses the largest set whose equal-count sample budget can resolve the tail, so a tiny window cannot reduce the resolution of the whole fit. Channels are estimated independently so that one object's colour does not determine the entire span.
 
@@ -44,9 +48,9 @@ Channel gammas are proportional to their spans: a channel that travelled farther
 
 ### Protect supported picture shadows
 
-Residual illumination or lens shading can make a picture shadow transmit more measured light than the rebate. Analyze checks overlapping three-by-three patches on the original-sample grid with the accepted correction. Patches must fit within eligible picture support, and a majority of samples must reach the clamp. This allows narrow shadows to count without letting isolated specks drive the roll.
+Residual illumination or lens shading can make a picture shadow transmit more light than the reference, whether measured or estimated. Analyze checks overlapping three-by-three patches on the original-sample grid with the accepted correction. Patches must fit within eligible picture support, and a majority of samples must reach the clamp. This allows narrow shadows to count without letting isolated specks drive the roll.
 
-If needed, Analyze raises all three Dmin channels by the same small factor so the supported shadow patch medians sit just above the clamp. The roll shares one effective Dmin; the gamma fit still uses the measured rebate base and dense tail. A patch requiring more than a 25% shift cannot set the roll black point. This guards the baseline against clipping, rather than correcting residual shading.
+If needed, Analyze raises all three Dmin channels by the same small factor so the supported shadow patch medians sit just above the clamp. The roll shares one effective Dmin; the gamma fit still uses the initial film-base reference and dense tail. A patch requiring more than a 25% shift cannot set the roll black point. This guards the baseline against clipping, rather than correcting residual shading.
 
 ## 4. Set shared photographic WB
 
@@ -64,9 +68,9 @@ With the final Film white balance, each contributing photo supplies one median o
 
 Every photo receives the same gain and starts at **0 Photo EV**. This preserves relative brightness across the roll. Use Conversion exposure to adjust the whole roll and Photo exposure for individual exceptions.
 
-## Review uses finished detection
+## Preparation and fitting
 
-The document-placed [Analyze tool](../crates/editor/src/editor/analysis.rs) owns its unfinished task, source-keyed sampling edits, gestures and temporary view. Its task awaits shared detection and review confirmation before fitting. Confirmation captures the accepted document and the reviewed areas for each photo; fitting remains provisional until validated installation. Browsing replaces the photo visit while the tool's drafts survive ([architecture](architecture.md#scopes-nested-disposable-ui-state) owns that model). Reusable original sampling inputs belong to the document; active fitting retains its own input snapshot.
+The document-scoped [Analyze tool](../crates/editor/src/editor/analysis.rs) waits for shared detection and owns any manual selection. Browsing replaces the photo visit while the draft survives ([architecture](architecture.md#scopes-nested-disposable-ui-state)). After preparation or manual confirmation, fitting captures the accepted document and source-keyed sampling windows. Reordering cannot retarget the windows. The fit retains its own input snapshot until completion.
 
 The [source sampler](../crates/editor/src/editor/source_sampling.rs) joins compatible captures and retains both grids independently of the optional full-image LRU. The maximum RGB payload is 13.69 MiB per source. Reopening starts without retained camera grids or analysis. Physical-correction, interpretation, support and pose changes can require a new prediction without developing the RAW again.
 
@@ -76,13 +80,13 @@ The [document’s analysis owner](../crates/editor/src/editor/photo_analysis.rs)
 
 Analyze replaces calibration, channel balance, the Film baseline and all Photo grading. Photo exposure and WB start at zero; contrast, pivot, colour preservation, saturation and density return to their actual defaults. Each analyzed photo's layer stack is replaced with one ordinary global layer at default settings; its non-reusing ID allocator is retained.
 
-Every run reviews sampling areas. Nondefault layer settings or a stack other than the initial global layer add an explicit reset warning to that same review, not a second modal; the warning names layer replacement, and the accepted installation is one undoable history entry. Complete numeric entry to include it in the accepted settings captured at confirmation. Switching tools retires the unfinished analysis. Selected global gamma/response, accepted correction and scan orientation and individual framing are preserved; no review draft is saved.
+If a photo has nondefault adjustments or additional layers, automatic Analyze asks before starting work. Manual selection shows the same consequence beside its confirmation action. Selected global gamma/response, accepted correction, scan orientation and individual framing are preserved. The result is one undoable history entry; the selection is not saved.
 
 Core fits from captured source evidence and validates the resulting numerical domain using each photo’s acquired camera matrix and correction. The editor installs the checked grade and calibration in one atomic edit after checking that the captured inputs still match. Failure or cancellation preserves accepted processing and multi-selection. Replacing Analyze leaves the displayed photo in place for the next tool. Explicit cancellation waits for worker acknowledgement; tool replacement retires the action immediately while native/GPU work cleans up cooperatively.
 
 ## Where the estimate can fail
 
-Faint/off-image or scene-confounded boundaries can defeat area suggestions; holder fuzz and narrow rebates remain uncertain at bounded evidence resolution. A damaged frame can still dominate independent Dmax tails, and correlated scene colour can bias the channel spans and WB. Review the sampling areas and check the resulting grade across the roll before relying on it.
+Faint/off-image or scene-confounded boundaries can defeat area suggestions; holder fuzz and narrow rebates remain uncertain at bounded evidence resolution. A damaged frame can still dominate independent Dmax tails, and correlated scene colour can bias the channel spans and WB. Check the grade across the roll and retry with a shared picture area if necessary.
 
 ## Working on this area
 

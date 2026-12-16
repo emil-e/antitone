@@ -2,66 +2,100 @@ use super::*;
 use crate::editor::analysis;
 
 #[test]
-fn a_completed_reply_cannot_publish_after_supporting_geometry_changes() {
+fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
+    for add_peer in [false, true] {
+        let (scheduler, _) = observed();
+        let mut editor = fixture(scheduler.clone());
+        let peer = editor.document.state.project.sources[1].id;
+        let metadata = supplied(&mut editor);
+        editor.document.spatial = crate::spatial_metadata::Store::default();
+        let reply = programmed(&mut editor);
+        editor.document.roll_selection = Default::default();
+        editor.document.roll_selection.reconcile(
+            &editor.document.state.project,
+            editor.document.visit.current_source,
+        );
+        let accepted = editor.document.state.project.clone();
+        with_application(editor, |app| {
+            app.enter(|editor, cx| {
+                auto_crop::start_review(
+                    editor,
+                    editor
+                        .document
+                        .project
+                        .source_ids()
+                        .filter(|id| editor.document.roll_selection.contains(*id))
+                        .collect(),
+                    "Entry selection",
+                    cx,
+                );
+                assert!(
+                    editor.document.spatial_preparing.is_some(),
+                    "positive control must start the producer, not use the ready shortcut"
+                );
+                assert!(
+                    editor.document.spatial_reply.is_none(),
+                    "producer must capture the programmed reply"
+                );
+                if add_peer {
+                    let mut new_peer = editor.document.project.source(peer).unwrap().clone();
+                    new_peer.path = new_peer.path.with_file_name("patches.dng");
+                    editor.document.project.add_source(new_peer).unwrap();
+                    // Only the two original developments are known. Their bindings still match.
+                    assert_eq!(editor.document.spatial_inputs().len(), 2);
+                } else {
+                    editor.document.project.source_mut(peer).unwrap().path =
+                        "unavailable.dng".into();
+                }
+            });
+            reply.send(Ok(Some(metadata))).unwrap();
+            app.run_until(LIMIT, |editor| !editor.document.auto_crop.active());
+            app.read(|editor| {
+                assert!(editor.document.spatial.ready().roll.is_none());
+                assert!(
+                    !editor.document.auto_crop.reviewing(),
+                    "stale peer dimensions reached a consumer"
+                );
+                assert_eq!(
+                    editor
+                        .document
+                        .project
+                        .source(accepted.sources[0].id)
+                        .unwrap()
+                        .crop,
+                    accepted.sources[0].crop
+                );
+                assert!(
+                    editor
+                        .document
+                        .capture()
+                        .ready_spatial_metadata()
+                        .roll
+                        .is_none()
+                );
+            });
+        });
+        scheduler.close();
+    }
+}
+
+#[test]
+fn a_ready_waiter_cannot_resume_against_a_replacement_publication() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
-    let peer = editor.document.state.project.sources[1].id;
-    let metadata = supplied(&mut editor);
-    editor.document.spatial = crate::spatial_metadata::Store::default();
-    let reply = programmed(&mut editor);
-    editor.document.roll_selection = Default::default();
-    editor.document.roll_selection.reconcile(
-        &editor.document.state.project,
-        editor.document.visit.current_source,
-    );
-    let accepted = editor.document.state.project.clone();
+    let original = supplied(&mut editor);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            auto_crop::start_review(
-                editor,
-                editor
-                    .document
-                    .project
-                    .source_ids()
-                    .filter(|id| editor.document.roll_selection.contains(*id))
-                    .collect(),
-                "Entry selection",
-                cx,
-            );
-            assert!(
-                editor.document.spatial_preparing.is_some(),
-                "positive control must start the producer, not use the ready shortcut"
-            );
-            assert!(
-                editor.document.spatial_reply.is_none(),
-                "producer must capture the programmed reply"
-            );
-            editor.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
+            let photos = editor.document.project.source_ids().collect();
+            auto_crop::start_review(editor, photos, "Whole roll", cx);
+            assert!(editor.document.auto_crop.active());
+            assert!(editor.document.spatial_preparing.is_none());
+            assert_eq!(supplied(editor), original);
         });
-        reply.send(Ok(Some(metadata))).unwrap();
         app.run_until(LIMIT, |editor| !editor.document.auto_crop.active());
         app.read(|editor| {
-            assert!(
-                !editor.document.auto_crop.reviewing(),
-                "stale peer dimensions reached a consumer"
-            );
-            assert_eq!(
-                editor
-                    .document
-                    .project
-                    .source(accepted.sources[0].id)
-                    .unwrap()
-                    .crop,
-                accepted.sources[0].crop
-            );
-            assert!(
-                editor
-                    .document
-                    .capture()
-                    .ready_spatial_metadata()
-                    .groups
-                    .is_empty()
-            );
+            assert_eq!(*editor.document.spatial.ready(), original);
+            assert!(!editor.document.auto_crop.reviewing());
         });
     });
     scheduler.close();

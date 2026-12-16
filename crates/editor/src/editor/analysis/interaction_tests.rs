@@ -74,7 +74,7 @@ fn changing_input_from_review_retires_its_projection_even_without_source_service
         editor.preferences.scopes_visible = true;
         editor.scopes.visible = true;
         with_application(editor, |app| {
-            app.enter(|editor, cx| editor.request_analysis(cx));
+            app.enter(|editor, cx| editor.request_manual_analysis(cx));
             app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
             let before = app.read(|editor| editor.document.project.clone());
             app.enter(|editor, cx| {
@@ -177,7 +177,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
             let sources = source_loading::SourceLoader::new();
             let editor = fixture(sources.clone());
             with_application(editor, |app| {
-                app.enter(|editor, cx| editor.request_analysis(cx));
+                app.enter(|editor, cx| editor.request_manual_analysis(cx));
                 app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
                 let (entered, starts) = mpsc::channel();
                 let (release, resume) = mpsc::channel();
@@ -201,6 +201,9 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                             returned,
                             probe.clone(),
                         ));
+                        editor.set_test_pick_region(Some(Coverage::rectangle(
+                            [96, 96, 320, 320].into(),
+                        )));
                         editor.confirm_analysis_review(cx);
                         (before, Some(proposed))
                     } else {
@@ -322,7 +325,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
         let normal_viewport = editor.document.visit.canvas.viewport;
         let before = editor.document.project.clone();
         with_application(editor, |app| {
-            app.enter(|editor, cx| editor.request_analysis(cx));
+            app.enter(|editor, cx| editor.request_manual_analysis(cx));
             app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
             app.update(|editor| {
                 let id = editor.document.visit.current_source.unwrap();

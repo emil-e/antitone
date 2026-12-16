@@ -14,6 +14,7 @@ pub(in crate::editor) struct Request {
 #[derive(Clone, PartialEq, Debug)]
 pub(in crate::editor) struct ReviewedPhoto {
     pub source: SourceId,
+    pub active: Rect,
     pub areas: Areas,
     pub file: crate::source::FileKey,
 }
@@ -64,7 +65,7 @@ pub(in crate::editor) fn verify_areas(
     document: &Document,
     approved: &Approved,
 ) -> Result<(), Error> {
-    if !document.spatial_metadata.groups.is_empty()
+    if document.spatial_metadata.roll.is_some()
         && document.ready_spatial_metadata() != *document.spatial_metadata
     {
         return Err(Error::UnusableSample(
@@ -119,13 +120,11 @@ pub(in crate::editor) fn assemble_review(
             return Ok(None);
         }
         let regions = metadata
-            .groups
-            .iter()
-            .flat_map(|group| &group.sources)
-            .find(|row| row.input.source == source)
+            .source(source)
             .ok_or(Error::UnusableSample("shared area detection is not ready"))?;
         entries.push(ReviewedPhoto {
             source,
+            active: regions.input.development.layout.active_area.into(),
             areas: review_windows(document, regions)?,
             file: document.file_key(&document.source_path(source)?),
         });

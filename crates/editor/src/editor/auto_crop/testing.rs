@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     scan_regions::PictureGeometry,
-    spatial_metadata::{CommonSize, Group, Metadata, Region, SourceRegions, VERSION},
+    spatial_metadata::{CommonSize, Metadata, Region, RollRegions, SourceRegions, VERSION},
 };
 
 /// Supply framing for a same-development fixture without invoking picture detection.
@@ -32,11 +32,11 @@ pub(in crate::editor) fn declared_picture_regions(
         .collect();
     Metadata {
         version: VERSION,
-        groups: vec![Group {
+        roll: Some(RollRegions {
             white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
-        }],
+        }),
     }
 }
 

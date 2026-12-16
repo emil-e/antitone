@@ -77,7 +77,7 @@ fn detect(
     .unwrap()
     .unwrap();
     document.spatial_metadata = Arc::new(metadata);
-    assert!(!document.ready_spatial_metadata().groups.is_empty());
+    assert!(document.ready_spatial_metadata().roll.is_some());
 }
 
 #[test]
@@ -217,9 +217,10 @@ fn unavailable_detected_components_are_reviewable_without_redetection() {
     let (scheduler, count) = observed();
     detect(&mut document, &scheduler, &device, &queue);
     let mut metadata = (*document.spatial_metadata).clone();
-    let source = metadata.groups[0].sources[0].input.source;
-    metadata.groups[0].sources[0].sampling = Default::default();
-    metadata.groups[0].sources[0].picture = None;
+    let row = &mut metadata.roll.as_mut().unwrap().sources[0];
+    let source = row.input.source;
+    row.sampling = Default::default();
+    row.picture = None;
     metadata.validate().unwrap();
     document.spatial_metadata = Arc::new(metadata.clone());
     let approved = assemble_review(&document, || false, |_, _| {})
@@ -247,7 +248,7 @@ fn unavailable_detected_components_are_reviewable_without_redetection() {
 fn missing_shared_detection_is_not_replaced_with_an_operation_local_detector() {
     let (document, _directory, _device, _queue) = fixture_document();
     assert!(assemble_review(&document, || false, |_, _| {}).is_err());
-    assert!(document.spatial_metadata.groups.is_empty());
+    assert!(document.spatial_metadata.roll.is_none());
 }
 
 #[test]

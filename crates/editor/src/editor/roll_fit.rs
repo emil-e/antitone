@@ -47,6 +47,7 @@ use glam::DVec3;
 
 pub(super) struct Estimate {
     negative: NegativeInput,
+    pub(super) base_source: fit::BaseSource,
     baseline: BaselineEvidence,
 }
 
@@ -261,13 +262,7 @@ impl CapturedRoll {
 
     fn regions(&self, index: usize) -> Option<&SourceRegions> {
         let source = self.request.document.project.sources[index].id;
-        self.request
-            .document
-            .spatial_metadata
-            .groups
-            .iter()
-            .flat_map(|group| &group.sources)
-            .find(|row| row.input.source == source)
+        self.request.document.spatial_metadata.source(source)
     }
 
     fn predict_photos(
@@ -483,7 +478,7 @@ impl Fit {
             .correction
             .as_ref()
             .map(|correction| correction.gpu.field().as_ref());
-        let Some(negative) = fit::fit_inversion(
+        let Some((negative, base_source)) = fit::fit_inversion(
             &frames,
             self.capture.request.document.project.input.interpretation(),
             field,
@@ -519,7 +514,11 @@ impl Fit {
                 })
                 .collect(),
         );
-        Ok(Some(Estimate { negative, baseline }))
+        Ok(Some(Estimate {
+            negative,
+            base_source,
+            baseline,
+        }))
     }
 
     #[cfg(test)]

@@ -26,10 +26,7 @@ fn prepared_crop(editor: &Editor, source: SourceId) -> Crop {
         .document
         .spatial
         .ready()
-        .groups
-        .iter()
-        .flat_map(|group| &group.sources)
-        .find(|row| row.input.source == source)
+        .source(source)
         .unwrap()
         .picture_crop()
         .unwrap()
@@ -73,11 +70,11 @@ fn publish_regions(editor: &mut Editor, metadata: Metadata) {
     );
 }
 
-fn edit_regions(editor: &mut Editor, edit: impl FnOnce(&mut Vec<SourceRegions>)) {
+fn edit_regions(editor: &mut Editor, edit: impl FnOnce(&mut [SourceRegions])) {
     let mut metadata = (*editor.document.spatial.ready()).clone();
-    let group = &mut metadata.groups[0];
-    edit(&mut group.sources);
-    group.common_size = CommonSize::fit(&group.sources);
+    let roll = metadata.roll.as_mut().unwrap();
+    edit(&mut roll.sources);
+    roll.common_size = CommonSize::fit(&roll.sources);
     publish_regions(editor, metadata);
 }
 
@@ -256,8 +253,8 @@ fn partial_proposals_keep_source_reasons_without_warning_about_uncaptured_photos
             e.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             e.select_roll_photo(2, egui::Modifiers::COMMAND, cx);
             edit_regions(e, |rows| {
+                rows[1].picture.as_mut().unwrap().boundaries[0] = Boundary::Unknown;
                 rows[2].picture = None;
-                rows.retain(|row| row.input.source != ids[1]);
             });
             let before = e.document.state.project.clone();
             e.begin_auto_crop_review(
@@ -273,7 +270,7 @@ fn partial_proposals_keep_source_reasons_without_warning_about_uncaptured_photos
             assert!(
                 e.auto_crop_problem(ids[1])
                     .unwrap()
-                    .contains("no prepared picture regions")
+                    .contains("picture extent is unresolved")
             );
             assert!(
                 e.auto_crop_problem(ids[2])
@@ -370,7 +367,7 @@ fn applying_prepared_crops_saves_crops_without_spatial_evidence() {
         .unwrap();
     let reopened = Document::open(saved.path.as_deref().unwrap()).unwrap();
     assert_eq!(reopened.project, expected);
-    assert!(reopened.spatial_metadata.groups.is_empty());
+    assert!(reopened.spatial_metadata.roll.is_none());
 }
 
 #[test]
@@ -456,7 +453,8 @@ fn batch_skips_missing_and_unresolved_framing() {
     edit_regions(&mut e, |rows| {
         rows[1].picture = None;
         rows[2].picture.as_mut().unwrap().boundaries[0] = Boundary::Unknown;
-        rows.retain(|row| row.input.source != ids[3]);
+        rows[3].picture.as_mut().unwrap().boundaries =
+            std::array::from_fn(|_| Boundary::CameraClipped);
     });
     let before = e.document.state.project.clone();
     e.begin_auto_crop_review(
@@ -583,7 +581,7 @@ fn cancel_restores_entry_view_and_never_installs_preview_crops() {
 
 #[test]
 fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
-    for case in 0..7 {
+    for case in 0..8 {
         let (mut e, directory) = fixture();
         let ids = e.document.state.project.source_ids().collect::<Vec<_>>();
         e.begin_auto_crop_review(
@@ -610,6 +608,11 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
                 e.document.state.project.source_mut(ids[1]).unwrap().path = replacement;
             }
             6 => *e.document = document::Document::default(),
+            7 => {
+                let mut peer = e.document.project.source(ids[1]).unwrap().clone();
+                peer.path = directory.path().join("new-peer.ARW");
+                e.document.project.add_source(peer).unwrap();
+            }
             _ => unreachable!(),
         }
         let before = e.document.state.project.clone();
@@ -890,12 +893,12 @@ fn photo_keeps_its_manual_draft_when_preparation_cannot_offer_a_crop() {
         let (mut e, _directory) = unprepared_fixture();
         let before = e.document.state.project.clone();
         let mut metadata = declared_regions(&e.document);
-        let group = &mut metadata.groups[0];
+        let roll = metadata.roll.as_mut().unwrap();
         if missing {
-            group.sources.remove(0);
-            group.common_size = CommonSize::fit(&group.sources);
+            roll.sources.remove(0);
+            roll.common_size = CommonSize::fit(&roll.sources);
         } else {
-            group.sources[0].picture = None;
+            roll.sources[0].picture = None;
         }
         e.begin_crop();
         e.document.crop_edit_mut().unwrap().draft = small();
@@ -914,7 +917,7 @@ fn photo_keeps_its_manual_draft_when_preparation_cannot_offer_a_crop() {
             });
             app.read(|e| {
                 let reason = if missing {
-                    "no prepared picture regions"
+                    "Regions discarded: source inputs changed"
                 } else {
                     "picture region is unavailable"
                 };

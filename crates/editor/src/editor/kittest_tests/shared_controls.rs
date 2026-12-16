@@ -276,7 +276,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
             "Crop & straighten",
             "Dust repair",
             "Auto-crop roll",
-            "Analyze roll…",
+            analyze::MANUAL,
             "Pick Dmin (film base)",
             calibration::GAMMA_PICK_LABEL,
             "Pick neutral for white balance",
@@ -302,7 +302,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
                     h.step();
                 }
                 "Auto-crop roll"
-                | "Analyze roll…"
+                | analyze::MANUAL
                 | "Pick Dmin (film base)"
                 | calibration::GAMMA_PICK_LABEL => {
                     stage(&mut h, "Conversion");
@@ -315,7 +315,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
             control_state(&mut h, true);
             stage(&mut h, "Conversion");
             for replacement in [
-                if tool == "Analyze roll…" {
+                if tool == analyze::MANUAL {
                     "Close review"
                 } else {
                     "Analyze roll…"

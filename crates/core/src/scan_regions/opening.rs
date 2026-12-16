@@ -17,6 +17,32 @@ pub(super) struct Shared {
     rails: [Option<f64>; 4],
 }
 
+/// Runs stop at the first transmission. Even a connected dark subject needs
+/// separate geometric evidence before it can be excluded as holder.
+pub(super) fn exterior(capture: &Capture, upper: [f64; 3]) -> Vec<bool> {
+    let [w, h] = capture.size.map(|v| v as usize);
+    let dark =
+        |x: usize, y: usize| (0..3).all(|ch| f64::from(capture.rgb[y * w + x][ch]) <= upper[ch]);
+    let mut exterior = vec![false; w * h];
+    for y in 0..h {
+        for x in (0..w).take_while(|&x| dark(x, y)) {
+            exterior[y * w + x] = true;
+        }
+        for x in (0..w).rev().take_while(|&x| dark(x, y)) {
+            exterior[y * w + x] = true;
+        }
+    }
+    for x in 0..w {
+        for y in (0..h).take_while(|&y| dark(x, y)) {
+            exterior[y * w + x] = true;
+        }
+        for y in (0..h).rev().take_while(|&y| dark(x, y)) {
+            exterior[y * w + x] = true;
+        }
+    }
+    exterior
+}
+
 impl Shared {
     pub(super) fn fit(captures: &[&Capture], upper: Option<[f64; 3]>) -> Option<Self> {
         let upper = upper?;
@@ -27,29 +53,7 @@ impl Shared {
         let [w, h] = size.map(|v| v as usize);
         let mut votes = vec![0usize; w * h];
         for capture in captures {
-            let dark = |x: usize, y: usize| {
-                (0..3).all(|ch| f64::from(capture.rgb[y * w + x][ch]) <= upper[ch])
-            };
-            let mut exterior = vec![false; w * h];
-            // Terminal runs stop at the first transmission. Interior darkness is not a
-            // holder exclusion unless it reaches an edge, and must recur across photos.
-            for y in 0..h {
-                for x in (0..w).take_while(|&x| dark(x, y)) {
-                    exterior[y * w + x] = true;
-                }
-                for x in (0..w).rev().take_while(|&x| dark(x, y)) {
-                    exterior[y * w + x] = true;
-                }
-            }
-            for x in 0..w {
-                for y in (0..h).take_while(|&y| dark(x, y)) {
-                    exterior[y * w + x] = true;
-                }
-                for y in (0..h).rev().take_while(|&y| dark(x, y)) {
-                    exterior[y * w + x] = true;
-                }
-            }
-            for (votes, outside) in votes.iter_mut().zip(exterior) {
+            for (votes, outside) in votes.iter_mut().zip(exterior(capture, upper)) {
                 *votes += usize::from(outside);
             }
         }
@@ -279,7 +283,7 @@ fn terminal_rails(
     })
 }
 
-fn pose(size: [u32; 2], outside: &[bool]) -> f64 {
+pub(super) fn pose(size: [u32; 2], outside: &[bool]) -> f64 {
     let [w, h] = size.map(|v| v as usize);
     let mut angles = vec![];
     for side in 0..4 {
@@ -332,7 +336,11 @@ fn pose(size: [u32; 2], outside: &[bool]) -> f64 {
 
 /// Largest rectangular interior in the holder basis, containing the capture centre.
 /// Corners and terminal intrusions must fit too; four infinite fitted rails are insufficient.
-fn inscribe(size: [u32; 2], angle: f64, mut allowed: impl FnMut([f64; 2]) -> bool) -> Option<Quad> {
+pub(super) fn inscribe(
+    size: [u32; 2],
+    angle: f64,
+    mut allowed: impl FnMut([f64; 2]) -> bool,
+) -> Option<Quad> {
     let [w, h] = size.map(|v| v as usize);
     let origin = bounds(size, angle, 0.);
     let mut heights = vec![0usize; w];

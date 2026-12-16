@@ -211,7 +211,7 @@ pub(super) fn evaluate(
     let fit = solve(target.capture, calibration.source_size, data);
     let validation = validation_template(target.capture, calibration, &fit.geometry);
     match nominal_with(
-        scene,
+        scene.base.as_ref(),
         target.capture,
         roles,
         &fit.geometry,

@@ -58,7 +58,7 @@ The second exercise exports/reopens full-size images and is more expensive. Thes
 
 ## Analyze roll
 
-Use [authored analysis checks](development.md#roll-analysis) for transaction and estimator regressions; they cover review and exception edits, layouts, cancellation and failure, atomic grade installation, Save/Open and both targets. They are offscreen — [native-host completion checks](development.md#explicit-native-host-checks) are separate.
+Use [authored analysis checks](development.md#roll-analysis) for transaction and estimator regressions; they cover automatic fitting and manual roll selection, layouts, cancellation and failure, atomic grade installation, Save/Open and both targets. They are offscreen — [native-host completion checks](development.md#explicit-native-host-checks) are separate.
 
 An optional regression checks opening recovery and holder-tail exclusion on one twelve-frame feedback scan set:
 
@@ -93,13 +93,13 @@ ANTITONE_REGION_IMAGES=DSC04331,DSC01635 \
 
 The output directory must be new and outside the frozen evidence tree. The comparison checks expected shared-support/abstention counts and spatial population adequacy; optional PNGs (old local opening in red, conservative opening in gold, picture statistics in cyan) are evidence for software behavior, not photographic appearance.
 
-For one explicitly named complete retained roll, the Editor worker regression performs real native preparation, browsing, Analyze, return to the working photo, and fresh preparation after Save/Open, preserving RAW size/mtime snapshots and writing only temporary project data under `.cache/`:
+For one explicitly named complete retained roll, the Editor worker regression performs native preparation, automatic Analyze without changing the displayed photo, and manual selection setup after Save/Open, preserving RAW size/mtime snapshots and writing only temporary project data under `.cache/`:
 
 ```sh
 ANTITONE_REGION_EVIDENCE=/absolute/retained-evidence \
 ANTITONE_RAW_ROOT=/absolute/read-only-samples ANTITONE_REGION_ROLL=roll-name \
   cargo test --locked --offline -p antitone-editor --lib \
-  complete_private_roll_prepares_reviews_analyzes_and_round_trips \
+  complete_private_roll_analyzes_without_review_and_round_trips \
   -- --ignored --nocapture
 ```
 
@@ -141,7 +141,7 @@ mkdir -p .cache/roll-check
 .cache/roll-check/image-contacts sheet .cache/roll-check/source-contact.png .cache/roll-check/source/*.png
 ```
 
-Group scans deliberately; frame counts do not establish physical roll identity. Supply a private JSON array (`sources` are ordered photos; optional `reference` supplies correction; optional `area` overrides each reviewed window as `[x,y,width,height]`):
+Group scans deliberately; frame counts do not establish physical roll identity. Supply a private JSON array (`sources` are ordered photos; optional `reference` supplies correction; optional `area` sets the shared window in the displayed scan’s source coordinates as `[x,y,width,height]`):
 
 ```json
 [{"name":"roll-name","sources":["/absolute/photo.ARW"],"reference":null,"area":null}]
@@ -156,7 +156,7 @@ cargo test --locked --offline --release -p antitone-editor --lib diagnose_sample
   .cache/roll-check/FRESH_OUTPUT/roll-name/*.tif
 ```
 
-This runs the offscreen Analyze review and fit after import and optional correction. Without an override, the first displayed photo’s reviewed window bounds the preview statistics. These measurements describe the diagnostic preview grid, not the samples admitted by Analyze. [Implementation](../crates/editor/src/editor/analysis/diagnostics.rs) owns report fields.
+This runs Analyze offscreen after import and optional correction. Without an override, the first displayed photo’s automatic window bounds the preview statistics. These measurements describe the diagnostic preview grid, not the samples admitted by Analyze. [Implementation](../crates/editor/src/editor/analysis/diagnostics.rs) owns report fields.
 
 ## Responsive image scopes
 

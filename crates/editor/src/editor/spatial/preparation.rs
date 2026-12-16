@@ -102,7 +102,7 @@ pub(in crate::editor) async fn prepare(
         .spatial_metadata
         .matching(&document.project, &known);
     let total = document.project.sources.len();
-    if cached.groups.iter().map(|g| g.sources.len()).sum::<usize>() == total {
+    if cached.roll.is_some() || total == 0 {
         return Ok(Some(cached));
     }
 
@@ -141,7 +141,8 @@ pub(in crate::editor) async fn prepare(
         let retired = cancelled.clone();
         let Some(metadata) = background::compute(&cancelled, move || {
             let white_balance = inputs
-                .first()
+                .iter()
+                .min_by_key(|input| input.source.0)
                 .ok_or(Error::UnusableSample("no roll development"))?
                 .development.white_balance;
             let checkpoint = || {
@@ -163,7 +164,7 @@ pub(in crate::editor) async fn prepare(
             })?;
             log::debug!(seconds = started.elapsed().as_secs_f64(), photos = frames.len(); "spatial line discovery");
             let metadata = workers.prepare(frames, white_balance, checkpoint).map_err(Error::Project)?;
-            if metadata.matching(&document.project, &inputs) != metadata {
+            if !metadata.matches_inputs(&document.project, &inputs) {
                 return Err(Error::UnusableSample(
                     "source changed during spatial preparation",
                 ));

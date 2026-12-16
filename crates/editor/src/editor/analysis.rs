@@ -7,7 +7,10 @@ use futures_channel::oneshot;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::roll_analysis::{self, gpu::fit::BalanceSource};
+use crate::roll_analysis::{
+    self,
+    gpu::fit::{BalanceSource, BaseSource},
+};
 
 #[cfg(all(test, target_os = "macos"))]
 mod diagnostics;
@@ -41,6 +44,7 @@ pub(super) struct Outcome {
     pub(super) grade: Grade,
     pub(super) frames: usize,
     balance_source: BalanceSource,
+    base_source: BaseSource,
 }
 
 impl Outcome {
@@ -59,6 +63,7 @@ impl Outcome {
             grade,
             frames,
             balance_source,
+            base_source: estimate.base_source,
         }))
     }
 }
@@ -94,15 +99,7 @@ impl Grade {
             .zip(proposal.photos)
             .map(|(source, photo)| {
                 let id = document.ids.layer(source)?;
-                let mut layers = crate::project::AdjustmentLayers::default();
-                layers.insert_above(
-                    None,
-                    crate::project::AdjustmentLayerRecord {
-                        id,
-                        name: "Global".into(),
-                        adjustment: crate::adjustment_layers::AdjustmentLayer::global(photo),
-                    },
-                )?;
+                let layers = crate::project::AdjustmentLayers::with_global_id(id, photo)?;
                 Ok((source.id, layers))
             })
             .collect::<Result<_, Error>>()?;
@@ -160,20 +157,10 @@ pub(super) fn proposed_document(
 impl Editor {
     pub(super) fn analysis_replaces_photos(&self) -> bool {
         self.document.project.sources.iter().any(|source| {
-            let records = source
+            source
                 .adjustment_layers
                 .as_ref()
-                .map_or(&[][..], crate::project::AdjustmentLayers::records);
-            match records {
-                [] => false,
-                [record] => {
-                    record.adjustment
-                        != crate::adjustment_layers::AdjustmentLayer::global(
-                            GradeSettings::default(),
-                        )
-                }
-                _ => true,
-            }
+                .is_some_and(|layers| !layers.is_default_global())
         })
     }
 
@@ -221,10 +208,18 @@ impl Editor {
                 self.document.visit.adjustment_layers = AdjustmentLayerEditor::default();
                 self.document.source = false;
                 self.document.visit.working_view.clear();
-                self.status = format!(
-                    "Analyzed {} frames. Adjust normally; re-pick Dmin if needed.",
-                    outcome.frames
-                );
+                let calibration = match outcome.base_source {
+                    BaseSource::Rebate => "Adjust normally; re-pick Dmin if needed.",
+                    BaseSource::PictureShadows => {
+                        "Estimated Dmin from picture shadows. Pick clear film if available."
+                    }
+                };
+                let unit = if outcome.frames == 1 {
+                    "frame"
+                } else {
+                    "frames"
+                };
+                self.status = format!("Analyzed {} {unit}. {calibration}", outcome.frames);
                 match outcome.balance_source {
                     BalanceSource::LowChromaSpread => self.status.push_str(
                         " Used statistical white balance; little measured colour variation.",
@@ -273,24 +268,11 @@ impl AnalyzeTool {
 
 impl tool::Tool for AnalyzeTool {
     fn presentation(&self, editor: &Editor) -> tool::Presentation {
-        let mut warning = editor
-            .document
-            .visit
-            .current_source
-            .and_then(|id| self.review_warning(id))
-            .map(str::to_owned);
-        if let Some(review) = &self.review {
-            let missing = review
-                .approved
-                .entries
-                .iter()
-                .filter(|entry| entry.areas.picture.is_none())
-                .count();
-            if warning.is_none() && missing > 0 {
-                warning = Some(format!(
-                    "Picture areas missing: {missing} photo{}",
-                    if missing == 1 { "" } else { "s" }
-                ));
+        let selected = self.review.as_ref().is_some_and(Review::has_selection);
+        let mut warning = None;
+        if self.review.is_some() {
+            if !selected {
+                warning = Some(String::from("Draw one picture area for the entire roll."));
             }
             if editor.analysis_replaces_photos() {
                 let consequence =
@@ -311,11 +293,11 @@ impl tool::Tool for AnalyzeTool {
                 label: "Analyze roll".into(),
                 enabled: !editor.interaction_blocked()
                     && !self.fitting()
-                    && self.review.is_some()
+                    && selected
                     && editor.document.visit.current_source.is_some(),
             }),
             warning,
-            help: "Draw or drag the picture area. Drag an edge or corner to resize it.",
+            help: "Draw inside the picture, excluding borders. The same relative area is used on every scan.",
             navigation_help: None,
             fit_label: "Fit",
             inspection: if self.review.is_some() {
@@ -361,8 +343,9 @@ impl tool::Tool for AnalyzeTool {
             let region = source.and_then(|id| tool.selected_region(id));
             if let Some(AreaChange::Area(region)) = view.select(drag, region, Selection::CanvasArea)
                 && let Some(id) = source
+                && let Err(error) = tool.edit_region(id, region)
             {
-                tool.edit_region(id, region);
+                editor.status = format!("Cannot set picture area: {error}");
             }
             view.show_cursor(drag, source.and_then(|id| tool.selected_region(id)));
 
@@ -396,9 +379,6 @@ impl tool::Tool for AnalyzeTool {
             ));
             if let Some(quad) = row.areas.picture {
                 preview.outlines.push((row.source, quad));
-            }
-            if let Some(warning) = self.review_warning(row.source) {
-                preview.warnings.push((row.source, warning.into()));
             }
         }
         preview
@@ -486,6 +466,56 @@ pub(super) struct Review {
     pub approved: Approved,
 }
 
+impl Review {
+    fn has_selection(&self) -> bool {
+        self.approved
+            .entries
+            .iter()
+            .any(|entry| entry.areas.picture.is_some())
+    }
+
+    fn set_picture(&mut self, source: SourceId, region: Coverage) -> Result<(), Error> {
+        let Some(origin) = self.approved.entry(source) else {
+            return Err(Error::UnusableSample("photo is outside the prepared roll"));
+        };
+        let from = origin.active;
+        region.bounds(from)?;
+        let corners = region.corners().map(|p| p.0);
+        // Keep the draft in scan coordinates: photo orientation and crop are independent edits.
+        let mapped = self
+            .approved
+            .entries
+            .iter()
+            .map(|entry| {
+                let to = entry.active;
+                if to == from {
+                    return Ok(region);
+                }
+                Areas::coverage(corners.map(|[x, y]| {
+                    [
+                        f64::from(to.x)
+                            + (x - f64::from(from.x)) / f64::from(from.width) * f64::from(to.width),
+                        f64::from(to.y)
+                            + (y - f64::from(from.y)) / f64::from(from.height)
+                                * f64::from(to.height),
+                    ]
+                }))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        for (row, area) in self.approved.entries.iter_mut().zip(mapped) {
+            // A drag can change the starting corner or winding without changing the footprint.
+            if !row
+                .areas
+                .picture
+                .is_some_and(|old| area.corners().iter().all(|p| old.contains(&p.0)))
+            {
+                row.areas.edit_picture(area);
+            }
+        }
+        Ok(())
+    }
+}
+
 fn review_label(canvas: egui::Rect, q: [egui::Pos2; 4]) -> egui::Rect {
     let p = egui::Rect::from_points(&q).min + egui::vec2(5., 4.);
     let p = egui::pos2(
@@ -502,13 +532,22 @@ fn review_label(canvas: egui::Rect, q: [egui::Pos2; 4]) -> egui::Rect {
 }
 
 impl Editor {
-    pub(super) fn open_analysis_review(
+    fn open_analysis_review(
         &mut self,
-        result: Result<Option<Approved>, String>,
-    ) -> Option<futures_channel::oneshot::Receiver<Confirmation>> {
-        self.with_analyze_tool(|tool, editor| tool.open_analysis_review(editor, result))
-            .flatten()
+        approved: Approved,
+    ) -> Option<oneshot::Receiver<Confirmation>> {
+        self.with_analyze_tool(|tool, editor| {
+            tool.review = Some(Review { approved });
+            editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
+            editor.document.visit.analysis_view = ReviewView::default();
+            editor.document.visit.analysis_view.viewport.fit();
+            editor.status = "Set picture area for roll".into();
+            let (decision, result) = oneshot::channel();
+            tool.operation.decision = Some(decision);
+            result
+        })
     }
+
     pub(super) fn close_analysis(&mut self) {
         if self.document.hosted_tool.is::<AnalyzeTool>() {
             self.end_tool();
@@ -528,32 +567,6 @@ impl Editor {
 }
 
 impl AnalyzeTool {
-    pub(super) fn open_analysis_review(
-        &mut self,
-        editor: &mut Editor,
-        result: Result<Option<Approved>, String>,
-    ) -> Option<futures_channel::oneshot::Receiver<Confirmation>> {
-        match result {
-            Ok(Some(approved)) => {
-                self.review = Some(Review { approved });
-                editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
-                editor.document.visit.analysis_view = ReviewView::default();
-                editor.document.visit.analysis_view.viewport.fit();
-                editor.status = "Review sampling areas".into();
-                let (decision, result) = futures_channel::oneshot::channel();
-                self.operation.decision = Some(decision);
-                return Some(result);
-            }
-            Ok(None) => {
-                editor.status = "Analysis-area preparation cancelled; grade unchanged".into()
-            }
-            Err(error) => {
-                editor.status = format!("Area preparation failed: {error}. Grade unchanged.")
-            }
-        }
-        None
-    }
-
     pub(super) fn review_areas(&self, id: SourceId) -> Option<&Areas> {
         self.review
             .as_ref()?
@@ -566,30 +579,13 @@ impl AnalyzeTool {
         Areas::coverage(self.review_areas(id)?.picture?).ok()
     }
 
-    pub(super) fn edit_region(&mut self, source: SourceId, region: Coverage) {
-        if self.fitting() {
-            return;
-        }
-        let Some(review) = self.review.as_mut() else {
-            return;
-        };
-        let Some(entry) = review
-            .approved
-            .entries
-            .iter_mut()
-            .find(|row| row.source == source)
-        else {
-            return;
-        };
-        // The same footprint can start at a different source corner or reverse winding.
-        let corners = region.corners().map(|point| point.0);
-        if !entry
-            .areas
-            .picture
-            .is_some_and(|old| corners.iter().all(|point| old.contains(point)))
+    pub(super) fn edit_region(&mut self, source: SourceId, region: Coverage) -> Result<(), Error> {
+        if !self.fitting()
+            && let Some(review) = self.review.as_mut()
         {
-            entry.areas.edit_picture(region);
+            review.set_picture(source, region)?;
         }
+        Ok(())
     }
 
     pub(super) fn confirm_analysis_review(
@@ -603,6 +599,9 @@ impl AnalyzeTool {
         let (Some(review), Some(_)) = (&self.review, &self.operation.decision) else {
             return;
         };
+        if !review.has_selection() {
+            return;
+        }
         let document = editor.document.capture();
         if let Err(error) = verify_areas(&document, &review.approved) {
             editor.status = format!("Cannot analyze: {error}. Grade unchanged.");
@@ -668,11 +667,12 @@ impl AnalyzeTool {
             );
         }
     }
+}
 
-    pub(super) fn review_warning(&self, id: SourceId) -> Option<&'static str> {
-        let areas = self.review_areas(id)?;
-        areas.picture.is_none().then_some("Picture area is missing")
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Automatic,
+    Manual,
 }
 
 async fn prepare_review(
@@ -744,6 +744,7 @@ async fn sampling_review(
     document: Document,
     activity: Activity,
     cancelled: Cancellation,
+    mode: Mode,
     cx: UiContext<'_, Editor>,
 ) {
     let produced = activity.reporter();
@@ -763,17 +764,59 @@ async fn sampling_review(
     }
     .await;
     drop(activity);
-    let decision = cx
+    let approved = cx
         .update(|editor| {
             editor.finish_analysis_work();
-            if cancelled.is_cancelled() {
-                editor.status = "Analysis-area preparation cancelled; grade unchanged".into();
-                return None;
+            match result {
+                Ok(Some(approved)) if !cancelled.is_cancelled() => return Some(approved),
+                Err(error) if !cancelled.is_cancelled() => {
+                    editor.status = format!("Area preparation failed: {error}. Grade unchanged.");
+                }
+                _ => editor.status = "Analysis-area preparation cancelled; grade unchanged".into(),
             }
-            editor.open_analysis_review(result)
+            editor.document.set_analysis_operation(None);
+            None
         })
         .flatten();
-    await_review(decision, cancelled, &cx).await;
+    let Some(mut approved) = approved else {
+        return;
+    };
+    if mode == Mode::Manual
+        || !approved
+            .entries
+            .iter()
+            .any(|entry| entry.areas.picture.is_some())
+    {
+        for row in &mut approved.entries {
+            row.areas.picture = None;
+        }
+        let decision = cx
+            .update(|editor| editor.open_analysis_review(approved))
+            .flatten();
+        await_review(decision, cancelled, &cx).await;
+        return;
+    }
+    let confirmed = cx
+        .update(|editor| {
+            let document = editor.document.capture();
+            if let Err(error) = verify_areas(&document, &approved) {
+                editor.status = format!("Cannot analyze: {error}. Grade unchanged.");
+                editor.document.set_analysis_operation(None);
+                return None;
+            }
+            let fit = editor.begin_analysis_fit(approved.entries.len())?;
+            Some(Confirmation {
+                request: Request {
+                    document,
+                    areas: approved,
+                },
+                fit,
+            })
+        })
+        .flatten();
+    if let Some(confirmation) = confirmed {
+        fit_and_accept(confirmation.request, confirmation.fit, cancelled, &cx).await;
+    }
 }
 
 async fn await_review(
@@ -895,7 +938,7 @@ impl Editor {
         }
         self.document.analysis_operation_mut().unwrap().phase = Phase::Preparing;
 
-        self.status = "Preparing per-photo analysis areas…".into();
+        self.status = "Preparing analysis areas…".into();
         activity
     }
 
@@ -910,6 +953,32 @@ impl Editor {
     }
 
     pub(super) fn request_analysis(&mut self, cx: &UiContext<'_, Self>) {
+        if !self.tool_start_available() || !self.can_request_analysis() {
+            return;
+        }
+        if !self.analysis_replaces_photos() {
+            self.start_analysis(Mode::Automatic, cx);
+            return;
+        }
+        let response = self.dialogs.show(|context, id, escape| {
+            ui::DecisionDialog::new(
+                "Replace Photo edits?",
+                "Analyzing the roll replaces Photo adjustments on every photo, including local layers and masks. You can undo the result.",
+                "Analyze roll",
+            ).destructive().show(context, id, escape)
+        });
+        self.document.dialog_action = cx.spawn(move |cx| async move {
+            if response.await == Ok(ui::DialogChoice::Confirm) {
+                cx.update(|editor| editor.start_analysis(Mode::Automatic, &cx));
+            }
+        });
+    }
+
+    pub(super) fn request_manual_analysis(&mut self, cx: &UiContext<'_, Self>) {
+        self.start_analysis(Mode::Manual, cx);
+    }
+
+    fn start_analysis(&mut self, mode: Mode, cx: &UiContext<'_, Self>) {
         if !self.prepare_tool() {
             return;
         }
@@ -935,7 +1004,7 @@ impl Editor {
                 (document, editor.begin_analysis_preparation())
             });
             if let Some((document, activity)) = prepared {
-                sampling_review(document, activity, cancelled, cx.clone()).await;
+                sampling_review(document, activity, cancelled, mode, cx.clone()).await;
             } else {
                 cx.update(|editor| editor.document.set_analysis_operation(None));
             }
@@ -948,7 +1017,6 @@ impl Editor {
         }
     }
 
-    #[cfg(test)]
     fn begin_analysis_fit(&mut self, total: usize) -> Option<FitInput> {
         self.with_analyze_tool(|tool, editor| tool.begin_analysis_fit(editor, total))
     }

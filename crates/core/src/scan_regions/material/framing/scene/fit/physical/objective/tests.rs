@@ -68,7 +68,7 @@ fn a_weak_line_can_place_a_rectangle_even_when_stronger_cues_compete() {
     }
     let fit_with = |evidence: &Evidence| {
         fit(
-            &scene,
+            scene.base.as_ref().unwrap(),
             &capture,
             &roles,
             Cues {
@@ -106,7 +106,7 @@ fn an_unqualified_pair_does_not_hide_the_same_pose_from_qualified_anchors() {
         sides: [45., 350., 20., 230.].map(Some),
     };
     let scored = evaluate(
-        &scene,
+        scene.base.as_ref().unwrap(),
         &capture,
         &roles,
         Some([305., 210.]),
@@ -116,7 +116,7 @@ fn an_unqualified_pair_does_not_hide_the_same_pose_from_qualified_anchors() {
     .unwrap();
     assert_eq!(scored.measured, [false, true, false, true]);
     let best = fit(
-        &scene,
+        scene.base.as_ref().unwrap(),
         &capture,
         &roles,
         Cues {
@@ -142,7 +142,7 @@ fn roll_placement_probes_find_a_missing_line_but_need_pixel_support() {
     }
     let place = |bottom: f64| {
         fit(
-            &scene,
+            scene.base.as_ref().unwrap(),
             &capture,
             &roles,
             Cues {
@@ -152,9 +152,9 @@ fn roll_placement_probes_find_a_missing_line_but_need_pixel_support() {
                 placement: Placement {
                     bands: [
                         None,
-                        Some([347. / 384., 352. / 384.]),
+                        Some([1550., 1600.]),
                         None,
-                        Some([(bottom - 2.) / 256., (bottom + 2.) / 256.]),
+                        Some([(bottom - 130.) * 10., (bottom - 126.) * 10.]),
                     ],
                     angle: 0.,
                 },
@@ -189,7 +189,7 @@ fn one_search_keeps_the_inferred_crop_when_cut_and_refines_it_when_the_rebate_is
             sides: [Some(45.), None, Some(20.), Some(230.)],
         };
         let choice = fit(
-            &scene,
+            scene.base.as_ref().unwrap(),
             &capture,
             &roles,
             Cues {

@@ -146,7 +146,13 @@ fn assess(
         return Err("nonadjacent_anchors");
     }
     let template = validation_template(capture, calibration, &frame);
-    let (crop, sides) = nominal_with(scene, capture, roles, &frame, template.as_ref())?;
+    let (crop, sides) = nominal_with(
+        scene.base.as_ref(),
+        capture,
+        roles,
+        &frame,
+        template.as_ref(),
+    )?;
     let actual = sides.each_ref().map(Side::measured);
     if (0..4).any(|side| measured[side] && !actual[side]) {
         return Err("unidentified_completed_anchor");

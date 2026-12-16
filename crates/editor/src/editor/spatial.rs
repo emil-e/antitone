@@ -46,14 +46,13 @@ impl Editor {
 
         let (send, receive) = oneshot::channel();
         let document = Arc::new(self.document.capture());
-        let ready = document.ready_spatial_metadata();
-        let inputs = document.spatial_inputs();
-        let complete = ready.groups.iter().map(|g| g.sources.len()).sum::<usize>() == inputs.len()
-            && inputs.len() == document.project.sources.len();
-        if self.document.spatial_preparing.is_none() && complete {
-            let _ = send.send(Some(Arc::new(ready)));
-        } else if let Some(pending) = &mut self.document.spatial_preparing {
+        if let Some(pending) = &mut self.document.spatial_preparing {
             pending.completion.push(send);
+        } else if document
+            .spatial_metadata
+            .matches_inputs(&document.project, &document.spatial_inputs())
+        {
+            let _ = send.send(Some(document.spatial_metadata.clone()));
         } else {
             let request = self.document.spatial.begin()?;
             let cancelled = Cancellation::default();
@@ -144,7 +143,10 @@ impl Editor {
                 }
                 return cx
                     .update(|editor| {
-                        if editor.document.capture().ready_spatial_metadata() == *metadata {
+                        let current = editor.document.capture();
+                        if Arc::ptr_eq(&current.spatial_metadata, &metadata)
+                            && metadata.matches_inputs(&current.project, &current.spatial_inputs())
+                        {
                             Some(metadata)
                         } else {
                             editor.status = "Regions no longer match the supporting inputs".into();
@@ -186,7 +188,7 @@ impl Editor {
                 return;
             }
         };
-        let paths_match = metadata.groups.iter().flat_map(|g| &g.sources).all(|row| {
+        let paths_match = metadata.sources().iter().all(|row| {
             match (
                 self.document.source_path(row.input.source),
                 document.source_path(row.input.source),

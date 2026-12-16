@@ -225,7 +225,7 @@ fn any_local_record_adds_an_explicit_reset_warning_to_the_area_review() {
 }
 
 #[test]
-fn retired_local_records_and_empty_allocator_history_do_not_trigger_reset_warning() {
+fn retired_local_records_do_not_trigger_reset_but_removing_the_last_layer_does() {
     let editor = ready_state();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -240,12 +240,13 @@ fn retired_local_records_and_empty_allocator_history_do_not_trigger_reset_warnin
                 .project
                 .remove_from_filmstrip(id)
                 .unwrap();
+            assert!(!editor.analysis_replaces_photos());
             let mut empty = local_records();
             empty.clear();
             editor.document.state.project.sources[0].adjustment_layers = Some(empty);
             let before = editor.document.state.project.clone();
             review_tests::prepared(editor, cx);
-            assert!(!editor.analysis_replaces_photos());
+            assert!(editor.analysis_replaces_photos());
             editor.end_analysis_review(cx);
             assert_eq!(editor.document.state.project, before);
         });
@@ -276,6 +277,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
             Ok(Some(Box::new(Outcome {
                 grade,
                 frames: 1,
+                base_source: BaseSource::Rebate,
                 balance_source: BalanceSource::PhotoVotes(1),
             })))
         };

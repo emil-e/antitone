@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 #[ignore = "Explicit complete private roll, native RAW development and Metal; read-only sources"]
-fn complete_private_roll_prepares_reviews_analyzes_and_round_trips() {
+fn complete_private_roll_analyzes_without_review_and_round_trips() {
     let evidence = PathBuf::from(
         std::env::var_os("ANTITONE_REGION_EVIDENCE").expect("ANTITONE_REGION_EVIDENCE"),
     );
@@ -53,49 +53,37 @@ fn complete_private_roll_prepares_reviews_analyzes_and_round_trips() {
             Duration::from_secs(240),
             |editor, cx| editor.request_analysis(cx),
         );
-        assert!(
-            editor.document.analysis_review().is_some(),
-            "{}",
-            editor.status
-        );
-        assert_eq!(editor.document.state.project, before);
-        let approved = editor
-            .document
-            .analysis_review()
+        assert!(editor.status.starts_with("Analyzed"), "{}", editor.status);
+        let document = editor.document.capture();
+        let approved = assemble_review(&document, || false, |_, _| {})
             .unwrap()
-            .approved
-            .entries
-            .clone();
+            .unwrap()
+            .entries;
         assert_eq!(approved.len(), count);
         assert!(
             approved.iter().all(|e| e.areas.ready()),
             "{name}: missing support"
         );
-        let common: Vec<_> = approved
-            .iter()
-            .filter(|e| {
-                e.areas.opening_shared && !e.areas.opening_exception && !e.areas.opening_edited
-            })
-            .collect();
-        if let Some(first) = common.first() {
-            assert!(
-                common
-                    .iter()
-                    .all(|e| e.areas.opening == first.areas.opening),
-                "{name}: shared opening differs between normal photos"
-            );
+        let inputs = document.spatial_inputs();
+        assert_eq!(inputs.len(), count);
+        for (entry, input) in approved.iter().zip(&inputs) {
+            let active: Rect = input.development.layout.active_area.into();
+            assert_eq!(entry.source, input.source);
+            assert_eq!(entry.active, active);
+            entry.areas.validate(active).unwrap();
+            // The holder can move. Both windows must cover this photo's own raster.
+            for quad in [entry.areas.opening, entry.areas.picture] {
+                let coverage = Areas::coverage(quad.unwrap()).unwrap();
+                assert!(
+                    coverage.intersection_area(active) > 0.,
+                    "{name}: sampling outside source {:?}",
+                    entry.source
+                );
+            }
         }
-        editor = wait_with_limit(editor, Duration::from_secs(240), |e, cx| {
-            e.select_roll_photo(before.sources.len() - 1, egui::Modifiers::NONE, cx)
-        });
-        assert_eq!(editor.document.state.project, before);
-        editor = wait_with_limit(editor, Duration::from_secs(240), |e, cx| {
-            e.confirm_analysis_review(cx);
-            assert!(e.analysis_fitting(), "{}", e.status);
-        });
-        assert!(editor.status.starts_with("Analyzed"), "{}", editor.status);
         assert_eq!(editor.document.visit.current_source, first);
-        let accepted = editor.document.state.project.clone();
+        // Save materializes acquired orientations even for photos we never visited.
+        let accepted = crate::editor::tests::project_for_save(&editor.document.capture());
         assert_eq!(
             accepted.source_ids().collect::<Vec<_>>(),
             before.source_ids().collect::<Vec<_>>()
@@ -132,7 +120,7 @@ fn complete_private_roll_prepares_reviews_analyzes_and_round_trips() {
         editor = crate::editor::tests::complete_analysis_preparation(
             editor,
             Duration::from_secs(240),
-            |editor, cx| editor.request_analysis(cx),
+            |editor, cx| editor.request_manual_analysis(cx),
         );
         assert_eq!(
             editor

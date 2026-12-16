@@ -202,7 +202,7 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
     let owner = std::cell::RefCell::new(Some(editor));
     {
         let mut app = crate::application::test_support::TestApplication::new(&owner, || {});
-        app.enter(|editor, cx| editor.request_analysis(cx));
+        app.enter(|editor, cx| editor.request_manual_analysis(cx));
         app.run_until(Duration::from_secs(60), |editor| {
             editor.document.analysis_review().is_some()
         });

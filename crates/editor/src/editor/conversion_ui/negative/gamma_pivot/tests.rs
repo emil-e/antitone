@@ -79,6 +79,18 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
         Some(Coverage::rectangle([x + 8, y + 10, 44, 38].into()))
     );
 
+    let mut peer = editor.document.project.source(id).unwrap().clone();
+    peer.path = peer.path.with_file_name("new-photo.dng");
+    let new_id = editor.document.project.add_source(peer).unwrap();
+    assert_eq!(automatic_reference(&editor).unwrap(), None);
+    assert!(editor.document.spatial_preparing.is_none());
+    editor
+        .document
+        .project
+        .remove_from_filmstrip(new_id)
+        .unwrap();
+    assert!(automatic_reference(&editor).unwrap().is_some());
+
     let source = editor.document.project.source_mut(id).unwrap();
     let original = std::mem::replace(&mut source.path, "another-photo.dng".into());
     assert_eq!(automatic_reference(&editor).unwrap(), None);

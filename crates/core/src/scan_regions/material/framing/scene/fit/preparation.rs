@@ -1,10 +1,10 @@
 use super::*;
 use crate::{
     scan_regions::film_support::{Cell, FilmSupport},
-    spatial_metadata::{Boundary, Group, Input, Region, SamplingAreas, SourceRegions},
+    spatial_metadata::{Boundary, Region, RollRegions, SamplingAreas, SourceRegions},
 };
 
-fn film_limits(capture: &Capture, roles: &[Role]) -> Option<Region> {
+pub(super) fn film_limits(capture: &Capture, roles: &[Role]) -> Option<Region> {
     let mut region = None;
     for side in 0..4 {
         let mut candidates: Vec<_> = capture.group.lines[side].iter().collect();
@@ -55,115 +55,180 @@ fn film_limits(capture: &Capture, roles: &[Role]) -> Option<Region> {
     region.filter(|region| region.validate().is_ok())
 }
 
-pub(in super::super::super) fn run(
-    captures: &[Capture],
-    evidence: &[Evidence],
-    inputs: Vec<Input>,
-    white_balance: [f64; 4],
-    workers: &SpatialWorkers,
-    checkpoint: &(impl Fn() -> Result<(), String> + Sync),
-) -> Result<Group, String> {
-    checkpoint()?;
-    let model = RollModel::fit(captures).map_err(|e| e.to_string())?;
-    let references: Vec<_> = captures.iter().collect();
-    let (mut scene, candidates) = Scene::fit_with_candidates(&references, &model, true);
-    let mut baselines = vec![];
-    let mut lines = vec![];
-    for (index, capture) in captures.iter().enumerate() {
-        checkpoint()?;
-        baselines.push(
-            model
-                .areas(index, capture, capture.size, &capture.rgb)
-                .map_err(|e| e.to_string())?,
-        );
-        lines.push(selected_lines(&model, index, capture));
-    }
-    let mut sampling = baselines.clone();
+pub(super) struct Photo {
+    pub strips: strips::Strips,
+    pub frame: FrameInput,
+    pub interior: Option<interior::Interior>,
+    pub aperture: aperture::Aperture,
+}
 
-    let mut sources = Vec::with_capacity(captures.len());
-    let holder = PictureGeometry {
-        size: scene.size,
-        angle: 0.,
-        sides: holder_limits(&scene, 0.),
-    };
-    for ((capture, input), sampling) in captures.iter().zip(inputs).zip(&sampling) {
-        checkpoint()?;
-        let holder_opening = holder
+fn colour_grid(capture: &Capture) -> Vec<[f32; 3]> {
+    let [xs, ys] = grid_axes(capture.size);
+    ys.iter()
+        .flat_map(|&y| {
+            xs.iter()
+                .map(move |&x| capture.rgb[(y * capture.size[0] + x) as usize])
+        })
+        .collect()
+}
+
+fn grid_axes([w, h]: [u32; 2]) -> [Vec<u32>; 2] {
+    [centres(w, w.min(96)), centres(h, h.min(64))]
+}
+
+/// The coarse map accompanies the plain area suggestions. Original-site
+/// analysis uses the full geometry classifier and its own safety band.
+fn material_grid(size: [u32; 2], roles: &[Role]) -> Material {
+    let [xs, ys] = grid_axes(size);
+    let labels = ys
+        .iter()
+        .flat_map(|&y| {
+            xs.iter()
+                .map(move |&x| match roles[(y * size[0] + x) as usize] {
+                    Role::Holder => 'H',
+                    Role::BrighterThanBase => 'L',
+                    Role::Unknown => 'U',
+                    Role::BaseCompatible | Role::AttenuatedCompatible => 'F',
+                })
+        })
+        .collect();
+    Material {
+        size,
+        xs,
+        ys,
+        labels,
+    }
+}
+
+impl Photo {
+    fn finish(
+        self,
+        base: Option<&Base>,
+        observation: Option<Region>,
+        picture: Option<Region>,
+    ) -> Result<SourceRegions, String> {
+        let Photo {
+            frame,
+            interior,
+            aperture,
+            ..
+        } = self;
+        let FrameInput { input, capture, .. } = frame;
+        let holder_opening = aperture
+            .frame
             .sides
             .iter()
             .any(Option::is_some)
-            .then(|| Region::from_picture(&holder, capture.area, [false; 4]))
+            .then(|| Region::from_picture(&aperture.frame, capture.area, [false; 4]))
             .transpose()
             .map_err(|e| e.to_string())?;
-        sources.push(SourceRegions {
-            input,
-            picture: None,
-            observation: None,
-            film: None,
-            holder_opening,
-            sampling: SamplingAreas::new(sampling),
-            material: sampling.material.clone(),
-        });
-    }
-    let search = search::Search {
-        captures,
-        evidence,
-        baselines: &baselines,
-        lines: &lines,
-        workers,
-    };
-    let common_size = search.run(&mut scene, candidates, &mut sources, checkpoint)?;
-    let mut masks = Vec::with_capacity(captures.len());
-    for (index, ((capture, source), areas)) in captures
-        .iter()
-        .zip(&mut sources)
-        .zip(&mut sampling)
-        .enumerate()
-    {
-        checkpoint()?;
-        let roles = scene.roles(capture);
-        source.film = film_limits(capture, &roles);
-        masks.push(scene.base.as_ref().map(|_| {
-            FilmSupport::new(
+        let opening = if holder_opening.is_some() {
+            aperture.window(&capture, |i| !aperture.outside[i])
+        } else {
+            // The statistical canvas can extend to the raster. This is
+            // neither a physical opening nor evidence of clear film.
+            (base.is_some() || interior.is_some()).then(|| {
+                crate::coverage::Coverage::rectangle(capture.area)
+                    .corners()
+                    .map(|p| p.0)
+            })
+        };
+        let window = picture
+            .as_ref()
+            .and_then(|p| p.visible_crop(capture.area, &[]).ok())
+            .and_then(|crop| crop.coverage().ok())
+            .map(|coverage| coverage.corners().map(|p| p.0))
+            .or_else(|| interior.map(|inside| inside.picture));
+        let mut areas = Areas {
+            opening,
+            opening_shared: aperture.shared && opening.is_some(),
+            picture: window,
+            ..Areas::default()
+        };
+        let (film, material, support) = if let Some(base) = base {
+            let roles = roles(&capture, &aperture.outside, Some(base));
+            // A featureless picture touching the holder may support neither
+            // a complete physical frame nor an independent texture window.
+            // Only after choosing the base, use its attenuated interior.
+            if window.is_none() && holder_opening.is_some() {
+                areas.picture =
+                    aperture.window(&capture, |i| roles[i] == Role::AttenuatedCompatible);
+            }
+            let film = film_limits(&capture, &roles);
+            let material = material_grid(capture.size, &roles);
+            let support = FilmSupport::new(
                 capture.size,
                 roles.into_iter().map(|role| match role {
                     Role::BaseCompatible => Cell::Clear,
                     Role::AttenuatedCompatible => Cell::Attenuated,
                     Role::BrighterThanBase | Role::Holder | Role::Unknown => Cell::Excluded,
                 }),
-            )
-        }));
-        // Holder evidence is fixed across film-base hypotheses. Use the framing-supported
-        // base for sampling exclusions as well: an older material prior can accept bare
-        // light as film, or deny the shared opening to a photo with no bare light.
-        let Some(selection) = scene
-            .base
-            .as_ref()
-            .and_then(|base| model.sampling_selection(index, base))
-        else {
-            continue;
+            );
+            (film, Some(material), Some(support))
+        } else {
+            (None, None, None)
         };
-        if areas.opening.is_some() {
-            areas.material = Some(selection.material);
-        } else if source.picture.is_some()
-            && let Some(recovery) = model
-                .recover_shared_opening(capture, selection)
-                .map_err(|e| e.to_string())?
-        {
-            *areas = recovery;
-        }
+        let mut sampling = SamplingAreas::new(&areas);
+        sampling.film_support = support;
+        Ok(SourceRegions {
+            input,
+            picture,
+            observation,
+            film,
+            holder_opening,
+            sampling,
+            material,
+        })
     }
-    model
-        .refine_areas(&mut sampling)
-        .map_err(|e| e.to_string())?;
-    for ((source, areas), mask) in sources.iter_mut().zip(&sampling).zip(masks) {
-        source.sampling = SamplingAreas::new(areas);
-        source.sampling.film_support = mask;
-        source.material = areas.material.clone();
+}
+
+pub(in super::super::super) fn run(
+    frames: Vec<FrameInput>,
+    white_balance: [f64; 4],
+    workers: &SpatialWorkers,
+    checkpoint: &(impl Fn() -> Result<(), String> + Sync),
+) -> Result<RollRegions, String> {
+    let grids = workers.map(&frames, |frame| {
+        checkpoint()?;
+        Ok::<_, String>(colour_grid(&frame.capture))
+    })?;
+    let bright = fit_base(&grids);
+    let candidates = base_peaks(&grids, false);
+    drop(grids);
+    checkpoint()?;
+    let mut photos = workers.map(frames, |frame| {
+        checkpoint()?;
+        let interior = interior::observe(&frame.capture);
+        let aperture = aperture::Aperture::observe(&frame.capture, bright.as_ref());
+        Ok::<_, String>(Photo {
+            strips: strips::Strips::collect(&frame.capture),
+            frame,
+            interior,
+            aperture,
+        })
+    })?;
+    let dimensions = aperture::Aperture::dimensions(photos.iter().map(|p| &p.aperture));
+    for photo in &mut photos {
+        checkpoint()?;
+        photo.aperture.locate(dimensions);
     }
-    Ok(Group {
+    let search = search::Search {
+        photos: &photos,
+        workers,
+    };
+    let best = search.run(bright.into_iter().chain(candidates), checkpoint)?;
+    let results: Vec<_> = photos
+        .into_iter()
+        .zip(best.native)
+        .zip(best.pictures)
+        .collect();
+    let sources = workers.map(results, |((photo, observation), picture)| {
+        checkpoint()?;
+        photo.finish(best.base.as_ref(), observation, picture)
+    })?;
+    Ok(RollRegions {
         white_balance,
         sources,
-        common_size,
+        common_size: best.size,
     })
 }
