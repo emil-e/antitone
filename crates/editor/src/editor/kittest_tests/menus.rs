@@ -147,6 +147,89 @@ fn settings_escape_cancels_numeric_text_before_dismissing_the_panel() {
     });
 }
 
+fn assert_open_url(harness: &Harness<'_, Editor>, expected: &str) {
+    let urls: Vec<_> = harness
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            egui::OutputCommand::OpenUrl(url) => Some(url.url.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(urls, [expected]);
+}
+
+#[test]
+fn help_opens_the_user_guide_without_covering_the_workspace() {
+    editor_harness(|mut harness, _| {
+        harness.update(host::App::native_menu_installed);
+        harness.try_run_realtime().unwrap();
+        let before = harness.read(|editor| editor.document.state.project.clone());
+
+        harness.update(|editor| host::App::menu_action(editor, Action::Help));
+        harness.step();
+        assert_open_url(
+            &harness,
+            "https://github.com/emil-e/antitone/tree/main/guide",
+        );
+        harness.read(|editor| {
+            assert!(editor.panel.is_none());
+            assert!(!editor.workspace_input.is_blocked());
+            assert_eq!(editor.document.state.project, before);
+        });
+    });
+}
+
+#[test]
+fn about_links_open_the_project_credits_and_notices_without_dismissing_the_panel() {
+    use egui::accesskit::Role;
+    editor_harness(|mut harness, _| {
+        harness.update(host::App::native_menu_installed);
+        harness.set_size(egui::vec2(800., 600.));
+        native_action(&mut harness, Action::About);
+
+        let credit = |project, author| {
+            let link = harness.get_by_role_and_label(Role::Link, project).rect();
+            let name = harness.get_by_label(author).rect();
+            assert!(link.right() < name.left() && name.y_range().contains(link.center().y));
+            (link.left(), name.left())
+        };
+        assert_eq!(
+            credit("Antitone ↗", "© Emil Sahlén"),
+            credit("spektrafilm ↗", "Andrea Volpato"),
+        );
+
+        let close = harness.get_by_role_and_label(Role::Button, "Close").rect();
+        let notices = harness
+            .get_by_role_and_label(Role::Link, "Licenses and notices ↗")
+            .rect();
+        assert!(notices.right() < close.left() && close.y_range().contains(notices.center().y));
+        for (label, destination) in [
+            ("Antitone ↗", "https://github.com/emil-e/antitone"),
+            (
+                "spektrafilm ↗",
+                "https://github.com/andreavolpato/spektrafilm",
+            ),
+            (
+                "Licenses and notices ↗",
+                "https://github.com/emil-e/antitone/blob/main/NOTICE.md",
+            ),
+        ] {
+            let link = harness.get_by_role_and_label(Role::Link, label);
+            assert!(harness.ctx.content_rect().contains_rect(link.rect()));
+            link.click();
+            harness.step();
+            assert_open_url(&harness, destination);
+            harness.read(|editor| assert!(editor.panel.is_some()));
+        }
+        harness.key_press(egui::Key::Escape);
+        harness.step();
+        harness.read(|editor| assert!(editor.panel.is_none()));
+    });
+}
+
 #[test]
 fn application_panels_can_be_closed_at_both_layouts_without_editing_the_document() {
     editor_harness(|mut harness, _| {
@@ -158,11 +241,7 @@ fn application_panels_can_be_closed_at_both_layouts_without_editing_the_document
             ("narrow", egui::vec2(800., 600.)),
         ] {
             harness.set_size(size);
-            for (action, name) in [
-                (Action::Settings, "settings"),
-                (Action::About, "about"),
-                (Action::Help, "help"),
-            ] {
+            for (action, name) in [(Action::Settings, "settings"), (Action::About, "about")] {
                 native_action(&mut harness, action);
                 let close = harness.get_by_role_and_label(egui::accesskit::Role::Button, "Close");
                 assert!(!close.accesskit_node().is_disabled());

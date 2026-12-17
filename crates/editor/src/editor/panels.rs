@@ -20,10 +20,12 @@ pub(super) fn closeable(
     context: &egui::Context,
     id: egui::Id,
     escape_available: bool,
+    footer_link: Option<ui::ExternalLink>,
     body: impl FnOnce(&mut egui::Ui),
 ) -> bool {
     let actions = [ui::DialogAction::new((), "Close", ui::DialogRole::Primary)];
     let (_, close) = ui::Dialog::new(&actions)
+        .footer_link(footer_link)
         .initial_focus(())
         .escape(escape_available, ())
         .show(context, id, body);

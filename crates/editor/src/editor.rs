@@ -44,7 +44,6 @@ mod document;
 mod document_scope;
 use document_scope::DocumentScope;
 mod editing;
-mod help;
 mod history;
 mod menu;
 mod panels;

@@ -14,6 +14,8 @@ pub(super) struct Menus {
     pub(super) history_input_blocked: bool,
 }
 
+const USER_GUIDE: &str = "https://github.com/emil-e/antitone/tree/main/guide";
+
 const FILE_MENU_ACTIONS: [(Action, FileAction); 5] = [
     (Action::New, FileAction::New),
     (Action::Open, FileAction::Open),
@@ -360,7 +362,7 @@ impl Editor {
             Redo => self.restore_history(history::Direction::Redo, cx),
             About => self.open_application_panel(about::About),
             Settings => self.open_application_panel(preferences::Settings),
-            Help => self.open_application_panel(help::Help),
+            Help => context.open_url(egui::OpenUrl::new_tab(USER_GUIDE)),
             Close => self.panel = None,
             Quit => {
                 // Closing Settings commits its focused field before the next frame's

@@ -4,7 +4,7 @@ mod actions;
 pub(super) use actions::{InspectorAction, TextAction, style_standalone_action};
 
 mod application;
-pub(super) use application::{app_header, embedded_texture};
+pub(super) use application::{app_header, app_icon, wordmark};
 
 mod balance;
 pub(super) use balance::{
@@ -15,7 +15,9 @@ mod cards;
 pub(super) use cards::{ContactSheetCard, ContactSheetLayout, Reveal};
 
 mod dialogs;
-pub(super) use dialogs::{DecisionDialog, Dialog, DialogAction, DialogChoice, DialogRole};
+pub(super) use dialogs::{
+    DecisionDialog, Dialog, DialogAction, DialogChoice, DialogRole, ExternalLink,
+};
 
 mod feedback;
 pub(super) use feedback::{ContextualStatus, FeedbackDialog, Severity, StatusLevel, status_icon};

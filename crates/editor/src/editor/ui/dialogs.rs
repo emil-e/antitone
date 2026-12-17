@@ -55,12 +55,40 @@ impl<'a, T> DialogAction<'a, T> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(in crate::editor) struct ExternalLink {
+    pub label: &'static str,
+    pub url: &'static str,
+}
+
+impl ExternalLink {
+    fn text(self) -> egui::RichText {
+        egui::RichText::new(format!("{} ↗", self.label)).size(14.)
+    }
+
+    fn width(self, ui: &Ui) -> f32 {
+        egui::WidgetText::from(self.text())
+            .into_galley(ui, None, f32::INFINITY, egui::TextStyle::Body)
+            .size()
+            .x
+    }
+
+    pub fn show(self, ui: &mut Ui) {
+        // Selectable labels replace egui's link accessibility role with static text.
+        ui.scope(|ui| {
+            ui.style_mut().interaction.selectable_labels = false;
+            ui.hyperlink_to(self.text(), self.url);
+        });
+    }
+}
+
 /// Shared frame, scrollable body and persistent action footer. Roles don't assign keyboard focus.
 pub(in crate::editor) struct Dialog<'a, T> {
     actions: &'a [DialogAction<'a, T>],
     width: f32,
     initial_focus: Option<T>,
     escape: Option<T>,
+    footer_link: Option<ExternalLink>,
 }
 
 impl<'a, T: Copy + Eq + Hash + Debug> Dialog<'a, T> {
@@ -70,7 +98,13 @@ impl<'a, T: Copy + Eq + Hash + Debug> Dialog<'a, T> {
             width: BODY_WIDTH,
             initial_focus: None,
             escape: None,
+            footer_link: None,
         }
+    }
+
+    pub(in crate::editor) fn footer_link(mut self, link: Option<ExternalLink>) -> Self {
+        self.footer_link = link;
+        self
     }
 
     pub(in crate::editor) fn wide(self) -> Self {
@@ -111,14 +145,28 @@ impl<'a, T: Copy + Eq + Hash + Debug> Dialog<'a, T> {
             ui.spacing_mut().item_spacing = egui::Vec2::splat(ITEM_GAP);
 
             let footer = Footer::new(ui, self.actions, width);
+            // If the link cannot sit beside the actions, keep it in the scrolling body.
+            let mut footer_link = self.footer_link;
+            let body_link = footer_link.take_if(|link| {
+                self.actions.is_empty() || link.width(ui) + ITEM_GAP + footer.row_width > width
+            });
             let body_height = (available.y - footer.height()).max(1.);
             let content = egui::ScrollArea::vertical()
                 .max_height(body_height)
                 .min_scrolled_height(1.)
                 .auto_shrink([false, true])
-                .show(ui, body)
+                .show(ui, |ui| {
+                    let result = body(ui);
+                    if let Some(link) = body_link {
+                        link.show(ui);
+                    }
+                    result
+                })
                 .inner;
-            (content, footer.show(ui, id, self.initial_focus))
+            (
+                content,
+                footer.show(ui, id, self.initial_focus, footer_link),
+            )
         });
 
         // Centered areas use the previous measured size to position the next pass.
@@ -182,7 +230,13 @@ impl<'a, T: Copy + Eq + Hash + Debug> Footer<'a, T> {
         FOOTER_GAP + ACTION_HEIGHT * rows as f32 + ITEM_GAP * (rows - 1) as f32
     }
 
-    fn show(&self, ui: &mut Ui, id: Id, initial_focus: Option<T>) -> Option<T> {
+    fn show(
+        &self,
+        ui: &mut Ui,
+        id: Id,
+        initial_focus: Option<T>,
+        link: Option<ExternalLink>,
+    ) -> Option<T> {
         if self.actions.is_empty() {
             return None;
         }
@@ -194,6 +248,9 @@ impl<'a, T: Copy + Eq + Hash + Debug> Footer<'a, T> {
         };
         let size = egui::vec2(ui.available_width(), self.height() - FOOTER_GAP);
         ui.allocate_ui_with_layout(size, layout, |ui| {
+            if let Some(link) = link {
+                link.show(ui);
+            }
             if !self.stacked {
                 ui.add_space((ui.available_width() - self.row_width).max(0.));
             }

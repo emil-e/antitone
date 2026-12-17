@@ -287,6 +287,47 @@ fn stacking_does_not_transfer_keyboard_focus_to_another_action() {
 }
 
 #[test]
+fn the_footer_link_yields_to_the_focused_action_when_space_is_tight() {
+    for width in [800., 240.] {
+        let context = Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(width, 400.));
+        let draw = |events| {
+            let mut answer = None;
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    (_, answer) =
+                        Dialog::new(&[DialogAction::new((), "Close", DialogRole::Primary)])
+                            .initial_focus(())
+                            .footer_link(Some(ExternalLink {
+                                label: "Licenses and notices",
+                                url: "https://example.org/",
+                            }))
+                            .show(ui.ctx(), Id::new("linked-panel"), |ui| ui.label("Details"));
+                },
+            );
+            output.textures_delta.clear();
+            (output, answer)
+        };
+        draw(vec![]);
+        let (output, _) = draw(vec![]);
+        let link = text(&output, "Licenses and notices ↗");
+        let close = text(&output, "Close");
+        assert!(screen.contains_rect(link) && screen.contains_rect(close));
+        if width == 240. {
+            assert!(link.bottom() < close.top());
+        } else {
+            assert!(link.right() < close.left() && close.y_range().contains(link.center().y));
+        }
+        assert_eq!(draw(key(egui::Key::Enter)).1, Some(()));
+    }
+}
+
+#[test]
 fn scrolling_the_body_does_not_move_or_cover_the_footer() {
     let context = Context::default();
     let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(260., 260.));
