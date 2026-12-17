@@ -177,10 +177,7 @@ fn render_root(
         )
         .unwrap();
     let mut images = match context.request_images(vec![request]).unwrap() {
-        ImageDelivery::Pending(work) => {
-            let run = EvaluationRun::default();
-            pollster::block_on(work.finish(queue, &run, || false)).unwrap()
-        }
+        ImageDelivery::Pending(work) => pollster::block_on(work.finish(queue, || false)).unwrap(),
         ImageDelivery::Drawable(images) => {
             images[0].submit(queue, |_| Ok(()), || || {}).unwrap();
             images

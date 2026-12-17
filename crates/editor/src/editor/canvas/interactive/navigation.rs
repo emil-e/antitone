@@ -63,10 +63,12 @@ impl Navigation {
                 && (0..2)
                     .all(|i| raster.min.0[i] <= frame.min.0[i] && raster.max.0[i] >= frame.max.0[i])
         };
-        // Drawing a held viewport after a pan can expose pixels beyond its texture. Use the
-        // coherent whole-image underlay until the latest viewport can have its own composite.
-        if !covers(&candidate)
-            && let Some(underlay) = underlay.filter(|underlay| covers(underlay))
+        // An in-flight composite can predate the current grade even when it still
+        // covers the viewport. Never switch back to that grade during a pan.
+        if let Some(underlay) = underlay.filter(|underlay| covers(underlay))
+            && (!covers(&candidate)
+                || !candidate.matches_photograph(underlay.capture())
+                || candidate.target() != underlay.target())
         {
             return underlay.clone();
         }
@@ -121,12 +123,10 @@ mod tests {
             let compositor = ViewCompositor::new(&device).await.unwrap();
             let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
             let request = renderer
-                .working_view(&source, &capture, detail_area, OutputTarget::Srgb, None)
+                .working_view(&source, &capture, detail_area, OutputTarget::Srgb, [64, 48])
                 .await
                 .unwrap();
-            let fill = request.fill();
-            fill.produce(|| false).await.unwrap().unwrap();
-            fill.produce_underlay(|| false).await.unwrap();
+            request.produce(|| false).await.unwrap().unwrap();
             let frames = request.ready().unwrap();
             let detail = frames.detail.display().unwrap();
             let underlay = frames.underlay.unwrap().display().unwrap();

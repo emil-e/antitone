@@ -75,6 +75,7 @@ use storage::uniform;
 
 pub use composite::ViewCompositor;
 
+#[cfg(test)]
 fn underlay_frame(detail: FrameRaster) -> Result<FrameRaster, Error> {
     let mut frame = FrameRaster::full(detail.composition)?;
     // Navigation needs broad coverage, not the detail frame's pixel density.

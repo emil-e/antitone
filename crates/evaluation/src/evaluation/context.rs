@@ -37,7 +37,6 @@ mod batch_units;
 mod materialize;
 mod source_residency;
 mod traversal;
-pub use source_residency::EvaluationRun;
 pub use traversal::{BlockProbe, SourceLayoutChanges, Traversal};
 mod prepared;
 pub use prepared::{ImageDelivery, PendingImages, RecordedImage};

@@ -17,7 +17,7 @@ mod working;
 
 pub use proxy::GpuProxy;
 pub use thumbnail::{FinishedThumbnail, ThumbnailCalculation, ThumbnailSource};
-pub use working::{PreparedView, ViewImages, ViewProduction, ViewWork};
+pub use working::{PreparedView, ViewImages, ViewWork};
 
 pub struct PreviewRenderer {
     evaluation: Context,

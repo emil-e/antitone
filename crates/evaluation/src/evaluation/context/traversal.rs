@@ -11,7 +11,7 @@ pub struct Traversal<'a, C> {
     evaluation: Evaluation,
     executor: Executor,
     stop: Stop<C>,
-    _run: EvaluationRun,
+    _source: Option<Image<ImageLayout>>,
 }
 
 /// Optional observations for one delivery. No planning objects escape the traversal.
@@ -148,8 +148,9 @@ impl Context {
         let stop = Stop::new(check);
         stop.check()?;
         // A stream can reuse resident input without retaining each source it traverses.
-        let run = EvaluationRun::streaming();
-        run.prepare_sources(self, queue, &evaluation, &|| stop.requested());
+        let source = self.acquire_source(queue, std::iter::once(&evaluation), false, &|| {
+            stop.requested()
+        });
         if let Some(error) = stop.failure() {
             return Err(error);
         }
@@ -159,7 +160,7 @@ impl Context {
             evaluation,
             executor: self.executor(),
             stop,
-            _run: run,
+            _source: source,
         })
     }
 }

@@ -1,73 +1,51 @@
 //! Select optional source storage for a complete evaluation demand, before tiled execution.
 use super::*;
-use std::sync::OnceLock;
 
 #[cfg(test)]
 mod tests;
 
-/// An execution's input leases are independent of optional retention. Related
-/// deliveries may run in stages without reacquiring their shared source.
-#[derive(Clone)]
-pub struct EvaluationRun {
-    source: Arc<OnceLock<Option<Image<ImageLayout>>>>,
-    retain_source: bool,
-}
-
-impl Default for EvaluationRun {
-    fn default() -> Self {
-        Self {
-            source: Arc::default(),
-            retain_source: true,
-        }
-    }
-}
-
-impl EvaluationRun {
-    pub(super) fn streaming() -> Self {
-        Self {
-            retain_source: false,
-            ..Default::default()
-        }
-    }
-
-    pub(super) fn prepare_sources(
+impl Context {
+    /// Lease one common input through execution, independently of optional retention.
+    /// A narrow first request must not veto a later whole-image demand.
+    pub(super) fn acquire_source<'a>(
         &self,
-        context: &Context,
         queue: &antitone_gpu::submission::Queue,
-        evaluation: &Evaluation,
+        mut evaluations: impl Iterator<Item = &'a Evaluation> + Clone,
+        retain: bool,
         cancelled: &dyn Fn() -> bool,
-    ) -> bool {
-        self.source
-            .get_or_init(|| {
-                let root = evaluation.image();
-                let mut sources = root.ancestors().filter(|value| value.source().is_some());
-                let source = sources.next()?;
-                // At most one full texture per run. Multiple independent sources
-                // still use the ordinary bounded rectangle acquisition.
-                if sources.any(|other| !other.same_definition(source)) {
-                    return None;
-                }
-                let scope = context.materializations();
-                let upload = context.resident_source_texture(
-                    queue,
-                    source,
-                    |layout| {
-                        let demand = evaluation.region();
-                        admitted(layout, demand) && needs_source(&scope, root, demand.bounds, layout)
-                    },
-                    self.retain_source,
-                    cancelled,
-                );
-                match upload {
-                    Ok(texture) => texture,
-                    Err(Error::Cancelled) => None,
-                    Err(error) => {
-                        log::debug!(error = error.to_string().as_str(); "resident_source_unavailable");
-                        None
-                    }
-                }
-            })
-            .is_some()
+    ) -> Option<Image<ImageLayout>> {
+        let mut sources = evaluations
+            .clone()
+            .flat_map(|evaluation| evaluation.image().ancestors())
+            .filter(|value| value.source().is_some());
+        let source = sources.next()?;
+        // At most one full texture per run. Multiple independent sources
+        // still use the ordinary bounded rectangle acquisition.
+        if sources.any(|other| !other.same_definition(source)) {
+            return None;
+        }
+        let scope = self.materializations();
+        let upload = self.resident_source_texture(
+            queue,
+            source,
+            |layout| {
+                evaluations.any(|evaluation| {
+                    let demand = evaluation.region();
+                    admitted(layout, demand)
+                        && needs_source(&scope, evaluation.image(), demand.bounds, layout)
+                })
+            },
+            retain,
+            cancelled,
+        );
+        match upload {
+            Ok(texture) => texture,
+            Err(Error::Cancelled) => None,
+            Err(error) => {
+                log::debug!(error = error.to_string().as_str(); "resident_source_unavailable");
+                None
+            }
+        }
     }
 }
 

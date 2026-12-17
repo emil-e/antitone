@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     evaluation::{Context, Evaluation, ImageDelivery, PendingImages, RecordedImage, Value},
-    image_recipe::quality::PreviewQuality,
+    photographic::graph::composition::preview::Preview,
 };
 
 #[cfg(all(
@@ -13,8 +13,6 @@ use crate::{
     feature = "render"
 ))]
 mod tests;
-
-use crate::photographic::graph::composition::preview::Preview;
 
 #[derive(Clone)]
 pub(crate) struct ImageRequest {
@@ -37,10 +35,7 @@ impl ImageRequest {
         PreparedRaster::evaluation(context, self.definition.clone())
     }
 
-    pub(crate) fn recorded(
-        self,
-        image: crate::evaluation::RecordedImage,
-    ) -> Result<Arc<PreparedRaster>, Error> {
+    pub(crate) fn recorded(self, image: RecordedImage) -> Result<Arc<PreparedRaster>, Error> {
         let region = self.definition.domain().finite()?;
         PreparedRaster::from_recorded(self.spec, self.definition, region, image)
     }
@@ -62,11 +57,10 @@ struct PendingView {
     requests: Vec<ImageRequest>,
 }
 
-/// One actual view request may expose a current-image provisional raster while production runs.
+/// Publish the requested rasters together so a partial view always has matching coverage.
 pub(crate) struct Request {
     ready: Mutex<Option<Vec<Arc<PreparedRaster>>>>,
     pending: Mutex<Option<PendingView>>,
-    underlay: Option<Box<Request>>,
 }
 
 impl Request {
@@ -82,7 +76,6 @@ impl Request {
         Ok(Self {
             ready: Mutex::new(ready),
             pending: Mutex::new(pending),
-            underlay: None,
         })
     }
 
@@ -92,87 +85,41 @@ impl Request {
         preview: Preview<'_>,
         capture: &PhotographRequest,
         frame: FrameRaster,
-        previous: Option<&SourceRequest>,
+        fit_output: [u32; 2],
     ) -> Result<Self, Error> {
-        let spec = SourceRequest::for_frame(frame)?;
-        let spec = spec.with_identity(crate::photographic::camera::identity::Identity::camera(
-            developed.identity(),
-        ));
-        let request_view = async |spec: SourceRequest, quality: PreviewQuality| {
-            let definition = preview.working(capture, developed, &spec, quality).await?;
-            Self::new(context.clone(), vec![ImageRequest::new(definition, spec)?])
-        };
-        let mut request = request_view(spec.clone(), PreviewQuality::Detail).await?;
-        if request.pending.get_mut().unwrap().is_some()
-            && let Some(previous) = previous.filter(|previous| {
-                previous.same_source(&spec)
-                    && previous.frame().composition == spec.frame().composition
-                    && previous.frame() != spec.frame()
-            })
-        {
-            // A provisional view is useful only if it can draw without waiting.
-            let provisional = request_view(previous.clone(), PreviewQuality::Detail).await?;
-            request.ready = provisional.ready;
+        let mut fit = FrameRaster::full(frame.composition)?;
+        fit.output = fit_output;
+        // A whole-image detail already covers every subsequent viewport.
+        let partial = frame.min != fit.min || frame.max != fit.max;
+        let mut requests = Vec::new();
+        for raster in std::iter::once(frame).chain(partial.then_some(fit)) {
+            let spec = SourceRequest::for_frame(raster)?.with_identity(
+                crate::photographic::camera::identity::Identity::camera(developed.identity()),
+            );
+            let definition = preview.working(capture, developed, &spec).await?;
+            requests.push(ImageRequest::new(definition, spec)?);
         }
-        let underlay = async {
-            let underlay = SourceRequest::for_frame(underlay_frame(spec.frame())?)?;
-            request_view(
-                underlay.with_identity(spec.identity.clone()),
-                PreviewQuality::Navigation,
-            )
-            .await
-        };
-        match underlay.await {
-            Ok(underlay) => request.underlay = Some(Box::new(underlay)),
-            Err(error) => {
-                log::warn!(error = error.to_string().as_str(); "working_underlay_unavailable")
-            }
-        }
-        Ok(request)
+        Self::new(context, requests)
     }
 
     pub(crate) fn ready(&self) -> Option<Vec<Arc<PreparedRaster>>> {
-        let mut images = self.ready.lock().unwrap().clone()?;
-        if let Some(underlay) = self.underlay.as_ref().and_then(|underlay| underlay.ready()) {
-            images.extend(underlay);
-        }
-        Some(images)
-    }
-
-    pub(crate) fn underlay_pending(&self) -> bool {
-        self.underlay
-            .as_ref()
-            .is_some_and(|underlay| underlay.pending.lock().unwrap().is_some())
-    }
-
-    pub(crate) async fn produce_underlay(
-        &self,
-        queue: &crate::gpu::submission::Queue,
-        run: &crate::evaluation::EvaluationRun,
-        cancelled: impl Fn() -> bool,
-    ) -> Result<(), Error> {
-        if let Some(underlay) = &self.underlay {
-            underlay.produce(queue, run, cancelled).await?;
-        }
-        Ok(())
+        self.ready.lock().unwrap().clone()
     }
 
     pub(crate) async fn produce(
         &self,
         queue: &crate::gpu::submission::Queue,
-        run: &crate::evaluation::EvaluationRun,
         cancelled: impl Fn() -> bool,
     ) -> Result<Option<Vec<Arc<PreparedRaster>>>, Error> {
-        let pending = self.pending.lock().unwrap().take();
-        let Some(PendingView { job, requests }) = pending else {
+        let Some(PendingView { job, requests }) = self.pending.lock().unwrap().take() else {
             return Ok(self.ready());
         };
-        let images = match job.finish(queue, run, cancelled).await {
+        let images = match job.finish(queue, cancelled).await {
             Ok(images) => view_images(requests, images)?,
             Err(crate::evaluation::Error::Cancelled) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        *self.ready.lock().unwrap() = Some(images);
-        Ok(self.ready())
+        *self.ready.lock().unwrap() = Some(images.clone());
+        Ok(Some(images))
     }
 }

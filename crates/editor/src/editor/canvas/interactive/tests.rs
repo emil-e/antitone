@@ -44,6 +44,7 @@ pub(super) fn demand(
 ) -> Demand {
     Demand {
         frame,
+        fit_output: frame.output,
         pixels,
         capture,
         target: OutputTarget::Srgb,

@@ -35,8 +35,7 @@ fn produce_batch(
     let ImageDelivery::Pending(work) = context.request_images(evaluations.clone()).unwrap() else {
         panic!("the cold batch must need source production before it can draw");
     };
-    let run = EvaluationRun::default();
-    let images = pollster::block_on(work.finish(queue, &run, || false)).unwrap();
+    let images = pollster::block_on(work.finish(queue, || false)).unwrap();
     assert_eq!(images.len(), evaluations.len());
     images
         .iter()

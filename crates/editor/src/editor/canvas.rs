@@ -557,10 +557,11 @@ impl Editor {
         // The camera proxy covers the full source, not the crop's bounding region.
         let rect = geometry.image.intersect(canvas);
         // An editing frame may be offscreen at explicit zoom; no refinement raster is requested.
-        let physical_frame = if source_outside_frame {
-            crop_working_frame(composition).ok()?
+        let (physical_frame, fit_output) = if source_outside_frame {
+            let frame = crop_working_frame(composition).ok()?;
+            (frame, frame.output)
         } else {
-            geometry.physical_frame_raster(pixels_per_point)
+            geometry.working_rasters(pixels_per_point)
         };
         let normal = !source_outside_frame && !image.is_sample();
         let working = normal && self.document.visit.working_view.enabled();
@@ -606,7 +607,7 @@ impl Editor {
         let precision = demand.is_some();
         self.canvas_frame.original_requested = precision;
         self.observe_original(demand);
-        let rendered = match self.working_view(physical_frame, &capture, ui.ctx(), cx) {
+        let rendered = match self.working_view(physical_frame, fit_output, &capture, ui.ctx(), cx) {
             Ok(view) => view,
             Err(error @ Error::InvalidCalibration { .. }) => {
                 preview_error(ui, canvas, "Positive preview", &error);

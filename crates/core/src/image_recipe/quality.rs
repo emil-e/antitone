@@ -13,11 +13,3 @@ impl Quality {
         self == Self::Originals
     }
 }
-
-/// Navigation coverage temporarily fills missing sharp detail.
-#[cfg(all(feature = "gpu", feature = "render", feature = "raw"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PreviewQuality {
-    Detail,
-    Navigation,
-}

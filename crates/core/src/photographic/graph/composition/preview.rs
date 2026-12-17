@@ -88,7 +88,6 @@ impl Preview<'_> {
         capture: &PhotographRequest,
         developed: &Arc<DevelopedSource>,
         spec: &SourceRequest,
-        quality: PreviewQuality,
     ) -> Result<Value, Error> {
         let image = match capture {
             PhotographRequest::Recipe(recipe) => composition::preview(
@@ -96,7 +95,7 @@ impl Preview<'_> {
                 self.field(capture).await?,
                 developed,
                 recipe,
-                (spec.frame(), quality),
+                spec.frame(),
             )?,
             #[cfg(test)]
             PhotographRequest::Fixture(input) if input.is_positive() => {

@@ -258,6 +258,23 @@ impl CanvasLayout {
             .expect("visible physical frame is constrained")
     }
 
+    /// Use the same whole-image grid for Fit and for coverage while navigating.
+    /// Rounding the draw rectangle inward determines the number of pixels, not
+    /// which fraction of the photograph they cover at Fit.
+    pub(crate) fn working_rasters(self, pixels_per_point: f32) -> (FrameRaster, [u32; 2]) {
+        let fit =
+            Viewport::default().layout_composition(self.canvas, self.composition, pixels_per_point);
+        let output = fit.physical_frame_raster(pixels_per_point).output;
+        let frame = if self.image == fit.image {
+            let mut whole = FrameRaster::full(self.composition).expect("valid canvas composition");
+            whole.output = output;
+            whole
+        } else {
+            self.physical_frame_raster(pixels_per_point)
+        };
+        (frame, output)
+    }
+
     pub fn frame_bounds(self, coverage: Coverage) -> (FramePoint, FramePoint) {
         let corners = coverage
             .corners()
@@ -685,6 +702,29 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn partial_views_request_the_same_whole_fit_grid_after_rounding_and_resize() {
+        let mut previous = None;
+        for (width, density) in [(911.5, 1.25), (724.25, 1.5), (426.5, 2.)] {
+            let canvas =
+                egui::Rect::from_min_size(egui::pos2(10.3, 10.1), egui::vec2(width, 523.75));
+            let mut view = Viewport::default();
+            let layout = view.layout(canvas, AREA, density);
+            let (fit, output) = layout.working_rasters(density);
+            let whole = FrameRaster::full(layout.composition).unwrap();
+            assert_eq!((fit.min, fit.max), (whole.min, whole.max));
+            assert_eq!(fit.output, layout.physical_frame_raster(density).output);
+            assert_eq!(fit.output, output);
+            assert_ne!(previous.replace(output), Some(output));
+            view.zoom = Some(1.);
+            let zoom = view.layout(canvas, AREA, density);
+            let (detail, coverage) = zoom.working_rasters(density);
+            assert_eq!(detail, zoom.physical_frame_raster(density));
+            assert_ne!(detail.min, whole.min);
+            assert_eq!(coverage, fit.output);
         }
     }
 

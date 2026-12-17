@@ -22,7 +22,7 @@ pub use presentation::{Draw, Presentation};
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use renderer::{
     FinishedThumbnail, GpuProxy, PreparedView, PreviewRenderer, ThumbnailCalculation,
-    ThumbnailSource, ViewImages, ViewProduction, ViewWork,
+    ThumbnailSource, ViewImages, ViewWork,
 };
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use view::{DisplayFrame, FrameDraw, PaintedFrame, ViewCompositor};

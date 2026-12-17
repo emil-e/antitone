@@ -55,8 +55,13 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
         Arc::new(Looks::new(&device)),
     );
     let target = OutputTarget::Srgb;
-    let result =
-        pollster::block_on(renderer.working_view(&different, &capture, frame, target, None));
+    let result = pollster::block_on(renderer.working_view(
+        &different,
+        &capture,
+        frame,
+        target,
+        frame.output,
+    ));
     assert!(
         matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
     );
@@ -156,11 +161,10 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
                 },
                 &capture,
                 frame,
-                None,
+                frame.output,
             ))
             .unwrap();
-            let run = crate::evaluation::EvaluationRun::default();
-            let detail = pollster::block_on(request.produce(&queue, &run, || false))
+            let detail = pollster::block_on(request.produce(&queue, || false))
                 .unwrap()
                 .unwrap()
                 .into_iter()

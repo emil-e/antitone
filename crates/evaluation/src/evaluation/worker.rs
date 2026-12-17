@@ -27,7 +27,7 @@ impl Drop for Retire {
 /// The waiting future owns cancellation; the worker owns its inputs until it returns.
 /// Progress wakes the current waiter without transferring thread or GPU ownership.
 pub(super) async fn run<T: Send + 'static>(
-    job: impl FnOnce(&Stop, &dyn Fn()) -> T + Send + 'static,
+    job: impl FnOnce(&Stop, &(dyn Fn() + Sync)) -> T + Send + 'static,
 ) -> std::thread::Result<T> {
     let stop = Arc::new(Stop::default());
     let _retire = Retire(stop.clone());

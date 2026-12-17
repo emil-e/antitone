@@ -33,7 +33,13 @@ fn an_uncorrected_view_never_starts_the_documents_pending_correction() {
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor
-                .working_view(frame, &inspection(0.), &egui::Context::default(), cx)
+                .working_view(
+                    frame,
+                    frame.output,
+                    &inspection(0.),
+                    &egui::Context::default(),
+                    cx,
+                )
                 .unwrap();
         });
         app.run_until(Duration::from_secs(15), |e| {

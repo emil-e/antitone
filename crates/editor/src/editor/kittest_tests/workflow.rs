@@ -740,7 +740,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             let bad = PhotographRequest::Recipe(Arc::new(bad));
             let frame = editor.document.visit.working_view.current_frame().unwrap();
             let error = editor
-                .working_view(frame, &bad, &egui::Context::default(), cx)
+                .working_view(frame, frame.output, &bad, &egui::Context::default(), cx)
                 .err();
             assert!(error.is_some());
             editor.document.visit.working_view.error = error;
