@@ -9,6 +9,7 @@ use crate::Error;
     feature = "render"
 ))]
 use crate::grade::GradingSnapshot;
+#[cfg(test)]
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::graph::request::PhotographRequest;
 #[cfg(test)]
@@ -82,7 +83,7 @@ fn underlay_frame(detail: FrameRaster) -> Result<FrameRaster, Error> {
     Ok(frame)
 }
 
-pub(crate) use raster::{PreparedRaster, ThumbnailSource};
+pub(crate) use raster::PreparedRaster;
 
 /// Target-linear output for one captured request; writes may still need submitting.
 pub struct DisplayFrame {
@@ -246,42 +247,10 @@ impl DisplayFrame {
         &self.image
     }
 
-    pub fn allocation_overhead() -> usize {
-        std::mem::size_of::<PreparedRaster>()
-            + std::mem::size_of::<ThumbnailSource>()
-            + std::mem::size_of::<Self>()
-            + 2 * std::mem::size_of::<PhotographRequest>()
-    }
-
     pub fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
         self.recording.as_ref().map_or_else(Vec::new, |binding| {
             crate::photographic::stages::look::applied_luts(binding.endpoint())
         })
-    }
-
-    pub fn shared_allocations(&self) -> Vec<crate::photographic::SharedAllocation> {
-        self.look_resources()
-            .iter()
-            .map(|lut| lut.allocation())
-            .collect()
-    }
-
-    /// Thumbnail payload beyond the target texture, including its shareable LUTs.
-    pub fn photographic_bytes(&self) -> u64 {
-        self.recording
-            .as_ref()
-            .map_or(0, |binding| binding.byte_len())
-            + self
-                .look_resources()
-                .iter()
-                .map(|lut| lut.byte_len())
-                .sum::<u64>()
-            + self.product.as_ref().map_or(0, |image| {
-                image.byte_len()
-                    + crate::photographic::stages::grading::Grading::captured_bytes(
-                        &image.definition,
-                    )
-            })
     }
 
     #[cfg(all(
@@ -464,6 +433,7 @@ impl DisplayFrame {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn product(&self) -> Option<&Arc<PreparedRaster>> {
         self.product.as_ref()
     }

@@ -78,10 +78,10 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         assert!(!processed.has_pending());
         let thumbnail = processed.image(&published).unwrap().unwrap();
         assert!(thumbnail.current);
-        thumbnail.product
+        (published, thumbnail.product)
     };
 
-    let fresh = thumbnail(Version::Camera);
+    let (_, fresh) = thumbnail(Version::Camera);
     assert!(
         reference.get().is_none(),
         "a Digital camera card must not meter"
@@ -122,23 +122,17 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
                 )
                 .unwrap(),
         );
-        let graded = thumbnail(Version::Graded(recipe));
+        let (key, graded) = thumbnail(Version::Graded(recipe));
         let Product::Graded(frame) = graded.as_ref() else {
             panic!("expected finished graded thumbnail")
         };
         let resolved = reference.get().expect("graded Digital meters the capture");
         assert_eq!(
-            frame
-                .capture()
-                .recipe()
-                .unwrap()
-                .neutral
-                .starting_exposure(),
+            key.version.recipe().unwrap().neutral.starting_exposure(),
             Some(resolved),
         );
-        assert_eq!(frame.texture().size(), proxy.dimensions());
-        assert!(!frame.in_flight());
-        let pixels = image_pixels(&device, &queue, frame.texture());
+        assert_eq!(frame.texture.size(), proxy.dimensions());
+        let pixels = image_pixels(&device, &queue, &frame.texture);
         assert!(
             pixels
                 .iter()

@@ -104,10 +104,6 @@ impl Reproduction {
         }
     }
 
-    pub(super) fn retained_bytes(&self) -> usize {
-        self.catalogue_ids().map(String::capacity).sum()
-    }
-
     pub fn resolve(&self) -> Result<Selection, Error> {
         match self {
             Self::ColourPrint { negative, paper } => {

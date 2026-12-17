@@ -162,13 +162,6 @@ impl Grading {
         &self.snapshot
     }
 
-    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-    pub fn byte_len_for(snapshot: &GradingSnapshot) -> u64 {
-        let active = snapshot.active_adjustments().count().max(1);
-        (active * std::mem::size_of::<AdjustmentLayerParameters>()
-            + std::mem::size_of::<AdjustmentLayerContext>()) as u64
-    }
-
     pub fn byte_len(&self) -> u64 {
         self.layers.len() as u64 + std::mem::size_of::<AdjustmentLayerContext>() as u64
     }
@@ -352,10 +345,7 @@ mod layout_tests {
             .unwrap()
             .with_project_grade(global.grade)
             .unwrap();
-        assert_eq!(
-            Grading::byte_len_for(&both),
-            size_of::<AdjustmentLayerContext>() as u64 + 2 * limits.max_storage_buffer_binding_size
-        );
+
         assert!(
             matches!(Grading::new(&limits, FilmBaseline::default(), both, area), Err(Error::Gpu(message)) if message.contains("GPU buffer limits"))
         );

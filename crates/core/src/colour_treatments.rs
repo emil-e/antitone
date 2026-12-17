@@ -152,10 +152,6 @@ impl Lut3D {
     pub fn nodes(&self) -> &[[f32; 3]] {
         &self.nodes
     }
-
-    pub fn byte_len(&self) -> usize {
-        self.nodes.len() * 12
-    }
 }
 
 #[cfg(feature = "project")]
@@ -187,14 +183,6 @@ impl LutAsset {
         Self { name, lut }
     }
 
-    /// Explicit asset payload, conservatively charging shared numbers without deduplication.
-    pub fn retained_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-            + self.name.capacity()
-            + self.lut.byte_len()
-            + std::mem::size_of::<Lut3D>()
-    }
-
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -208,10 +196,6 @@ impl LutAsset {
     }
     pub fn id(&self) -> LutId {
         self.lut.id()
-    }
-    #[cfg(feature = "gpu")]
-    pub fn gpu_bytes(&self) -> u64 {
-        (self.lut.nodes().len() * 16) as u64
     }
     /// `.cube` carries no reliable colour-space declaration. Import explicitly means CONTRACT.
     /// 1D shapers, display/colour conversions and unknown directives are not inferred or repaired.

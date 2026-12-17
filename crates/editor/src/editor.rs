@@ -223,7 +223,7 @@ impl Editor {
     }
 
     pub fn new(device: &wgpu::Device, queue: &crate::gpu::submission::Queue) -> Self {
-        let cache_limits = cache_limits::Hardware::current(Some(device)).defaults();
+        let hardware = cache_limits::Hardware::current(Some(device));
         let evaluation = crate::evaluation::Context::new(device, Default::default());
         let looks = Arc::new(crate::photographic::stages::look::Looks::new(device));
         let display = crate::rendering::preview::PreviewRenderer::new(
@@ -238,7 +238,8 @@ impl Editor {
         let working_bytes = (crate::sys::physical_memory() / 4).min(3 << 30);
         let loader = source_loading::SourceLoader::with_gpu(device, queue, working_bytes);
         let sources = loader.provider(None);
-        let thumbnails = Thumbnails::new(display.clone(), sources.clone());
+        let thumbnails =
+            Thumbnails::new(display.clone(), sources.clone(), hardware.thumbnail_bytes());
 
         let mut editor = Self::state();
         editor.initialize_viewer(display);
@@ -250,7 +251,7 @@ impl Editor {
         editor.source_backend = Some(sources);
         editor.document.cache = thumbnails.sources.clone();
         editor.document.thumbnails = thumbnails;
-        editor.set_cache_limits(cache_limits);
+        editor.set_cache_limits(hardware.defaults());
         editor.scopes = Scopes::new(device);
         editor
     }

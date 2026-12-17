@@ -52,15 +52,14 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
             .reference
             .set(reference.clone())
             .unwrap();
-        job.previous = previous;
-        let product = super::tests::run_service_request(&thumbnails, job)
-            .expect("completed thumbnail service")
-            .image
-            .unwrap()
-            .unwrap();
+        job.camera = previous;
+        let outcome = super::tests::run_service_request(&thumbnails, job)
+            .expect("completed thumbnail service");
+        let product = outcome.image.unwrap().unwrap();
         let view = product.positive().unwrap();
-        let recipe = view
-            .capture()
+        let recipe = outcome
+            .key
+            .version
             .recipe()
             .expect("captured photographic recipe");
         assert_eq!(recipe.neutral.reference.as_ref(), Some(&reference));
@@ -74,13 +73,13 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
                 * ev.exp2(),
         );
         (
-            crate::preview_readback::image_pixels(&device, &queue, view.texture()),
-            product,
+            crate::preview_readback::image_pixels(&device, &queue, &view.texture),
+            view.camera.clone(),
         )
     };
     let (full, previous) = render(0., None);
-    // Matching camera pixels do not make a different photo's starting exposure authoritative.
-    let (reduced, _) = render(-1., Some((SourceId(id.0 + 1), previous)));
+    // Matching camera pixels do not make the first registration's exposure authoritative.
+    let (reduced, _) = render(-1., Some(previous));
     assert_eq!(full.len(), reduced.len());
     assert!(full.iter().zip(&reduced).any(|(a, b)| a[0] - b[0] > 0.001));
     loader.close();
@@ -114,22 +113,18 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
     };
     let negative = job(&document);
     let native_key = negative.key.source.store_key().unwrap();
-    let previous = super::tests::run_service_request(&thumbnails, negative)
-        .unwrap()
-        .image
-        .unwrap()
-        .unwrap();
+    let outcome = super::tests::run_service_request(&thumbnails, negative).unwrap();
     assert!(
-        previous
-            .positive()
-            .unwrap()
-            .capture()
+        outcome
+            .key
+            .version
             .recipe()
             .unwrap()
             .neutral
             .starting_exposure()
             .is_none()
     );
+    let previous = outcome.image.unwrap().unwrap();
 
     document.project.input = crate::processing::InputSettings::Digital {};
     let scan = DevelopedSource::open(file.path(), None).unwrap();
@@ -149,13 +144,10 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
             .starting_exposure()
             .is_none()
     );
-    digital.previous = Some((id, previous));
-    let rendered = super::tests::run_service_request(&thumbnails, digital)
-        .unwrap()
-        .image
-        .unwrap()
-        .unwrap();
-    let recipe = rendered.positive().unwrap().capture().recipe().unwrap();
+    digital.camera = Some(previous.positive().unwrap().camera.clone());
+    let outcome = super::tests::run_service_request(&thumbnails, digital).unwrap();
+    assert!(outcome.image.unwrap().unwrap().positive().is_some());
+    let recipe = outcome.key.version.recipe().unwrap();
     assert!(!recipe.neutral.input.is_negative());
     assert!(recipe.neutral.starting_exposure().is_some());
     loader.close();

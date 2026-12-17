@@ -1,4 +1,4 @@
-//! Weak device-local sharing; active consumers own immutable LUT resource leases.
+//! Find any live upload, including those no longer retained by Looks.
 use super::{Lut, Lut3D, LutId};
 use crate::Error;
 use std::{

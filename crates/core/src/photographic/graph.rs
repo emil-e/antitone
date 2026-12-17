@@ -70,7 +70,7 @@ pub mod prewarm;
 #[cfg(test)]
 pub mod test_support;
 
-#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+#[cfg(all(test, feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn resident_camera_buffers(image: &Value) -> Vec<wgpu::Buffer> {
     let mut buffers = Vec::new();
     for node in image.ancestors() {

@@ -145,40 +145,6 @@ impl ImageRecipe {
     pub fn noise_reduction(&self) -> Option<FilmNoiseReduction> {
         self.denoise.filter(|_| self.neutral.input.is_negative())
     }
-
-    pub fn shared_allocations(
-        &self,
-    ) -> impl Iterator<Item = crate::photographic::SharedAllocation> {
-        self.luts.shared_allocations()
-    }
-
-    /// Conservative cache charge including referenced correction payload, without deduplicating Arcs.
-    pub fn retained_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-            + self
-                .neutral
-                .binding
-                .file
-                .as_ref()
-                .map_or(0, PathBuf::capacity)
-            + self
-                .neutral
-                .correction
-                .as_ref()
-                .map_or(0, |field| field.retained_bytes())
-            + self.luts.retained_bytes()
-            + self.grade.retained_bytes()
-            - std::mem::size_of::<GradingSnapshot>()
-            + self.repairs.capacity() * std::mem::size_of::<Repair>()
-            + self
-                .repairs
-                .iter()
-                .map(|repair| {
-                    repair.mask.retained_bytes()
-                        - std::mem::size_of::<crate::dust_repair::RepairMask>()
-                })
-                .sum::<usize>()
-    }
 }
 
 impl Project {

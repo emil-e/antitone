@@ -20,7 +20,7 @@ mod thumbnail;
 mod working;
 
 pub use proxy::GpuProxy;
-pub use thumbnail::ThumbnailCalculation;
+pub use thumbnail::{FinishedThumbnail, ThumbnailCalculation, ThumbnailSource};
 pub use working::{PreparedView, ViewImages, ViewProduction, ViewWork};
 
 pub struct PreviewRenderer {
@@ -43,6 +43,11 @@ impl PreviewRenderer {
             corrections,
             targets: OnceLock::new(),
         })
+    }
+
+    /// Release idle colour resources under pressure, without disturbing live calculations.
+    pub fn set_look_retention(&self, enabled: bool) {
+        self.looks.set_retention(enabled);
     }
 
     pub fn evaluation(&self) -> &Context {

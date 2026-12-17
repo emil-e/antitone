@@ -474,7 +474,7 @@ fn accepted_look_identity_is_numeric_immutable_and_downstream_of_neutral_repairs
     assert_ne!(none, looked);
     assert_eq!(none.neutral, looked.neutral);
     assert_eq!(none.repairs, looked.repairs);
-    assert!(looked.retained_bytes() >= none.retained_bytes() + lut.byte_len());
+    assert!(Arc::ptr_eq(looked.luts.lut.as_ref().unwrap().lut(), &lut));
     project.rendering.lut = Some(Arc::new(LutAsset::new("Renamed".into(), lut.clone())));
     assert_eq!(
         looked,

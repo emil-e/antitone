@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use wgpu::util::DeviceExt;
 
 #[test]
-fn retained_grading_arguments_follow_branches_and_count_each_shared_definition_once() {
+fn grading_stages_follow_branches_and_count_each_shared_definition_once() {
     let region = CellRegion::new([0, 0], [8, 4]);
     let domain = Domain {
         bounds: Some(region),
@@ -39,11 +39,8 @@ fn retained_grading_arguments_follow_branches_and_count_each_shared_definition_o
         .unwrap()
     };
     let graded = make();
-    let bytes = Grading::captured_bytes(&graded);
-    assert!(
-        bytes > 0,
-        "the fixture must actually retain grading arguments"
-    );
+    let stages = Grading::stage_count(&graded);
+    assert!(stages > 0);
     let halo = crate::photographic::stages::halation::HalationParameters {
         sigma: 0.25,
         strength: 0.54,
@@ -51,8 +48,8 @@ fn retained_grading_arguments_follow_branches_and_count_each_shared_definition_o
     .compose(graded.clone())
     .unwrap();
     assert_eq!(
-        Grading::captured_bytes(&halo),
-        bytes,
+        Grading::stage_count(&halo),
+        stages,
         "both halation branches reach the same grading definitions"
     );
 
@@ -68,8 +65,8 @@ fn retained_grading_arguments_follow_branches_and_count_each_shared_definition_o
         ),
     ).unwrap();
     assert_eq!(
-        Grading::captured_bytes(&combined),
-        2 * bytes,
+        Grading::stage_count(&combined),
+        2 * stages,
         "equivalent but separately captured arguments still have separate owners"
     );
 }
@@ -702,7 +699,7 @@ fn photographic_constants_and_layer_queries_can_be_captured_without_a_device() {
     });
     let grade = input.grade().unwrap().compose(source.clone()).unwrap();
     let weights = Grading::weight_image(source.clone(), layer).unwrap();
-    assert!(Grading::captured_bytes(&grade) > 0);
+    assert!(Grading::stage_count(&grade) > 0);
     for node in [grade, weights] {
         let region = node.domain().finite().unwrap();
         assert!(!node.same_definition(&source));
@@ -869,7 +866,7 @@ fn a_region_can_stop_after_roll_or_include_layers_without_mutating_its_neutral_s
     let root = borrowed_input(domain);
     let baseline_image = grading.baseline(root.clone());
     let full_image = grading.compose(root).unwrap();
-    assert!(Grading::captured_bytes(&baseline_image) > 0);
+    assert!(Grading::stage_count(&baseline_image) > 0);
     let region: CellRegion = [2, 1, 5, 4].into();
     let (roll_pixels, roll_work) =
         record(&device, &queue, &renderer, baseline_image, region, &source);

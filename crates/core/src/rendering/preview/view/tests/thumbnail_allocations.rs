@@ -1,10 +1,10 @@
 use super::*;
 use crate::evaluation::ImageDelivery;
 use crate::rendering::OutputTarget;
-use crate::rendering::preview::PhotographRequest;
+use crate::rendering::preview::{PhotographRequest, ThumbnailSource};
 
 #[test]
-fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
+fn deferred_and_worker_rasters_release_pending_inputs_and_produce_identical_pixels() {
     let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
     let (header, development) = crate::source::Development::read_header(
@@ -45,7 +45,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         let (device, queue, renderer) = crate::photographic::test_support::render_context();
         renderer.evaluation().set_retention_limit(0);
 
-        let camera = ThumbnailSource::upload(&device, &proxy, area).unwrap();
+        let camera = ThumbnailSource::upload(&device, &queue, &proxy, area).unwrap();
         let definition = pollster::block_on(
             crate::photographic::graph::composition::preview::Preview {
                 limits: &device.limits(),
@@ -81,7 +81,6 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
                 images.remove(0)
             }
         });
-        let final_bytes = recorded.buffer().size() + u64::from(size[0] * size[1]) * 16;
         let dependencies = recorded.pending_image_inputs();
         if produce {
             assert!(
@@ -94,20 +93,14 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
                 "control: recording owns GPU dependencies"
             );
         }
-        let image = PreparedRaster::recorded_thumbnail(camera, definition, recorded).unwrap();
-        if produce {
-            assert_eq!(image.byte_len(), final_bytes);
-        } else {
-            assert!(
-                image.byte_len() > final_bytes,
-                "recording owns pending work"
-            );
-        }
+        let region = definition.domain().finite().unwrap();
+        let image =
+            PreparedRaster::from_recorded(camera.spec.clone(), definition, region, recorded)
+                .unwrap();
         let view =
             DisplayFrame::from_image(&device, image.clone(), capture, OutputTarget::Srgb).unwrap();
         view.ensure_submitted(&device, &queue, &|| {});
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        assert_eq!(image.byte_len(), final_bytes);
         assert!(dependencies.iter().all(|input| input.upgrade().is_none()));
         let pixels =
             crate::rendering::preview::readback::image_pixels(&device, &queue, &view.image);

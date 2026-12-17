@@ -16,29 +16,12 @@ fn grading_context(
 }
 
 impl Grading {
-    /// Conservative charge for grading arguments retained by a calculation, including shared parents.
-    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-    pub(crate) fn captured_bytes(image: &Value) -> u64 {
-        let mut bytes = 0;
-        for node in image.ancestors() {
-            if let Some(grade) = node.operation_as::<Grade>() {
-                bytes += grade
-                    .function
-                    .bindings
-                    .iter()
-                    .map(|(_, binding)| match binding {
-                        FunctionBinding::Uniform(data) | FunctionBinding::Storage(data) => {
-                            data.len() as u64
-                        }
-                        FunctionBinding::Shared(_) => 0,
-                    })
-                    .sum::<u64>();
-                if let GradeDefinition::Layers { layers, .. } = &grade.definition {
-                    bytes += layers.retained_bytes() as u64;
-                }
-            }
-        }
-        bytes
+    #[cfg(all(test, feature = "raw", feature = "project", feature = "render"))]
+    pub(crate) fn stage_count(image: &Value) -> usize {
+        image
+            .ancestors()
+            .filter(|node| node.operation_as::<Grade>().is_some())
+            .count()
     }
 
     fn layers_function(&self) -> Function {

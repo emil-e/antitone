@@ -1,7 +1,7 @@
 //! Decode and render work with visible-before-eager GPU submission.
 use super::{ImageKey, Product, Proxy, SourceKey, Version, disk};
 use crate::{
-    Error, image_recipe::ImageRecipe, photo_acquisition::Photos, project::SourceId,
+    Error, image_recipe::ImageRecipe, photo_acquisition::Photos,
     rendering::preview::PreviewRenderer, source as source_loading,
 };
 use std::{
@@ -16,8 +16,7 @@ pub(crate) struct Job {
     pub(crate) locator: PathBuf,
     pub(crate) render: bool,
     pub(crate) priority: source_loading::Priority,
-    // Starting exposure belongs to the previous card's photo, not to its camera pixels.
-    pub(crate) previous: Option<(SourceId, Arc<Product>)>,
+    pub(crate) camera: Option<Arc<crate::rendering::preview::ThumbnailSource>>,
 }
 
 pub(crate) struct Outcome {
@@ -161,7 +160,7 @@ struct Work {
 pub(crate) struct Worker {
     ready: std::sync::Mutex<ReadyWork>,
     #[cfg(test)]
-    pub(crate) observe: Option<Arc<dyn Fn(SourceId, bool) + Send + Sync>>,
+    pub(crate) observe: Option<Arc<dyn Fn(crate::project::SourceId, bool) + Send + Sync>>,
     gpu: Arc<PreviewRenderer>,
     disk: Option<disk::DiskCache>,
 }
@@ -180,32 +179,21 @@ impl Worker {
                 return Ok(Input::Retired);
             }
             if job.render {
-                let expected = match &mut job.key.version {
-                    Version::Camera => None,
-                    Version::Graded(recipe) => Some(recipe),
+                match &mut job.key.version {
                     Version::Unavailable(reason) => return Err(Error::Gpu(reason.clone())),
-                };
-                if let (Some(recipe), Some((photo, previous))) = (
-                    expected,
-                    job.previous.as_ref().and_then(|(photo, product)| {
-                        product.positive().map(|frame| (*photo, frame))
-                    }),
-                ) {
-                    if recipe.neutral.input.is_negative()
-                        || recipe.neutral.starting_exposure().is_some()
-                    {
-                        return Ok(Input::Retained);
+                    Version::Graded(recipe) if job.camera.is_some() => {
+                        if recipe.neutral.input.is_negative()
+                            || recipe.neutral.starting_exposure().is_some()
+                        {
+                            return Ok(Input::Retained);
+                        }
+                        // Exposure belongs to this registration, never to the reused pixels.
+                        if let Some(reference) = job.key.source.facts.reference.get() {
+                            Arc::make_mut(recipe).neutral.reference = Some(reference.clone());
+                            return Ok(Input::Retained);
+                        }
                     }
-                    if let Some(previous) = previous.capture().recipe()
-                        && photo == job.key.source.id
-                        && previous.neutral.binding == recipe.neutral.binding
-                        && let Some(reference) = previous.neutral.starting_exposure()
-                    {
-                        Arc::make_mut(recipe).neutral.reference = Some(reference.clone());
-                        return Ok(Input::Retained);
-                    }
-                    // The camera arguments can be retained across modes even when
-                    // the Digital exposure still needs a proxy and preview to meter.
+                    _ => {}
                 }
             }
             let cached = cached.or_else(|| {
@@ -260,10 +248,6 @@ impl Worker {
             Ok(Input::Proxy(proxy)) => Some(proxy.clone()),
             _ => return,
         };
-        let previous = job
-            .previous
-            .as_ref()
-            .and_then(|(_, product)| product.positive());
         let tick = std::time::Instant::now();
         let calculation = futures_lite::future::or(
             async {
@@ -271,9 +255,9 @@ impl Worker {
                 Err(Error::Cancelled)
             },
             async {
-                if let Some(frame) = previous {
+                if let Some(camera) = &job.camera {
                     self.gpu
-                        .retained_thumbnail(frame, recipe.clone(), job.key.target)
+                        .retained_thumbnail(camera.clone(), recipe.clone(), job.key.target)
                         .await
                 } else {
                     self.gpu
@@ -288,7 +272,7 @@ impl Worker {
         )
         .await;
         work.metrics.calculation_seconds = tick.elapsed().as_secs_f64();
-        work.metrics.camera_reused = previous.is_some();
+        work.metrics.camera_reused = job.camera.is_some();
         work.input = Ok(Input::Graded { proxy, calculation });
     }
 
@@ -331,10 +315,9 @@ impl Worker {
             if let Some(calculation) = calculation {
                 let retired = || !self.active(job);
                 let tick = std::time::Instant::now();
-                let view = self.gpu.render_thumbnail(calculation?, &retired)?;
-                if !self.gpu.finish_frame(&view, &retired)? {
+                let Some(view) = self.gpu.render_thumbnail(calculation?, &retired)? else {
                     return Ok(None);
-                }
+                };
                 work.metrics.image_seconds = tick.elapsed().as_secs_f64();
                 return Ok(Some(Arc::new(Product::Graded(view))));
             }
@@ -360,22 +343,11 @@ impl Worker {
             phases:? = work.metrics;
             "thumbnail"
         );
-        let mut key = job.key.clone();
-        if let Ok(Some(product)) = &image
-            && let Some(view) = product.positive()
-        {
-            key.version = Version::Graded(
-                view.capture()
-                    .recipe()
-                    .expect("graded thumbnail recipe")
-                    .clone(),
-            );
-        }
         Completion {
             outcome: Outcome {
                 proxy: None,
                 ticket: work.job.ticket,
-                key,
+                key: work.job.key,
                 image,
                 proper,
             },

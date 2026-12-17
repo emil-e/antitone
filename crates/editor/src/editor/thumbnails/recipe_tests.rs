@@ -123,6 +123,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
         cpu_bytes: 0,
         gpu_bytes: 0,
     });
+    thumbnails.processed.set_budget(0);
     thumbnails.release_selected();
     let source_key = plain_key.source.store_key().unwrap();
     assert!(thumbnails.sources.get_proxy(&source_key).is_none());
@@ -152,10 +153,11 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     assert!(graded.positive().is_some());
     assert_changed_pixels(&device, &queue, &plain, &graded);
     assert!(!Arc::ptr_eq(plain.texture(), graded.texture()));
-    assert!(
-        graded_key.estimated_product_bytes().unwrap()
-            >= graded.byte_len() + graded_key.retained_bytes()
-    );
+    assert_eq!(graded.byte_len(), plain.byte_len());
+    assert!(Arc::ptr_eq(
+        &plain.positive().unwrap().camera,
+        &graded.positive().unwrap().camera
+    ));
     thumbnails
         .processed
         .protect_images(vec![graded_key.clone()]);
@@ -295,26 +297,13 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
     document.project.rendering.lut = Some(Arc::new(LutAsset::new("Card look".into(), lut.clone())));
     let key = tests::key(&document, id);
     let looked = complete(&mut thumbnails, &document, key.clone()).unwrap();
-    let view = looked.positive().unwrap();
-    assert_eq!(
-        view.look_resources().first().map(|lut| lut.id()),
-        Some(lut.id())
-    );
+    assert!(looked.positive().is_some());
     assert_changed_pixels(&device, &queue, &plain, &looked);
-    assert!(looked.byte_len() > plain.byte_len());
-    assert!(key.estimated_product_bytes().unwrap() >= key.retained_bytes() + looked.byte_len());
+    assert_eq!(looked.byte_len(), plain.byte_len());
     document.project.rendering.lut = None;
     assert!(!key.current_recipe(&document));
     let restored = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
-    assert_eq!(
-        restored
-            .positive()
-            .unwrap()
-            .look_resources()
-            .first()
-            .map(|lut| lut.id()),
-        None
-    );
+    assert!(restored.positive().is_some());
     assert_eq!(
         crate::preview_readback::image_pixels(&device, &queue, restored.texture()),
         crate::preview_readback::image_pixels(&device, &queue, plain.texture())
@@ -374,14 +363,13 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
         context.has_requested_repaint(),
         "the suspended card must wake"
     );
-    let resources = worker.positive().unwrap().look_resources();
-    assert_eq!(resources.len(), 1);
+    assert!(worker.positive().is_some());
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("second.dng");
     std::fs::copy(document.source_path(id).unwrap(), &path).unwrap();
     document.import(&[path]).unwrap();
     let second = tests::key(&document, document.project.sources[1].id);
-    let extra = second.estimated_product_bytes().unwrap() - resources[0].byte_len() as usize;
+    let extra = second.estimated_product_bytes();
     let budget = thumbnails.processed.cache.measured_bytes() + extra;
     thumbnails.processed.set_budget(budget - 1);
     assert!(!thumbnails.processed.can_retain(&second));
@@ -390,7 +378,7 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
         thumbnails.processed.can_retain(&second),
         "only new card storage needs admission"
     );
-    assert!(key.estimated_product_bytes().unwrap() >= key.retained_bytes() + worker.byte_len());
+    assert!(key.estimated_product_bytes() >= worker.byte_len());
     let mut next = ThumbnailProvider::default();
     let Some(ThumbnailPixels::Camera { root, .. }) =
         next.resident(&thumbnails, &image, request.clone()).unwrap()
@@ -420,21 +408,40 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
         "a ready card must not request another paint"
     );
 
-    let lease = Arc::downgrade(&resources[0]);
-    drop((resources, worker, queued));
-    thumbnails.processed.protect_images(Vec::new());
-    assert_eq!(thumbnails.processed.set_budget(0), 0);
-    thumbnails
-        .test_evaluation
-        .as_ref()
-        .unwrap()
-        .set_retention_limit(0);
+    drop((root, image, queued));
+    // The completed card has no graph. A new demand after all graph users have
+    // left should still reuse the warm process.
+    let renderer = thumbnails.processed.gpu.as_ref().unwrap();
+    let request = || {
+        renderer.retained_thumbnail(
+            worker.positive().unwrap().camera.clone(),
+            key.version.recipe().unwrap().clone(),
+            key.target,
+        )
+    };
+    let mut editor = Editor::state();
+    editor.initialize_viewer(renderer.clone());
+    editor.gpu = Some(crate::editor::GpuHandles {
+        evaluation: renderer.evaluation().clone(),
+        queue: queue.clone(),
+    });
+    editor.memory_pressure = memory::Pressure::Normal;
+    editor.set_cache_limits(cache_limits::CacheLimits {
+        cpu_bytes: 0,
+        gpu_bytes: 0,
+    });
+    use futures_util::FutureExt;
     assert!(
-        lease.upgrade().is_some(),
-        "the drawable still owns its calculation"
+        request().now_or_never().unwrap().is_ok(),
+        "evaluation zero leaves the colour cache warm"
     );
-    drop((root, image));
-    assert!(lease.upgrade().is_none(), "no idle lease at zero retention");
+    editor.memory_pressure = memory::Pressure::Critical;
+    editor.apply_cache_budgets();
+    let _pause = crate::background::testing::pause();
+    assert!(
+        request().now_or_never().is_none(),
+        "pressure evicts the process even while its card is live"
+    );
 }
 
 #[test]
@@ -488,6 +495,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
         {
             app.update(|editor| {
                 if index == 3 {
+                    editor.document.thumbnails.card_limit = 0;
                     editor.set_cache_limits(cache_limits::CacheLimits {
                         cpu_bytes: 0,
                         gpu_bytes: 0,
@@ -727,83 +735,25 @@ fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geomet
 }
 
 #[test]
-fn cpu_look_charges_follow_node_allocations_not_equal_contents_or_wrapper_identity() {
-    use crate::colour_treatments::{Lut3D, LutAsset};
-    let mut document: crate::editor::document_scope::DocumentScope = tests::fixture().into();
-    document.project.set_dmin(Some([0.8; 3]));
-    let asset = |lut| Arc::new(LutAsset::new("Shared".into(), lut));
-    let lut = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
-    document.project.rendering.lut = Some(asset(lut.clone()));
-    // Failed entries still retain their recipe's CPU look, but no GPU LUT.
-    let mut entries: std::collections::VecDeque<_> = document
-        .project
-        .source_ids()
-        .take(2)
-        .map(|id| (tests::key(&document, id), Err("failed card".into())))
-        .collect();
-    let node_bytes = 8 * std::mem::size_of::<[f32; 3]>();
-    assert_eq!(shared_bytes(&entries), node_bytes);
-    document.project.rendering.lut = Some(asset(Arc::new((*lut).clone())));
-    entries.push_back((
-        tests::key(&document, document.project.sources[2].id),
-        Err("failed card".into()),
-    ));
-    assert_eq!(
-        shared_bytes(&entries),
-        node_bytes,
-        "cloned LUT wrappers share their Arc-backed nodes"
-    );
-    let distinct = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
-    assert_eq!(distinct.id(), lut.id());
-    document.project.rendering.lut = Some(asset(distinct));
-    entries.push_back((
-        tests::key(&document, document.project.sources[3].id),
-        Err("failed card".into()),
-    ));
-    assert_eq!(
-        shared_bytes(&entries),
-        2 * node_bytes,
-        "equal LUT values in distinct node allocations both consume storage"
-    );
-}
-
-#[test]
-fn admission_discounts_shared_device_storage_but_not_separate_copies_of_equal_samples() {
-    use crate::colour_treatments::{Lut3D, LutAsset};
-
-    let (device, queue) = gpu();
-    let mut thumbnails = Thumbnails::with_disk(
-        device.clone(),
-        queue,
-        Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
-        None,
-    );
+fn admission_depends_on_card_pixels_not_photographic_resources() {
+    use crate::colour_treatments::{Lut3D, LutAsset, monochrome, reproduction::Selection};
     let mut document = document();
     let id = document.project.sources[0].id;
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("second.dng");
-    std::fs::copy(document.source_path(id).unwrap(), &path).unwrap();
-    document.import(&[path]).unwrap();
-    let second = document.project.sources[1].id;
-    let samples = || Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap();
-    let asset = |lut| Arc::new(LutAsset::new("Roll".into(), Arc::new(lut)));
-    let lut = samples();
-    document.project.rendering.lut = Some(asset(lut.clone()));
-    let first = tests::key(&document, id);
-    complete(&mut thumbnails, &document, first).unwrap();
-    let cache = &mut thumbnails.processed;
-    let retained = cache.cache.measured_bytes();
-    for (numbers, shared_cpu_bytes) in [(lut, 8 * 12), (samples(), 0)] {
-        document.project.rendering.lut = Some(asset(numbers));
-        let next = tests::key(&document, second);
-        // Both cards use the same eight float4 device nodes. Only the clone
-        // also shares the eight float3 host nodes retained by the first card.
-        let budget = retained + next.estimated_product_bytes().unwrap() - 8 * 16 - shared_cpu_bytes;
-        cache.set_budget(budget - 1);
-        assert!(!cache.can_retain(&next));
-        cache.set_budget(budget);
-        assert!(cache.can_retain(&next));
-    }
+    let plain = tests::key(&document, id);
+    let bytes = plain.estimated_product_bytes();
+    document.project.rendering.lut = Some(Arc::new(LutAsset::new(
+        "Roll".into(),
+        Arc::new(Lut3D::new(33, [0.; 3], [1.; 3], vec![[0.4; 3]; 33_usize.pow(3)]).unwrap()),
+    )));
+    document.project.rendering.reproduction =
+        Some(Selection::BlackAndWhitePrint(monochrome::Paper::default().into()).record());
+    let looked = tests::key(&document, id);
+    assert_ne!(plain, looked);
+    assert_eq!(bytes, looked.estimated_product_bytes());
+    let mut cache = Processed::new(bytes - 1);
+    assert!(!cache.can_retain(&looked));
+    cache.set_budget(bytes);
+    assert!(cache.can_retain(&looked));
 }
 
 #[test]
@@ -928,7 +878,7 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
     let mut document = Document::default();
     document.import(&paths).unwrap();
     document.project.set_dmin(Some([0.8; 3]));
-    // The production look grid is 129³. A constant authored LUT makes its resource
+    // Use the largest supported imported grid. A constant authored LUT makes its resource
     // footprint realistic without bringing a built-in generator or photographs into this test.
     document.project.rendering.lut = Some(Arc::new(LutAsset::new(
         "Shared roll look".into(),
@@ -954,10 +904,7 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
         thumbnails.processed.cache.entries.len(),
         thumbnails.processed.cache.measured_bytes()
     );
-    thumbnails.set_limits(cache_limits::CacheLimits {
-        cpu_bytes: 0,
-        gpu_bytes: 192 << 20,
-    });
+    thumbnails.processed.set_budget(128 << 20);
     let mut next_target = tests::key(&document, document.project.sources[0].id);
     next_target.target = OutputTarget::Srgb;
     assert!(
@@ -978,19 +925,16 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
                 .cache
                 .get(&key)
                 .is_some_and(|entry| entry.is_ok()),
-            "a developed roll card was evicted despite sufficient room for the actual shared resources"
+            "a developed roll card was evicted despite sufficient room for its pixels"
         );
     }
     thumbnails.processed.protect_images(Vec::new());
-    thumbnails.set_limits(cache_limits::CacheLimits {
-        cpu_bytes: 0,
-        gpu_bytes: 0,
-    });
+    thumbnails.processed.set_budget(0);
     assert!(thumbnails.processed.cache.entries.is_empty());
     assert_eq!(
         thumbnails.processed.cache.measured_bytes(),
         0,
-        "shared charges must retire with their cache owners"
+        "card storage retires with its cache owners"
     );
 }
 
@@ -1027,6 +971,10 @@ fn repair_instructions_do_not_block_graded_navigation_cards() {
     let card = complete(&mut thumbnails, &document, key.clone()).unwrap();
     assert!(card.positive().is_some());
     assert!(key.current_recipe(&document));
+    assert_eq!(
+        key.estimated_product_bytes(),
+        clean_key.estimated_product_bytes()
+    );
     assert_eq!(
         document.image_recipe(id).unwrap().repairs.len(),
         1,

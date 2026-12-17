@@ -5,7 +5,6 @@ pub(crate) struct Cache<K, V> {
     budget: usize,
     bytes: usize,
     weight: fn(&K, &V) -> usize,
-    shared_weight: fn(&VecDeque<(K, V)>) -> usize,
     protected: Vec<K>,
 }
 
@@ -16,14 +15,8 @@ impl<K: PartialEq, V> Cache<K, V> {
             budget,
             bytes: 0,
             weight,
-            shared_weight: |_| 0,
             protected: Vec::new(),
         }
-    }
-
-    pub fn with_shared_weight(mut self, weight: fn(&VecDeque<(K, V)>) -> usize) -> Self {
-        self.shared_weight = weight;
-        self
     }
 
     pub fn get(&mut self, key: &K) -> Option<&V> {
@@ -44,7 +37,7 @@ impl<K: PartialEq, V> Cache<K, V> {
     }
 
     pub fn can_retain(&self, extra: usize) -> bool {
-        self.measured_bytes()
+        self.bytes
             .checked_add(extra)
             .is_some_and(|bytes| bytes <= self.budget)
     }
@@ -59,15 +52,21 @@ impl<K: PartialEq, V> Cache<K, V> {
             .iter()
             .position(|(candidate, _)| candidate == &key)
         {
-            self.entries.remove(index);
+            self.remove(index);
         }
+        self.bytes += (self.weight)(&key, &value);
         self.entries.push_back((key, value));
         self.trim();
     }
 
     pub fn retain(&mut self, mut keep: impl FnMut(&K, &V) -> bool) {
-        self.entries.retain(|(key, value)| keep(key, value));
-        self.bytes = self.measured_bytes();
+        self.entries.retain(|(key, value)| {
+            if keep(key, value) {
+                return true;
+            }
+            self.bytes -= (self.weight)(key, value);
+            false
+        });
     }
 
     pub fn set_budget(&mut self, budget: usize) {
@@ -80,16 +79,17 @@ impl<K: PartialEq, V> Cache<K, V> {
         self.trim();
     }
 
+    #[cfg(test)]
     pub(crate) fn measured_bytes(&self) -> usize {
-        self.entries.iter().fold(
-            (self.shared_weight)(&self.entries),
-            |total, (key, value)| total.saturating_add((self.weight)(key, value)),
-        )
+        self.bytes
+    }
+
+    fn remove(&mut self, index: usize) {
+        let (key, value) = self.entries.remove(index).unwrap();
+        self.bytes -= (self.weight)(&key, &value);
     }
 
     fn trim(&mut self) {
-        // Retained images can acquire or release shared allocations after insertion.
-        self.bytes = self.measured_bytes();
         while self.bytes > self.budget {
             let Some(index) = self
                 .entries
@@ -98,9 +98,7 @@ impl<K: PartialEq, V> Cache<K, V> {
             else {
                 break;
             };
-            self.entries.remove(index);
-            // A shared allocation disappears only with its last retained owner.
-            self.bytes = self.measured_bytes();
+            self.remove(index);
         }
     }
 }
@@ -109,60 +107,19 @@ mod tests {
     use super::Cache;
 
     #[test]
-    fn shared_payload_is_charged_once_until_its_last_entry_is_evicted() {
-        use std::rc::Rc;
-        let shared = Rc::new(8usize);
-        let distinct = Rc::new(8usize);
-        let mut cache = Cache::new(12, |_, _: &Rc<usize>| 2).with_shared_weight(|entries| {
-            let mut seen = std::collections::HashSet::new();
-            entries
-                .iter()
-                .filter_map(|(_, value)| seen.insert(Rc::as_ptr(value)).then_some(**value))
-                .sum()
-        });
-        cache.insert(0, shared.clone());
-        cache.insert(1, shared.clone());
-        assert!(cache.contains(&0) && cache.contains(&1));
-        assert!(!cache.can_retain(1));
-        cache.insert(2, shared.clone());
-        assert!(!cache.contains(&0));
-        assert!(cache.contains(&1) && cache.contains(&2));
-        cache.set_budget(10);
-        assert!(cache.contains(&2));
-        assert_eq!(cache.measured_bytes(), 10);
-        cache.set_budget(12);
-        cache.insert(3, distinct);
-        assert!(
-            !cache.contains(&2),
-            "distinct allocations with equal contents are not shared storage"
-        );
-        assert_eq!(cache.measured_bytes(), 10);
-        cache.set_budget(0);
+    fn replacement_and_removal_release_the_old_charge() {
+        let mut cache = Cache::new(10, |_, value: &usize| *value);
+        cache.insert(0, 7);
+        cache.insert(1, 3);
+        cache.insert(0, 5);
+        assert!(cache.can_retain(2));
+        assert!(!cache.can_retain(3));
+        cache.retain(|key, _| *key != 1);
+        assert_eq!(cache.measured_bytes(), 5);
+        cache.set_budget(4);
         assert_eq!(cache.measured_bytes(), 0);
-        assert!(cache.entries.is_empty());
     }
 
-    #[test]
-    fn dynamic_image_resources_are_reweighed_before_admission_eviction_and_removal() {
-        use std::{cell::Cell, rc::Rc};
-        let first = Rc::new(Cell::new(3usize));
-        let second = Rc::new(Cell::new(3usize));
-        let mut cache = Cache::new(10, |_, value: &Rc<Cell<usize>>| value.get());
-        cache.insert(0, first.clone());
-        cache.insert(1, second.clone());
-        first.set(9);
-        assert!(!cache.can_retain(1));
-        cache.set_budget(10);
-        assert_eq!(cache.entries.len(), 1);
-        assert!(cache.contains(&1));
-        assert_eq!(cache.bytes, 3);
-        second.set(8);
-        cache.retain(|_, _| true);
-        assert_eq!(cache.bytes, 8);
-        cache.insert(2, Rc::new(Cell::new(3)));
-        assert_eq!(cache.entries.len(), 1);
-        assert_eq!(cache.bytes, 3);
-    }
     #[test]
     fn visible_working_set_never_thrashes_even_when_larger_than_optional_budget() {
         let mut cache = Cache::new(16, |_, _| 1);

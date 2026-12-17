@@ -171,10 +171,6 @@ impl Texture {
         Ok(())
     }
 
-    pub(crate) fn byte_len(&self) -> u64 {
-        self.recorded.byte_len()
-    }
-
     pub(crate) fn endpoint(&self) -> &evaluation::Value {
         &self.endpoint
     }

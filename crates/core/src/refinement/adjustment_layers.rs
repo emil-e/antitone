@@ -393,10 +393,7 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
 
                     assert_eq!(
                         image.processing_byte_len(),
-                        (
-                            source.byte_len(),
-                            output.size() + std::mem::size_of::<[u32; 4]>() as u64
-                        )
+                        (source.byte_len(), output.size())
                     );
                     completion(&device, &queue, |encoder| {
                         image.encode_processing(&device, encoder, &input).unwrap()
