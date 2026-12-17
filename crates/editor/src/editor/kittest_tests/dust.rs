@@ -98,14 +98,14 @@ fn dust_drawer_shows_the_first_step_while_viewer_help_leads_with_tool_gestures()
                 .collect::<Vec<_>>()
         };
         let modifier = "Shift-drag adds to the selected mask";
-        assert!(!text_positions(&h, "Draw over a blemish to heal it.").is_empty());
+        assert!(!text_positions(&h, "Draw over a blemish.").is_empty());
         assert!(text_positions(&h, modifier).is_empty());
 
         h.get_by_role_and_label(role, "Viewer help").click();
         h.run();
         assert!(egui::Popup::is_any_open(&h.ctx));
         let gestures = text_positions(&h, modifier)[0];
-        let title = text_positions(&h, "Dust cleanup")
+        let title = text_positions(&h, "Dust repair")
             .into_iter()
             .find(|position| (position.x - gestures.x).abs() <= 1.)
             .expect("active tool heading in the same column as its gestures");
@@ -669,7 +669,7 @@ fn source_view_keeps_dust_identity_and_done_available_without_applying_repairs()
                 .is_some_and(|painted| painted.view().capture().is_inspection())
         });
         h.read(|editor| assert!(editor.dusting()));
-        let identity = h.get_by_label("Active tool: Dust cleanup").rect();
+        let identity = h.get_by_label("Active tool: Dust repair").rect();
         let done = h.get_by_role_and_label(egui::accesskit::Role::Button, "Done");
         assert!(!done.accesskit_node().is_disabled());
         assert!(h.ctx.content_rect().contains_rect(identity));
@@ -695,7 +695,7 @@ fn fullscreen_adds_dust_repairs_and_keeps_them_after_exit_and_done() {
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Dust repair")
             .click();
         h.try_run_realtime().unwrap();
-        let drawer = h.get_by_label("Active tool: Dust cleanup").rect();
+        let drawer = h.get_by_label("Active tool: Dust repair").rect();
         let brush = h
             .get_by_role_and_label(egui::accesskit::Role::Slider, "Brush size")
             .rect();

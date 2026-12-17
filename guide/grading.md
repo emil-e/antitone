@@ -72,9 +72,9 @@ current aspect ratio and **Option / Alt** to resize from the centre.
 - **Aspect** can be **Free**, **Current**, **Original** or a fixed ratio.
   **Swap portrait / landscape** inverts the ratio.
 - **Angle** sets the straightening angle. **Reset straighten** clears just the
-  angle; the crop section reset clears the crop and angle.
-- **Thirds guides** show a composition grid. **Fit crop** fits the current crop
-  in the viewer.
+  angle; **Reset draft** clears the crop and angle.
+- Check **Show thirds guides** for a composition grid. **Fit crop** fits the
+  current crop in the viewer.
 - In the drawer above the inspector tabs, **Apply** accepts the crop and **Cancel**
   discards the draft.
 

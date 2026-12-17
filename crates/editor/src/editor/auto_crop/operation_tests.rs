@@ -84,7 +84,6 @@ fn request(app: &mut TestApplication<'_, Editor>) {
         start_review(
             editor,
             editor.document.project.source_ids().collect::<Vec<_>>(),
-            "Whole roll",
             cx,
         );
         assert!(!editor.document.auto_crop.reviewing());
@@ -110,7 +109,7 @@ fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop()
     with_application(editor, |app| {
         let (reply, metadata) = app.enter(|editor, cx| {
             let held = hold_preparation(editor);
-            start_review(editor, vec![photo], "Entry selection", cx);
+            start_review(editor, vec![photo], cx);
             held
         });
         reply.send(Ok(Some(metadata))).unwrap();
@@ -232,7 +231,7 @@ fn a_crop_review_never_waits_for_or_applies_photo_orientation() {
     with_application(editor, |app| {
         let pending = app.enter(|editor, cx| {
             let pending = editor.program_photo_turns();
-            start_review(editor, before.source_ids().collect(), "Whole roll", cx);
+            start_review(editor, before.source_ids().collect(), cx);
             pending
         });
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());

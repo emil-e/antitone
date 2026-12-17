@@ -269,21 +269,7 @@ impl AnalyzeTool {
 impl tool::Tool for AnalyzeTool {
     fn presentation(&self, editor: &Editor) -> tool::Presentation {
         let selected = self.review.as_ref().is_some_and(Review::has_selection);
-        let mut warning = None;
-        if self.review.is_some() {
-            if !selected {
-                warning = Some(String::from("Draw one picture area for the entire roll."));
-            }
-            if editor.analysis_replaces_photos() {
-                let consequence =
-                    "Analyze replaces your Photo edits and removes local layers and masks.";
-                if let Some(warning) = &mut warning {
-                    warning.push_str(&format!("\n{consequence}"));
-                } else {
-                    warning = Some(consequence.into());
-                }
-            }
-        }
+        let reviewing = self.review.is_some();
         tool::Presentation {
             identity: ui::ToolIdentity {
                 icon: ui::icons::Icon::Analyze,
@@ -296,7 +282,10 @@ impl tool::Tool for AnalyzeTool {
                     && selected
                     && editor.document.visit.current_source.is_some(),
             }),
-            warning,
+            warning: (reviewing && editor.analysis_replaces_photos()).then(|| {
+                "Analyze replaces your Photo edits and removes local layers and masks.".into()
+            }),
+            guidance: (reviewing && !selected).then_some("Draw inside the film borders."),
             help: "Draw inside the picture, excluding borders. The same relative area is used on every scan.",
             navigation_help: None,
             fit_label: "Fit",

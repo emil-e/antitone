@@ -13,6 +13,7 @@ mod operation_tests;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Display {
     pub label: &'static str,
+    pub guidance: &'static str,
     pub area: bool,
     pub lock_layer_selection: bool,
     pub help: Option<&'static str>,
@@ -22,6 +23,7 @@ impl Display {
     pub const fn sample(label: &'static str) -> Self {
         Self {
             label,
+            guidance: "Click or drag over a neutral patch.",
             area: false,
             lock_layer_selection: false,
             help: None,
@@ -160,6 +162,7 @@ impl tool::Tool for PickTool {
                 enabled: state.region.is_some() && !editor.interaction_blocked(),
             }),
             warning: None,
+            guidance: state.region.is_none().then_some(state.display.guidance),
             help: state
                 .display
                 .help

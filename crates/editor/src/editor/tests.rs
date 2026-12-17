@@ -810,7 +810,7 @@ fn crop_drawer_and_photo_toolbar_are_independent_of_inspector_tab() {
                 "Apply",
                 "Aspect",
                 "Angle",
-                "Thirds guides",
+                "Show thirds guides",
                 "Reset draft",
             ] {
                 assert!(
@@ -819,7 +819,11 @@ fn crop_drawer_and_photo_toolbar_are_independent_of_inspector_tab() {
                     "{label} belongs to the drawer above the tabs"
                 );
             }
-            let guides = text.iter().find(|(s, _)| s == "Thirds guides").unwrap().1;
+            let guides = text
+                .iter()
+                .find(|(s, _)| s == "Show thirds guides")
+                .unwrap()
+                .1;
             let layout = (toolbar, tabs.top() - guides.bottom());
             if let Some(previous) = previous_layout {
                 assert_eq!(layout, previous);
@@ -2526,7 +2530,7 @@ fn crop_draft_controls_are_present_only_while_crop_is_active() {
         app_frame(&mut editor, &context, vec![]);
     }
     let text = app_frame(&mut editor, &context, vec![]);
-    for label in ["Aspect", "Angle", "Apply", "Cancel", "Thirds guides"] {
+    for label in ["Aspect", "Angle", "Apply", "Cancel", "Show thirds guides"] {
         assert!(
             text.iter().any(|(s, _)| s == label),
             "missing draft control {label}"

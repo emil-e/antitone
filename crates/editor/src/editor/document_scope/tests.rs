@@ -27,6 +27,7 @@ impl crate::editor::tool::Tool for OwnedInteraction {
             fit_label: "Fit",
             inspection: Default::default(),
             warning: None,
+            guidance: None,
             help: "",
             navigation_help: None,
         }

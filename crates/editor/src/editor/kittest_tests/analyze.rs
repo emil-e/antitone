@@ -145,10 +145,10 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
             .accesskit_node()
             .is_disabled()
     );
-    let warning = harness.get_by_label("Tool warning");
-    let description = warning.accesskit_node().description().unwrap();
-    assert!(description.contains("Draw one picture area for the entire roll."));
+    harness.get_by_label("Draw inside the film borders.");
     if harness.read(|editor| editor.analysis_replaces_photos()) {
+        let warning = harness.get_by_label("Tool warning");
+        let description = warning.accesskit_node().description().unwrap();
         assert!(description.contains("replaces your Photo edits"));
         assert!(description.contains("removes local layers and masks"));
     }
@@ -642,15 +642,11 @@ fn automatic_analysis_without_picture_support_requires_one_area_not_one_per_phot
             assert_eq!(editor.document.state.project, before);
         });
         visit_photo(&mut h, before.sources[0].id);
-        assert_eq!(
-            h.get_by_label("Tool warning")
-                .accesskit_node()
-                .description()
-                .as_deref(),
-            Some("Draw one picture area for the entire roll.")
-        );
+        h.get_by_label("Draw inside the film borders.");
+        assert!(h.query_by_label("Tool warning").is_none());
         assert!(h.query_by_label("Photo warning").is_none());
         draw_region(&mut h, ROLL_PICTURE);
+        assert!(h.query_by_label("Draw inside the film borders.").is_none());
         assert!(h.query_by_label("Tool warning").is_none());
         confirm(&mut h);
         wait_for(&mut h, |editor| !editor.interaction_blocked());
@@ -742,7 +738,7 @@ fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitti
 }
 
 #[test]
-fn analyze_consequence_and_sampling_warning_stay_visible_after_fullscreen_idle() {
+fn analyze_consequence_and_sampling_guidance_stay_visible_after_fullscreen_idle() {
     editor_harness(|mut h, _| {
         h.enter(|editor, cx| {
             editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx)
@@ -755,12 +751,18 @@ fn analyze_consequence_and_sampling_warning_stay_visible_after_fullscreen_idle()
 
         let check_warning = |h: &Harness<'_, Editor>| {
             let warning = h.get_by_label(
-                "Draw one picture area for the entire roll.\nAnalyze replaces your Photo edits and removes local layers and masks.",
+                "Analyze replaces your Photo edits and removes local layers and masks.",
             );
             let apply = h.get_by_label("Analyze roll");
             assert!(apply.accesskit_node().is_disabled());
             assert!(warning.rect().top() >= apply.rect().bottom());
             assert!(h.ctx.content_rect().contains_rect(warning.rect()));
+            let step = h.get_by_label("Draw inside the film borders.").rect();
+            assert!(step.top() >= warning.rect().bottom());
+            if h.read(|editor| editor.fullscreen_requested()) {
+                assert!((step.right() - warning.rect().right()).abs() <= 1.);
+            }
+            assert!(h.ctx.content_rect().contains_rect(step));
         };
         check_warning(&h);
         h.key_press(egui::Key::F);
@@ -880,7 +882,11 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             let warning = harness.get_by_label("Tool warning");
             let description = warning.accesskit_node().description().unwrap();
             assert!(description.contains("removes local layers and masks"));
-            assert!(!description.contains("Draw one picture area"));
+            assert!(
+                harness
+                    .query_by_label("Draw inside the film borders.")
+                    .is_none()
+            );
             let warning = warning.rect();
             assert!(
                 harness
@@ -889,7 +895,8 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
                 "Analyze has no parameter panel"
             );
             assert!(
-                warning.min.y > 0. && warning.max.y < apply.rect().max.y,
+                warning.top() >= apply.rect().bottom()
+                    && harness.ctx.content_rect().contains_rect(warning),
                 "{layout}: warning hidden: {warning:?}"
             );
             save_capture(

@@ -166,7 +166,7 @@ fn undo_redo_keeps_dust_open_and_the_next_pointer_stroke_authors_another_repair(
                 assert_eq!(&editor.document.state.project, expected);
                 assert!(editor.dusting());
             });
-            h.get_by_label("Active tool: Dust cleanup");
+            h.get_by_label("Active tool: Dust repair");
         }
         save_capture(&h.render().unwrap(), "dust-history-retained");
         click(&mut h, egui::pos2(144., 64.), egui::Modifiers::NONE);

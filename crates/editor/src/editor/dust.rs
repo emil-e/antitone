@@ -652,10 +652,14 @@ impl tool::Tool for DustTool {
         tool::Presentation {
             identity: ui::ToolIdentity {
                 icon: ui::icons::Icon::Dust,
-                title: "Dust cleanup",
+                title: "Dust repair",
             },
             actions: tool::Actions::Done,
-            warning: None,
+            warning: self
+                .mask_draft()
+                .is_some_and(|draft| draft.rejected)
+                .then(|| "Stroke too large. Release and try a smaller stroke.".into()),
+            guidance: None,
             help: "Draw and release to start a repair. Click an outline to select it.\nShift-drag adds to the selected mask; Option/Alt-drag subtracts. Delete removes the repair.\nDrag the source outline to move the donor. Hold H to hide outlines.",
             navigation_help: Some("Scroll changes brush size · Cmd/Ctrl-scroll or pinch zooms"),
             fit_label: "Fit",
@@ -663,7 +667,12 @@ impl tool::Tool for DustTool {
         }
     }
 
-    fn drawer(&mut self, ui: &mut egui::Ui, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
+    fn drawer(
+        &mut self,
+        body: &mut ui::DrawerBody<'_>,
+        editor: &mut Editor,
+        _cx: &UiContext<'_, Editor>,
+    ) {
         self.interaction.searches.borrow_mut().prune();
         let Some(source) = editor.document.visit.current_source else {
             return;
@@ -672,62 +681,53 @@ impl tool::Tool for DustTool {
             .dust_repairs(source)
             .map_or(0, |set| set.repairs().len());
         let searching = !self.interaction.searches.borrow().is_empty();
-        if self.mask_draft().is_some_and(|draft| draft.rejected) {
-            ui.small(
-                egui::RichText::new("Stroke too large. Release and try a smaller stroke.")
-                    .color(ui.visuals().error_fg_color),
-            );
-        } else if !searching && repair_count == 0 {
-            ui.small("Draw over a blemish to heal it.");
+        if searching {
+            body.progress("Finding a clean patch…");
         }
-
         let reset_enabled = !editor.interaction_blocked()
             && editor.selected_area().is_some()
             && self.donor().is_none()
             && (repair_count > 0 || searching);
-        let reset = ui::icons::row(ui, |ui| {
-            ui.weak(if repair_count == 1 {
-                "1 repair".into()
-            } else {
-                format!("{repair_count} repairs")
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui::icons::button(
-                    ui,
-                    ui::Icon::Reset,
-                    reset_enabled,
-                    "Reset dust repairs",
-                    "Remove all repairs from this photo.",
-                )
-                .clicked()
-            })
-            .inner
-        })
-        .inner;
-        let size = &mut editor.document.visit.dust.brush_size;
-        let mut pixels = f64::from(*size);
-        ui::ParameterRow::new(
-            "dust-brush-size",
-            "Brush size",
-            f64::from(MIN_BRUSH_SIZE)..=f64::from(MAX_BRUSH_SIZE),
-        )
-        .step(1.)
-        .decimals(0)
-        .unit("px")
-        .help("Diameter in pixels of the original photo.")
-        .show(ui, &mut pixels);
-        *size = pixels.round() as u32;
-        ui.checkbox(
-            &mut self.interaction.edit.borrow_mut().show_masks,
-            "Show repair outlines",
+        let (_, reset) = body.with_tool(
+            ui::SectionTool {
+                icon: ui::Icon::Reset,
+                enabled: reset_enabled,
+                name: "Reset dust repairs",
+                help: "Remove all repairs from this photo.",
+            },
+            |row| {
+                if !searching && repair_count == 0 {
+                    row.guidance("Draw over a blemish.");
+                } else {
+                    let unit = if repair_count == 1 {
+                        "repair"
+                    } else {
+                        "repairs"
+                    };
+                    row.status(&format!("{repair_count} {unit}"));
+                }
+            },
         );
-        if searching {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.weak("Finding a clean patch…");
-            });
-        }
-        if reset {
+        body.controls(|ui| {
+            let size = &mut editor.document.visit.dust.brush_size;
+            let mut pixels = f64::from(*size);
+            ui::ParameterRow::new(
+                "dust-brush-size",
+                "Brush size",
+                f64::from(MIN_BRUSH_SIZE)..=f64::from(MAX_BRUSH_SIZE),
+            )
+            .step(1.)
+            .decimals(0)
+            .unit("px")
+            .help("Diameter in pixels of the original photo.")
+            .show(ui, &mut pixels);
+            *size = pixels.round() as u32;
+            ui.checkbox(
+                &mut self.interaction.edit.borrow_mut().show_masks,
+                "Show repair outlines",
+            );
+        });
+        if reset.clicked() {
             editor.reset_dust_repairs(source);
             editor.status = "Dust repairs reset".into();
         }

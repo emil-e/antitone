@@ -791,7 +791,8 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             .rect();
         let analyze = harness.get_by_role_and_label(role, "Analyze roll…").rect();
         assert_eq!(choose.left(), analyze.left());
-        assert_eq!(choose.height(), analyze.height());
+        assert_eq!(choose.height(), crate::editor::ui::INSPECTOR_ROW_HEIGHT);
+        assert!(analyze.height() > choose.height());
         harness.event(egui::Event::PointerGone);
         harness.step();
         save_capture(

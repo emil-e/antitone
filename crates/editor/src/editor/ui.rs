@@ -19,6 +19,9 @@ pub(super) use dialogs::{
     DecisionDialog, Dialog, DialogAction, DialogChoice, DialogRole, ExternalLink,
 };
 
+mod drawer;
+pub(super) use drawer::DrawerBody;
+
 mod feedback;
 pub(super) use feedback::{ContextualStatus, FeedbackDialog, Severity, StatusLevel, status_icon};
 

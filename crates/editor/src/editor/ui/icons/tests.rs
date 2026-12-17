@@ -78,10 +78,10 @@ fn outline_icon_buttons_have_named_hit_targets_and_keyboard_actions() {
             |ui| {
                 response = Some(super::toggle(
                     ui,
-                    Icon::Guides,
+                    Icon::Eye,
                     &mut selected,
-                    "Guides",
-                    "Show composition guides",
+                    "Mask overlay",
+                    "Show mask coverage",
                 ));
             },
         );
@@ -90,7 +90,7 @@ fn outline_icon_buttons_have_named_hit_targets_and_keyboard_actions() {
     };
     let (response, output) = render(vec![]);
     assert_eq!(response.rect.size(), egui::Vec2::splat(28.));
-    assert_eq!(named_rect(&output, "Guides"), response.rect);
+    assert_eq!(named_rect(&output, "Mask overlay"), response.rect);
     assert!(
         output
             .shapes

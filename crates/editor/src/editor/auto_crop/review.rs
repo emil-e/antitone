@@ -194,7 +194,6 @@ pub(in crate::editor) struct Draft {
     preview_evidence: RefCell<Option<PreviewEvidence>>,
     #[cfg(test)]
     validations: std::cell::Cell<usize>,
-    pub(super) scope: &'static str,
     pub(super) attempted: usize,
     pub(super) summary: String,
     pub(super) entries: Vec<Entry>,
@@ -203,12 +202,7 @@ pub(in crate::editor) struct Draft {
 }
 
 impl Draft {
-    pub(super) fn capture(
-        inputs: &Inputs<'_>,
-        photos: Vec<SourceId>,
-        scope: &'static str,
-        margin: f64,
-    ) -> Self {
+    pub(super) fn capture(inputs: &Inputs<'_>, photos: Vec<SourceId>, margin: f64) -> Self {
         let attempted = photos.len();
         let mut entries = Vec::new();
         let mut problems = Vec::new();
@@ -228,7 +222,6 @@ impl Draft {
             preview_evidence: RefCell::default(),
             #[cfg(test)]
             validations: Default::default(),
-            scope,
             attempted,
             summary,
             entries,
@@ -390,7 +383,7 @@ mod tests {
         let document = &mut editor.document;
         let ids: Vec<_> = document.project.source_ids().collect();
         let first = Inputs::new(document, None);
-        let draft = Draft::capture(&first, ids.clone(), "Whole roll", 0.);
+        let draft = Draft::capture(&first, ids.clone(), 0.);
         assert!(draft.preview_valid(&first));
         assert!(
             first.spatial_current.get().is_some(),
@@ -429,7 +422,6 @@ mod tests {
         let draft = Draft::capture(
             &Inputs::new(document, None),
             vec![target],
-            "Selection",
             framing::DEFAULT_MARGIN_PERCENT,
         );
 

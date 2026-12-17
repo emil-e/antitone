@@ -41,15 +41,11 @@ pub(in crate::editor) fn declared_picture_regions(
 }
 
 impl Editor {
-    pub(in crate::editor) fn begin_auto_crop_review(
-        &mut self,
-        photos: Vec<SourceId>,
-        scope: &'static str,
-    ) {
+    pub(in crate::editor) fn begin_auto_crop_review(&mut self, photos: Vec<SourceId>) {
         if !self.prepare_tool() {
             return;
         }
-        if let Some(review) = capture_review(self, photos, scope) {
+        if let Some(review) = capture_review(self, photos) {
             AutoCropTool::new(Some(review)).install(self);
         }
     }

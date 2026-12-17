@@ -564,7 +564,7 @@ fn individual_film_white_balance_resets_do_not_change_interpretation() {
         harness.try_run_realtime().unwrap();
 
         let wheel = harness.get_by_label("White balance wheel").rect();
-        let tracks = ["Warmth", "Tint"].map(|label| {
+        let rows = ["Warmth", "Tint"].map(|label| {
             use egui::accesskit::Role;
             let number = harness
                 .get_all_by_role_and_label(Role::SpinButton, label)
@@ -577,17 +577,18 @@ fn individual_film_white_balance_resets_do_not_change_interpretation() {
                 .find(|rect| rect.y_range().contains(number.center().y))
                 .expect("balance track on the same row as its value");
             assert!(track.right() <= number.left() && number.right() <= wheel.left());
-            track
+            (track, number)
         });
-        assert_eq!(tracks[0].x_range(), tracks[1].x_range());
 
         use egui::accesskit::Role;
         let gamma_track = harness.get_by_role_and_label(Role::Slider, "Gamma").rect();
         let gamma_value = harness
             .get_by_role_and_label(Role::SpinButton, "Gamma")
             .rect();
-        assert_eq!(tracks[0].left(), gamma_track.left());
-        assert!((wheel.right() - gamma_value.right()).abs() <= 1.);
+        for (track, number) in rows {
+            assert_eq!(track.x_range(), gamma_track.x_range());
+            assert!((number.right() - gamma_value.right()).abs() <= 1.);
+        }
 
         reset_shared_balance_component(&mut harness, "Warmth", 0.2);
         harness.read(|editor| {

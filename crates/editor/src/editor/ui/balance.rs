@@ -278,6 +278,40 @@ impl BalanceControl {
         }
     }
 
+    /// Align the leading parameter with the axes, and its tools with the wheel.
+    pub(in crate::editor) fn leading_row<R>(
+        &self,
+        ui: &mut Ui,
+        tools: [SectionTool<'_>; 2],
+        parameter: impl FnOnce(&mut Ui) -> R,
+    ) -> (R, [bool; 2]) {
+        let height = super::INSPECTOR_ROW_HEIGHT;
+        // ParameterRow includes trailing space. Align the tools to the row
+        // itself rather than centring them against the padded column.
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), height),
+            egui::Layout::left_to_right(egui::Align::Min),
+            |ui| {
+                let size = wheel_size(ui.available_width());
+                ui.spacing_mut().item_spacing.x = BALANCE_WHEEL_GAP;
+                let column = ui.available_width() - size - BALANCE_WHEEL_GAP;
+                let value = ui
+                    .vertical(|ui| {
+                        ui.set_width(column);
+                        parameter(ui)
+                    })
+                    .inner;
+                // Centre both controls over the wheel without rounding past its edge.
+                let gap = super::ToolBar::GAP;
+                let inset = ((ui.available_width() - 2. * height - gap) * 0.5).floor();
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.add_space(inset);
+                (value, tools.map(|tool| tool.show(ui, height).clicked()))
+            },
+        )
+        .inner
+    }
+
     pub fn show(self, ui: &mut Ui, value: &mut Balance) -> [ControlResponse; 3] {
         ui.push_id(self.id, |ui| {
             ui.horizontal(|ui| {

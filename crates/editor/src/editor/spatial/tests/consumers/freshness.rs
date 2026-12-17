@@ -26,7 +26,6 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                         .source_ids()
                         .filter(|id| editor.document.roll_selection.contains(*id))
                         .collect(),
-                    "Entry selection",
                     cx,
                 );
                 assert!(
@@ -87,7 +86,7 @@ fn a_ready_waiter_cannot_resume_against_a_replacement_publication() {
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             let photos = editor.document.project.source_ids().collect();
-            auto_crop::start_review(editor, photos, "Whole roll", cx);
+            auto_crop::start_review(editor, photos, cx);
             assert!(editor.document.auto_crop.active());
             assert!(editor.document.spatial_preparing.is_none());
             assert_eq!(supplied(editor), original);
@@ -160,7 +159,6 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             );
             let written = editor.document.capture().save(&path, Save::New).unwrap();

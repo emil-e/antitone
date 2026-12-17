@@ -114,7 +114,6 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             )
         });

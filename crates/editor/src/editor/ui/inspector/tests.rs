@@ -102,6 +102,43 @@ fn title_aligned_content_leaves_the_trailing_control_edge_in_place() {
 }
 
 #[test]
+fn control_groups_add_separation_without_changing_the_title_alignment() {
+    for (width, scale) in [(270., 2.), (360., 1.)] {
+        let context = Context::default();
+        context.set_pixels_per_point(scale);
+        let ((lead, first, second, next), _) = frame(&context, width, true, vec![], |ui| {
+            ui.vertical(|ui| {
+                super::inspector_spacing(ui);
+                let mut body = super::SectionBody {
+                    ui,
+                    title_inset: super::DISCLOSURE_GUTTER,
+                    after_controls: false,
+                };
+                let row = |ui: &mut Ui| {
+                    ui.allocate_space(egui::vec2(
+                        ui.available_width(),
+                        super::INSPECTOR_ROW_HEIGHT,
+                    ))
+                    .1
+                };
+                let lead = body.lead_action(row);
+                let (first, second) = body.controls(|ui| (row(ui), row(ui)));
+                let next = body.controls(row);
+                (lead, first, second, next)
+            })
+            .inner
+        });
+        for row in [first, second, next] {
+            assert_eq!(row.x_range(), lead.x_range());
+        }
+        let within_group = second.top() - first.bottom();
+        let between_groups = next.top() - second.bottom();
+        let after_lead = first.top() - lead.bottom();
+        assert!(within_group < between_groups && between_groups < after_lead);
+    }
+}
+
+#[test]
 fn mixed_sections_separate_controls_from_the_parameter_grid_only_once() {
     for (width, scale) in [(270., 2.), (315., 1.)] {
         let context = Context::default();

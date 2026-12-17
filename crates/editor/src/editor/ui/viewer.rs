@@ -1,4 +1,4 @@
-use super::{ToolBar, tools::tool_warning};
+use super::{ToolBar, drawer::tool_guidance, tools::tool_warning};
 use egui::Ui;
 
 pub(in crate::editor) const VIEWER_BAR_HEIGHT: f32 = 40.;
@@ -22,8 +22,13 @@ struct OverlayState {
 
 #[derive(Clone, Copy)]
 pub enum ViewerBar<'a> {
-    Docked { stacked: bool },
-    Overlay { warning: Option<&'a str> },
+    Docked {
+        stacked: bool,
+    },
+    Overlay {
+        warning: Option<&'a str>,
+        guidance: Option<&'a str>,
+    },
 }
 
 fn overlay_id() -> egui::Id {
@@ -77,7 +82,7 @@ impl ViewerBar<'_> {
                     .show(ui, contents)
                     .inner,
             ),
-            Self::Overlay { warning } => {
+            Self::Overlay { warning, guidance } => {
                 let context = ui.ctx();
                 let id = overlay_id();
                 let layer = egui::LayerId::new(egui::Order::Foreground, id);
@@ -105,7 +110,7 @@ impl ViewerBar<'_> {
                     })
                 });
                 // Tool feedback stays readable while the associated actions are available.
-                let pinned = warning.is_some();
+                let pinned = warning.is_some() || guidance.is_some();
                 let held = pinned
                     || near_controls
                     || focused
@@ -145,10 +150,17 @@ impl ViewerBar<'_> {
                                     VIEWER_BAR_HEIGHT - 2. * ui.spacing().window_margin.topf(),
                                 );
                                 let result = contents(ui);
-                                if let Some(reason) = warning {
+                                if warning.is_some() || guidance.is_some() {
                                     ui.with_layout(
                                         egui::Layout::top_down(egui::Align::Max),
-                                        |ui| tool_warning(ui, reason),
+                                        |ui| {
+                                            if let Some(reason) = warning {
+                                                tool_warning(ui, reason);
+                                            }
+                                            if let Some(step) = guidance {
+                                                tool_guidance(ui, step);
+                                            }
+                                        },
                                     );
                                 }
                                 result

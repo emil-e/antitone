@@ -1,7 +1,10 @@
 use crate::editor::ui::test_support::{frame, key, pointer};
 use crate::editor::{
     ui::icons::Icon,
-    ui::{CONTROL_HEIGHT, INSPECTOR_ROW_HEIGHT, ToolBar, ToolButton, ToolGroup, ToolIdentity},
+    ui::{
+        CONTROL_HEIGHT, INSPECTOR_ROW_HEIGHT, TextAction, ToolBar, ToolButton, ToolGroup,
+        ToolIdentity,
+    },
 };
 use egui::{Context, FullOutput};
 
@@ -16,8 +19,8 @@ fn group(title: &str, busy: bool, apply_enabled: bool) -> ToolGroup<'_> {
             title,
         },
         busy,
-        cancel_enabled: !busy,
-        apply_enabled,
+        dismiss: TextAction::new("Cancel").enabled(!busy),
+        primary: Some(TextAction::new("Apply").primary().enabled(apply_enabled)),
     }
 }
 
@@ -31,12 +34,10 @@ fn role_actions_forward_custom_labels_and_independent_availability() {
                 title: "Interaction",
             },
             busy: false,
-            cancel_enabled: false,
-            apply_enabled: true,
+            dismiss: TextAction::new("Discard").enabled(false),
+            primary: Some(TextAction::new("Accept draft").primary()),
         };
-        group
-            .show_actions(ui, Some("Accept draft"), "Discard", None)
-            .inner
+        group.show_actions(ui, None).inner
     });
     let primary = actions.primary.unwrap();
     assert!(primary.enabled() && !actions.dismiss.enabled());
@@ -59,9 +60,7 @@ fn tool_actions_leave_context_sensitive_dismiss_shortcuts_to_their_owner() {
     });
     let render = |events| {
         frame(&context, 315., true, events, |ui| {
-            group("Crop", false, true)
-                .show_actions(ui, Some("Apply"), "Cancel", None)
-                .inner
+            group("Crop", false, true).show_actions(ui, None).inner
         })
     };
     let (actions, _) = render(vec![]);
@@ -84,8 +83,8 @@ fn tool_warning_has_reserved_space_reason_semantics_and_unchanged_actions() {
         let ((reserved, rect, cancel, apply), output) =
             frame(&context, width, true, vec![], |ui| {
                 let group = group("Auto-crop", false, false);
-                let reserved = group.width_actions(ui, Some("Apply"), "Cancel");
-                let response = group.show_actions(ui, Some("Apply"), "Cancel", Some(reason));
+                let reserved = group.width_actions(ui);
+                let response = group.show_actions(ui, Some(reason));
                 (
                     reserved,
                     response.response.rect,
@@ -103,7 +102,7 @@ fn tool_warning_has_reserved_space_reason_semantics_and_unchanged_actions() {
         assert!(!cancel.rect.intersects(apply.rect));
         let ((plain_cancel, plain_apply), _) = frame(&context, width, true, vec![], |ui| {
             let actions = group("Auto-crop", false, false)
-                .show_actions(ui, Some("Apply"), "Cancel", None)
+                .show_actions(ui, None)
                 .inner;
             (actions.dismiss, actions.primary.unwrap())
         });
@@ -167,7 +166,7 @@ fn toolbar_distinguishes_commands_active_tools_and_changed_state() {
     let ((turn, crop, dust), output) = frame(&context, 315., true, vec![], |ui| {
         ToolBar::INSPECTOR.show(ui, |ui| {
             let turn = ToolButton::command(Icon::TurnLeft, "Turn left", "Turn the photo.").show(ui);
-            ui.separator();
+            ToolBar::separator(ui);
             let crop =
                 ToolButton::tool(Icon::Crop, "Crop & straighten", "Edit crop.", true).show(ui);
             let dust = ToolButton::tool(Icon::Dust, "Dust repair", "Remove dust.", false)
@@ -193,6 +192,9 @@ fn toolbar_distinguishes_commands_active_tools_and_changed_state() {
     assert_eq!(turn.rect.height(), INSPECTOR_ROW_HEIGHT);
     assert_eq!(crop.rect.height(), INSPECTOR_ROW_HEIGHT);
     assert_eq!(dust.rect.height(), INSPECTOR_ROW_HEIGHT);
+    let between_groups = crop.rect.left() - turn.rect.right();
+    let within_group = dust.rect.left() - crop.rect.right();
+    assert!(between_groups > within_group);
 }
 
 #[test]
@@ -203,16 +205,16 @@ fn session_actions_measure_and_return_only_the_supplied_done_action() {
             let group = ToolGroup {
                 identity: ToolIdentity {
                     icon: Icon::Dust,
-                    title: "Dust cleanup",
+                    title: "Dust repair",
                 },
                 busy: !enabled,
-                cancel_enabled: enabled,
-                apply_enabled: false,
+                dismiss: TextAction::new("Done").enabled(enabled).primary(),
+                primary: None,
             };
             let next = ui.next_auto_id();
-            let measured = group.width_actions(ui, None, "Done");
+            let measured = group.width_actions(ui);
             assert_eq!(ui.next_auto_id(), next);
-            let response = group.show_actions(ui, None, "Done", None);
+            let response = group.show_actions(ui, None);
             assert!((response.response.rect.width() - measured).abs() < 1e-5);
             assert_eq!(response.response.rect.height(), CONTROL_HEIGHT);
             assert!(response.inner.primary.is_none());
@@ -237,12 +239,7 @@ fn viewer_groups_keep_actions_ordered_contained_and_stable_across_frames() {
                 ui.push_id("viewer", |ui| {
                     let response = ui
                         .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            group(title, false, title != "Dmin").show_actions(
-                                ui,
-                                Some("Apply"),
-                                "Cancel",
-                                None,
-                            )
+                            group(title, false, title != "Dmin").show_actions(ui, None)
                         })
                         .inner;
                     (response, ui.button("Following"))
@@ -350,10 +347,10 @@ fn complete_width_matches_allocation_without_changing_ids_or_layout() {
                             let group = group("Gamma neutral", busy, !busy);
                             let id = ui.next_auto_id();
                             let available = ui.available_rect_before_wrap();
-                            let measured = group.width_actions(ui, Some("Apply"), "Cancel");
+                            let measured = group.width_actions(ui);
                             assert_eq!(ui.next_auto_id(), id);
                             assert_eq!(ui.available_rect_before_wrap(), available);
-                            let response = group.show_actions(ui, Some("Apply"), "Cancel", None);
+                            let response = group.show_actions(ui, None);
                             let expected = measured.min(available.width());
                             assert!(
                                 (response.response.rect.width() - expected).abs() < 1e-5,
@@ -374,7 +371,7 @@ fn busy_identity_changes_semantics_without_moving_actions_or_frame() {
     let render = |busy| {
         frame(&context, 270., true, vec![], |ui| {
             ui.spacing_mut().item_spacing.x = 4.;
-            group("Dmin", busy, !busy).show_actions(ui, Some("Apply"), "Cancel", None)
+            group("Dmin", busy, !busy).show_actions(ui, None)
         })
     };
     let (idle, idle_output) = render(false);
@@ -401,7 +398,7 @@ fn busy_identity_changes_semantics_without_moving_actions_or_frame() {
     assert!(
         frame(&context, 270., true, vec![], |ui| {
             group("Dmin", true, true)
-                .show_actions(ui, Some("Apply"), "Cancel", None)
+                .show_actions(ui, None)
                 .inner
                 .primary
                 .as_ref()
@@ -417,9 +414,7 @@ fn group_preserves_tab_order_and_blocks_actions_when_it_becomes_busy() {
     let context = Context::default();
     let render = |busy, events| {
         frame(&context, 270., true, events, |ui| {
-            group("Dmin", busy, !busy)
-                .show_actions(ui, Some("Apply"), "Cancel", None)
-                .inner
+            group("Dmin", busy, !busy).show_actions(ui, None).inner
         })
     };
     let (actions, _) = render(false, vec![]);
@@ -449,17 +444,25 @@ fn group_preserves_tab_order_and_blocks_actions_when_it_becomes_busy() {
 }
 
 #[test]
-fn docked_actions_fit_beside_the_tool_identity_and_respect_availability() {
-    for width in [270., 315.] {
+fn docked_actions_keep_the_tool_identifiable_and_respect_availability() {
+    // The drawer gets the inspector's inner width, not the whole side panel.
+    for width in [253., 270., 315.] {
         for (title, primary, dismiss) in [
             ("Find dust", Some("Create 124 repairs"), "Cancel"),
             ("Analyze", Some("Analyze roll"), "Cancel"),
-            ("Dust cleanup", None, "Done"),
+            ("Dust repair", None, "Done"),
+            ("New radial gradient", None, "Cancel"),
         ] {
             for busy in [false, true] {
                 let context = Context::default();
                 let (actions, output) = frame(&context, width, true, vec![], |ui| {
-                    group(title, busy, !busy).drawer_actions(ui, primary, dismiss, None)
+                    let mut group = group(title, busy, !busy);
+                    group.primary =
+                        primary.map(|label| TextAction::new(label).primary().enabled(!busy));
+                    if dismiss == "Done" {
+                        group.dismiss = TextAction::new(dismiss).enabled(!busy).primary();
+                    }
+                    group.drawer_actions(ui, None)
                 });
                 let name = format!(
                     "Active tool: {title}{}",
@@ -469,11 +472,28 @@ fn docked_actions_fit_beside_the_tool_identity_and_respect_availability() {
                 assert!(
                     identity.width() > 0. && identity.x1 <= f64::from(actions.dismiss.rect.left())
                 );
+                assert!(
+                    output.shapes.iter().any(|shape| matches!(
+                        &shape.shape, egui::Shape::Text(text)
+                            if text.galley.job.text == title && !text.galley.elided
+                    )),
+                    "{title} truncated at {width}"
+                );
+                let accent = context.global_style().visuals.selection.stroke.color;
+                let prominent =
+                    |button: &egui::Response| {
+                        output.shapes.iter().any(|shape| matches!(
+                        &shape.shape, egui::Shape::Rect(rect)
+                            if rect.fill == accent && rect.rect.contains(button.rect.center())
+                    ))
+                    };
+                assert_eq!(prominent(&actions.dismiss), !busy && dismiss == "Done");
                 assert_eq!(actions.dismiss.enabled(), !busy);
                 assert!(actions.dismiss.rect.right() <= width);
                 assert_eq!(primary.is_some(), actions.primary.is_some());
                 if let Some(action) = actions.primary {
                     assert_eq!(action.enabled(), !busy);
+                    assert_eq!(prominent(&action), !busy);
                     assert!(actions.dismiss.rect.right() <= action.rect.left());
                     assert!(action.rect.right() <= width);
                 }

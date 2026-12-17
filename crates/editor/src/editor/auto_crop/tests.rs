@@ -177,10 +177,7 @@ fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
         e.begin_linear_mask(Some(local));
         assert!(e.masking());
         let before = e.document.state.project.clone();
-        e.begin_auto_crop_review(
-            e.document.project.source_ids().collect::<Vec<_>>(),
-            "Whole roll",
-        );
+        e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
         assert!(e.auto_crop_valid());
         assert!(!e.masking());
         assert_eq!(
@@ -202,10 +199,7 @@ fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
         assert!(!e.document.auto_crop.reviewing());
         assert!(!e.dialogs.is_open());
         assert_eq!(e.document.state.project, before);
-        e.begin_auto_crop_review(
-            e.document.project.source_ids().collect::<Vec<_>>(),
-            "Whole roll",
-        );
+        e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
 
         if apply {
             e.finish_auto_crop(true);
@@ -254,7 +248,6 @@ fn partial_proposals_keep_source_reasons_without_warning_about_uncaptured_photos
                     .source_ids()
                     .filter(|id| e.document.roll_selection.contains(*id))
                     .collect(),
-                "Entry selection",
             );
             assert!(e.auto_crop_valid());
             assert!(e.auto_crop_problem(ids[0]).is_none());
@@ -296,10 +289,7 @@ fn all_failed_attempts_stay_selected_with_reasons_but_cannot_apply_or_edit_crops
     });
     let before = e.document.state.project.clone();
     let serialized = serde_json::to_string(&before).unwrap();
-    e.begin_auto_crop_review(
-        e.document.project.source_ids().collect::<Vec<_>>(),
-        "Whole roll",
-    );
+    e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
     assert!(e.document.auto_crop.reviewing() && e.auto_crop_context());
     assert!(!e.auto_crop_valid());
     assert!(
@@ -337,7 +327,7 @@ fn applying_prepared_crops_saves_crops_without_spatial_evidence() {
     let detected = editor.document.spatial.ready();
     let mut expected = editor.document.state.project.clone();
     let ids = expected.source_ids().collect::<Vec<_>>();
-    editor.begin_auto_crop_review(ids.clone(), "Whole roll");
+    editor.begin_auto_crop_review(ids.clone());
     for id in ids {
         let crop = preview(&editor, id).expect("measured proposal");
         let source = expected.source_mut(id).unwrap();
@@ -395,7 +385,6 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
                     .source_ids()
                     .filter(|id| e.document.roll_selection.contains(*id))
                     .collect(),
-                "Entry selection",
             );
             e.select_roll_photo(3, egui::Modifiers::COMMAND, cx);
             e.adjust_auto_crop_margin(1.25);
@@ -407,10 +396,7 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
                 expected.source_mut(id).unwrap().crop = Some(margin);
             }
             assert_eq!(e.document.state.project, expected);
-            e.begin_auto_crop_review(
-                e.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
-            );
+            e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
             assert!(ids.iter().all(|&id| e.auto_crop_preview(id).is_some()));
             assert_eq!(e.document.state.project, expected);
             apply(e);
@@ -448,10 +434,7 @@ fn batch_skips_missing_and_unresolved_framing() {
             std::array::from_fn(|_| Boundary::CameraClipped);
     });
     let before = e.document.state.project.clone();
-    e.begin_auto_crop_review(
-        e.document.project.source_ids().collect::<Vec<_>>(),
-        "Whole roll",
-    );
+    e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
     assert!(e.status.contains("1 proposed, 3 skipped"), "{}", e.status);
     assert_eq!(e.document.state.project, before);
     assert!(ids[1..].iter().all(|&id| e.auto_crop_preview(id).is_none()));
@@ -478,7 +461,6 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
                     .source_ids()
                     .filter(|id| e.document.roll_selection.contains(*id))
                     .collect(),
-                "Entry selection",
             );
             let proposals = e
                 .document
@@ -540,10 +522,7 @@ fn cancel_restores_entry_view_and_never_installs_preview_crops() {
     let viewport = e.document.visit.canvas.viewport;
     let before = e.document.state.project.clone();
     let serialized = serde_json::to_string(&before).unwrap();
-    e.begin_auto_crop_review(
-        e.document.project.source_ids().collect::<Vec<_>>(),
-        "Whole roll",
-    );
+    e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
     e.adjust_auto_crop_margin(3.5);
     assert_eq!(
         serde_json::to_string(&e.document.state.project).unwrap(),
@@ -575,10 +554,7 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
     for case in 0..8 {
         let (mut e, directory) = fixture();
         let ids = e.document.state.project.source_ids().collect::<Vec<_>>();
-        e.begin_auto_crop_review(
-            e.document.project.source_ids().collect::<Vec<_>>(),
-            "Whole roll",
-        );
+        e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
         match case {
             0 => edit_regions(&mut e, |rows| rows[1].picture = None),
             // A new publication also retires the draft when it has equal geometry.
@@ -628,10 +604,7 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
 #[test]
 fn development_change_and_invalid_margins_do_not_mutate_the_draft_or_document() {
     let (mut e, _directory) = fixture();
-    e.begin_auto_crop_review(
-        e.document.project.source_ids().collect::<Vec<_>>(),
-        "Whole roll",
-    );
+    e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
     let before = e.document.state.project.clone();
     let id = before.sources[0].id;
     let draft = preview(&e, id);
@@ -674,7 +647,6 @@ fn a_whole_source_proposal_is_an_explicit_draft_reset_not_an_absent_override() {
             .source_ids()
             .filter(|id| e.document.roll_selection.contains(*id))
             .collect(),
-        "Entry selection",
     );
     assert_eq!(e.auto_crop_preview(id), Some(None));
     assert_eq!(e.auto_crop_preview(id).unwrap_or(e.photo_crop()), None);
@@ -689,10 +661,7 @@ fn cancelling_new_preserves_batch_proposals_and_discarding_retires_them_without_
     let (editor, _directory) = fixture();
     crate::application::test_support::with_application(editor, |app| {
         let (before, review) = app.enter(|editor, _| {
-            editor.begin_auto_crop_review(
-                editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
-            );
+            editor.begin_auto_crop_review(editor.document.project.source_ids().collect::<Vec<_>>());
             editor.adjust_auto_crop_margin(4.);
             assert!(!editor.editing());
             let state = editor.document.auto_crop.current().unwrap();
@@ -730,10 +699,7 @@ fn batch_review_allows_import_and_removal_without_applying_or_ending_its_proposa
     crate::application::test_support::with_application(e, |app| {
         app.enter(|e, cx| {
             let before = e.document.state.project.clone();
-            e.begin_auto_crop_review(
-                e.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
-            );
+            e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
             assert!(
                 e.application_menu_state()
                     .enabled(crate::platform::menu::Action::AddScans)
@@ -768,10 +734,7 @@ fn batch_review_allows_import_and_removal_without_applying_or_ending_its_proposa
 fn confirmed_removal_preserves_the_batch_owner_but_its_old_targets_cannot_be_applied() {
     let (mut editor, _directory) = fixture();
     let removed = editor.document.visit.current_source.unwrap();
-    editor.begin_auto_crop_review(
-        editor.document.project.source_ids().collect::<Vec<_>>(),
-        "Whole roll",
-    );
+    editor.begin_auto_crop_review(editor.document.project.source_ids().collect::<Vec<_>>());
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_removal(cx));
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
@@ -929,10 +892,7 @@ fn batch_entry_respects_working_modals_and_pending_decisions() {
             5 => e.block_with_decision(),
             _ => unreachable!(),
         }
-        e.begin_auto_crop_review(
-            e.document.project.source_ids().collect::<Vec<_>>(),
-            "Whole roll",
-        );
+        e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
         assert!(!e.document.auto_crop.reviewing(), "case {case}");
         assert_eq!(e.document.state.project, before);
     }

@@ -788,7 +788,7 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
         } else {
             (
                 "roll-flat-field",
-                "After applying, measure the film base again.",
+                "Remeasure film base after applying.",
                 "Active tool: Flat-field",
             )
         };
@@ -822,8 +822,9 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
             assert!(bounds(drawer).bottom() <= tabs.top());
 
             if cropping {
-                let reset = bounds("Reset draft");
-                let guides = bounds("Thirds guides");
+                use crate::editor::ui::test_support::named_rect;
+                let reset = named_rect(&output, "Reset draft");
+                let guides = named_rect(&output, "Show thirds guides");
                 let frame = output
                     .shapes
                     .iter()

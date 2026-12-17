@@ -37,20 +37,11 @@ pub(super) fn review_available(editor: &Editor) -> bool {
         && !editor.document.project.sources.is_empty()
 }
 
-fn capture_review(
-    editor: &mut Editor,
-    photos: Vec<SourceId>,
-    scope: &'static str,
-) -> Option<Draft> {
+fn capture_review(editor: &mut Editor, photos: Vec<SourceId>) -> Option<Draft> {
     if photos.is_empty() || !review_available(editor) {
         return None;
     }
-    let draft = Draft::capture(
-        &review_inputs(editor),
-        photos,
-        scope,
-        editor.auto_crop_margin,
-    );
+    let draft = Draft::capture(&review_inputs(editor), photos, editor.auto_crop_margin);
     editor.status.clone_from(&draft.summary);
     Some(draft)
 }
@@ -150,6 +141,7 @@ impl tool::Tool for AutoCropTool {
                 enabled,
             }),
             warning,
+            guidance: None,
             help: "Drag an edge or corner to adjust the margin for all suggested crops. Hold H to hide outlines.",
             navigation_help: None,
             fit_label: "Fit",
@@ -205,11 +197,16 @@ impl tool::Tool for AutoCropTool {
         preview
     }
 
-    fn drawer(&mut self, ui: &mut egui::Ui, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
+    fn drawer(
+        &mut self,
+        body: &mut ui::DrawerBody<'_>,
+        editor: &mut Editor,
+        _cx: &UiContext<'_, Editor>,
+    ) {
         if let Some(draft) = self.review.borrow_mut().as_mut() {
-            draft.controls(ui, editor);
+            draft.controls(body, editor);
         } else {
-            ui.label("Preparing proposals…");
+            body.progress("Preparing proposals…");
         }
     }
 
@@ -323,33 +320,33 @@ impl Draft {
         }
     }
 
-    fn controls(&mut self, ui: &mut egui::Ui, editor: &mut Editor) {
+    fn controls(&mut self, body: &mut ui::DrawerBody<'_>, editor: &mut Editor) {
         if !editor.document.project.input.capabilities().auto_crop {
             return;
         }
-        let scope = format!(
-            "{} · {} of {} crops found",
-            self.scope,
+        body.status(&format!(
+            "{} of {} crops found",
             self.entries.len(),
             self.attempted
-        );
+        ));
         let mut show = self.show_outline;
         let mut margin = editor.auto_crop_margin;
         let inputs = review_inputs(editor);
         let editable = !editor.interaction_blocked() && self.preview_valid(&inputs);
-        ui.add(egui::Label::new(&scope).truncate());
         if !self.entries.is_empty() {
-            ui.add_enabled_ui(editable, |ui| {
-                ui::ParameterRow::new(
-                    "crop-margin",
-                    "Margin",
-                    0.0..=crate::auto_crop::MAX_MARGIN_PERCENT,
-                )
-                .default_value(crate::auto_crop::DEFAULT_MARGIN_PERCENT)
-                .unit("%")
-                .help("Percentage of the crop’s shorter side to trim from each edge.")
-                .show(ui, &mut margin);
-                ui.checkbox(&mut show, "Show crop outline");
+            body.controls(|ui| {
+                ui.add_enabled_ui(editable, |ui| {
+                    ui::ParameterRow::new(
+                        "crop-margin",
+                        "Margin",
+                        0.0..=crate::auto_crop::MAX_MARGIN_PERCENT,
+                    )
+                    .default_value(crate::auto_crop::DEFAULT_MARGIN_PERCENT)
+                    .unit("%")
+                    .help("Percentage of the crop’s shorter side to trim from each edge.")
+                    .show(ui, &mut margin);
+                    ui.checkbox(&mut show, "Show crop outline");
+                })
             });
         }
         self.show_outline = show;
@@ -429,12 +426,7 @@ pub(super) fn propose_photo_crop<'scope>(
     })
 }
 
-pub(super) fn start_review(
-    editor: &mut Editor,
-    photos: Vec<SourceId>,
-    scope: &'static str,
-    cx: &UiContext<'_, Editor>,
-) {
+pub(super) fn start_review(editor: &mut Editor, photos: Vec<SourceId>, cx: &UiContext<'_, Editor>) {
     if photos.is_empty() || !review_available(editor) || !editor.prepare_tool() {
         return;
     }
@@ -448,7 +440,7 @@ pub(super) fn start_review(
         cx.update(|editor| {
             let Some(state) = state.upgrade() else { return };
             let draft = regions_ready
-                .then(|| capture_review(editor, photos, scope))
+                .then(|| capture_review(editor, photos))
                 .flatten();
             if let Some(draft) = draft {
                 *state.borrow_mut() = Some(draft);

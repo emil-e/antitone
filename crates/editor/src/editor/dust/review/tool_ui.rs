@@ -19,7 +19,10 @@ impl tool::Tool for Review {
             } else {
                 tool::Actions::Cancel
             },
-            warning: if !same_frame {
+            guidance: None,
+            warning: if let Phase::Finished(message) = &*phase {
+                Some(message.clone())
+            } else if !same_frame {
                 Some("Framing changed. Cancel and run Find dust again.".into())
             } else if !calibrated && matches!(*phase, Phase::Choosing(_)) {
                 Some("Measure the film base before creating repairs.".into())
@@ -32,8 +35,13 @@ impl tool::Tool for Review {
             inspection: Default::default(),
         }
     }
-    fn drawer(&mut self, ui: &mut egui::Ui, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
-        self.show_candidates(ui, editor, cx);
+    fn drawer(
+        &mut self,
+        body: &mut ui::DrawerBody<'_>,
+        editor: &mut Editor,
+        cx: &UiContext<'_, Editor>,
+    ) {
+        self.show_candidates(body, editor, cx);
     }
     fn canvas(
         &mut self,

@@ -50,7 +50,7 @@ impl Editor {
         } else {
             "Dmin not set"
         };
-        let (_, header) = ui::section_with_trailing_tools(
+        let (tools, header) = ui::section_mixed(
             ui,
             "roll-calibration",
             "Calibration",
@@ -58,29 +58,33 @@ impl Editor {
                 summary: &format!("{base_summary} · Gamma {gamma:.2}"),
                 changed,
                 reset: Some(changed && editable),
-                tool: Some(pick_tool),
+                tool: None,
                 default_open: Some(true),
             },
             ui::SectionLead::Following,
-            &[(pivot_tool, ())],
             |body| {
-                body.controls(|ui| self.film_base_controls(ui, cx, dmin, can_pick));
+                self.film_base_controls(body, cx, dmin, can_pick);
                 body.parameters(|ui| {
+                    let control =
+                        ui::BalanceControl::new("balance", ui::ColorControl::GammaBalance);
+                    let (response, tools) =
+                        control.leading_row(ui, [pivot_tool, pick_tool], |ui| {
+                            ui.add_enabled_ui(editable, |ui| {
+                                ui::ParameterRow::new("gamma", "Gamma", MIN_GAMMA..=MAX_GAMMA)
+                                    .default_value(DEFAULT_GAMMA)
+                                    .show(ui, &mut gamma)
+                                    .edit
+                            })
+                            .inner
+                        });
+                    self.gamma_control(response, cx, |value, _| *value = gamma);
                     ui.add_enabled_ui(editable, |ui| {
-                        let response =
-                            ui::ParameterRow::new("gamma", "Gamma", MIN_GAMMA..=MAX_GAMMA)
-                                .default_value(DEFAULT_GAMMA)
-                                .show(ui, &mut gamma)
-                                .edit;
-                        self.gamma_control(response, cx, |value, _| *value = gamma);
-                        for response in
-                            ui::BalanceControl::new("balance", ui::ColorControl::GammaBalance)
-                                .show(ui, &mut balance)
-                        {
+                        for response in control.show(ui, &mut balance) {
                             self.gamma_control(response, cx, |_, value| *value = balance);
                         }
                     });
-                });
+                    tools
+                })
             },
         );
         if header.reset {
@@ -89,10 +93,11 @@ impl Editor {
             }
             return;
         }
-        if header.tool && self.prepare_tool() {
+        let [pivot, pick] = tools.unwrap_or_default();
+        if pick && self.prepare_tool() {
             self.retain_photo_interaction(cx.spawn(calibration::pick_gamma));
         }
-        if header.trailing_tool.is_some() {
+        if pivot {
             self.toggle_gamma_pivot();
         }
     }

@@ -29,9 +29,9 @@ fn creation_has_a_compact_drawer_with_cancel_and_no_apply_step() {
                 let canvas = h.read(|editor| editor.active_canvas().last_layout.unwrap().0.canvas);
                 let hint = h
                     .get_by_label(if radial {
-                        "Drag to draw a radial gradient."
+                        "Drag outward from the centre."
                     } else {
-                        "Drag to draw a linear gradient."
+                        "Drag from full effect to zero effect."
                     })
                     .rect();
                 assert!(

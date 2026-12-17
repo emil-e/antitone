@@ -36,6 +36,7 @@ fn documented_states_render() {
                         })
                 })
         });
+        stage(&mut harness, "Conversion");
         capture(&mut harness, "getting-started-filmstrip");
 
         visit(&mut harness, roll.guide_photo);
@@ -56,6 +57,7 @@ fn documented_states_render() {
 
         visit(&mut harness, 0);
         settle_positive(&mut harness);
+        stage(&mut harness, "Conversion");
         capture(&mut harness, "window-overview");
 
         visit(&mut harness, roll.guide_photo);

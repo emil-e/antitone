@@ -20,7 +20,6 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                     start_review(
                         editor,
                         editor.document.project.source_ids().collect::<Vec<_>>(),
-                        "Whole roll",
                         cx,
                     );
                     assert!(editor.current_tool().unwrap().is::<AutoCropTool>());
@@ -73,7 +72,6 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                     start_review(
                         editor,
                         editor.document.project.source_ids().collect::<Vec<_>>(),
-                        "Whole roll",
                         cx,
                     );
                     held
@@ -116,7 +114,6 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
                 start_review(
                     editor,
                     editor.document.project.source_ids().collect::<Vec<_>>(),
-                    "Whole roll",
                     cx,
                 );
                 let state = editor.document.auto_crop.current().unwrap();
@@ -158,7 +155,7 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
         };
         ready.key = crate::source::SourceKey::for_load(&locator, file, ready.key.development());
         let before = editor.document.state.project.clone();
-        editor.begin_auto_crop_review(vec![id], "Entry selection");
+        editor.begin_auto_crop_review(vec![id]);
         if foreign {
             assert!(!editor.auto_crop_valid());
             assert!(editor.auto_crop_preview(id).is_none());
