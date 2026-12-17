@@ -90,7 +90,7 @@ fn read(
 }
 
 #[test]
-fn denoise_amounts_are_independent_and_blend_in_linear_light() {
+fn denoise_amounts_share_the_estimate_and_blend_in_linear_light() {
     let (device, queue) = crate::gpu::test_device();
     let context = evaluation::Context::new(&device, Default::default());
     let bounds = CellRegion::new([7, 5], [96, 72]);
@@ -116,13 +116,27 @@ fn denoise_amounts_are_independent_and_blend_in_linear_light() {
     assert!(estimate(&b).same_definition(&estimate(&both)));
     assert!(!estimate(&a).same_definition(&estimate(&both)));
     for single in [&a, &b] {
-        assert!(estimate(single).inputs()[0].same_definition(&input));
+        let blend = estimate(single);
+        assert_eq!(blend.inputs().len(), 2);
+        for endpoint in blend.inputs() {
+            assert!(endpoint.inputs()[0].same_definition(&input));
+        }
+    }
+    let nearby = apply(input.clone(), settings(2.45, 0.35, 0.65)).unwrap();
+    let first = estimate(&both);
+    let next = estimate(&nearby);
+    assert!(!first.same_definition(&next));
+    for (a, b) in first.inputs().iter().zip(next.inputs()) {
+        assert!(a.same_definition(b));
     }
     let render = |v| read(&context, &queue, v, [41, 31], bounds);
     let original = render(input.clone());
     let luma = render(a);
     let chroma = render(b);
-    let blended = render(both);
+    let joint = render(with(1., 1.));
+    let equal = render(with(0.5, 0.5));
+    let more_chroma = render(both);
+    let more_light = render(with(0.65, 0.35));
     assert_eq!(render(with(f64::MAX, -0.5)), luma);
     assert_eq!(render(with(-0.5, f64::MAX)), chroma);
     assert_eq!(render(with(f64::NAN, 1.)), chroma);
@@ -132,9 +146,16 @@ fn denoise_amounts_are_independent_and_blend_in_linear_light() {
         let c = rgb(chroma[i]) - orig;
         assert!((l.x - l.y).abs() < 5e-8 && (l.x - l.z).abs() < 5e-8);
         assert!(Y.dot(c).abs() < 5e-8);
-        let expected = orig + 0.35 * l + 0.65 * c;
-        assert!((expected - rgb(blended[i])).abs().max_element() < 1e-7);
-        assert_eq!(original[i][3], blended[i][3]);
+        let joint_delta = rgb(joint[i]) - orig;
+        assert!(Y.dot(joint_delta - l).abs() < 5e-8);
+        for (result, change) in [
+            (equal[i], 0.5 * joint_delta),
+            (more_chroma[i], 0.35 * joint_delta + 0.30 * c),
+            (more_light[i], 0.35 * joint_delta + 0.30 * l),
+        ] {
+            assert!((orig + change - rgb(result)).abs().max_element() < 1e-7);
+            assert_eq!(original[i][3], result[3]);
+        }
     }
     let contrast = |samples: &[[f32; 4]], at: [i32; 2], delta: [i32; 2], axis: Vec3| {
         axis.dot(
@@ -165,6 +186,42 @@ fn denoise_amounts_are_independent_and_blend_in_linear_light() {
 }
 
 #[test]
+fn chroma_reduction_does_not_mottle_a_yellow_surface_with_only_brightness_grain() {
+    // All three channels carry exactly the same fractional brightness variation.
+    // Reconstructing colour at a different brightness makes bright grains pale.
+    const YELLOW: Vec3 = Vec3::new(0.48, 0.34, 0.06);
+    let bounds = CellRegion::new([0; 2], [256; 2]);
+    let region = CellRegion::new([64; 2], [128; 2]);
+    let source = fixture(bounds, 1., |x, y| {
+        let grain = 1. + 0.12 * noise(x, y);
+        (YELLOW * grain).extend(1.).to_array()
+    });
+    let (device, queue) = crate::gpu::test_device();
+    let context = evaluation::Context::new(&device, Default::default());
+    let render = |v| read(&context, &queue, v, [87, 67], region);
+    let original = render(source.clone());
+    let reference = YELLOW / Y.dot(YELLOW);
+    for size in [2., 2.4] {
+        for (light, colour) in [(0., 1.), (0., 0.5), (0.25, 0.75), (0.5, 0.5)] {
+            let result = render(apply(source.clone(), settings(size, light, colour)).unwrap());
+            let mut error = 0.;
+            for (p, q) in original.iter().zip(&result) {
+                let y = Y.dot(rgb(*q));
+                if light == 0. {
+                    assert!((y - Y.dot(rgb(*p))).abs() < 1e-7);
+                }
+                error += (rgb(*q) / y - reference).length_squared();
+            }
+            let rms = (error / result.len() as f32).sqrt();
+            assert!(
+                rms < 0.001,
+                "size {size}, light {light}, colour {colour}: {rms}"
+            );
+        }
+    }
+}
+
+#[test]
 fn half_strength_fades_the_same_clumps_but_preserves_faint_periodic_detail() {
     fn grain(x: i32, y: i32) -> Vec3 {
         let clump = noise(x, y) + 0.5 * (noise(x + 1, y) + noise(x, y + 1));
@@ -187,9 +244,8 @@ fn half_strength_fades_the_same_clumps_but_preserves_faint_periodic_detail() {
             .to_array()
     });
 
-    // Reconstruct the same grain and detail onto the packed grid and reduced
-    // grids with odd FFT factors of three, five and seven.
-    for n in [128, 96, 80, 56] {
+    // Include intermediate pitches that interpolate between cached scales.
+    for n in [128, 112, 96, 80, 64, 56] {
         let pitch = 128. / f64::from(n);
         let grid = Grid::axis_aligned([0.; 2], [pitch; 2]);
         let domain = Domain {
@@ -291,7 +347,7 @@ fn coarse_grain_fades_without_leaving_a_pattern_at_intermediate_frequencies() {
 #[test]
 fn denoise_composed_shader_variants_validate_without_a_device() {
     let region = CellRegion::new([2, 3], [24, 19]);
-    for pitch in [1., 128. / 52.] {
+    for pitch in [1., 256. / 192., 2., 256. / 96., 256. / 52., 32.] {
         let source = fixture(region, pitch, |_, _| {
             unreachable!("shader validation must not read pixels")
         });
@@ -338,7 +394,7 @@ fn large_requests_use_aligned_corrections_with_bounded_aperture_support() {
         );
         assert_eq!(
             endpoint.reads(unit).unwrap(),
-            [Read::new(0, unit.expanded([127; 2], Some(bounds)).unwrap())]
+            [Read::new(0, unit.expanded([255; 2], Some(bounds)).unwrap())]
         );
         let width = unit.right().min(view.right()) - unit.x.max(view.x);
         let height = unit.bottom().min(view.bottom()) - unit.y.max(view.y);
@@ -359,26 +415,32 @@ fn denoise_crops_and_unit_cuts_do_not_change_the_spectral_lattice() {
             .extend((x % 32) as f32 / 32.)
             .to_array()
     };
-    let full = fixture(CellRegion::new([0; 2], [385; 2]), 1., sample);
-    // Shift by a whole hop: the neighbourhood is unchanged but the test
-    // window now sits inside one unit rather than across four units.
-    let shifted = fixture(CellRegion::new([64; 2], [321; 2]), 1., sample);
-    let filtered = |v| apply(v, settings(4., 0.7, 0.8)).unwrap();
-    let wide = CellRegion::new([221, 220], [70, 72]);
-    let cross = CellRegion::new([246, 242], [23, 26]);
-    let pixels = read(&context, &queue, filtered(full), [17, 15], wide);
-    let local = read(&context, &queue, filtered(shifted), [31, 29], cross);
-    for (i, p) in local.into_iter().enumerate() {
-        let at = [
-            cross.x + (i % cross.width as usize) as i32,
-            cross.y + (i / cross.width as usize) as i32,
-        ];
-        assert_eq!(p, pixels[wide.index(at)], "at {at:?}");
+    // Shift by a full lattice repeat. Keep both image boundaries beyond
+    // the largest window so the only difference is the work-unit cut.
+    for (size, shift) in [(2., 64), (3., 96), (4., 128)] {
+        let full = fixture(CellRegion::new([0; 2], [832; 2]), 1., sample);
+        let shifted = fixture(
+            CellRegion::new([shift; 2], [832 - shift as u32; 2]),
+            1.,
+            sample,
+        );
+        let filtered = |v| apply(v, settings(size, 0.7, 0.8)).unwrap();
+        let wide = CellRegion::new([477, 476], [70, 72]);
+        let cross = CellRegion::new([502, 498], [23, 26]);
+        let pixels = read(&context, &queue, filtered(full), [17, 15], wide);
+        let local = read(&context, &queue, filtered(shifted), [31, 29], cross);
+        for (i, p) in local.into_iter().enumerate() {
+            let at = [
+                cross.x + (i % cross.width as usize) as i32,
+                cross.y + (i / cross.width as usize) as i32,
+            ];
+            assert_eq!(p, pixels[wide.index(at)], "size {size} at {at:?}");
+        }
     }
 }
 
 #[test]
-fn size_reaches_broader_chroma_without_bringing_back_fine_colour_noise() {
+fn coherent_chroma_repeats_survive_while_fine_colour_noise_fades() {
     let (device, queue) = crate::gpu::test_device();
     let context = evaluation::Context::new(&device, Default::default());
     let bounds = CellRegion::new([0; 2], [320, 96]);
@@ -413,13 +475,65 @@ fn size_reaches_broader_chroma_without_bringing_back_fine_colour_noise() {
     let baseline = amplitude(&original, broad);
     assert!(baseline > 1e-3);
     assert!(amplitude(&small, broad) > 0.85 * baseline);
-    assert!(amplitude(&large, broad) < 0.6 * baseline);
+    assert!(amplitude(&large, broad) > 0.85 * baseline);
     let fine = amplitude(&original, noise);
     assert!(fine > 1e-3);
     assert!(amplitude(&small, noise) < 0.4 * fine);
     assert!(amplitude(&large, noise) < 0.4 * fine);
     for (a, b) in at(2.5 - 1e-5).into_iter().zip(at(2.5 + 1e-5)) {
         assert!((rgb(a) - rgb(b)).abs().max_element() < 2e-6);
+    }
+}
+
+#[test]
+fn increasing_scale_fades_broader_chroma_clumps_without_restoring_fine_noise() {
+    // Smooth a coarse random lattice, not a single sinusoid: a repeat has
+    // concentrated spectral peaks even when the period matches these clumps.
+    fn clump(x: i32, y: i32) -> f32 {
+        let sample = |u: i32, v: i32| noise(u + 1000, v);
+        let ramp = |v: i32| {
+            let t = v.rem_euclid(16) as f32 / 16.;
+            t * t * (3. - 2. * t)
+        };
+        let u = x.div_euclid(16);
+        let v = y.div_euclid(16);
+        let row = |j| sample(u, j) * (1. - ramp(x)) + sample(u + 1, j) * ramp(x);
+        row(v) * (1. - ramp(y)) + row(v + 1) * ramp(y)
+    }
+
+    let (device, queue) = crate::gpu::test_device();
+    let context = evaluation::Context::new(&device, Default::default());
+    let source = fixture(CellRegion::new([0; 2], [512; 2]), 1., |x, y| {
+        let tint = 0.004 * clump(x, y) + 0.008 * noise(x, y);
+        (Vec3::splat(0.22) + HUE * tint).extend(1.).to_array()
+    });
+    let region = CellRegion::new([128; 2], [256; 2]);
+    let render = |size| {
+        let input = apply(source.clone(), settings(size, 0., 1.)).unwrap();
+        read(&context, &queue, input, [128; 2], region)
+    };
+    let original = read(&context, &queue, source.clone(), [128; 2], region);
+    let small = render(0.5);
+    let large = render(4.);
+    let projection = |pixels: &[[f32; 4]], component: fn(i32, i32) -> f32| {
+        pixels
+            .iter()
+            .enumerate()
+            .map(|(i, pixel)| {
+                let x = region.x + i as i32 % region.width as i32;
+                let y = region.y + i as i32 / region.width as i32;
+                HUE.dot(rgb(*pixel) - Vec3::splat(0.22)) * component(x, y)
+            })
+            .sum::<f32>()
+            .abs()
+    };
+    let broad = projection(&original, clump);
+    let fine = projection(&original, noise);
+    assert!(broad > 1. && fine > 1.);
+    assert!(projection(&small, clump) > 0.85 * broad);
+    assert!(projection(&large, clump) < 0.6 * broad);
+    for result in [small, large] {
+        assert!(projection(&result, noise) < 0.4 * fine);
     }
 }
 
@@ -453,7 +567,7 @@ fn isolated_chroma_specks_do_not_spread_into_a_flat_surround() {
 }
 
 #[test]
-fn signed_and_hdr_fields_stay_stable_across_mixed_radix_aperture_transitions() {
+fn signed_and_hdr_fields_stay_stable_across_scale_transitions() {
     let (device, queue) = crate::gpu::test_device();
     let context = evaluation::Context::new(&device, Default::default());
     let bounds = CellRegion::new([-3, -7], [83, 77]);
@@ -471,8 +585,8 @@ fn signed_and_hdr_fields_stay_stable_across_mixed_radix_aperture_transitions() {
             bounds,
         )
     };
-    // 48 to 56 cells, with a two-cell blend surrounding the midpoint.
-    for boundary in [51., 53.] {
+    // Cross each junction between neighbouring interpolations.
+    for boundary in [4., 6., 8., 12., 16., 24., 32., 48., 64., 96.] {
         let a = output(128. / (boundary - 1e-5));
         let b = output(128. / (boundary + 1e-5));
         for (p, q) in a.into_iter().zip(b) {
