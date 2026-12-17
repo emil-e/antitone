@@ -61,8 +61,8 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
         .unwrap()
         .render(&[DVec3::splat(scene)])
         .unwrap()[0];
-    let check_display = |frame: &crate::rendering::preview::DisplayFrame| {
-        let pixels = image_pixels(&device, &queue, frame.texture());
+    let check_display = |frame: &crate::rendering::preview::DisplayTexture| {
+        let pixels = image_pixels(&device, &queue, frame);
         let [w, h] = frame.size().map(|n| n as usize);
         for (actual, expected) in pixels[w * (h / 2) + w / 2][..3]
             .iter()
@@ -71,7 +71,7 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
             assert!((actual - expected).abs() < 2e-4, "{actual} vs {expected}");
         }
     };
-    check_display(&detail);
+    check_display(detail.texture());
 
     // Later edits must not change the already-bound photograph.
     project.grade.exposure = 1.;
@@ -89,8 +89,7 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
             &|| false,
         )
         .unwrap();
-    assert!(renderer.finish_frame(&thumbnail, &|| false).unwrap());
-    check_display(&thumbnail);
+    check_display(&thumbnail.unwrap().texture);
 
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("captured.exr");

@@ -47,6 +47,7 @@ impl Looks {
             let work = match existing.map(|(_, entry)| entry) {
                 Some(Entry::Ready(lut)) => {
                     if let Some(lut) = lut.upgrade() {
+                        self.remember(&lut);
                         return Ok(lut);
                     }
                     None
@@ -75,7 +76,10 @@ impl Looks {
             return result;
         };
         let entry = match &result {
-            Ok(lut) => Entry::Ready(Arc::downgrade(lut)),
+            Ok(lut) => {
+                self.remember(lut);
+                Entry::Ready(Arc::downgrade(lut))
+            }
             Err(error) => Entry::Failed(error.clone()),
         };
         cache.entries[index].1 = entry;
@@ -111,6 +115,36 @@ impl Looks {
 mod tests {
     use super::*;
     use futures_util::FutureExt;
+
+    #[test]
+    fn two_recent_numeric_uploads_survive_between_requests_but_not_pressure() {
+        let (device, _queue) = crate::gpu::test_device();
+        let looks = Looks::new(&device);
+        let acquire = |v| {
+            looks
+                .resource(
+                    &crate::colour_treatments::Lut3D::new(2, [0.; 3], [1.; 3], vec![[v; 3]; 8])
+                        .unwrap(),
+                )
+                .unwrap()
+        };
+        let first = Arc::downgrade(&acquire(0.1));
+        let second = Arc::downgrade(&acquire(0.2));
+        assert!(first.ptr_eq(&Arc::downgrade(&acquire(0.1))));
+        assert_eq!(looks.uploads(), 2);
+        let live = acquire(0.3);
+        assert!(second.upgrade().is_none());
+        assert!(first.upgrade().is_some());
+        looks.set_retention(false);
+        assert!(first.upgrade().is_none());
+        assert!(Arc::ptr_eq(&live, &acquire(0.3)));
+        drop(live);
+        assert_eq!(looks.live_resources(), 0);
+        looks.set_retention(true);
+        assert_eq!(looks.live_resources(), 0);
+        drop(acquire(0.3));
+        assert_eq!(looks.live_resources(), 1);
+    }
 
     #[test]
     fn only_live_calculations_hold_the_cold_bake_and_a_warm_request_does_not_suspend() {
@@ -151,18 +185,24 @@ mod tests {
         drop(pause);
         let lut = pollster::block_on(next).unwrap();
         let lease = Arc::downgrade(&lut);
+        drop(lut);
         let warm = looks
             .reproduction(selection)
             .now_or_never()
             .unwrap()
             .unwrap();
-        assert!(Arc::ptr_eq(&warm, &lut));
-        drop(lut);
+        assert!(lease.ptr_eq(&Arc::downgrade(&warm)));
+        looks.set_retention(false);
+        assert!(Arc::ptr_eq(
+            &warm,
+            &looks
+                .reproduction(selection)
+                .now_or_never()
+                .unwrap()
+                .unwrap()
+        ));
         drop(warm);
-        assert!(
-            lease.upgrade().is_none(),
-            "look discovery must not own an idle GPU allocation"
-        );
+        assert!(lease.upgrade().is_none());
         assert!(looks.cached_reproduction(selection).is_none());
     }
 }

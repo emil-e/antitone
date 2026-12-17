@@ -54,7 +54,6 @@ pub(super) fn request_visible(
     cx: &UiContext<'_, Editor>,
 ) {
     editor.document.thumbnails.embedded.request_visible(visible);
-    editor.apply_cache_budgets();
     start_next_embedded_preview(editor, context, cx);
 }
 
@@ -471,7 +470,7 @@ fn document_retirement_discards_old_results_and_queues_current_demand() {
 
 #[test]
 fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_return() {
-    for gpu_bytes in [0, 64 << 20] {
+    for preview_bytes in [0, LIMIT] {
         let (document, _directory) = document(2);
         let paths = document
             .project
@@ -492,10 +491,15 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
             Some(crate::source::SourceLoader::new().provider(None));
         editor.set_cache_limits(cache_limits::CacheLimits {
             cpu_bytes: 0,
-            gpu_bytes,
+            gpu_bytes: 0,
         });
         editor.memory_pressure = memory::Pressure::Normal;
         editor.apply_cache_budgets();
+        editor
+            .document
+            .thumbnails
+            .embedded
+            .set_budget(preview_bytes);
         let context = egui::Context::default();
         with_application(editor, |app| {
             app.enter(|editor, access| request_visible(editor, &wanted[..1], &context, access));
@@ -532,7 +536,7 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
             app.read(|editor| {
                 assert_eq!(editor.document.thumbnails.embedded.entries.len(), 2);
                 assert!(editor.fullscreen.is_some());
-                if gpu_bytes == 0 {
+                if preview_bytes == 0 {
                     assert_eq!(editor.document.thumbnails.embedded.byte_len(), 0);
                 } else {
                     for (_, image, _) in &wanted {
@@ -554,12 +558,9 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
                 requests.try_recv().is_err(),
                 "eviction must not restart completed offscreen work"
             );
-            if gpu_bytes == 0 {
+            if preview_bytes == 0 {
                 app.enter(|editor, access| {
-                    editor.set_cache_limits(cache_limits::CacheLimits {
-                        cpu_bytes: 0,
-                        gpu_bytes: 64 << 20,
-                    });
+                    editor.document.thumbnails.embedded.set_budget(LIMIT);
                     start_next_embedded_preview(editor, &context, access);
                 });
                 for (_, image, _) in &wanted {

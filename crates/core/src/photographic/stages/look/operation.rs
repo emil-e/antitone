@@ -18,6 +18,8 @@ mod reproduction;
 pub struct Looks {
     device: wgpu::Device,
     cache: Arc<Mutex<cache::Cache>>,
+    // Keep the current pair hot without taking the upload lock on pressure or a bake hit.
+    recent: Mutex<Option<Vec<Arc<Lut>>>>,
     #[cfg(feature = "project")]
     reproductions: Mutex<reproduction::Reproductions>,
     #[cfg(test)]
@@ -30,10 +32,30 @@ impl Looks {
         Self {
             device: device.clone(),
             cache: Arc::default(),
+            recent: Mutex::new(Some(Vec::new())),
             #[cfg(feature = "project")]
             reproductions: Mutex::default(),
             #[cfg(test)]
             uploads: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    pub(crate) fn set_retention(&self, enabled: bool) {
+        let mut recent = self.recent.lock().unwrap();
+        if enabled != recent.is_some() {
+            *recent = enabled.then(Vec::new);
+        }
+    }
+
+    fn remember(&self, lut: &Arc<Lut>) {
+        if let Some(recent) = self.recent.lock().unwrap().as_mut() {
+            // An imported LUT and a Reproduction can occur together. Count numeric
+            // resources, not selections, photographs or users of the same upload.
+            recent.retain(|other| other.id() != lut.id());
+            if recent.len() == 2 {
+                recent.remove(0);
+            }
+            recent.push(lut.clone());
         }
     }
 
@@ -45,22 +67,6 @@ impl Looks {
         chain.assets().try_fold(image, |image, asset| {
             Ok(Self::apply_lut(image, self.resource(asset.lut())?))
         })
-    }
-
-    #[cfg(feature = "project")]
-    pub(crate) fn reusable(
-        &self,
-        treatments: &crate::colour_treatments::Treatments,
-    ) -> impl Iterator<Item = Arc<Lut>> + use<> {
-        let imported = treatments.lut.as_ref().and_then(|asset| {
-            // An optional estimate must not wait behind a device upload.
-            self.cache.try_lock().ok()?.cached(asset.id())
-        });
-        let process = treatments
-            .reproduction
-            .as_ref()
-            .and_then(|record| self.cached_reproduction(record.resolve().ok()?)?.ok());
-        imported.into_iter().chain(process)
     }
 
     pub(crate) fn apply_lut(image: Value, look: Arc<Lut>) -> Value {
@@ -87,6 +93,7 @@ impl Looks {
             self.uploads
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
+        self.remember(&value);
         Ok(value)
     }
 }
@@ -261,11 +268,6 @@ impl Lut {
     }
     pub fn id(&self) -> LutId {
         self.id
-    }
-
-    #[cfg(all(feature = "project", feature = "render"))]
-    pub(crate) fn allocation(&self) -> crate::photographic::SharedAllocation {
-        crate::photographic::SharedAllocation::new(self, self.byte_len() as usize)
     }
 
     pub fn byte_len(&self) -> u64 {

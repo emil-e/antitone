@@ -218,25 +218,28 @@ impl Editor {
         use cache_limits::{MAX_MIB, MIB};
         let mut limits = self.cache_limits();
         let mut changed = false;
-        for (label, bytes) in [
-            ("CPU cache", &mut limits.cpu_bytes),
-            ("GPU cache", &mut limits.gpu_bytes),
+        for (label, bytes, help) in [
+            (
+                "CPU cache",
+                &mut limits.cpu_bytes,
+                "Keep decoded sources and previews in memory for reuse.",
+            ),
+            (
+                "GPU cache",
+                &mut limits.gpu_bytes,
+                "Keep intermediate images for reuse during processing.",
+            ),
         ] {
             let mut mib = *bytes / MIB;
-            let response = ui::labelled_row(
-                ui,
-                label,
-                Some("Optional retained storage; not total application memory."),
-                |ui, _| {
-                    ui.add(
-                        egui::DragValue::new(&mut mib)
-                            .range(0..=MAX_MIB)
-                            .speed(32.)
-                            .update_while_editing(false)
-                            .suffix(" MiB"),
-                    )
-                },
-            )
+            let response = ui::labelled_row(ui, label, Some(help), |ui, _| {
+                ui.add(
+                    egui::DragValue::new(&mut mib)
+                        .range(0..=MAX_MIB)
+                        .speed(32.)
+                        .update_while_editing(false)
+                        .suffix(" MiB"),
+                )
+            })
             .inner;
             response.widget_info(|| {
                 let mut info = egui::WidgetInfo::drag_value(response.enabled(), mib as f64);
@@ -257,7 +260,7 @@ impl Editor {
             changed = true;
         }
         ui.label(
-            "0 disables optional retention. Selected and visible work may exceed these limits.",
+            "0 disables optional retention in that cache. Thumbnails and colour transforms have separate caches. Active work can exceed these limits.",
         );
         if changed {
             self.set_cache_limits(limits);

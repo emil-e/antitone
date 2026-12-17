@@ -45,6 +45,7 @@ fn editor(
             scheduler.clone(),
         ))
         .with_sources(editor.document.cache.clone());
+        editor.document.thumbnails.card_limit = 0;
         editor.set_cache_limits(cache_limits::CacheLimits {
             cpu_bytes: 0,
             gpu_bytes: 0,

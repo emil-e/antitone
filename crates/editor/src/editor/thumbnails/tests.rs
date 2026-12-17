@@ -19,13 +19,8 @@ pub(super) fn service_job(
     locator: PathBuf,
     render: bool,
 ) -> Job {
-    let previous = render
-        .then(|| {
-            thumbnails
-                .processed
-                .source_product(&key)
-                .map(|(old, product)| (old.source.id, product.clone()))
-        })
+    let camera = render
+        .then(|| thumbnails.processed.camera_for(&key))
         .flatten();
     Job {
         locator,
@@ -38,7 +33,7 @@ pub(super) fn service_job(
         } else {
             source_loading::Priority::Eager
         },
-        previous,
+        camera,
     }
 }
 
@@ -276,6 +271,33 @@ fn failed_thumbnail_entries_charge_owned_diagnostics_to_the_optional_cache() {
         thumbnails.processed.cache.entries.is_empty(),
         "failure payload must be included in retention"
     );
+}
+
+#[test]
+fn repeated_failures_do_not_keep_obsolete_edits_alive() {
+    let mut document = fixture();
+    document.project.set_dmin(Some([0.8; 3]));
+    let id = document.project.sources[0].id;
+    let (mut thumbnails, _) = controlled();
+    let mut previous = std::sync::Weak::new();
+    for exposure in [0., 0.5, 1.] {
+        document.project.grade.exposure = exposure;
+        let (ticket, key) = typed_ticket(&mut thumbnails, key(&document, id));
+        let current = Arc::downgrade(key.version.recipe().unwrap());
+        thumbnails.complete(
+            Outcome {
+                proxy: None,
+                ticket,
+                key,
+                image: Err("failed grade".into()),
+                proper: true,
+            },
+            &document,
+        );
+        assert!(previous.upgrade().is_none());
+        assert!(current.upgrade().is_some());
+        previous = current;
+    }
 }
 
 #[test]
@@ -1041,6 +1063,7 @@ fn eager_zero_budget_pass_completes_unvisited_work_without_idle_or_eviction_loop
         cpu_bytes: 0,
         gpu_bytes: 0,
     });
+    editor.document.thumbnails.card_limit = 0;
     let count = editor.document.state.project.sources.len();
     let (commands, requests) = mpsc::channel();
     editor.document.thumbnails.processed.services = Some(Services::Controlled(commands));
@@ -1220,6 +1243,8 @@ impl Editor {
                 cpu_bytes: budgets.sources as u64,
                 gpu_bytes: budgets.images as u64,
             });
+        } else {
+            self.apply_cache_budgets();
         }
         self.filmstrip(ui, cx);
     }
@@ -1263,7 +1288,7 @@ fn take_submission(
                     .as_ref()
                     .map(|(ticket, key)| (ticket.clone(), key.source.id)),
                 e.document.thumbnails.processed.services.is_some(),
-                e.document.thumbnails.budgets,
+                e.cache_budgets(),
                 e.document.thumbnails.processed.attempted_sources.len(),
                 e.document.thumbnails.work.pending(),
                 e.document.thumbnails.visible.is_empty(),
@@ -1319,13 +1344,8 @@ fn offscreen_positive_demand_stays_cpu_only_without_space_for_its_complete_produ
                 .insert(key(&editor.document, id), Err("already visited".into()));
         }
     }
-    let budgets = memory::CacheBudgets::new(
-        cache_limits::CacheLimits {
-            cpu_bytes: 0,
-            gpu_bytes: 3 << 20,
-        },
-        memory::Pressure::Normal,
-    );
+    editor.document.thumbnails.card_limit = 256 << 10;
+    let budgets = memory::CacheBudgets::new(editor.cache_limits(), memory::Pressure::Normal);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| filmstrip_frame(e, &egui::Context::default(), budgets, cx));
         let submitted = take_submission(app, &requests);
@@ -1366,12 +1386,10 @@ fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
         }
     }
     let context = egui::Context::default();
-    editor.set_cache_limits(cache_limits::CacheLimits {
-        cpu_bytes: 0,
-        gpu_bytes: 3 << 20,
-    });
+    editor.document.thumbnails.card_limit = 256 << 10;
+    editor.apply_cache_budgets();
     crate::application::test_support::with_application(editor, |app| {
-        app.enter(|e, cx| filmstrip_frame(e, &context, e.document.thumbnails.budgets, cx));
+        app.enter(|e, cx| filmstrip_frame(e, &context, e.cache_budgets(), cx));
         let cpu = take_submission(app, &requests);
         assert_eq!(cpu.job.key.source.id, last);
         assert!(!cpu.job.render);
@@ -1381,11 +1399,8 @@ fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
         });
         app.enter(|e, cx| {
             e.document.visit.canvas.original.last_edit = std::time::Instant::now();
-            e.set_cache_limits(cache_limits::CacheLimits {
-                cpu_bytes: 0,
-                gpu_bytes: 64 << 20,
-            });
-            filmstrip_frame(e, &context, e.document.thumbnails.budgets, cx);
+            e.document.thumbnails.card_limit = 64 << 20;
+            filmstrip_frame(e, &context, e.cache_budgets(), cx);
         });
         let image = take_submission(app, &requests);
         assert_eq!(image.job.key.source.id, last);
@@ -1773,7 +1788,7 @@ fn crop_draft_preserves_offscreen_rendering_and_its_completion() {
             e.begin_crop();
             assert!(e.document.crop_edit().is_some());
             e.document.visit.canvas.original.last_edit = std::time::Instant::now();
-            filmstrip_frame(e, &context, e.document.thumbnails.budgets, cx);
+            filmstrip_frame(e, &context, e.cache_budgets(), cx);
             assert_eq!(
                 e.document
                     .thumbnails
@@ -1829,7 +1844,7 @@ fn camera_product_forecast_bounds_a_square_continuous_source() {
         .await
         .unwrap();
         let product = Product::camera(Arc::new(image));
-        assert!(key(&document, id).estimated_product_bytes().unwrap() >= product.byte_len());
+        assert!(key(&document, id).estimated_product_bytes() >= product.byte_len());
     });
 }
 

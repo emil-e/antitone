@@ -416,6 +416,7 @@ fn completion_checks_publication_rights_and_retires_resources_after_cancelled_me
         SampleEncoding::LinearFloat,
     );
     let size = request.composition.size();
+    renderer.looks.set_retention(false);
     let retired = Cell::new(false);
     let mut accepted = false;
     let result = execute(

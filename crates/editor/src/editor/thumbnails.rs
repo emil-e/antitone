@@ -11,7 +11,7 @@ use crate::thumbnails::{
     ImageKey, Outcome, Processed, Product, Services, SourceKey, Version, Worker, disk,
 };
 #[cfg(test)]
-use crate::thumbnails::{Job, Stopped, Submission, lru::Cache, shared_bytes};
+use crate::thumbnails::{Job, Stopped, Submission, lru::Cache};
 const REFRESH_QUIET_PERIOD: Duration = Duration::from_millis(150);
 
 mod embedded;
@@ -91,41 +91,41 @@ pub(super) struct Thumbnails {
     pub(super) sources: Arc<crate::source::SourceCache>,
     selected_key: Option<NativeKey>,
     visible_keys: Vec<NativeKey>,
-    budgets: memory::CacheBudgets,
+    card_limit: usize,
+    pressure: memory::Pressure,
+    #[cfg(test)]
+    test_source_limit: u64,
     refresh: Option<(ImageKey, std::time::Instant)>,
     repaint: Arc<std::sync::OnceLock<egui::Context>>,
     embedded: embedded::EmbeddedPreviews,
     backend: Option<Arc<dyn crate::source::SourceProvider>>,
-    #[cfg(test)]
-    test_evaluation: Option<crate::evaluation::Context>,
     visible: Vec<SourceId>,
     preview: Preview,
 }
 
 impl Default for Thumbnails {
     fn default() -> Self {
-        #[cfg(not(test))]
-        let limits = cache_limits::CacheLimits {
-            cpu_bytes: 0,
-            gpu_bytes: 0,
-        };
+        let card_limit = 128 << 20;
         #[cfg(test)]
-        let limits = cache_limits::Hardware::current(None).defaults();
-        let budgets = memory::CacheBudgets::new(limits, memory::Pressure::Normal);
+        let test_source_limit = cache_limits::Hardware::current(None).defaults().cpu_bytes;
         Self {
-            processed: Processed::new(budgets.images),
+            processed: Processed::new(card_limit),
             work: Default::default(),
             composing: Vec::new(),
-            sources: Arc::new(crate::source::SourceCache::new(budgets.sources as u64)),
+            #[cfg(test)]
+            sources: Arc::new(crate::source::SourceCache::new(test_source_limit)),
+            #[cfg(not(test))]
+            sources: Arc::new(crate::source::SourceCache::new(0)),
             selected_key: None,
             visible_keys: Vec::new(),
-            budgets,
+            card_limit,
+            pressure: memory::Pressure::Normal,
+            #[cfg(test)]
+            test_source_limit,
             refresh: None,
             repaint: Arc::default(),
             embedded: Default::default(),
             backend: None,
-            #[cfg(test)]
-            test_evaluation: None,
             visible: Vec::new(),
             preview: Preview::default(),
         }
@@ -251,24 +251,26 @@ impl Thumbnails {
 
     #[cfg(test)]
     pub(super) fn with_sources(mut self, sources: Arc<crate::source::SourceCache>) -> Self {
-        sources.set_budget(self.budgets.sources as u64);
+        sources.set_budget(self.test_source_limit);
         self.sources = sources;
         self
     }
 
     pub(super) fn for_document(&self, sources: Arc<crate::source::SourceCache>) -> Self {
-        let mut next = Self {
+        Self {
             sources,
-            processed: self.processed.for_document(self.budgets.images),
-            backend: self.backend.clone(),
+            card_limit: self.card_limit,
+            pressure: self.pressure,
             #[cfg(test)]
-            test_evaluation: self.test_evaluation.clone(),
+            test_source_limit: self.test_source_limit,
+            processed: self
+                .processed
+                .for_document(memory::allowance(self.card_limit, self.pressure)),
+            backend: self.backend.clone(),
             repaint: self.repaint.clone(),
             embedded: self.embedded.for_document(),
             ..Self::default()
-        };
-        next.budgets = self.budgets;
-        next
+        }
     }
 
     pub(super) fn source_provider(&self) -> Option<Arc<dyn crate::source::SourceProvider>> {
@@ -280,9 +282,10 @@ impl Thumbnails {
     #[cfg(test)]
     pub(super) fn default_limits(&self) -> cache_limits::CacheLimits {
         cache_limits::Hardware::current(
-            self.test_evaluation
+            self.processed
+                .gpu
                 .as_ref()
-                .map(|evaluation| evaluation.device()),
+                .map(|renderer| renderer.evaluation().device()),
         )
         .defaults()
     }
@@ -294,32 +297,39 @@ impl Thumbnails {
 
     #[cfg(test)]
     fn apply_test_budgets(&mut self, budgets: memory::CacheBudgets) {
+        self.test_source_limit = budgets.sources as u64;
         let sources = self.sources.clone();
-        let evaluation = self.test_evaluation.clone();
+        let evaluation = self
+            .processed
+            .gpu
+            .as_ref()
+            .map(|renderer| renderer.evaluation().clone());
         memory::apply_budgets(budgets, &sources, self, evaluation.as_ref());
     }
 
-    pub(super) fn apply_budgets(&mut self, budgets: memory::CacheBudgets) -> usize {
-        if budgets.pressure == memory::Pressure::Critical
-            && self.budgets.pressure != memory::Pressure::Critical
-        {
+    pub(super) fn apply_pressure(&mut self, pressure: memory::Pressure) {
+        if pressure == memory::Pressure::Critical && self.pressure != pressure {
             self.processed.cancel();
             self.embedded.cancel();
         }
-        self.budgets = budgets;
-        self.embedded.set_budget(budgets.images.min(16 << 20));
-        let embedded = self.embedded.byte_len();
-        let processed = self
-            .processed
-            .set_budget(budgets.images.saturating_sub(embedded));
-        embedded.saturating_add(processed)
+        self.pressure = pressure;
+        self.embedded
+            .set_budget(memory::allowance(embedded::LIMIT, pressure));
+        self.processed
+            .set_budget(memory::allowance(self.card_limit, pressure));
     }
 
     pub fn new(
         renderer: Arc<PreviewRenderer>,
         sources: Arc<dyn crate::source::SourceProvider>,
+        card_limit: usize,
     ) -> Self {
-        Self::with_gpu(renderer, disk::DiskCache::default_location(), sources)
+        Self::with_gpu(
+            renderer,
+            disk::DiskCache::default_location(),
+            sources,
+            card_limit,
+        )
     }
 
     #[cfg(test)]
@@ -363,8 +373,12 @@ impl Thumbnails {
         disk: Option<disk::DiskCache>,
         provider: Arc<dyn source_loading::SourceProvider>,
     ) -> Self {
-        let mut state = Self::with_gpu(thumbnail_renderer(device, queue, display), disk, provider);
-        state.test_evaluation = Some(display.evaluation().clone());
+        let mut state = Self::with_gpu(
+            thumbnail_renderer(device, queue, display),
+            disk,
+            provider,
+            cache_limits::Hardware::current(Some(device)).thumbnail_bytes(),
+        );
         state.set_limits(state.default_limits());
         state
     }
@@ -373,8 +387,13 @@ impl Thumbnails {
         gpu: Arc<PreviewRenderer>,
         disk: Option<disk::DiskCache>,
         backend: Arc<dyn source_loading::SourceProvider>,
+        card_limit: usize,
     ) -> Self {
-        let mut state = Self::default();
+        let mut state = Self {
+            card_limit,
+            processed: Processed::new(card_limit),
+            ..Self::default()
+        };
         state.processed.gpu = Some(gpu.clone());
         state.embedded = embedded::EmbeddedPreviews::new();
         state.backend = Some(backend);
@@ -421,8 +440,12 @@ impl Editor {
     pub(super) fn thumbnails_without_disk(&self) -> Thumbnails {
         let renderer = self.renderer.as_ref().unwrap();
         let backend = self.source_backend.clone().unwrap();
-        let mut state = Thumbnails::with_gpu(renderer.clone(), None, backend);
-        state.test_evaluation = Some(renderer.evaluation().clone());
+        let mut state = Thumbnails::with_gpu(
+            renderer.clone(),
+            None,
+            backend,
+            self.document.thumbnails.card_limit,
+        );
         state.set_limits(state.default_limits());
         state.with_sources(self.document.cache.clone())
     }
@@ -705,7 +728,6 @@ impl ThumbnailProvider {
         let thumbnails = &mut editor.document.thumbnails;
         thumbnails.preview = preview;
         thumbnails.repaint.get_or_init(|| context.clone());
-        editor.apply_cache_budgets();
         if editor.document.visit.canvas.ready.is_none()
             && editor.document.visit.pending_preview.is_none()
         {
@@ -781,7 +803,7 @@ impl ThumbnailProvider {
             let result = (|| {
                 let thumbnail = result?;
                 let pixels = match &*thumbnail.product {
-                    Product::Graded(frame) => ThumbnailPixels::Finished(frame.texture().clone()),
+                    Product::Graded(frame) => ThumbnailPixels::Finished(frame.texture.clone()),
                     Product::Camera(image) => {
                         let correction = editor.correction();
                         let request = if thumbnail.current {
@@ -890,7 +912,7 @@ fn start_next_embedded_preview(
     cx: &UiContext<'_, Editor>,
 ) {
     let document = &mut editor.document;
-    if document.thumbnails.budgets.pressure == memory::Pressure::Critical {
+    if document.thumbnails.pressure == memory::Pressure::Critical {
         document.thumbnails.embedded.cancel();
         return;
     }
@@ -910,7 +932,6 @@ fn start_next_embedded_preview(
                     .embedded
                     .complete(finished, &document.state, &presentation)
                 {
-                    editor.apply_cache_budgets();
                     start_next_embedded_preview(editor, &presentation, &cx);
                 }
             });
@@ -962,7 +983,6 @@ impl Editor {
                     }
                 };
                 drop(pending);
-                editor.apply_cache_budgets();
                 editor.schedule_thumbnail(&cx, std::time::Instant::now(), rendered);
             });
         }) else {
@@ -1002,7 +1022,7 @@ impl Editor {
         protected: Vec<ImageKey>,
     ) {
         let visible = self.document.thumbnails.visible.clone();
-        let pressure = self.document.thumbnails.budgets.pressure;
+        let pressure = self.document.thumbnails.pressure;
         let eager = pressure == memory::Pressure::Normal;
         if let Some(key) = self.document.thumbnails.processed.pending_key() {
             let visible = visible.contains(&key.source.id);
@@ -1023,7 +1043,6 @@ impl Editor {
                 .reconcile(current, visible, eager, &protected);
         }
         self.document.thumbnails.protect_visible(&protected);
-        self.apply_cache_budgets();
         let processed = &mut self.document.thumbnails.processed;
         if processed.mark_unavailable(&protected)
             || pressure == memory::Pressure::Critical

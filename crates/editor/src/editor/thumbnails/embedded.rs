@@ -135,12 +135,15 @@ impl EmbeddedPreviews {
     pub(super) fn for_document(&self) -> Self {
         Self {
             enabled: self.enabled,
+            budget: self.budget,
             #[cfg(test)]
             controlled_load: self.controlled_load.clone(),
             ..Self::default()
         }
     }
 }
+
+pub(super) const LIMIT: usize = 16 << 20;
 
 impl Default for EmbeddedPreviews {
     fn default() -> Self {
@@ -151,7 +154,7 @@ impl Default for EmbeddedPreviews {
             controlled_load: None,
             pending: None,
             visible: Vec::new(),
-            budget: 16 << 20,
+            budget: LIMIT,
         }
     }
 }

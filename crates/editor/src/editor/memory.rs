@@ -1,6 +1,14 @@
 use super::cache_limits::CacheLimits;
 pub(super) use crate::sys::MemoryPressure as Pressure;
 
+pub(super) fn allowance(bytes: usize, pressure: Pressure) -> usize {
+    match pressure {
+        Pressure::Normal => bytes,
+        Pressure::Warning => bytes / 2,
+        Pressure::Critical => 0,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CacheBudgets {
     pub sources: usize,
@@ -10,15 +18,10 @@ pub(super) struct CacheBudgets {
 
 impl CacheBudgets {
     pub fn new(limits: CacheLimits, pressure: Pressure) -> Self {
-        let bytes = |limit| usize::try_from(limit).unwrap_or(usize::MAX);
-        let (sources, images) = match pressure {
-            Pressure::Normal => (bytes(limits.cpu_bytes), bytes(limits.gpu_bytes)),
-            Pressure::Warning => (bytes(limits.cpu_bytes) / 2, bytes(limits.gpu_bytes) / 2),
-            Pressure::Critical => (0, 0),
-        };
+        let bytes = |limit| allowance(usize::try_from(limit).unwrap_or(usize::MAX), pressure);
         Self {
-            sources,
-            images,
+            sources: bytes(limits.cpu_bytes),
+            images: bytes(limits.gpu_bytes),
             pressure,
         }
     }
@@ -44,9 +47,9 @@ pub(super) fn apply_budgets(
     evaluation: Option<&crate::evaluation::Context>,
 ) {
     sources.set_budget(budgets.sources as u64);
-    let presentation_bytes = thumbnails.apply_budgets(budgets);
+    thumbnails.apply_pressure(budgets.pressure);
     if let Some(evaluation) = evaluation {
-        evaluation.set_retention_limit(budgets.images.saturating_sub(presentation_bytes) as u64);
+        evaluation.set_retention_limit(budgets.images as u64);
     }
 }
 
@@ -62,8 +65,15 @@ impl super::Editor {
         self.apply_cache_budgets();
     }
 
+    pub(super) fn cache_budgets(&self) -> CacheBudgets {
+        CacheBudgets::new(self.cache_limits(), self.memory_pressure)
+    }
+
     pub(super) fn apply_cache_budgets(&mut self) {
-        let budgets = CacheBudgets::new(self.cache_limits(), self.memory_pressure);
+        let budgets = self.cache_budgets();
+        if let Some(renderer) = &self.renderer {
+            renderer.set_look_retention(self.memory_pressure != Pressure::Critical);
+        }
         let sources = self.document.cache.clone();
         let evaluation = self.gpu.as_ref().map(|gpu| &gpu.evaluation);
         apply_budgets(budgets, &sources, &mut self.document.thumbnails, evaluation);

@@ -61,8 +61,7 @@ fn calculation_retention_honors_the_settings_before_and_after_display_setup() {
 }
 
 #[test]
-fn retained_cards_reduce_calculation_space_and_release_restores_admission_without_revoking_leases()
-{
+fn retained_cards_and_evaluation_do_not_displace_one_another() {
     use crate::evaluation::{ImageValue as StoredImage, RetainedKey};
 
     pollster::block_on(async {
@@ -98,7 +97,7 @@ fn retained_cards_reduce_calculation_space_and_release_restores_admission_withou
         );
         let store = renderer.evaluation.materializations();
         let bytes = limits.gpu_bytes;
-        let key = RetainedKey::new(("calculation sharing card allowance", bytes));
+        let key = RetainedKey::new(("calculation filling evaluation allowance", bytes));
         let produce = || {
             let device = device.clone();
             let store = store.clone();
@@ -138,28 +137,33 @@ fn retained_cards_reduce_calculation_space_and_release_restores_admission_withou
         let card_bytes = editor.document.thumbnails.processed.cache.measured_bytes() as u64;
         assert!(card_bytes >= 256 * 256 * 8 && card_bytes < limits.gpu_bytes);
         assert_eq!(
-            renderer.evaluation.cache_policy().generated_bytes + card_bytes,
-            limits.gpu_bytes,
-            "actual card storage shares the chosen allowance with calculations"
+            renderer.evaluation.cache_policy().generated_bytes,
+            limits.gpu_bytes
         );
-        assert!(retained.upgrade().is_some());
         drop(live);
         assert!(
-            retained.upgrade().is_none(),
-            "an oversized calculation survives only while a consumer owns it"
+            retained.upgrade().is_some(),
+            "a full-sized calculation and the card can coexist"
         );
+        editor.set_cache_limits(cache_limits::CacheLimits {
+            gpu_bytes: 0,
+            ..limits
+        });
+        assert!(retained.upgrade().is_none());
+        assert_eq!(
+            editor.document.thumbnails.processed.cache.measured_bytes() as u64,
+            card_bytes
+        );
+        editor.set_cache_limits(limits);
 
-        editor
-            .document
-            .thumbnails
-            .processed
-            .cache
-            .retain(|_, _| false);
+        editor.memory_pressure = memory::Pressure::Critical;
         editor.apply_cache_budgets();
         assert_eq!(
             editor.document.thumbnails.processed.cache.measured_bytes(),
             0
         );
+        editor.memory_pressure = memory::Pressure::Normal;
+        editor.apply_cache_budgets();
         assert_eq!(
             renderer.evaluation.cache_policy().generated_bytes,
             limits.gpu_bytes
@@ -174,7 +178,7 @@ fn retained_cards_reduce_calculation_space_and_release_restores_admission_withou
         drop(completed);
         assert!(
             retained.upgrade().is_some(),
-            "releasing the card restores actual calculation admission"
+            "restoring the evaluation setting restores calculation admission"
         );
         assert_eq!(editor.cache_limits(), limits);
     });

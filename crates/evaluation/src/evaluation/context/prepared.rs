@@ -94,13 +94,6 @@ impl RecordedImage {
         SuppliedImage::from_buffer(definition, region, self.pixels.clone())
     }
 
-    pub fn allocations(&self, allocations: &mut Allocations) {
-        allocations.buffer(&self.pixels);
-        if let Some(recorded) = self.pending.lock().unwrap().as_ref() {
-            recorded.allocations(allocations);
-        }
-    }
-
     /// Keep the recording exclusive until the combined submission owns it. A
     /// downstream encoding failure leaves the image still available to record.
     pub fn submit<E, N, F>(

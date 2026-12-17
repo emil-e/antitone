@@ -75,13 +75,22 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
     )
     .unwrap();
     let display = editor.renderer.clone().unwrap();
-    let frame = display
-        .render_thumbnail(
-            pollster::block_on(display.camera_thumbnail(&proxy, recipe, OutputTarget::Srgb))
-                .unwrap(),
-            &|| false,
+    let camera = display
+        .camera_proxy(
+            &Arc::new(proxy),
+            recipe.neutral.binding.development().layout.active_area,
         )
         .unwrap();
+    let mut raster = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
+    raster.output = camera.size();
+    let frame = pollster::block_on(display.request_frame(
+        &camera,
+        raster,
+        crate::rendering::preview::PhotographRequest::Recipe(recipe),
+        OutputTarget::Srgb,
+    ))
+    .unwrap()
+    .unwrap();
     assert!(display.finish_frame(&frame, &|| false).unwrap());
     let applied = frame.look_resources();
     assert_eq!(applied.len(), 1);

@@ -1,10 +1,9 @@
 //! Processed thumbnails: image retention, preparation and worker execution.
 use crate::{
-    photographic::SharedAllocation,
     project::SourceId,
     rendering::OutputTarget,
     rendering::preview::{
-        CameraCalculation, DisplayFrame, DisplayTexture, PreviewRenderer, ThumbnailCalculation,
+        CameraCalculation, DisplayTexture, FinishedThumbnail, PreviewRenderer, ThumbnailSource,
     },
     source::{self as source_loading, FileKey, SourceKey as NativeKey},
 };
@@ -55,16 +54,12 @@ impl Processed {
     pub(crate) fn new(budget: usize) -> Self {
         Self {
             cache: Cache::new(budget, |key: &ImageKey, value: &CachedProduct| {
-                let product = match value {
-                    Ok(product) => product.byte_len(),
-                    Err(reason) => 1024 + reason.capacity(),
-                };
-                let shared = shared_allocations(key, value)
-                    .map(|a| a.bytes)
-                    .sum::<usize>();
-                key.retained_bytes() + product - shared
-            })
-            .with_shared_weight(shared_bytes),
+                key.storage_bytes()
+                    + match value {
+                        Ok(product) => product.byte_len(),
+                        Err(reason) => reason.capacity(),
+                    }
+            }),
             attempted_sources: Vec::new(),
             gpu: None,
             services: None,
@@ -100,12 +95,7 @@ impl Processed {
             return None;
         };
         let ticket = Ticket::default();
-        let previous = render
-            .then(|| {
-                self.source_product(&key)
-                    .map(|(old, product)| (old.source.id, product.clone()))
-            })
-            .flatten();
+        let camera = render.then(|| self.camera_for(&key)).flatten();
         let cancelled = crate::cancellation::Cancellation::default();
         let retire = cancelled.cancel_on_drop();
         let job = Job {
@@ -115,7 +105,7 @@ impl Processed {
             locator,
             render,
             priority,
-            previous,
+            camera,
         };
         self.pending = Some((ticket.clone(), key.clone()));
         Some((
@@ -167,8 +157,7 @@ impl Processed {
         if self.gpu.is_some() {
             for key in wanted {
                 if !self.cache.contains(key) {
-                    self.cache
-                        .insert(key.clone(), Err("Thumbnail worker stopped".into()));
+                    self.failed(key.clone(), "Thumbnail worker stopped".into());
                 }
             }
         }
@@ -205,39 +194,32 @@ impl Processed {
                 true
             }
             Err(error) => {
-                self.cache.insert(outcome.key, Err(error));
+                self.failed(outcome.key, error);
                 false
             }
             Ok(None) => false,
         }
     }
 
-    pub(crate) fn can_retain(&self, key: &ImageKey) -> bool {
-        let Some(mut extra) = key.estimated_product_bytes() else {
-            return false;
-        };
-        if let Some(recipe) = key.version.recipe() {
-            let device = self
-                .gpu
-                .iter()
-                .flat_map(|gpu| gpu.reusable_allocations(recipe));
-            for allocation in recipe.shared_allocations().chain(device) {
-                if self.cache.entries.iter().any(|(key, value)| {
-                    shared_allocations(key, value).any(|held| held == allocation)
-                }) {
-                    extra -= allocation.bytes;
-                }
-            }
-        }
-        self.cache.can_retain(extra)
+    fn failed(&mut self, key: ImageKey, error: String) {
+        // Keep the last successful fallback, but don't accumulate captured edits
+        // for every failure while the user changes a setting.
+        self.cache
+            .retain(|old, entry| old.source != key.source || entry.is_ok());
+        self.cache.insert(key, Err(error));
     }
 
-    pub(crate) fn source_product(&self, key: &ImageKey) -> Option<(&ImageKey, &Arc<Product>)> {
+    pub(crate) fn can_retain(&self, key: &ImageKey) -> bool {
+        self.cache.can_retain(key.estimated_product_bytes())
+    }
+
+    pub(crate) fn camera_for(&self, key: &ImageKey) -> Option<Arc<ThumbnailSource>> {
         key.version.recipe()?;
         self.cache.entries.iter().rev().find_map(|(old, product)| {
-            let product = product.as_ref().ok()?;
-            (key.source.same_pixels(&old.source) && product.positive().is_some())
-                .then_some((old, product))
+            let finished = product.as_ref().ok()?.positive()?;
+            key.source
+                .same_pixels(&old.source)
+                .then(|| finished.camera.clone())
         })
     }
 
@@ -248,9 +230,8 @@ impl Processed {
         })
     }
 
-    pub(crate) fn set_budget(&mut self, bytes: usize) -> usize {
+    pub(crate) fn set_budget(&mut self, bytes: usize) {
         self.cache.set_budget(bytes);
-        self.cache.measured_bytes()
     }
 
     pub(crate) fn touch_visible(&mut self, keys: &[ImageKey]) {
@@ -289,8 +270,7 @@ impl Processed {
             .is_some_and(|(pending, _)| *pending == ticket)
         {
             self.pending = None;
-            self.cache
-                .insert(key, Err("Thumbnail worker stopped".into()));
+            self.failed(key, "Thumbnail worker stopped".into());
         }
     }
 }
@@ -383,7 +363,7 @@ impl Version {
 
 pub(crate) enum Product {
     Camera(Arc<CameraCalculation>),
-    Graded(Arc<DisplayFrame>),
+    Graded(FinishedThumbnail),
 }
 
 impl Product {
@@ -391,7 +371,7 @@ impl Product {
         Arc::new(Self::Camera(image))
     }
 
-    pub(crate) fn positive(&self) -> Option<&Arc<DisplayFrame>> {
+    pub(crate) fn positive(&self) -> Option<&FinishedThumbnail> {
         match self {
             Self::Graded(frame) => Some(frame),
             Self::Camera(_) => None,
@@ -401,39 +381,19 @@ impl Product {
     pub(crate) fn texture(&self) -> &Arc<DisplayTexture> {
         match self {
             Self::Camera(image) => image.texture(),
-            Self::Graded(frame) => frame.texture(),
+            Self::Graded(frame) => &frame.texture,
         }
     }
 
-    pub(crate) fn overhead(positive: bool) -> usize {
-        std::mem::size_of::<Self>()
-            + std::mem::size_of::<DisplayTexture>()
-            + 1024
-            + if positive {
-                DisplayFrame::allocation_overhead()
-            } else {
-                std::mem::size_of::<CameraCalculation>()
-            }
-    }
-
-    fn shared_allocations(&self) -> Vec<SharedAllocation> {
-        match self {
-            Self::Camera(image) => image.shared_allocations(),
-            Self::Graded(frame) => frame.shared_allocations(),
-        }
+    // The card cache budgets raster payloads, not the temporary cost of rendering them.
+    // Both paths retain float4 camera samples and a target texture. A live inspection
+    // also needs a working raster to change gain without replacing the card.
+    fn raster_bytes([width, height]: [u32; 2], graded: bool) -> usize {
+        width as usize * height as usize * size_of::<[f32; 4]>() * if graded { 2 } else { 3 }
     }
 
     pub(crate) fn byte_len(&self) -> usize {
-        let [width, height] = self.texture().size();
-        let texture = u64::from(width) * u64::from(height) * 16;
-        let retained = match self {
-            Self::Camera(image) => {
-                let (source, working) = image.processing_byte_len();
-                source + working
-            }
-            Self::Graded(frame) => frame.photographic_bytes(),
-        };
-        (texture + retained) as usize + Self::overhead(self.positive().is_some())
+        Self::raster_bytes(self.texture().size(), self.positive().is_some())
     }
 }
 
@@ -443,13 +403,12 @@ impl ImageKey {
         self.version.recipe()?.neutral.correction.as_ref()
     }
 
-    pub(crate) fn retained_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-            + self.source.facts.file.retained_path_bytes()
+    fn storage_bytes(&self) -> usize {
+        size_of::<Self>()
+            + size_of::<CachedProduct>()
             + match &self.version {
-                Version::Graded(recipe) => recipe.retained_bytes(),
                 Version::Unavailable(reason) => reason.capacity(),
-                Version::Camera => 0,
+                _ => 0,
             }
     }
 
@@ -466,53 +425,22 @@ impl ImageKey {
         }
     }
 
-    pub(crate) fn estimated_product_bytes(&self) -> Option<usize> {
-        let recipe = self.version.recipe();
-        let positive = recipe.is_some();
-        let mut bytes =
-            256_u64 * 256 * if positive { 64 } else { 48 } + Product::overhead(positive) as u64;
-        if let Some(recipe) = recipe {
-            bytes = bytes.checked_add(ThumbnailCalculation::estimated_bytes(
-                recipe,
-                256 * 256 * 16,
-            )?)?;
-        }
-        usize::try_from(bytes)
-            .ok()?
-            .checked_add(self.retained_bytes())
+    pub(crate) fn estimated_product_bytes(&self) -> usize {
+        let size = self
+            .source
+            .development()
+            .ok()
+            .and_then(|development| {
+                Proxy::dimensions_for(development.layout.active_area.into()).ok()
+            })
+            .unwrap_or([Proxy::MAX_EDGE; 2]);
+        self.storage_bytes() + Product::raster_bytes(size, self.version.recipe().is_some())
     }
 }
 
 pub(crate) use crate::scan::CameraPixels as Proxy;
 
 pub(crate) type CachedProduct = Result<Arc<Product>, String>;
-
-fn shared_allocations<'a>(
-    key: &'a ImageKey,
-    product: &'a CachedProduct,
-) -> impl Iterator<Item = SharedAllocation> + 'a {
-    let intent = key
-        .version
-        .recipe()
-        .into_iter()
-        .flat_map(|recipe| recipe.shared_allocations());
-    let rendered = product
-        .iter()
-        .flat_map(|product| product.shared_allocations());
-    intent.chain(rendered)
-}
-
-pub(crate) fn shared_bytes(
-    entries: &std::collections::VecDeque<(ImageKey, CachedProduct)>,
-) -> usize {
-    let mut seen = std::collections::HashSet::new();
-    entries
-        .iter()
-        .flat_map(|(key, product)| shared_allocations(key, product))
-        .filter(|allocation| seen.insert(*allocation))
-        .map(|allocation| allocation.bytes)
-        .sum()
-}
 
 /// One GPU demand. Superseding it wakes graph waiters without cancelling
 /// useful document-owned camera acquisition and disk publication.

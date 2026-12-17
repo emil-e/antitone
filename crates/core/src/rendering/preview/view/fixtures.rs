@@ -49,7 +49,6 @@ impl PreparedRaster {
         });
         Self {
             spec,
-            thumbnail_proxy: None,
             fixture_display: Some((renderer.looks().clone(), renderer.drt.clone())),
             definition,
             region,

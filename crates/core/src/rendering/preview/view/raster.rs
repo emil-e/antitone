@@ -2,53 +2,9 @@
 
 use super::*;
 use crate::evaluation::{self as e, RecordedImage, Value};
-use crate::geometry::Composition;
-use crate::photographic::camera::SourceGeometry;
-
-/// Retain the camera samples and their fixed grid so a later grade can reuse both.
-pub(crate) struct ThumbnailSource {
-    pub(crate) spec: SourceRequest,
-    pub(crate) source: ProcessingSource,
-}
-
-impl ThumbnailSource {
-    pub(crate) fn upload(
-        device: &wgpu::Device,
-        proxy: &crate::scan::CameraPixels,
-        area: crate::geometry::SourceRegion,
-    ) -> Result<Arc<Self>, Error> {
-        let size = proxy.dimensions();
-        if size
-            .into_iter()
-            .any(|edge| edge > crate::scan::CameraPixels::MAX_EDGE)
-            || proxy.pixels().len() as u64 != u64::from(size[0]) * u64::from(size[1])
-        {
-            return Err(Error::Gpu(
-                "camera proxy does not match thumbnail source raster".into(),
-            ));
-        }
-        let composition = Composition::new(area, Default::default(), Default::default())?;
-        let frame = FrameRaster {
-            output: size,
-            ..FrameRaster::full(composition)?
-        };
-        let spec = SourceRequest::for_frame(frame)?.capture(
-            crate::photographic::camera::identity::Identity::proxy(proxy),
-        )?;
-        let geometry = SourceGeometry::new([area.x, area.y, area.width, area.height], size)?;
-        let source = ProcessingSource::new_continuous(
-            device,
-            proxy.pixels(),
-            proxy.camera_to_ap1(),
-            Some(geometry),
-        )?;
-        Ok(Arc::new(Self { spec, source }))
-    }
-}
 
 pub(crate) struct PreparedRaster {
     pub spec: SourceRequest,
-    pub(crate) thumbnail_proxy: Option<Arc<ThumbnailSource>>,
     #[cfg(all(
         test,
         feature = "gpu",
@@ -115,7 +71,6 @@ impl PreparedRaster {
             fixture_display: None,
 
             spec,
-            thumbnail_proxy: None,
             definition,
             region,
             image,
@@ -138,50 +93,8 @@ impl PreparedRaster {
             .map_err(Into::into)
     }
 
-    /// Existing workers can fulfil missing production without queueing another worker.
-    pub(crate) fn thumbnail_on_worker(
-        context: &e::Context,
-        proxy: Arc<ThumbnailSource>,
-        definition: Value,
-        gpu: &crate::gpu::submission::Queue,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Arc<Self>, Error> {
-        let image = context.request_image_on_worker(
-            Self::evaluation(context, definition.clone())?,
-            gpu,
-            cancelled,
-        )?;
-        Self::recorded_thumbnail(proxy, definition, image)
-    }
-
-    pub(super) fn recorded_thumbnail(
-        proxy: Arc<ThumbnailSource>,
-        definition: Value,
-        image: RecordedImage,
-    ) -> Result<Arc<Self>, Error> {
-        let region = definition.domain().finite()?;
-        let spec = proxy.spec.clone();
-        Ok(Arc::new(Self {
-            thumbnail_proxy: Some(proxy),
-            ..Self::recorded(spec, definition, region, image)?
-        }))
-    }
-
     pub(crate) fn context(&self) -> &e::Context {
         self.image.context()
-    }
-
-    pub(crate) fn byte_len(&self) -> u64 {
-        let mut allocations = e::Allocations::default();
-        self.image.allocations(&mut allocations);
-        if let Some(proxy) = &self.thumbnail_proxy {
-            allocations.buffer(&proxy.source.input);
-        } else {
-            for camera in crate::photographic::graph::resident_camera_buffers(&self.definition) {
-                allocations.buffer(&camera);
-            }
-        }
-        allocations.bytes()
     }
 
     #[cfg(test)]

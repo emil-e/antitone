@@ -139,9 +139,4 @@ impl GradingSnapshot {
             .chain([AdjustmentLayer::global(self.project)])
             .filter(|layer| layer.is_active())
     }
-
-    pub fn retained_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-            + self.layers.capacity() * std::mem::size_of::<AdjustmentLayer>()
-    }
 }

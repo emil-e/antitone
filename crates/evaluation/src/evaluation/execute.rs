@@ -416,6 +416,7 @@ impl Executor {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn pool_bytes(&self) -> u64 {
         self.pool.iter().flatten().map(Allocation::bytes).sum()
     }
@@ -1485,25 +1486,6 @@ impl Recorded {
             .used_images
             .iter()
             .chain(self.executor.retained.iter().map(|value| value.image()))
-    }
-
-    pub(crate) fn allocations(&self, allocations: &mut Allocations) {
-        for value in self.executor.pool.iter().flatten() {
-            match value {
-                Allocation::Buffer { buffer, .. } => allocations.buffer(buffer),
-                Allocation::Retained(image) => allocations.buffer(&image.pixels),
-                Allocation::Resident(image) => allocations.image(image),
-                Allocation::Texture(texture, _) => allocations.texture(texture, value.bytes()),
-                Allocation::Input { .. } | Allocation::RenderTarget(..) => {}
-            }
-        }
-        for image in &self.executor.used_images {
-            allocations.image(image);
-        }
-    }
-
-    pub fn byte_len(&self) -> u64 {
-        self.executor.pool_bytes()
     }
 }
 

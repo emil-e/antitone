@@ -22,36 +22,6 @@ impl PartialEq for Treatments {
 
 #[cfg(feature = "project")]
 impl Treatments {
-    pub(crate) fn shared_allocations(
-        &self,
-    ) -> impl Iterator<Item = crate::photographic::SharedAllocation> {
-        self.lut.iter().map(|asset| {
-            let lut = asset.lut();
-            crate::photographic::SharedAllocation::new(lut.nodes(), lut.byte_len())
-        })
-    }
-
-    pub fn retained_bytes(&self) -> usize {
-        self.reproduction
-            .as_ref()
-            .map_or(0, Reproduction::retained_bytes)
-            + self.lut.as_ref().map_or(0, |asset| asset.retained_bytes())
-    }
-
-    /// Conservative storage for the LUT buffers and one intermediate per operation.
-    #[cfg(feature = "gpu")]
-    pub fn estimated_gpu_bytes(&self, image_bytes: u64) -> Option<u64> {
-        let mut bytes = 0;
-        if let Some(lut) = &self.lut {
-            bytes = image_bytes.checked_add(lut.gpu_bytes())?;
-        }
-        if self.reproduction.is_some() {
-            let nodes = u64::from(super::authoring::DEFAULT_GRID).pow(3);
-            bytes = bytes.checked_add(image_bytes)?.checked_add(nodes * 16)?;
-        }
-        Some(bytes)
-    }
-
     pub fn is_empty(&self) -> bool {
         self.lut.is_none() && self.reproduction.is_none()
     }
@@ -84,10 +54,6 @@ impl LutChain {
             hash.update(&id.bytes());
         }
         Some(LutId(*hash.finalize().as_bytes()))
-    }
-
-    pub fn retained_bytes(&self) -> usize {
-        self.assets().map(|asset| asset.retained_bytes()).sum()
     }
 
     pub fn is_empty(&self) -> bool {

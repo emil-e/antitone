@@ -21,8 +21,8 @@ pub use calculation::CameraCalculation;
 pub use presentation::{Draw, Presentation};
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use renderer::{
-    GpuProxy, PreparedView, PreviewRenderer, ThumbnailCalculation, ViewImages, ViewProduction,
-    ViewWork,
+    FinishedThumbnail, GpuProxy, PreparedView, PreviewRenderer, ThumbnailCalculation,
+    ThumbnailSource, ViewImages, ViewProduction, ViewWork,
 };
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use view::{DisplayFrame, FrameDraw, PaintedFrame, ViewCompositor};
@@ -35,8 +35,6 @@ pub use view::{DisplayFrame, FrameDraw, PaintedFrame, ViewCompositor};
     target_os = "macos"
 ))]
 pub(crate) use view::PreparedRaster;
-#[cfg(all(test, feature = "raw", feature = "project", feature = "render"))]
-pub(crate) use view::ThumbnailSource;
 
 #[cfg(all(test, feature = "raw", feature = "project"))]
 mod film_tests;

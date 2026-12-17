@@ -40,6 +40,12 @@ impl Hardware {
         }
     }
 
+    /// One eighth of the hardware GPU default, independent of user evaluation limits.
+    /// The floor fits 36 square 256px inspection cards (three float4 rasters each).
+    pub fn thumbnail_bytes(self) -> usize {
+        (self.defaults().gpu_bytes / 8).clamp(128 * MIB, 512 * MIB) as usize
+    }
+
     pub fn current(device: Option<&wgpu::Device>) -> Self {
         let gpu = crate::sys::gpu_memory(device);
         let bytes = crate::sys::physical_memory();
@@ -115,6 +121,27 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn thumbnail_allowance_fits_a_roll_but_does_not_scale_without_bound() {
+        let unified = |gib: u64| {
+            Hardware {
+                ram_bytes: Some(gib << 30),
+                gpu: GpuMemory::Unified,
+            }
+            .thumbnail_bytes()
+        };
+        assert_eq!(unified(8), 128 << 20);
+        assert_eq!(unified(32), 256 << 20);
+        assert_eq!(unified(128), 512 << 20);
+        let discrete = Hardware {
+            ram_bytes: Some(64 << 30),
+            gpu: GpuMemory::Discrete {
+                dedicated_bytes: Some(8 << 30),
+            },
+        };
+        assert_eq!(discrete.thumbnail_bytes(), 256 << 20);
     }
 
     #[test]

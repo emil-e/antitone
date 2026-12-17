@@ -31,7 +31,6 @@ pub struct CameraCalculation {
     #[cfg(all(feature = "raw", feature = "project"))]
     identity: Option<crate::photographic::camera::identity::Identity>,
     working: wgpu::Buffer,
-    recording: std::sync::Mutex<Option<crate::rendering::recorded_image::Texture>>,
     camera: std::sync::Mutex<Option<crate::evaluation::Value>>,
     last_calculation: std::sync::Mutex<Option<crate::evaluation::Value>>,
 }
@@ -133,43 +132,14 @@ impl CameraCalculation {
             transform: transform.clone(),
             source,
             working,
-            recording: std::sync::Mutex::new(None),
             camera: std::sync::Mutex::new(None),
             last_calculation: std::sync::Mutex::new(None),
         })
     }
 
+    /// Resident camera and working raster payloads, excluding the display texture.
     pub fn processing_byte_len(&self) -> (u64, u64) {
-        (
-            self.source.byte_len(),
-            self.working.size()
-                + self
-                    .recording
-                    .lock()
-                    .unwrap()
-                    .as_ref()
-                    .map_or(0, |binding| {
-                        binding.byte_len()
-                            + crate::photographic::stages::look::applied_luts(binding.endpoint())
-                                .iter()
-                                .map(|lut| lut.byte_len())
-                                .sum::<u64>()
-                    }),
-        )
-    }
-
-    #[cfg(all(feature = "raw", feature = "project"))]
-    pub fn shared_allocations(&self) -> Vec<crate::photographic::SharedAllocation> {
-        self.recording
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map_or_else(Vec::new, |binding| {
-                crate::photographic::stages::look::applied_luts(binding.endpoint())
-                    .iter()
-                    .map(|lut| lut.allocation())
-                    .collect()
-            })
+        (self.source.byte_len(), self.working.size())
     }
 
     #[cfg(test)]
@@ -402,8 +372,6 @@ impl CameraCalculation {
             root,
             &self.texture.linear,
         )?;
-        prepared_binding.encode(device, encoder)?;
-        *self.recording.lock().unwrap() = Some(prepared_binding);
-        Ok(())
+        prepared_binding.encode(device, encoder)
     }
 }

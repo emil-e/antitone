@@ -214,11 +214,8 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
 
     let (device, queue) = crate::gpu::test_device();
     let evaluation = crate::evaluation::Context::new(&device, Default::default());
-    let renderer = PreviewRenderer::new(
-        evaluation.clone(),
-        queue.clone(),
-        Arc::new(crate::photographic::stages::look::Looks::new(&device)),
-    );
+    let looks = Arc::new(crate::photographic::stages::look::Looks::new(&device));
+    let renderer = PreviewRenderer::new(evaluation.clone(), queue.clone(), looks.clone());
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let developed = DevelopedSource::open(file.path(), None).unwrap();
     let proxy = CameraPixels::from_source(&developed).unwrap();
@@ -267,10 +264,10 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             pollster::block_on(renderer.camera_thumbnail(&proxy, recipe, target)).unwrap(),
             &|| false,
         )
+        .unwrap()
         .unwrap();
-    assert_eq!(baseline.image.size(), proxy.dimensions());
-    baseline.ensure_submitted(&device, &queue, &|| {});
-    let before = image_pixels(&device, &queue, &baseline.image);
+    assert_eq!(baseline.texture.size(), proxy.dimensions());
+    let before = image_pixels(&device, &queue, &baseline.texture);
 
     project.source_mut(id).unwrap().adjustment_layers = Some(
         crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
@@ -288,44 +285,89 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     evaluation.set_retention_limit(0);
     let changed = renderer
         .render_thumbnail(
-            pollster::block_on(renderer.retained_thumbnail(&baseline, recipe.clone(), target))
-                .unwrap(),
+            pollster::block_on(renderer.retained_thumbnail(
+                baseline.camera.clone(),
+                recipe.clone(),
+                target,
+            ))
+            .unwrap(),
             &|| false,
         )
+        .unwrap()
         .unwrap();
-    let uploads = |frame: &DisplayFrame| {
-        crate::photographic::graph::resident_camera_buffers(&frame.product().unwrap().definition)
-    };
-    let uploads_before = uploads(&baseline);
-    assert_eq!(uploads_before.len(), 1);
-    assert_eq!(
-        uploads(&changed),
-        uploads_before,
+    assert!(
+        Arc::ptr_eq(&baseline.camera, &changed.camera),
         "regrading must reuse the camera upload"
     );
     drop(baseline);
-    changed.ensure_submitted(&device, &queue, &|| {});
-    let after = image_pixels(&device, &queue, &changed.image);
+    let after = image_pixels(&device, &queue, &changed.texture);
 
     let fresh = renderer
         .render_thumbnail(
             pollster::block_on(renderer.camera_thumbnail(&proxy, recipe.clone(), target)).unwrap(),
             &|| false,
         )
+        .unwrap()
         .unwrap();
-    assert_ne!(
-        uploads(&fresh),
-        uploads_before,
-        "control: a fresh proxy uploads new storage"
-    );
-    fresh.ensure_submitted(&device, &queue, &|| {});
-    assert_eq!(after, image_pixels(&device, &queue, &fresh.image));
-
-    assert_eq!(
-        changed.capture.recipe().map(Arc::as_ref),
-        Some(recipe.as_ref())
-    );
-    assert_eq!(changed.spec.frame(), fresh.spec.frame());
+    assert!(!Arc::ptr_eq(&changed.camera, &fresh.camera));
+    assert_eq!(after, image_pixels(&device, &queue, &fresh.texture));
+    assert_eq!(changed.camera.spec.frame(), fresh.camera.spec.frame());
     assert!(before[centre][1] > 0. && after[centre][1] > before[centre][1]);
     assert_eq!(after[centre][3], 1.);
+
+    use crate::colour_treatments::{Lut3D, LutAsset};
+    let mut recipe = (*recipe).clone();
+    recipe.luts.lut = Some(Arc::new(LutAsset::new(
+        "thumbnail".into(),
+        Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4; 3]; 8]).unwrap()),
+    )));
+    let recipe = Arc::new(recipe);
+    let intent = Arc::downgrade(&recipe);
+    let calculate = || {
+        pollster::block_on(renderer.retained_thumbnail(
+            changed.camera.clone(),
+            recipe.clone(),
+            target,
+        ))
+        .unwrap()
+    };
+    let first = renderer
+        .render_thumbnail(calculate(), &|| false)
+        .unwrap()
+        .unwrap();
+    let second = renderer
+        .render_thumbnail(calculate(), &|| false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(looks.uploads(), 1);
+    drop(recipe);
+    assert!(intent.upgrade().is_none());
+    renderer.set_look_retention(false);
+    assert_eq!(
+        looks.live_resources(),
+        0,
+        "finished cards must not pin graph resources"
+    );
+    let pixels = image_pixels(&device, &queue, &first.texture);
+    assert_eq!(pixels, image_pixels(&device, &queue, &second.texture));
+    assert_ne!(pixels, after);
+
+    let (other_device, other_queue) = crate::gpu::test_device();
+    let other = PreviewRenderer::new(
+        crate::evaluation::Context::new(&other_device, Default::default()),
+        other_queue,
+        Arc::new(crate::photographic::stages::look::Looks::new(&other_device)),
+    );
+    let recipe = Arc::new(
+        project
+            .image_recipe_for_native(id, &developed, exposure)
+            .unwrap(),
+    );
+    assert!(matches!(
+        pollster::block_on(other.retained_thumbnail(first.camera, recipe, target)),
+        Err(crate::Error::InvalidParameter(
+            "thumbnail belongs to a different GPU device"
+        ))
+    ));
+    assert!(!other.targets_initialized());
 }

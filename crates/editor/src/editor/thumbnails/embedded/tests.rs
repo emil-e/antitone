@@ -127,7 +127,7 @@ fn visible_jpeg_pass_keeps_recent_navigation_feedback_until_budget_pressure() {
 }
 
 #[test]
-fn camera_feedback_for_a_36_shot_roll_survives_scrolling_and_shares_the_image_budget() {
+fn camera_feedback_for_a_36_shot_roll_survives_scrolling_without_displacing_processed_cards() {
     let mut document: crate::editor::document_scope::DocumentScope = fixture().into();
     document.project.sources.truncate(36);
     let context = egui::Context::default();
@@ -157,7 +157,6 @@ fn camera_feedback_for_a_36_shot_roll_survives_scrolling_and_shares_the_image_bu
             &document,
             &context,
         ));
-        thumbnails.apply_test_budgets(thumbnails.budgets);
     }
     for index in (0..36).rev().chain(0..36) {
         let wanted = vec![wanted(&document, index)];
@@ -179,17 +178,8 @@ fn camera_feedback_for_a_36_shot_roll_survives_scrolling_and_shares_the_image_bu
         retained >= 36 * 256 * 256 * 4,
         "charge actual texture pixels"
     );
-    assert!(
-        !thumbnails
-            .processed
-            .cache
-            .can_retain(thumbnails.budgets.images - retained + 1),
-        "camera and processed textures must not each spend the full image allowance"
-    );
-    thumbnails.set_limits(cache_limits::CacheLimits {
-        cpu_bytes: 0,
-        gpu_bytes: 0,
-    });
+    assert!(thumbnails.processed.cache.can_retain(thumbnails.card_limit));
+    thumbnails.apply_pressure(memory::Pressure::Critical);
     assert_eq!(
         thumbnails
             .embedded
@@ -838,12 +828,7 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
         });
         assert_previous(app);
 
-        app.update(|editor| {
-            editor.set_cache_limits(cache_limits::CacheLimits {
-                cpu_bytes: 0,
-                gpu_bytes: 0,
-            })
-        });
+        app.update(|editor| editor.document.thumbnails.processed.set_budget(0));
         assert_previous(app);
     });
 }
