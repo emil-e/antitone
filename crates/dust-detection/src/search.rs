@@ -8,6 +8,7 @@ use antitone::{
     scan::DevelopedSource,
 };
 use antitone_dinov2::Encoder;
+use rayon::prelude::*;
 use std::{
     collections::HashSet,
     sync::{Arc, OnceLock},
@@ -103,15 +104,17 @@ impl FindDust {
             .map(|(candidate, margin)| (candidate.point, margin))
             .collect();
         let order = ranked_locations(&spots, strands);
-        let camera = source.camera_image().map_err(|error| error.to_string())?;
-        group(order, area, repaired, &cancelled, |point| {
-            camera.pixel(point[0], point[1]).map_or(f32::NAN, |rgb| {
-                rgb.to_array()
-                    .iter()
-                    .map(|v| v.max(1e-8).ln() as f32)
-                    .sum::<f32>()
-                    / 3.
-            })
+        group(&order, area, repaired, cancelled, |seed| {
+            let camera = source.camera_image().map_err(|error| error.to_string())?;
+            Ok(fit_defect_mask(area, seed, |[x, y]| {
+                camera.pixel(x, y).map_or(f32::NAN, |rgb| {
+                    rgb.to_array()
+                        .iter()
+                        .map(|v| v.max(1e-8).ln() as f32)
+                        .sum::<f32>()
+                        / 3.
+                })
+            }))
         })
     }
 
@@ -181,44 +184,80 @@ fn ranked_locations(
         .collect()
 }
 
+fn join_group(groups: &mut [SuggestionGroup], point: [u32; 2], spot_score: Option<f64>) -> bool {
+    let Some(rep) = groups
+        .iter_mut()
+        .find(|group| group.mask.as_ref().is_some_and(|mask| mask.contains(point)))
+    else {
+        return false;
+    };
+    if spot_score.is_none() {
+        rep.spot_score = None;
+    }
+    rep.members.push(point);
+    true
+}
+
+// Bound both concurrent fit windows (up to a megapixel each) and speculative work.
+const FIT_BATCH: usize = 4;
+
 fn group(
-    order: impl IntoIterator<Item = RankedLocation>,
+    order: &[RankedLocation],
     area: SourceRegion,
     repaired: &[RepairMask],
-    cancelled: impl Fn() -> bool,
-    log_luminance: impl Fn([u32; 2]) -> f32,
+    cancelled: impl Fn() -> bool + Sync,
+    fit: impl Fn([u32; 2]) -> Result<Option<RepairMask>, String> + Sync,
 ) -> Result<Vec<SuggestionGroup>, String> {
     let mut seen = HashSet::new();
-    let mut groups: Vec<SuggestionGroup> = Vec::new();
-    for (relative, spot_score) in order {
-        if cancelled() {
-            return Err("Cancelled".into());
-        }
-        if !seen.insert(relative) {
-            continue;
-        }
-        let point = [relative[0] + area.x, relative[1] + area.y];
-        if repaired.iter().any(|mask| mask.contains(point)) {
-            continue;
-        }
-        if let Some(rep) = groups
-            .iter_mut()
-            .find(|group| group.mask.as_ref().is_some_and(|mask| mask.contains(point)))
-        {
-            if spot_score.is_none() {
-                rep.spot_score = None;
+    let mut groups = Vec::new();
+    let mut pending = Vec::with_capacity(FIT_BATCH);
+    let mut fits = Vec::with_capacity(FIT_BATCH);
+    for batch in order.chunks(FIT_BATCH) {
+        for &(relative, score) in batch {
+            if cancelled() {
+                return Err("Cancelled".into());
             }
-            rep.members.push(point);
-            continue;
+            if !seen.insert(relative) {
+                continue;
+            }
+            let point = [relative[0] + area.x, relative[1] + area.y];
+            if repaired.iter().any(|mask| mask.contains(point))
+                || join_group(&mut groups, point, score)
+            {
+                continue;
+            }
+            pending.push((point, score));
         }
-        let mask = fit_defect_mask(area, point, &log_luminance);
-        groups.push(SuggestionGroup {
-            point,
-            spot_score,
-            members: vec![point],
-            outline: Outline::from_mask(mask.as_ref()),
-            mask,
-        });
+
+        pending
+            .par_iter()
+            .map(|&(point, _)| {
+                if cancelled() {
+                    return Err("Cancelled".into());
+                }
+                fit(point)
+            })
+            .collect_into_vec(&mut fits);
+
+        // Earlier representatives in this batch can claim a point too. Only use
+        // a speculative fit (or its error) if the point becomes a representative.
+        let first_new = groups.len();
+        for ((point, spot_score), fit) in pending.drain(..).zip(fits.drain(..)) {
+            if cancelled() {
+                return Err("Cancelled".into());
+            }
+            if join_group(&mut groups[first_new..], point, spot_score) {
+                continue;
+            }
+            let mask = fit?;
+            groups.push(SuggestionGroup {
+                point,
+                spot_score,
+                members: vec![point],
+                outline: Outline::from_mask(mask.as_ref()),
+                mask,
+            });
+        }
     }
 
     if groups.iter().any(|group| {

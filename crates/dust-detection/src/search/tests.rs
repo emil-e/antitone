@@ -57,7 +57,7 @@ fn only_the_representative_mask_groups_and_a_strand_keeps_the_group_visible() {
     let nearby = [84, 60];
     let already_repaired = RepairMask::new([130, 110], [1, 1], vec![true]).unwrap();
     let groups = group(
-        [
+        &[
             (representative, Some(CALIBRATED_SCORE)),
             (strand_member, None),
             (representative, None),
@@ -67,7 +67,11 @@ fn only_the_representative_mask_groups_and_a_strand_keeps_the_group_visible() {
         area,
         &[already_repaired],
         || false,
-        |p| if p == [80, 80] { -0.5 } else { 0. },
+        |seed| {
+            Ok(fit_defect_mask(area, seed, |p| {
+                if p == [80, 80] { -0.5 } else { 0. }
+            }))
+        },
     )
     .unwrap();
 
@@ -91,7 +95,7 @@ fn only_the_representative_mask_groups_and_a_strand_keeps_the_group_visible() {
 #[test]
 fn grouping_honours_cancellation_before_fitting() {
     let error = group(
-        [([30, 30], None)],
+        &[([30, 30], None)],
         [0, 0, 160, 160].into(),
         &[],
         || true,
@@ -99,6 +103,78 @@ fn grouping_honours_cancellation_before_fitting() {
     )
     .unwrap_err();
     assert_eq!(error, "Cancelled");
+}
+
+#[test]
+fn only_accepted_masks_claim_members_in_rank_order_across_batches() {
+    let first = [10, 10];
+    let member = [11, 10];
+    let next = [12, 10];
+    let mut order = vec![
+        (first, Some(CALIBRATED_SCORE)),
+        (member, None),
+        (next, None),
+    ];
+    order.resize(FIT_BATCH, (first, None));
+    order.extend([([10, 11], None), (member, None), ([12, 11], None)]);
+
+    let groups = group(
+        &order,
+        [0, 0, 40, 40].into(),
+        &[],
+        || false,
+        |point| {
+            let size = match point {
+                [10, 10] => [2, 2],
+                // This discarded mask would incorrectly absorb the next representative.
+                [11, 10] => [2, 1],
+                [12, 10] => [1, 2],
+                _ => panic!("a previous batch already covers this point"),
+            };
+            Ok(Some(
+                RepairMask::new(point, size, vec![true; (size[0] * size[1]) as usize]).unwrap(),
+            ))
+        },
+    )
+    .unwrap();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].members, [first, member, [10, 11]]);
+    assert_eq!(groups[0].spot_score, None);
+    assert_eq!(groups[1].members, [next, [12, 11]]);
+}
+
+#[test]
+fn only_representative_fit_errors_fail_grouping() {
+    let error = group(
+        &[([10, 10], None), ([11, 10], None), ([12, 10], None)],
+        [0, 0, 40, 40].into(),
+        &[],
+        || false,
+        |point| match point {
+            [10, 10] => Ok(Some(RepairMask::new(point, [2, 1], vec![true; 2]).unwrap())),
+            [11, 10] => Err("discarded member".into()),
+            _ => Err("new representative".into()),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error, "new representative");
+}
+
+#[test]
+fn cancelling_during_a_fit_discards_the_batch() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let cancelled = AtomicBool::new(false);
+    let result = group(
+        &[([1, 1], None)],
+        [0, 0, 40, 40].into(),
+        &[],
+        || cancelled.load(Ordering::Relaxed),
+        |_| {
+            cancelled.store(true, Ordering::Relaxed);
+            Ok(None)
+        },
+    );
+    assert_eq!(result.unwrap_err(), "Cancelled");
 }
 
 #[derive(serde::Deserialize)]
