@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 
-from lightroom_package import ARCHIVE_NAME as LIGHTROOM_ARCHIVE, package_plugin, verify_plugin
+from lightroom_package import package_plugin, verify_plugin
 from rust_notices import write_rust_notices
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -265,15 +265,14 @@ def verify_bundle(bundle, version):
             text=True,
             timeout=30,
         )
-        return int(protocol.stdout.strip())
+        verify_plugin(bundle / "Contents/Resources", version, int(protocol.stdout.strip()))
 
 
 def verify_archive(version):
     # Relocate outside the checkout, including when its path contains spaces.
     with tempfile.TemporaryDirectory(prefix="Antitone package ", dir="/private/tmp") as temporary:
         run("ditto", "-x", "-k", ARCHIVE, temporary)
-        protocol = verify_bundle(Path(temporary) / "Antitone.app", version)
-        verify_plugin(OUTPUT / LIGHTROOM_ARCHIVE, version, protocol)
+        verify_bundle(Path(temporary) / "Antitone.app", version)
     print(f"Verified relocated package: {ARCHIVE}")
 
 
@@ -325,6 +324,7 @@ def package(data):
         with (contents / "Info.plist").open("wb") as output:
             plistlib.dump(info, output)
         write_notices(resources)
+        package_plugin(ROOT, resources, item["version"])
         provenance = {
             "version": item["version"],
             "source_commit": text("git", "rev-parse", "HEAD").strip(),
@@ -346,7 +346,7 @@ def package(data):
         (resources / "build-info.json").write_text(json.dumps(provenance, indent=2) + "\n")
         for path in [*(runtime.parent / n for n in LIBRARIES), bundle]:
             run("codesign", "--force", "--sign", "-", "--timestamp=none", path)
-        protocol = verify_bundle(bundle, item["version"])
+        verify_bundle(bundle, item["version"])
         if APP.exists():
             shutil.rmtree(APP)
         bundle.rename(APP)
@@ -355,13 +355,8 @@ def package(data):
         staged_archive.unlink()
     run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", APP, staged_archive)
     staged_archive.replace(ARCHIVE)
-    plugin = package_plugin(ROOT, OUTPUT, item["version"], protocol)
-    (OUTPUT / "SHA256SUMS").write_text(
-        "".join(
-            f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
-            for path in (ARCHIVE, plugin)
-        )
-    )
+    digest = hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()
+    (OUTPUT / "SHA256SUMS").write_text(f"{digest}  {ARCHIVE.name}\n")
     print(APP)
     print(ARCHIVE)
 

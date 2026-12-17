@@ -6,7 +6,6 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
-import zipfile
 
 SPEC = importlib.util.spec_from_file_location(
     "lightroom_package", Path(__file__).with_name("lightroom_package.py")
@@ -31,45 +30,48 @@ class PluginPackage(unittest.TestCase):
             (bundle / name).write_text("obsolete source must not ship")
 
     def test_payload_is_allowlisted_and_versioned_without_modifying_source(self):
-        path = package.package_plugin(self.source, self.root / "output", "1.2.3", 5)
-        package.verify_plugin(path, "1.2.3", 5)
-        with zipfile.ZipFile(path) as archive:
-            names = archive.namelist()
-            self.assertIn("Antitone.lrplugin/OpenSavedProject.lua", names)
-            self.assertIn("Antitone.lrplugin/Launch.ps1", names)
-            self.assertNotIn("Antitone.lrplugin/Config.local.lua", names)
-            self.assertNotIn("Antitone.lrplugin/scratch.txt", names)
-            for obsolete in ("Sessions.lua", "Finish.lua", "Reveal.lua"):
-                self.assertNotIn(f"Antitone.lrplugin/{obsolete}", names)
-            info = archive.read("Antitone.lrplugin/Info.lua").decode()
-            self.assertIn("VERSION = { major = 1, minor = 2, revision = 3 }", info)
-            self.assertIn("com.antitone.lightroom.experiment", info)
-            self.assertIn(
-                "Copyright (c) 2019 rxi", archive.read("Antitone.lrplugin/json.lua").decode()
-            )
-            manifest = json.loads(archive.read("Antitone.lrplugin/package.json"))
-            self.assertEqual(manifest["protocol"], 5)
+        path = package.package_plugin(self.source, self.root, "1.2.3")
+        package.verify_plugin(self.root, "1.2.3", 5)
+        self.assertEqual(path.name, "Antitone.lrplugin")
+        names = {file.name for file in path.iterdir()}
+        self.assertIn("OpenSavedProject.lua", names)
+        self.assertIn("Launch.ps1", names)
+        self.assertNotIn("Config.local.lua", names)
+        self.assertNotIn("scratch.txt", names)
+        for obsolete in ("Sessions.lua", "Finish.lua", "Reveal.lua"):
+            self.assertNotIn(obsolete, names)
+        info = (path / "Info.lua").read_text()
+        self.assertIn("VERSION = { major = 1, minor = 2, revision = 3 }", info)
+        self.assertIn("com.antitone.lightroom.experiment", info)
+        self.assertIn("Copyright (c) 2019 rxi", (path / "json.lua").read_text())
+        manifest = json.loads((path / "package.json").read_bytes())
+        self.assertEqual(manifest["protocol"], 5)
         original = (self.source / "integrations/lightroom/Antitone.lrplugin/Info.lua").read_text()
         self.assertIn("major = 0, minor = 1", original)
 
-    def test_an_incompatible_application_cannot_stamp_a_valid_manifest(self):
+    def test_manifest_cannot_override_the_protocol_in_the_plugin(self):
+        path = package.package_plugin(self.source, self.root, "1.2.3")
+        manifest = path / "package.json"
+        data = json.loads(manifest.read_bytes())
+        data["protocol"] = 4
+        manifest.write_text(json.dumps(data))
         with self.assertRaisesRegex(ValueError, "protocol does not match"):
-            package.package_plugin(self.source, self.root / "output", "1.2.3", 4)
-        self.assertFalse((self.root / "output").exists())
+            package.verify_plugin(self.root, "1.2.3", 4)
 
-    def test_relocated_archive_rejects_a_mismatched_application_or_changed_payload(self):
-        path = package.package_plugin(self.source, self.root / "output", "1.2.3", 5)
-        relocated = self.root / "outside checkout.zip"
-        shutil.copyfile(path, relocated)
+    def test_relocated_bundle_rejects_a_mismatched_application_or_changed_payload(self):
+        path = package.package_plugin(self.source, self.root, "1.2.3")
+        relocated = self.root / "portable application"
+        bundle = shutil.copytree(path, relocated / path.name)
+        package.verify_plugin(relocated, "1.2.3", 5)
         for version, protocol in [("1.2.4", 5), ("1.2.3", 4)]:
             with self.assertRaisesRegex(ValueError, "versions do not match"):
                 package.verify_plugin(relocated, version, protocol)
-        with zipfile.ZipFile(relocated) as archive:
-            contents = {name: archive.read(name) for name in archive.namelist()}
-        contents["Antitone.lrplugin/Config.lua"] += b"\n-- changed\n"
-        with zipfile.ZipFile(relocated, "w") as archive:
-            for name, data in contents.items():
-                archive.writestr(name, data)
+        extra = bundle / "Config.local.lua"
+        extra.touch()
+        with self.assertRaisesRegex(ValueError, "Unexpected or missing"):
+            package.verify_plugin(relocated, "1.2.3", 5)
+        extra.unlink()
+        (bundle / "Config.lua").write_text("-- changed")
         with self.assertRaisesRegex(ValueError, "checksum mismatch"):
             package.verify_plugin(relocated, "1.2.3", 5)
 

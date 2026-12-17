@@ -25,7 +25,6 @@ class ReleaseTests(unittest.TestCase):
         self.output = self.root / "release"
         self.inputs = [
             (self.macos, release.PACKAGES[0]),
-            (self.macos, release.LIGHTROOM),
             (self.windows, release.PACKAGES[1]),
         ]
         for directory, name in self.inputs:
@@ -38,9 +37,7 @@ class ReleaseTests(unittest.TestCase):
     def checksum(directory, name):
         digest = hashlib.sha256((directory / name).read_bytes()).hexdigest()
         manifest = directory / "SHA256SUMS"
-        rows = manifest.read_text().splitlines() if manifest.exists() else []
-        rows = [row for row in rows if row.split()[1] != name]
-        manifest.write_text("\n".join([*rows, f"{digest}  {name}"]) + "\n", encoding="ascii")
+        manifest.write_text(f"{digest}  {name}\n", encoding="ascii")
 
     def assemble(self):
         release.assemble(self.macos, self.windows, self.output, tag="v1.2.3")
@@ -49,7 +46,6 @@ class ReleaseTests(unittest.TestCase):
         self.assemble()
         expected_names = [
             "Antitone-macos-arm64-v1.2.3.zip",
-            "Antitone-Lightroom-v1.2.3.zip",
             "Antitone-windows-x64-v1.2.3.zip",
         ]
         self.assertCountEqual(
@@ -66,17 +62,16 @@ class ReleaseTests(unittest.TestCase):
             expected_checksums,
         )
 
-    def test_missing_windows_archive_never_creates_publishable_output(self):
-        (self.windows / release.PACKAGES[1]).unlink()
-        with self.assertRaises(FileNotFoundError):
-            self.assemble()
-        self.assertFalse(self.output.exists())
-
-    def test_missing_plugin_archive_prevents_publishing_an_incomplete_pair(self):
-        (self.macos / release.LIGHTROOM).unlink()
-        with self.assertRaises(FileNotFoundError):
-            self.assemble()
-        self.assertFalse(self.output.exists())
+    def test_missing_platform_archive_never_creates_publishable_output(self):
+        for directory, name in self.inputs:
+            with self.subTest(platform=name):
+                archive = directory / name
+                original = archive.read_bytes()
+                archive.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    self.assemble()
+                self.assertFalse(self.output.exists())
+                archive.write_bytes(original)
 
     def test_changed_archive_is_rejected_even_when_it_is_still_a_valid_zip(self):
         for directory, name in self.inputs:

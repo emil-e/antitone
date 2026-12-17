@@ -68,6 +68,7 @@ function sdk.reset(fixture)
         LrPrefs = { prefsForPlugin = function() return e.prefs end },
         LrPathUtils = {
             child = function(parent, name) return parent .. "/" .. name end,
+            leafName = function(path) return path:match("([^/]+)$") end,
             parent = function(path) return path:match("^(.*)/[^/]+$") end,
             getStandardFilePath = function(kind) assert(kind == "temp"); return e.tempPath or "/tmp" end,
         },

@@ -203,7 +203,7 @@ local function edit(chooseSaved)
         "Antitone did not report its Lightroom protocol version (exit status " .. tostring(protocolStatus)
             .. "). Check the application path in Plug-in Manager. Details: " .. protocolPath)
     assert(version == tostring(protocol_version),
-        "This Antitone application is not compatible with the plug-in. Install a matching app/plug-in pair, then choose the application in Plug-in Manager. Details: " .. protocolPath)
+        "This Antitone application is not compatible with the plug-in. In Plug-in Manager, add the plug-in from your Antitone installation. Details: " .. protocolPath)
     bridge.log = child(directory, "session.log")
     local function require_catalog()
         assert(catalog:getPath() == catalogPath and LrApplication.activeCatalog():getPath() == catalogPath,

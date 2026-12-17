@@ -5,18 +5,18 @@ into the Lightroom catalog. Lightroom's Develop edits are not transferred to Ant
 
 ## 1. Install the plug-in
 
-[Install Antitone](../README.md#download) and download the ZIP named
-`Antitone-Lightroom` with the version suffix from the
-[same release](https://github.com/emil-e/antitone/releases). Keep the extracted
-`Antitone.lrplugin` folder somewhere permanent. The plug-in is available for macOS
-and Windows; launching it from Lightroom on Windows has not been verified.
+[Install Antitone](../README.md#download) in its permanent location. In Lightroom,
+choose **File → Plug-in Manager**. Disable any older copy of the Antitone plug-in,
+then click **Add**.
 
-1. In Lightroom, choose **File → Plug-in Manager → Add** and select
-   `Antitone.lrplugin`. Disable any older copy before enabling the new one.
-2. In the plug-in's **Antitone** section, choose **Choose Antitone Application…** and
-   select your installed `Antitone.app` or `antitone.exe`. If you skip this, the plug-in
-   tries `/Applications/Antitone.app` on macOS and asks for the app if it can't find it.
-   On Windows it opens the chooser directly.
+- **macOS:** Press **⇧⌘G**, enter `/Applications/Antitone.app/Contents/Resources/`
+  and press Return. Adjust the path if you installed Antitone elsewhere.
+  Select `Antitone.lrplugin` and click **Add Plug-in**.
+- **Windows:** Select the `Antitone.lrplugin` folder beside `antitone.exe`.
+
+Leave the plug-in in place so it can find Antitone. To update both, quit Lightroom
+and replace the app or the entire Windows folder at the same path. If you move
+the installation, add the plug-in again from its new location.
 
 ## 2. Open and edit one set of originals
 
