@@ -2,7 +2,7 @@ use super::{Choice, LAUNCHERS};
 use crate::editor::{
     files::FileAction,
     recent_projects::{RecentProject, now},
-    ui::{Icon, embedded_texture, icons, instrument_font, instrument_label},
+    ui::{Icon, app_icon, icons, instrument_font, instrument_label},
 };
 use egui::{Align, Align2, Color32, FontId, Id, Layout, Rect, Response, Ui, pos2, vec2};
 use std::path::{Path, PathBuf};
@@ -125,20 +125,11 @@ fn body(ui: &mut Ui, recent: &[RecentProject]) -> Option<Choice> {
 }
 
 fn header(ui: &mut Ui, subtitle: &str) -> bool {
-    let icon = embedded_texture(
-        ui,
-        "Antitone app artwork",
-        include_bytes!("../../../../../assets/branding/png/icon-128.png"),
-        image::ImageFormat::Png,
-    );
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = HEADER_GAP;
         let (icon_width, close_width) = (48., 28.);
         let text_width = ui.available_width() - icon_width - close_width - 2. * HEADER_GAP;
-        ui.add(egui::Image::from_texture((
-            icon.id(),
-            vec2(icon_width, icon_width),
-        )));
+        app_icon(ui, icon_width);
         column(ui, text_width, |ui| {
             ui.spacing_mut().item_spacing.y = 3.;
             ui.label(

@@ -277,6 +277,7 @@ impl ApplicationModal for Settings {
             context,
             egui::Id::new("settings-panel"),
             escape_available,
+            None,
             |ui| {
                 ui.heading("Settings");
                 ui.strong("Memory");

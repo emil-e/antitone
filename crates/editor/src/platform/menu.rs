@@ -61,7 +61,7 @@ impl Action {
             Self::Scopes => "Show Scopes",
             Self::Minimize => "Minimize",
             Self::ZoomWindow => "Zoom",
-            Self::Help => "Antitone Help",
+            Self::Help => "Antitone User Guide",
         }
     }
 
