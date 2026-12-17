@@ -11,7 +11,8 @@ pub(in crate::editor) fn active_tool_fill(ui: &Ui) -> Color32 {
 }
 
 const TOOL_ICON_SIZE: f32 = 16.;
-const TOOL_FRAME_MARGIN: i8 = 6;
+const DRAWER_ACCENT: i8 = 2;
+const DRAWER_INSET: i8 = 10;
 const TOOL_ACTION_SPACE: f32 = 8.;
 const TOOL_TRAILING_SPACE: f32 = 6.;
 const TOOL_CONTROL_PADDING: i8 = 8;
@@ -30,6 +31,10 @@ impl ToolBar {
         height: CONTROL_HEIGHT,
     };
     pub(in crate::editor) const GAP: f32 = 4.;
+
+    pub(in crate::editor) fn separator(ui: &mut Ui) {
+        ui.add(egui::Separator::default().spacing(8.).shrink(Self::GAP));
+    }
 
     pub(in crate::editor) const fn height(self) -> f32 {
         self.height
@@ -94,13 +99,28 @@ impl<'a> ToolButton<'a> {
         })
     }
 
-    pub(in crate::editor) fn show_inspector(self, ui: &mut Ui, label: &str) -> Response {
-        self.show_with(ui, |ui, _| {
-            InspectorAction::new(label, self.help)
-                .with_icon(self.icon, self.name)
-                .enabled(self.enabled)
-                .show(ui)
+    /// Keep a pair of related commands equally legible at the inspector's minimum width.
+    pub(in crate::editor) fn inspector_pair(
+        ui: &mut Ui,
+        actions: [(Self, &str); 2],
+    ) -> [Response; 2] {
+        icons::row_at(ui, InspectorAction::PAIR_HEIGHT, |ui| {
+            let width = ((ui.available_width() - ui.spacing().item_spacing.x) * 0.5).floor();
+            // Put any fractional remainder between the buttons, not on the right rail.
+            ui.spacing_mut().item_spacing.x = ui.available_width() - 2. * width;
+            let show_icons = actions
+                .iter()
+                .all(|(_, label)| InspectorAction::paired_width(ui, label) <= width);
+            actions.map(|(button, label)| {
+                button.show_with(ui, |ui, _| {
+                    InspectorAction::new(label, button.help)
+                        .with_icon(button.icon, button.name)
+                        .enabled(button.enabled)
+                        .show_paired(ui, width, show_icons)
+                })
+            })
         })
+        .inner
     }
 
     fn show_with(self, ui: &mut Ui, button: impl FnOnce(&mut Ui, f32) -> Response) -> Response {
@@ -191,9 +211,9 @@ pub(in crate::editor) struct RoleActions {
     pub(in crate::editor) primary: Option<Response>,
 }
 
-fn tool_title_width(ui: &Ui, identity: ToolIdentity<'_>) -> f32 {
+fn tool_title_width(ui: &Ui, title: egui::RichText) -> f32 {
     egui::WidgetText::into_galley(
-        identity.viewer_title().into(),
+        title.into(),
         ui,
         Some(egui::TextWrapMode::Extend),
         f32::INFINITY,
@@ -248,8 +268,24 @@ fn describe_tool(label: &Response, identity: ToolIdentity<'_>, busy: bool) {
     });
 }
 
-fn drawer_surface() -> egui::Frame {
-    egui::Frame::NONE.inner_margin(TOOL_FRAME_MARGIN)
+fn drawer_accent(painter: &egui::Painter, rect: egui::Rect, accent: Color32) {
+    painter.rect_filled(
+        egui::Rect::from_min_size(
+            rect.min,
+            egui::vec2(f32::from(DRAWER_ACCENT), rect.height()),
+        ),
+        0.,
+        accent,
+    );
+}
+
+fn drawer_surface(right: i8) -> egui::Frame {
+    egui::Frame::NONE.inner_margin(egui::Margin {
+        left: DRAWER_ACCENT + DRAWER_INSET,
+        right,
+        top: TOOL_CONTROL_PADDING,
+        bottom: TOOL_CONTROL_PADDING,
+    })
 }
 
 pub(in crate::editor) fn drawer_body<R>(
@@ -265,7 +301,8 @@ pub(in crate::editor) fn drawer_body<R>(
     );
     let painter = panel_painter.with_clip_rect(bounds);
     let background = painter.add(egui::Shape::Noop);
-    let mut frame = drawer_surface().begin(ui);
+    // The scrolling body already reserves the scrollbar gutter on the right.
+    let mut frame = drawer_surface(TOOL_CONTROL_PADDING / 2).begin(ui);
     let drawer = &mut frame.content_ui;
     let result = contents(drawer);
     if drawer.min_rect().height() > 0. {
@@ -276,6 +313,7 @@ pub(in crate::editor) fn drawer_body<R>(
             background,
             egui::Shape::rect_filled(rect, 0., active_tool_fill(ui)),
         );
+        drawer_accent(&painter, rect, ui.visuals().selection.stroke.color);
     }
     result
 }
@@ -301,34 +339,70 @@ impl ToolGroup<'_> {
         dismiss: &'static str,
         warning: Option<&str>,
     ) -> RoleActions {
-        let header = drawer_surface().fill(active_tool_fill(ui)).show(ui, |ui| {
+        let accent = ui.visuals().selection.stroke.color;
+        let fill = ui.visuals().panel_fill.lerp_to_gamma(accent, 0.2);
+        let header = drawer_surface(DRAWER_INSET).fill(fill).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.x = 4.;
-            let gap = ui.spacing().item_spacing.x;
-            let dismiss = self
-                .dismiss(dismiss, primary.is_some())
-                .horizontal_padding(6.);
-            let primary = primary.map(|label| self.apply(label).horizontal_padding(6.));
-            let actions_width =
-                dismiss.width(ui) + primary.as_ref().map_or(0., |action| action.width(ui) + gap);
+            let title = super::instrument_readout(self.identity.title, 15.).strong();
+            let title_slot =
+                INSPECTOR_ROW_HEIGHT + TOOL_ACTION_SPACE + tool_title_width(ui, title.clone());
+            let layout = |padding: f32, gap: f32| {
+                let dismiss = self
+                    .dismiss(dismiss, primary.is_some())
+                    .horizontal_padding(padding);
+                let primary = primary.map(|label| self.apply(label).horizontal_padding(padding));
+                let width = dismiss.width(ui)
+                    + primary.as_ref().map_or(0., |action| action.width(ui) + gap);
+                let available = (ui.available_width() - width - gap).max(0.);
+                (dismiss, primary, available, gap)
+            };
+            // Keep a single row when tighter button padding leaves room for the full title.
+            let regular @ (_, _, available, _) =
+                layout(f32::from(TOOL_CONTROL_PADDING), TOOL_TRAILING_SPACE);
+            let (dismiss, primary, available, gap) = if available >= title_slot {
+                regular
+            } else {
+                layout(5., ToolBar::GAP)
+            };
+            // In a short inspector another header row can push a thumbnail's
+            // checkbox out of view. Yield the decorative badge before wrapping.
+            let show_badge = available >= title_slot;
+            ui.spacing_mut().item_spacing.x = gap;
             let actions = icons::row(ui, |ui| {
-                let identity_width = (ui.available_width() - actions_width - gap).max(0.);
                 ui.allocate_ui_with_layout(
-                    egui::vec2(identity_width, CONTROL_HEIGHT),
+                    egui::vec2(available, CONTROL_HEIGHT),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
-                        ui.set_width(identity_width);
-                        self.identity.icon_warned(ui, self.busy, warning);
-                        let label = ui.add(
-                            egui::Label::new(egui::RichText::new(self.identity.title).strong())
-                                .truncate(),
-                        );
+                        ui.set_width(available);
+                        if show_badge {
+                            ui.spacing_mut().item_spacing.x = TOOL_ACTION_SPACE;
+                        }
+                        if self.busy || warning.is_some() {
+                            let inset = if show_badge {
+                                (INSPECTOR_ROW_HEIGHT - TOOL_ICON_SIZE) * 0.5
+                            } else {
+                                0.
+                            };
+                            ui.add_space(inset);
+                            self.identity.icon_warned(ui, self.busy, warning);
+                            ui.add_space(inset);
+                        } else if show_badge {
+                            let (badge, _) = ui.allocate_exact_size(
+                                Vec2::splat(INSPECTOR_ROW_HEIGHT),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().rect_filled(badge, 3., accent);
+                            self.identity
+                                .icon
+                                .paint_control(ui, badge, ui.visuals().panel_fill);
+                        }
+                        let label = ui.add(egui::Label::new(title).wrap());
                         describe_tool(&label, self.identity, self.busy);
                     },
                 );
                 RoleActions {
-                    dismiss: dismiss.show(ui),
-                    primary: primary.map(|action| action.show(ui)),
+                    dismiss: dismiss.show_in_drawer(ui),
+                    primary: primary.map(|action| action.show_in_drawer(ui)),
                 }
             })
             .inner;
@@ -337,13 +411,7 @@ impl ToolGroup<'_> {
             }
             actions
         });
-        let rect = header.response.rect;
-        let pixel = ui.ctx().pixels_per_point().recip();
-        ui.painter().hline(
-            rect.shrink(f32::from(TOOL_FRAME_MARGIN)).x_range(),
-            rect.bottom() - pixel * 0.5,
-            egui::Stroke::new(pixel, ui.visuals().widgets.noninteractive.bg_stroke.color),
-        );
+        drawer_accent(ui.painter(), header.response.rect, accent);
         header.inner
     }
 
@@ -381,7 +449,7 @@ impl ToolGroup<'_> {
     }
 
     fn natural_title_slot(self, ui: &Ui) -> f32 {
-        ui.spacing().item_spacing.x + tool_title_width(ui, self.identity)
+        ui.spacing().item_spacing.x + tool_title_width(ui, self.identity.viewer_title())
     }
 
     pub(in crate::editor) fn minimum_width_actions(

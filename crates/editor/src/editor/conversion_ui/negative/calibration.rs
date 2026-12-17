@@ -26,19 +26,24 @@ pub(in crate::editor) const GAMMA_PICK_LABEL: &str = "Set gamma balance from neu
 impl Editor {
     pub(super) fn film_base_controls(
         &mut self,
-        ui: &mut egui::Ui,
+        body: &mut ui::SectionBody<'_>,
         cx: &UiContext<'_, Self>,
         dmin: Option<DVec3>,
         can_pick: bool,
     ) {
-        self.analyze_roll_control(ui, cx);
-        ui.add_space(2. * ui.spacing().item_spacing.y);
-        if dmin_control(ui, dmin, can_pick) && self.prepare_tool() {
+        body.lead_action(|ui| self.analyze_roll_control(ui, cx, dmin.is_none()));
+        let pick = body.controls(|ui| dmin_control(ui, dmin, can_pick));
+        if pick && self.prepare_tool() {
             self.retain_photo_interaction(cx.spawn(pick_dmin));
         }
     }
 
-    fn analyze_roll_control(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
+    fn analyze_roll_control(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &UiContext<'_, Self>,
+        uncalibrated: bool,
+    ) {
         let active = self.document.analysis_operation().is_some();
         let (label, help) = if active && self.tool_start_available() {
             (
@@ -52,26 +57,29 @@ impl Editor {
             )
         };
         let enabled = self.tool_start_available() && self.document.visit.current_source.is_some();
-        ui.horizontal(|ui| {
-            if ui::ToolButton::command(ui::Icon::Analyze, label, help)
-                .enabled(enabled)
-                .show_inspector(ui, label)
-                .clicked()
-            {
-                if active {
-                    self.cancel_active_tool();
-                } else {
-                    self.request_analysis(cx);
-                }
-            }
-            if !active && ui::ToolButton::command(
-                ui::Icon::Edit,
-                "Set picture area for roll",
-                "Draw one picture area for all scans if Analyze misses the picture or includes borders.",
-            ).enabled(enabled).show(ui).clicked() {
-                self.request_manual_analysis(cx);
-            }
+        let manual = (!active).then_some(ui::SectionTool {
+            icon: ui::Icon::Edit,
+            name: "Set picture area for roll",
+            help: "Draw one picture area for all scans if Analyze misses the picture or includes borders.",
+            enabled,
         });
+        let (launch, edit) = ui::InspectorAction::new(label, help)
+            .with_icon(ui::Icon::Analyze, label)
+            .enabled(enabled)
+            .show_split(
+                ui,
+                enabled && uncalibrated && !self.has_hosted_tool(),
+                manual,
+            );
+        if launch.clicked() {
+            if active {
+                self.cancel_active_tool();
+            } else {
+                self.request_analysis(cx);
+            }
+        } else if edit.is_some_and(|button| button.clicked()) {
+            self.request_manual_analysis(cx);
+        }
     }
 }
 

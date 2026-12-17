@@ -326,7 +326,7 @@ fn repainting_an_open_crop_review_does_not_revalidate_the_whole_roll() {
 fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
     setup(|mut h, _| {
         use egui::accesskit::Role;
-        let orient = "Auto Orient roll";
+        let orient = "Auto-orient roll";
         let crop = "Auto-crop roll";
 
         h.update(|editor| {

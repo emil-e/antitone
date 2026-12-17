@@ -11,7 +11,10 @@ const INSPECTOR_TAB_HEIGHT: f32 = 36.;
 pub(in crate::editor) const INSPECTOR_ITEM_GAP: f32 = 4.;
 pub(in crate::editor) const INSPECTOR_SECTION_GAP: f32 = 5.;
 pub(in crate::editor) const INSPECTOR_BODY_GAP: f32 = 3.;
-/// Extra separation where title-aligned controls give way to the parameter grid.
+// Group boundaries add to the normal item gap. A leading action also has
+// breathing room above and below, independent of the next group's layout.
+const CONTROL_GROUP_GAP: f32 = 4.;
+const LEAD_ACTION_INSET: i8 = 4;
 const PARAMETER_GROUP_GAP: f32 = 6.;
 const DISCLOSURE_GUTTER: i8 = 24;
 pub(in crate::editor) const PARAMETER_SLIDER_HEIGHT: f32 = 20.;
@@ -448,7 +451,7 @@ pub fn draggable_icon_row(
     (response, toggle, tool)
 }
 
-/// A section-level tool that acts on the section's subject rather than on one value.
+/// An icon action associated with a group of inspector controls.
 #[derive(Clone, Copy)]
 pub struct SectionTool<'a> {
     pub icon: Icon,
@@ -458,7 +461,7 @@ pub struct SectionTool<'a> {
 }
 
 impl SectionTool<'_> {
-    fn show(self, ui: &mut Ui, height: f32) -> Response {
+    pub(super) fn show(self, ui: &mut Ui, height: f32) -> Response {
         icons::button_at(ui, self.icon, self.enabled, self.name, self.help, height)
     }
 }
@@ -496,7 +499,7 @@ impl SectionLead {
     }
 }
 
-/// The two alignment rails available in a mixed inspector section.
+/// Owns alignment and spacing between groups in an inspector section.
 pub(in crate::editor) struct SectionBody<'a> {
     ui: &'a mut Ui,
     title_inset: i8,
@@ -504,13 +507,26 @@ pub(in crate::editor) struct SectionBody<'a> {
 }
 
 impl SectionBody<'_> {
-    /// Standalone controls start under the title without moving the trailing edge.
+    /// Keep related rows in one group. Separate calls start distinct groups.
     pub fn controls<R>(&mut self, draw: impl FnOnce(&mut Ui) -> R) -> R {
+        self.control_group(0, draw)
+    }
+
+    pub fn lead_action<R>(&mut self, draw: impl FnOnce(&mut Ui) -> R) -> R {
+        self.control_group(LEAD_ACTION_INSET, draw)
+    }
+
+    fn control_group<R>(&mut self, inset: i8, draw: impl FnOnce(&mut Ui) -> R) -> R {
+        if self.after_controls {
+            self.ui.add_space(CONTROL_GROUP_GAP);
+        }
         self.after_controls = true;
         egui::Frame::NONE
             .inner_margin(egui::Margin {
                 left: self.title_inset,
-                ..egui::Margin::ZERO
+                right: 0,
+                top: inset,
+                bottom: inset,
             })
             .show(self.ui, draw)
             .inner

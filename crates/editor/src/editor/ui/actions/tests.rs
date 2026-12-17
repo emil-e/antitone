@@ -138,6 +138,35 @@ fn inspector_actions_show_a_resting_frame_and_pad_both_sides_of_their_content() 
 }
 
 #[test]
+fn split_action_keeps_both_targets_stable_and_separately_focusable_across_emphasis_changes() {
+    let context = Context::default();
+    let draw = |prominent, events| {
+        frame(&context, 216., true, events, |ui| {
+            let edit = SectionTool {
+                icon: Icon::Edit,
+                name: "Set picture area",
+                enabled: true,
+                help: "Draw the area to analyze.",
+            };
+            let (action, side) = InspectorAction::new("Analyze roll…", "Set a starting grade.")
+                .with_icon(Icon::Analyze, "Analyze roll…")
+                .show_split(ui, prominent, Some(edit));
+            [action, side.unwrap()]
+        })
+        .0
+    };
+    let [main, edit] = draw(true, vec![]);
+    assert_eq!(main.rect.right(), edit.rect.left());
+    assert_eq!(main.rect.y_range(), edit.rect.y_range());
+    assert_ne!(main.id, edit.id);
+    context.memory_mut(|memory| memory.request_focus(edit.id));
+    let [quiet, focused] = draw(false, key(egui::Key::Space));
+    assert_eq!(main.rect, quiet.rect);
+    assert_eq!(edit.rect, focused.rect);
+    assert!(focused.clicked() && !quiet.clicked());
+}
+
+#[test]
 fn toolbar_measurement_matches_allocation_without_advancing_layout_or_ids() {
     for scale in [1., 2.] {
         for width in [315., 270.] {

@@ -565,7 +565,22 @@ fn scopes_and_tool_actions_stay_fixed_while_drawer_contents_and_tabs_scroll() {
         let (header, header_fill) = surface_around(apply.union(cancel));
         let angle = h.get_by_role_and_label(Role::SpinButton, "Angle").rect();
         let (body, body_fill) = surface_around(launch.union(angle));
-        assert_eq!(header_fill, body_fill);
+        assert_ne!(header_fill, body_fill, "the pinned header must stand out");
+        let accent = h.ctx.global_style().visuals.selection.stroke.color;
+        for surface in [header, body] {
+            assert!(
+                h.output().shapes.iter().any(|shape| {
+                    let egui::Shape::Rect(rect) = &shape.shape else {
+                        return false;
+                    };
+                    let visible = rect.rect.intersect(shape.clip_rect);
+                    rect.fill == accent
+                        && visible.left() == surface.left()
+                        && visible.y_range() == surface.y_range()
+                }),
+                "missing continuous drawer accent on {surface:?}"
+            );
+        }
         assert_eq!(header.x_range(), body.x_range());
         assert!(
             (header.bottom() - body.top()).abs() <= 0.5,
@@ -706,6 +721,7 @@ fn conversion_groups_scan_geometry_without_moving_the_photo_toolbar() {
                 "Flip scans horizontally",
                 "Flip scans vertically",
                 "Reset scan orientation",
+                "Auto-orient roll",
                 "Auto-crop roll",
             ] {
                 let rect = h
@@ -732,10 +748,15 @@ fn conversion_groups_scan_geometry_without_moving_the_photo_toolbar() {
                 .get_by_role_and_label(egui::accesskit::Role::Button, "Scan geometry")
                 .rect();
             assert!(first.left() > header.left());
-            assert!((first.left() - batch.left()).abs() < 0.5);
-            assert!((batch.left() - analyze.left()).abs() < 0.5);
-            assert!((first.height() - batch.height()).abs() < 0.5);
-            assert!(first.bottom() <= batch.top() && batch.width() > first.width());
+            let orient = h
+                .get_by_role_and_label(egui::accesskit::Role::Button, "Auto-orient roll")
+                .rect();
+            assert!((first.left() - orient.left()).abs() < 0.5);
+            assert!((orient.left() - analyze.left()).abs() < 0.5);
+            assert!(orient.right() < batch.left());
+            assert_eq!(orient.y_range(), batch.y_range());
+            assert!((orient.width() - batch.width()).abs() < 0.5);
+            assert!(first.bottom() <= orient.top() && batch.width() > first.width());
 
             let shelf = h
                 .get_by_role_and_label(egui::accesskit::Role::Button, "Turn left")

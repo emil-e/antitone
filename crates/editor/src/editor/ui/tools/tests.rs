@@ -167,7 +167,7 @@ fn toolbar_distinguishes_commands_active_tools_and_changed_state() {
     let ((turn, crop, dust), output) = frame(&context, 315., true, vec![], |ui| {
         ToolBar::INSPECTOR.show(ui, |ui| {
             let turn = ToolButton::command(Icon::TurnLeft, "Turn left", "Turn the photo.").show(ui);
-            ui.separator();
+            ToolBar::separator(ui);
             let crop =
                 ToolButton::tool(Icon::Crop, "Crop & straighten", "Edit crop.", true).show(ui);
             let dust = ToolButton::tool(Icon::Dust, "Dust repair", "Remove dust.", false)
@@ -193,6 +193,9 @@ fn toolbar_distinguishes_commands_active_tools_and_changed_state() {
     assert_eq!(turn.rect.height(), INSPECTOR_ROW_HEIGHT);
     assert_eq!(crop.rect.height(), INSPECTOR_ROW_HEIGHT);
     assert_eq!(dust.rect.height(), INSPECTOR_ROW_HEIGHT);
+    let between_groups = crop.rect.left() - turn.rect.right();
+    let within_group = dust.rect.left() - crop.rect.right();
+    assert!(between_groups > within_group);
 }
 
 #[test]
@@ -449,8 +452,9 @@ fn group_preserves_tab_order_and_blocks_actions_when_it_becomes_busy() {
 }
 
 #[test]
-fn docked_actions_fit_beside_the_tool_identity_and_respect_availability() {
-    for width in [270., 315.] {
+fn docked_actions_keep_the_tool_identifiable_and_respect_availability() {
+    // The drawer gets the inspector's inner width, not the whole side panel.
+    for width in [253., 270., 315.] {
         for (title, primary, dismiss) in [
             ("Find dust", Some("Create 124 repairs"), "Cancel"),
             ("Analyze", Some("Analyze roll"), "Cancel"),
@@ -468,6 +472,13 @@ fn docked_actions_fit_beside_the_tool_identity_and_respect_availability() {
                 let identity = node(&output, &name).bounds().unwrap();
                 assert!(
                     identity.width() > 0. && identity.x1 <= f64::from(actions.dismiss.rect.left())
+                );
+                assert!(
+                    output.shapes.iter().any(|shape| matches!(
+                        &shape.shape, egui::Shape::Text(text)
+                            if text.galley.job.text == title && !text.galley.elided
+                    )),
+                    "{title} truncated at {width}"
                 );
                 assert_eq!(actions.dismiss.enabled(), !busy);
                 assert!(actions.dismiss.rect.right() <= width);

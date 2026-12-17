@@ -35,13 +35,17 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
         assert!(base.top() - analyze.bottom() > gamma.top() - base.bottom());
         assert!(gamma.bottom() <= wheel.top());
         assert!(warmth.right() <= wheel.left() && tint.right() <= wheel.left());
-        assert!(gamma.right() > wheel.left());
-        for rect in [reset.rect(), picker.rect(), pin.rect()] {
-            assert!(header.y_range().contains(rect.center().y));
-        }
+        assert!((gamma.right() - warmth.right()).abs() < 1.);
+        assert!(header.y_range().contains(reset.rect().center().y));
         assert!(header.right() <= reset.rect().left());
-        assert!(reset.rect().right() <= picker.rect().left());
-        assert!(picker.rect().right() <= pin.rect().left());
+        for rect in [picker.rect(), pin.rect()] {
+            assert!((gamma.center().y - rect.center().y).abs() <= 1.);
+            assert!(wheel.x_range().contains(rect.center().x));
+            assert!(gamma.right() <= rect.left() && rect.bottom() <= wheel.top());
+        }
+        assert!(pin.rect().right() < picker.rect().left());
+        let tools = pin.rect().union(picker.rect());
+        assert!((tools.center().x - wheel.center().x).abs() <= 1.);
         assert!(picker.accesskit_node().is_disabled());
         assert!(reset.accesskit_node().is_disabled());
 
