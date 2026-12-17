@@ -405,7 +405,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
         h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Angle")
             .scroll_to_me();
         h.try_run_realtime().unwrap();
-        h.get_by_label("Thirds guides").click();
+        h.get_by_label("Show thirds guides").click();
         h.step();
         for (angle, size) in [
             (0., egui::vec2(1100., 800.)),
@@ -572,7 +572,7 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
                 .get_by_role_and_label(egui::accesskit::Role::SpinButton, "Angle")
                 .scroll_to_me();
             harness.try_run_realtime().unwrap();
-            harness.get_by_label("Thirds guides").click();
+            harness.get_by_label("Show thirds guides").click();
             harness.step();
             assert_crop_patch_pixels(&mut harness, &capture);
 

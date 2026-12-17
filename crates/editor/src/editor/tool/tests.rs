@@ -40,6 +40,7 @@ impl Tool for Probe {
             fit_label: "Fit",
             inspection: Default::default(),
             warning: None,
+            guidance: None,
             help: "",
             navigation_help: None,
         }
@@ -50,25 +51,31 @@ impl Tool for Probe {
         }
         normal
     }
-    fn drawer(&mut self, ui: &mut egui::Ui, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
+    fn drawer(
+        &mut self,
+        body: &mut ui::DrawerBody<'_>,
+        editor: &mut Editor,
+        _cx: &UiContext<'_, Editor>,
+    ) {
         if !self.show_drawer {
             return;
         }
-        let reset = ui::icons::row(ui, |ui| {
-            ui.weak("4 regions");
-            self.reset.is_some_and(|enabled| {
-                ui::icons::button(
-                    ui,
-                    ui::icons::Icon::Reset,
+        let reset = if let Some(enabled) = self.reset {
+            let (_, reset) = body.with_tool(
+                ui::SectionTool {
+                    icon: ui::Icon::Reset,
                     enabled,
-                    "Reset reference bounds",
-                    "Reset reference bounds.",
-                )
-                .clicked()
-            })
-        })
-        .inner;
-        ui.label("Probe body");
+                    name: "Reset reference bounds",
+                    help: "Reset reference bounds.",
+                },
+                |row| row.status("4 regions"),
+            );
+            reset.clicked()
+        } else {
+            body.status("4 regions");
+            false
+        };
+        body.guidance("Probe body");
         if reset {
             self.actions.set(self.actions.get() + 1);
             editor.status = "Probe draft reset".into();
@@ -237,6 +244,7 @@ impl Tool for ShortcutProbe {
             fit_label: "Fit",
             inspection: Default::default(),
             warning: None,
+            guidance: None,
             help: "",
             navigation_help: None,
         }
@@ -318,6 +326,7 @@ impl Tool for Candidate {
             fit_label: "Fit",
             inspection: Default::default(),
             warning: None,
+            guidance: None,
             help: "",
             navigation_help: None,
         }

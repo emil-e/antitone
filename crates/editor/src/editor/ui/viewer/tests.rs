@@ -32,7 +32,11 @@ fn frame_height(
             if !enabled {
                 ui.disable();
             }
-            response = ViewerBar::Overlay { warning: None }.show(ui, |ui| {
+            response = ViewerBar::Overlay {
+                warning: None,
+                guidance: None,
+            }
+            .show(ui, |ui| {
                 ui.set_min_height(height);
                 ui.button("Viewer action")
             });

@@ -174,10 +174,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
 
     let project = editor.document.state.project.clone();
     let viewport = editor.document.visit.canvas.viewport;
-    editor.begin_auto_crop_review(
-        editor.document.project.source_ids().collect::<Vec<_>>(),
-        "Whole roll",
-    );
+    editor.begin_auto_crop_review(editor.document.project.source_ids().collect::<Vec<_>>());
     assert!(editor.auto_crop_context());
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
     let composition = editor.canvas_composition(area);
@@ -226,10 +223,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
     assert_eq!(editor.document.visit.canvas.viewport, viewport);
     assert_eq!(editor.document.state.project, project);
 
-    editor.begin_auto_crop_review(
-        editor.document.project.source_ids().collect::<Vec<_>>(),
-        "Whole roll",
-    );
+    editor.begin_auto_crop_review(editor.document.project.source_ids().collect::<Vec<_>>());
     editor.begin_crop();
     assert!(editor.document.crop_edit().is_some() && !editor.auto_crop_context());
     editor.finish_auto_crop(false);

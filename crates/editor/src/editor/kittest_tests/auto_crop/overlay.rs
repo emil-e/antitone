@@ -83,7 +83,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             });
             let before = h.read(|editor| editor.document.state.project.clone());
             h.enter(|editor, cx| {
-                crate::editor::auto_crop::start_review(editor, vec![ids[0], ids[2]], "Subset", cx);
+                crate::editor::auto_crop::start_review(editor, vec![ids[0], ids[2]], cx);
             });
             h.step();
             h.read(|editor| {

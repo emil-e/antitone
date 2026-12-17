@@ -106,6 +106,12 @@ impl tool::Tool for MaskTool {
                 tool::Actions::Done
             },
             warning: edit.error.clone(),
+            guidance: editing_blocker(editor).or_else(|| {
+                edit.creating().then_some(match edit.kind {
+                    Kind::Linear => "Drag from full effect to zero effect.",
+                    Kind::Radial => "Drag outward from the centre.",
+                })
+            }),
             help: editing_blocker(editor).unwrap_or_else(|| match (edit.creating(), edit.kind) {
                 (true, Kind::Linear) => {
                     "Drag from full effect toward the fade. Release to create the layer."
@@ -121,19 +127,13 @@ impl tool::Tool for MaskTool {
         }
     }
 
-    fn drawer(&mut self, ui: &mut egui::Ui, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
-        if !self.refresh(editor) {
-            return;
-        }
-        let edit = self.edit.borrow();
-        if let Some(hint) = editing_blocker(editor) {
-            ui.small(hint);
-        } else if edit.creating() {
-            ui.small(match edit.kind {
-                Kind::Linear => "Drag to draw a linear gradient.",
-                Kind::Radial => "Drag to draw a radial gradient.",
-            });
-        }
+    fn drawer(
+        &mut self,
+        _body: &mut ui::DrawerBody<'_>,
+        editor: &mut Editor,
+        _cx: &UiContext<'_, Editor>,
+    ) {
+        self.refresh(editor);
     }
 
     fn canvas(

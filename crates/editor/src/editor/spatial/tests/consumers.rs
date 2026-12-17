@@ -75,7 +75,6 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             )
         });
@@ -174,7 +173,6 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
                     .source_ids()
                     .filter(|id| editor.document.roll_selection.contains(*id))
                     .collect(),
-                "Entry selection",
                 cx,
             )
         });
@@ -218,7 +216,6 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
                     .source_ids()
                     .filter(|id| editor.document.roll_selection.contains(*id))
                     .collect(),
-                "Entry selection",
                 cx,
             );
             assert!(editor.document.auto_crop.active() && !editor.document.auto_crop.reviewing());
@@ -275,7 +272,6 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             )
         });
@@ -317,7 +313,6 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             )
         });
@@ -429,7 +424,6 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
                     auto_crop::start_review(
                         editor,
                         editor.document.project.source_ids().collect::<Vec<_>>(),
-                        "Whole roll",
                         cx,
                     );
                 }
@@ -490,7 +484,6 @@ fn save_after_finishing_the_consumer_reports_real_file_failure_without_losing_ac
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             );
             editor.file_action(

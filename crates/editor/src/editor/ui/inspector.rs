@@ -13,7 +13,7 @@ pub(in crate::editor) const INSPECTOR_SECTION_GAP: f32 = 5.;
 pub(in crate::editor) const INSPECTOR_BODY_GAP: f32 = 3.;
 // Group boundaries add to the normal item gap. A leading action also has
 // breathing room above and below, independent of the next group's layout.
-const CONTROL_GROUP_GAP: f32 = 4.;
+pub(super) const CONTROL_GROUP_GAP: f32 = 4.;
 const LEAD_ACTION_INSET: i8 = 4;
 const PARAMETER_GROUP_GAP: f32 = 6.;
 const DISCLOSURE_GUTTER: i8 = 24;

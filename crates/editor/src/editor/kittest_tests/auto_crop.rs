@@ -453,10 +453,10 @@ fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
                 .rect();
             click_action(&mut h, "Crop & straighten");
             use egui::accesskit::Role;
-            scroll_to_control(&mut h, Role::CheckBox, "Thirds guides");
+            scroll_to_control(&mut h, Role::CheckBox, "Show thirds guides");
             let drawer_spacing = |h: &Harness<'_, Editor>| {
                 let guides = h
-                    .get_by_role_and_label(Role::CheckBox, "Thirds guides")
+                    .get_by_role_and_label(Role::CheckBox, "Show thirds guides")
                     .rect();
                 let tabs = h.get_by_role_and_label(Role::Tab, "Photo").rect();
                 tabs.top() - guides.bottom()

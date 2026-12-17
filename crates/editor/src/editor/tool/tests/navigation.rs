@@ -18,6 +18,7 @@ impl Tool for AroundCanvas {
             fit_label: "Fit",
             inspection: Default::default(),
             warning: None,
+            guidance: None,
             help: "",
             navigation_help: None,
         }

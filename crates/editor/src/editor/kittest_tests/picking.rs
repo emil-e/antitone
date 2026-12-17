@@ -144,10 +144,18 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                 let apply = h.get_by_role_and_label(egui::accesskit::Role::Button, "Apply");
                 assert!(apply.accesskit_node().is_disabled());
                 h.get_by_label(&format!("Active tool: {}", kind.display().label));
+                let step = kind.display().guidance;
+                let guidance = h.get_by_label(step).rect();
+                assert!(h.ctx.content_rect().contains_rect(guidance));
+                assert!(guidance.top() >= apply.rect().bottom());
+                if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
+                    save_capture(&h.render().unwrap(), &format!("picker-{kind:?}-{suffix}"));
+                }
                 let point =
                     h.read(|editor| editor.active_canvas().last_layout.unwrap().0.image.center());
                 let half_side = egui::vec2(10., 10.);
                 drag(&mut h, point - half_side, point + half_side);
+                assert!(h.query_by_label(step).is_none());
                 assert!(
                     !h.get_by_role_and_label(egui::accesskit::Role::Button, "Apply")
                         .accesskit_node()

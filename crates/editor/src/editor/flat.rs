@@ -241,7 +241,7 @@ impl tool::Tool for FlatTool {
         let state = self.state.borrow();
         tool::Presentation {
             identity: ui::ToolIdentity {
-                icon: ui::icons::Icon::Crop,
+                icon: ui::icons::Icon::FlatField,
                 title: "Flat-field",
             },
             actions: tool::Actions::Confirm(tool::Primary {
@@ -251,6 +251,7 @@ impl tool::Tool for FlatTool {
                     && !editor.interaction_blocked(),
             }),
             warning: None,
+            guidance: None,
             help: "Drag to select the lit area. Drag the edges to resize it.",
             navigation_help: None,
             fit_label: "Fit",
@@ -262,16 +263,22 @@ impl tool::Tool for FlatTool {
         &mut self.viewport
     }
 
-    fn drawer(&mut self, ui: &mut egui::Ui, _editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
-        if let Some(ready) = self.state.borrow().view.ready.as_ref() {
+    fn drawer(
+        &mut self,
+        body: &mut ui::DrawerBody<'_>,
+        _editor: &mut Editor,
+        _cx: &UiContext<'_, Editor>,
+    ) {
+        let state = self.state.borrow();
+        if let Some(ready) = state.view.ready.as_ref() {
             let path = &ready.path;
-            ui.add(
-                egui::Label::new(path.file_name().unwrap_or_default().to_string_lossy()).truncate(),
-            )
-            .on_hover_text(path.display().to_string());
+            body.status(&path.file_name().unwrap_or_default().to_string_lossy())
+                .on_hover_text(path.display().to_string());
         }
-        ui.small("Select the lit area. Include the centre, but not the holder.");
-        ui.small("After applying, measure the film base again.");
+        if state.region.is_none() {
+            body.guidance("Select the lit area. Include the centre, not the holder.");
+        }
+        body.guidance("Remeasure film base after applying.");
     }
 
     fn canvas(

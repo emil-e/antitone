@@ -284,105 +284,113 @@ impl Review {
         })
     }
 
-    fn show_candidates(&mut self, ui: &mut egui::Ui, editor: &Editor, cx: &UiContext<'_, Editor>) {
+    fn show_candidates(
+        &mut self,
+        body: &mut ui::DrawerBody<'_>,
+        editor: &Editor,
+        cx: &UiContext<'_, Editor>,
+    ) {
         let mut needed = Vec::new();
         if !self.same_frame(editor) {
             return;
         }
         match &mut *self.phase.borrow_mut() {
             Phase::Finding => {
-                ui.weak("Searching this photograph…");
+                body.progress("Searching this photo…");
             }
             Phase::Choosing(Choosing { candidates, .. }) => {
-                ui.small("Check the spots you want to repair.");
-                ui::ParameterRow::new("dust-sensitivity", "Sensitivity", 0.0..=100.0)
-                    .default_value(50.)
-                    .step(1.)
-                    .decimals(0)
-                    .help("Raise sensitivity to include fainter spots.")
-                    .show(ui, &mut self.sensitivity);
-                ui.checkbox(&mut self.outlines, "Show location outlines");
+                body.guidance("Select spots to repair.");
+                body.controls(|ui| {
+                    ui::ParameterRow::new("dust-sensitivity", "Sensitivity", 0.0..=100.0)
+                        .default_value(50.)
+                        .step(1.)
+                        .decimals(0)
+                        .help("Raise sensitivity to include fainter spots.")
+                        .show(ui, &mut self.sensitivity);
+                    ui.checkbox(&mut self.outlines, "Show location outlines");
+                });
                 let indices: Vec<_> = visible_indices(candidates, self.sensitivity).collect();
                 let visible = indices.len();
-                ui.horizontal(|ui| {
-                    ui.label(format!(
-                        "{visible} suggestion{}",
-                        if visible == 1 { "" } else { "s" }
-                    ));
-                    let any_checked = indices.iter().any(|&i| candidates[i].checked);
-                    if ui::InspectorAction::new("Uncheck all", "Uncheck visible suggestions.")
-                        .enabled(any_checked)
-                        .show(ui)
-                        .clicked()
-                    {
-                        for &i in &indices {
-                            candidates[i].checked = false;
-                        }
+                let any_checked = indices.iter().any(|&i| candidates[i].checked);
+                let count = format!(
+                    "{visible} suggestion{}",
+                    if visible == 1 { "" } else { "s" }
+                );
+                if body
+                    .status_action(
+                        &count,
+                        ui::InspectorAction::new("Uncheck all", "Uncheck visible suggestions.")
+                            .enabled(any_checked),
+                    )
+                    .clicked()
+                {
+                    for &i in &indices {
+                        candidates[i].checked = false;
                     }
-                });
-                let width = ui.available_width();
-                let cols = ((width / 112.) as usize).clamp(1, visible.max(1));
-                let side = ((width - ui.spacing().item_spacing.x * (cols - 1) as f32)
-                    / cols as f32)
-                    .floor();
-                let previews = ui.id().with("dust-previews");
-                for (row, group) in indices.chunks(cols).enumerate() {
-                    ui.horizontal_top(|ui| {
-                        for (col, &i) in group.iter().enumerate() {
-                            let rank = row * cols + col + 1;
-                            let candidate = &mut candidates[i];
-                            let point = candidate.suggestion.point;
-                            let card = ui.allocate_ui_with_layout(
-                                egui::vec2(side, 0.),
-                                egui::Layout::top_down(egui::Align::Min),
-                                |ui| {
-                                    ui.set_width(side);
-                                    let check =
-                                        ui.checkbox(&mut candidate.checked, format!("#{rank}"));
-                                    if candidate.suggestion.members.len() > 1 {
-                                        check.on_hover_text(format!(
-                                            "{} locations grouped into one repair suggestion.",
-                                            candidate.suggestion.members.len()
-                                        ));
-                                    }
-                                    let preview = candidate_preview(
-                                        ui,
-                                        previews.with(point),
-                                        side,
-                                        rank,
-                                        candidate.thumbnail.as_ref(),
-                                    );
-                                    if candidate.thumbnail.is_none()
-                                        && ui.is_rect_visible(preview.rect)
-                                    {
-                                        needed.push((i, point));
-                                    }
-                                    if preview.clicked() {
-                                        self.inspect = Some(point);
-                                        self.selected = Some(point);
-                                    }
-                                },
-                            );
-                            if self.selected == Some(point) {
-                                ui.painter().rect_stroke(
-                                    card.response.rect,
-                                    2.,
-                                    (2., ui.visuals().selection.stroke.color),
-                                    egui::StrokeKind::Inside,
+                }
+                body.controls(|ui| {
+                    let width = ui.available_width();
+                    let cols = ((width / 112.) as usize).clamp(1, visible.max(1));
+                    let side = ((width - ui.spacing().item_spacing.x * (cols - 1) as f32)
+                        / cols as f32)
+                        .floor();
+                    let previews = ui.id().with("dust-previews");
+                    for (row, group) in indices.chunks(cols).enumerate() {
+                        ui.horizontal_top(|ui| {
+                            for (col, &i) in group.iter().enumerate() {
+                                let rank = row * cols + col + 1;
+                                let candidate = &mut candidates[i];
+                                let point = candidate.suggestion.point;
+                                let card = ui.allocate_ui_with_layout(
+                                    egui::vec2(side, 0.),
+                                    egui::Layout::top_down(egui::Align::Min),
+                                    |ui| {
+                                        ui.set_width(side);
+                                        let check =
+                                            ui.checkbox(&mut candidate.checked, format!("#{rank}"));
+                                        if candidate.suggestion.members.len() > 1 {
+                                            check.on_hover_text(format!(
+                                                "{} locations grouped into one repair suggestion.",
+                                                candidate.suggestion.members.len()
+                                            ));
+                                        }
+                                        let preview = candidate_preview(
+                                            ui,
+                                            previews.with(point),
+                                            side,
+                                            rank,
+                                            candidate.thumbnail.as_ref(),
+                                        );
+                                        if candidate.thumbnail.is_none()
+                                            && ui.is_rect_visible(preview.rect)
+                                        {
+                                            needed.push((i, point));
+                                        }
+                                        if preview.clicked() {
+                                            self.inspect = Some(point);
+                                            self.selected = Some(point);
+                                        }
+                                    },
                                 );
-                                if std::mem::take(&mut self.reveal_selected) {
-                                    card.response.scroll_to_me(None);
+                                if self.selected == Some(point) {
+                                    ui.painter().rect_stroke(
+                                        card.response.rect,
+                                        2.,
+                                        (2., ui.visuals().selection.stroke.color),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    if std::mem::take(&mut self.reveal_selected) {
+                                        card.response.scroll_to_me(None);
+                                    }
                                 }
                             }
-                        }
-                    });
-                }
+                        });
+                    }
+                });
             }
-            Phase::Finished(message) => {
-                ui.label(message.as_str());
-            }
+            Phase::Finished(_) => {}
         }
-        self.request_patches(needed, editor, ui.ctx(), cx);
+        self.request_patches(needed, editor, body.ctx(), cx);
     }
 
     fn request_patches(

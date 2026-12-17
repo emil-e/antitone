@@ -153,6 +153,7 @@ impl Editor {
         let bar = if fullscreen {
             ui::ViewerBar::Overlay {
                 warning: hosted.as_ref().and_then(|tool| tool.warning.as_deref()),
+                guidance: hosted.as_ref().and_then(|tool| tool.guidance),
             }
         } else {
             ui::ViewerBar::Docked { stacked }
@@ -246,9 +247,6 @@ impl Editor {
         let mut zoom_action = None;
         let mut fit = false;
         let fit_label = hosted.map_or("Fit", |tool| tool.fit_label);
-        let primary_label = hosted
-            .and_then(|tool| tool.actions.primary())
-            .map(|primary| primary.label.as_ref());
 
         let mut cancel = false;
         let mut apply = false;
@@ -266,11 +264,7 @@ impl Editor {
             || (working.error.is_none() && (working.updating || visit.canvas.preview.pending()));
 
         const SPINNER_SIZE: f32 = 16.;
-        let trailing_width = if let Some((group, tool)) = tool_group.zip(hosted) {
-            group.width_actions(ui, primary_label, tool.actions.dismiss_label())
-        } else {
-            SPINNER_SIZE
-        };
+        let trailing_width = tool_group.map_or(SPINNER_SIZE, |group| group.width_actions(ui));
         let layout = self.canvas_frame.layout.map(|(layout, _)| layout);
         let zoom = layout.map_or("—".into(), |layout| {
             format!("{:.0}%", 100. * layout.scale * ui.ctx().pixels_per_point())
@@ -291,11 +285,7 @@ impl Editor {
         let divider = 6.;
         let divider_slot = divider + ToolBar::GAP;
         let minimum_trailing_width =
-            tool_group
-                .zip(hosted)
-                .map_or(SPINNER_SIZE, |(group, tool)| {
-                    group.minimum_width_actions(ui, primary_label, tool.actions.dismiss_label())
-                });
+            tool_group.map_or(SPINNER_SIZE, |group| group.minimum_width_actions(ui));
         // Fit, fullscreen and Help take three slots in addition to the inspection controls.
         let navigation_width = (3. + inspection_icons) * icon_slot + readout_slot + divider_slot;
         let compact = ui.available_width() < minimum_trailing_width + navigation_width;
@@ -351,10 +341,8 @@ impl Editor {
             zoom_action = Some(Zoom::ActualSize);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let Some((group, tool)) = tool_group.zip(hosted) {
-                let actions = group
-                    .show_actions(ui, primary_label, tool.actions.dismiss_label(), warning)
-                    .inner;
+            if let Some(group) = tool_group {
+                let actions = group.show_actions(ui, warning).inner;
                 cancel = actions.dismiss.clicked();
                 apply = actions.primary.is_some_and(|response| response.clicked());
             } else if view_pending {

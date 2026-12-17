@@ -215,7 +215,6 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
                 auto_crop::start_review(
                     editor,
                     editor.document.project.source_ids().collect::<Vec<_>>(),
-                    "Whole roll",
                     cx,
                 )
             });

@@ -200,7 +200,6 @@ fn retired_analysis_progress_and_cancel_actions_cannot_touch_the_new_task() {
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "roll",
                 cx,
             );
             assert!(!editor.analysis_fitting());

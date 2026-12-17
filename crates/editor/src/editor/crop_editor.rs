@@ -213,10 +213,9 @@ impl CropTool {
         let previous = edit.draft;
 
         aspect_control(ui, &mut edit, composition);
-        ui.add_space(ui::PARAMETER_GAP);
         angle_control(ui, &mut edit, composition, status);
-        ui.add_space(ui::PARAMETER_GAP);
-        guides_control(ui, &mut edit.guides);
+        ui.checkbox(&mut edit.guides, "Show thirds guides")
+            .on_hover_text("Composition aid only; never affects measurements or exports.");
 
         if reset {
             edit.draft = Crop::from_region(area);
@@ -368,7 +367,7 @@ fn aspect_control(ui: &mut egui::Ui, edit: &mut CropEdit, composition: Compositi
             "crop-aspect",
             ui::ChoiceLabel::LabelledBy(label),
             &aspect_label(edit.ratio),
-            96.,
+            ui.available_width(),
             |ui| {
                 for (label, ratio) in [
                     ("Free", None),
@@ -425,7 +424,7 @@ fn angle_control(
         .clicked();
         let angle = ui
             .add_sized(
-                [96., ui::INSPECTOR_ROW_HEIGHT - 2.],
+                [ui.available_width(), ui::INSPECTOR_ROW_HEIGHT],
                 egui::DragValue::new(&mut degrees)
                     .range(-180.0..=180.0)
                     .speed(0.1)
@@ -449,20 +448,6 @@ fn angle_control(
             Err(error) => *status = format!("Straighten rejected: {error}"),
         }
     }
-}
-
-fn guides_control(ui: &mut egui::Ui, guides: &mut bool) {
-    ui::inspector_row(ui, "Guides", |ui, _| {
-        let size = ui::INSPECTOR_ROW_HEIGHT;
-        ui::icons::toggle_at(
-            ui,
-            Icon::Guides,
-            guides,
-            "Thirds guides",
-            "Show thirds guides. Composition aid only; never affects measurements or exports.",
-            size,
-        );
-    });
 }
 
 impl CropDrag {
@@ -700,6 +685,7 @@ impl tool::Tool for CropTool {
             },
             actions: tool::Actions::Confirm("Apply".into()),
             warning: self.edit.borrow().auto_problem.clone(),
+            guidance: None,
             help: "Drag inside to move the image, an edge or corner to resize, or outside to straighten.\nOption/Alt resizes from the centre; Shift keeps the aspect ratio. You can combine them.",
             navigation_help: None,
             fit_label: "Fit crop",
@@ -726,27 +712,28 @@ impl tool::Tool for CropTool {
         &mut self.viewport
     }
 
-    fn drawer(&mut self, ui: &mut egui::Ui, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
-        let (propose, reset) = ui::icons::row(ui, |ui| {
-            let propose = ui::InspectorAction::new("Auto-crop", "Suggest a crop for this photo.")
-                .show(ui)
-                .clicked();
-            let reset = ui
-                .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui::icons::button(
-                        ui,
-                        ui::Icon::Reset,
-                        true,
-                        "Reset draft",
-                        "Reset crop and angle.",
-                    )
-                    .clicked()
-                })
-                .inner;
-            (propose, reset)
-        })
-        .inner;
-        self.controls(ui, reset, &mut editor.status);
+    fn drawer(
+        &mut self,
+        body: &mut ui::DrawerBody<'_>,
+        editor: &mut Editor,
+        cx: &UiContext<'_, Editor>,
+    ) {
+        let (propose, reset) = body.with_tool(
+            ui::SectionTool {
+                icon: ui::Icon::Reset,
+                enabled: true,
+                name: "Reset draft",
+                help: "Reset crop and angle.",
+            },
+            |row| {
+                row.action(ui::InspectorAction::new(
+                    "Auto-crop",
+                    "Suggest a crop for this photo.",
+                ))
+                .clicked()
+            },
+        );
+        body.controls(|ui| self.controls(ui, reset.clicked(), &mut editor.status));
         if propose && let Some(photo) = editor.document.visit.current_source {
             self.request_auto_crop(editor, photo, cx);
         }

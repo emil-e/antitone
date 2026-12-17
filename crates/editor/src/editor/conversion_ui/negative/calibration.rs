@@ -16,8 +16,12 @@ mod query;
 #[cfg(test)]
 mod tests;
 
-pub(in crate::editor) const DMIN: Display = Display::sample("Dmin");
+pub(in crate::editor) const DMIN: Display = Display {
+    guidance: "Click or drag over unexposed film.",
+    ..Display::sample("Dmin")
+};
 pub(in crate::editor) const GAMMA: Display = Display {
+    guidance: "Click or drag over a neutral patch denser than film base.",
     help: Some("Click a neutral patch denser than film base, or drag over it and choose Apply."),
     ..Display::sample("Gamma balance")
 };

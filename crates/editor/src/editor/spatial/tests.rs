@@ -240,7 +240,6 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             );
         });
@@ -268,7 +267,6 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             );
         });
@@ -315,7 +313,6 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             );
         });
@@ -351,7 +348,6 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             );
             assert!(editor.document.spatial_preparing.is_some());
@@ -387,7 +383,6 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             )
         });
@@ -422,7 +417,6 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             );
         });
@@ -543,7 +537,6 @@ fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             )
         });
@@ -575,12 +568,7 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
     let editor = fixture(scheduler.clone());
     with_application(editor, |app| {
         app.enter(|e, cx| {
-            auto_crop::start_review(
-                e,
-                e.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
-                cx,
-            )
+            auto_crop::start_review(e, e.document.project.source_ids().collect::<Vec<_>>(), cx)
         });
         app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
         app.update(|e| {
@@ -762,7 +750,6 @@ fn retiring_a_photo_visit_does_not_retire_document_region_preparation() {
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             )
         });
@@ -801,7 +788,6 @@ fn document_retirement_cancels_publication_without_blocking_unrelated_cpu_work()
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             )
         });
@@ -851,7 +837,6 @@ fn application_retirement_cancels_shared_continuation_before_source_delivery() {
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             )
         });
@@ -902,7 +887,6 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             );
             assert!(editor.document.analysis_operation().is_some());
@@ -925,7 +909,6 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
             auto_crop::start_review(
                 editor,
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                "Whole roll",
                 cx,
             )
         });

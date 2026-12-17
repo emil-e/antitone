@@ -134,17 +134,40 @@ impl<'a> TextAction<'a> {
         Some(style)
     }
 
-    pub(super) fn show_in_drawer(mut self, ui: &mut Ui) -> Response {
-        if !matches!(self.emphasis, Emphasis::Primary) {
-            return self.show(ui);
+    pub(super) fn show_in_drawer(self, ui: &mut Ui) -> Response {
+        let response = ui
+            .scope(|ui| {
+                if matches!(self.emphasis, Emphasis::Primary) && self.enabled && ui.is_enabled() {
+                    accent_action(ui);
+                } else {
+                    let visuals = ui.visuals_mut();
+                    let ink = visuals.strong_text_color();
+                    let idle = &mut visuals.widgets.inactive;
+                    idle.bg_stroke = egui::Stroke::new(1., visuals.widgets.hovered.weak_bg_fill);
+                    idle.fg_stroke.color = ink;
+                }
+                Self {
+                    emphasis: Emphasis::Neutral,
+                    ..self
+                }
+                .show(ui)
+            })
+            .inner;
+        self.tool_shortcut(response)
+    }
+
+    pub(super) fn show_in_viewer(self, ui: &mut Ui) -> Response {
+        self.tool_shortcut(self.show(ui))
+    }
+
+    fn tool_shortcut(self, response: Response) -> Response {
+        if matches!(self.emphasis, Emphasis::Primary) {
+            response.on_hover_ui(|ui| {
+                ui.label(format!("{} (Enter).", self.label));
+            })
+        } else {
+            response
         }
-        // The drawer uses the solid accent instead of the default primary tint.
-        self.emphasis = Emphasis::Neutral;
-        ui.scope(|ui| {
-            accent_action(ui);
-            self.show(ui)
-        })
-        .inner
     }
 
     pub(in crate::editor) fn show(self, ui: &mut Ui) -> Response {

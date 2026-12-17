@@ -69,6 +69,7 @@ pub(super) struct Presentation {
     pub identity: ui::ToolIdentity<'static>,
     pub actions: Actions,
     pub warning: Option<String>,
+    pub guidance: Option<&'static str>,
     pub help: &'static str,
     pub navigation_help: Option<&'static str>,
     pub fit_label: &'static str,
@@ -77,15 +78,20 @@ pub(super) struct Presentation {
 
 impl Presentation {
     pub(super) fn controls(&self, blocked: bool) -> ui::ToolGroup<'_> {
+        let dismiss = ui::TextAction::new(self.actions.dismiss_label()).enabled(!blocked);
         ui::ToolGroup {
             identity: self.identity,
             busy: blocked,
-            cancel_enabled: !blocked,
-            apply_enabled: !blocked
-                && self
-                    .actions
+            dismiss: if matches!(self.actions, Actions::Done) {
+                dismiss.primary()
+            } else {
+                dismiss
+            },
+            primary: self.actions.primary().map(|action| {
+                ui::TextAction::new(&action.label)
                     .primary()
-                    .is_some_and(|primary| primary.enabled),
+                    .enabled(!blocked && action.enabled)
+            }),
         }
     }
 }
@@ -105,7 +111,13 @@ pub(super) trait Tool: Any {
     fn viewport<'a>(&'a mut self, editor: &'a mut Editor) -> &'a mut Viewport {
         &mut editor.active_canvas_mut().viewport
     }
-    fn drawer(&mut self, _ui: &mut egui::Ui, _editor: &mut Editor, _cx: &UiContext<'_, Editor>) {}
+    fn drawer(
+        &mut self,
+        _body: &mut ui::DrawerBody<'_>,
+        _editor: &mut Editor,
+        _cx: &UiContext<'_, Editor>,
+    ) {
+    }
     fn roll_preview(&self, _editor: &Editor) -> RollPreview {
         RollPreview::default()
     }
@@ -366,12 +378,8 @@ impl Editor {
         let tool = info.presentation();
         let actions = ui
             .push_id(("hosted-drawer-header", info.kind), |ui| {
-                tool.controls(self.interaction_blocked()).drawer_actions(
-                    ui,
-                    tool.actions.primary().map(|primary| primary.label.as_ref()),
-                    tool.actions.dismiss_label(),
-                    tool.warning.as_deref(),
-                )
+                tool.controls(self.interaction_blocked())
+                    .drawer_actions(ui, tool.warning.as_deref())
             })
             .inner;
         if actions.dismiss.clicked() {
@@ -396,7 +404,14 @@ impl Editor {
                     drawer.disable();
                 }
                 drawer.push_id(("hosted-drawer", (*tool).type_id()), |ui| {
-                    tool.drawer(ui, editor, cx);
+                    let mut body = ui::DrawerBody::new(ui);
+                    if let Some(step) = editor
+                        .current_tool()
+                        .and_then(|info| info.presentation.guidance)
+                    {
+                        body.guidance(step);
+                    }
+                    tool.drawer(&mut body, editor, cx);
                 });
             });
         });

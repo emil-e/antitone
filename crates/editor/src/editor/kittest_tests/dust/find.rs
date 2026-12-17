@@ -24,7 +24,7 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
             editor.finding_dust() && editor.status == "Review the suggested locations"
         });
         let track = h.get_by_role_and_label(Role::Slider, "Sensitivity").rect();
-        let guidance = h.get_by_label("Check the spots you want to repair.").rect();
+        let guidance = h.get_by_label("Select spots to repair.").rect();
         assert!(h.ctx.content_rect().contains_rect(guidance));
         assert!(guidance.bottom() <= track.top());
         drag(
@@ -43,6 +43,17 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
             toolbar
         );
         save_capture(&h.render().unwrap(), "viewer-toolbar-find-dust-narrow");
+        h.ctx.all_styles_mut(|style| {
+            style.interaction.tooltip_delay = 0.;
+            style.interaction.show_tooltips_only_when_still = false;
+        });
+        h.hover_at(h.get_by_label("Create 2 repairs").rect().center());
+        h.run_steps(2);
+        assert!(
+            crate::editor::tests::ui_labels(h.output().clone())
+                .iter()
+                .any(|(label, _)| label == "Create 2 repairs (Enter).")
+        );
 
         let inspect = "Inspect candidate 1";
         scroll_to_control(&mut h, Role::Button, inspect);

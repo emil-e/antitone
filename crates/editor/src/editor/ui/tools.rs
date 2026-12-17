@@ -1,7 +1,6 @@
 use super::{
     CONTROL_HEIGHT, INSPECTOR_ROW_HEIGHT, InspectorAction, TextAction, feedback,
     icons::{self, Icon},
-    inspector::INSPECTOR_BODY_GAP,
     instrument_label,
 };
 use egui::{Color32, Response, Ui, Vec2};
@@ -202,8 +201,8 @@ impl ToolIdentity<'_> {
 pub(in crate::editor) struct ToolGroup<'a> {
     pub(in crate::editor) identity: ToolIdentity<'a>,
     pub(in crate::editor) busy: bool,
-    pub(in crate::editor) cancel_enabled: bool,
-    pub(in crate::editor) apply_enabled: bool,
+    pub(in crate::editor) dismiss: TextAction<'a>,
+    pub(in crate::editor) primary: Option<TextAction<'a>>,
 }
 
 pub(in crate::editor) struct RoleActions {
@@ -319,15 +318,10 @@ pub(in crate::editor) fn drawer_body<R>(
 }
 
 pub(super) fn tool_warning(ui: &mut Ui, reason: &str) {
-    ui.add_space(INSPECTOR_BODY_GAP);
     ui.add(
-        egui::Label::new(
-            egui::RichText::new(reason)
-                .small()
-                .color(ui.visuals().warn_fg_color),
-        )
-        .halign(egui::Align::Min)
-        .wrap(),
+        egui::Label::new(egui::RichText::new(reason).color(ui.visuals().warn_fg_color))
+            .halign(egui::Align::Min)
+            .wrap(),
     );
 }
 
@@ -335,8 +329,6 @@ impl ToolGroup<'_> {
     pub(in crate::editor) fn drawer_actions(
         self,
         ui: &mut Ui,
-        primary: Option<&str>,
-        dismiss: &'static str,
         warning: Option<&str>,
     ) -> RoleActions {
         let accent = ui.visuals().selection.stroke.color;
@@ -347,10 +339,10 @@ impl ToolGroup<'_> {
             let title_slot =
                 INSPECTOR_ROW_HEIGHT + TOOL_ACTION_SPACE + tool_title_width(ui, title.clone());
             let layout = |padding: f32, gap: f32| {
-                let dismiss = self
-                    .dismiss(dismiss, primary.is_some())
-                    .horizontal_padding(padding);
-                let primary = primary.map(|label| self.apply(label).horizontal_padding(padding));
+                let dismiss = self.dismiss.toolbar(0.).horizontal_padding(padding);
+                let primary = self
+                    .primary
+                    .map(|action| action.toolbar(0.).horizontal_padding(padding));
                 let width = dismiss.width(ui)
                     + primary.as_ref().map_or(0., |action| action.width(ui) + gap);
                 let available = (ui.available_width() - width - gap).max(0.);
@@ -368,7 +360,7 @@ impl ToolGroup<'_> {
             // checkbox out of view. Yield the decorative badge before wrapping.
             let show_badge = available >= title_slot;
             ui.spacing_mut().item_spacing.x = gap;
-            let actions = icons::row(ui, |ui| {
+            icons::row(ui, |ui| {
                 ui.allocate_ui_with_layout(
                     egui::vec2(available, CONTROL_HEIGHT),
                     egui::Layout::left_to_right(egui::Align::Center),
@@ -377,14 +369,14 @@ impl ToolGroup<'_> {
                         if show_badge {
                             ui.spacing_mut().item_spacing.x = TOOL_ACTION_SPACE;
                         }
-                        if self.busy || warning.is_some() {
+                        if self.busy {
                             let inset = if show_badge {
                                 (INSPECTOR_ROW_HEIGHT - TOOL_ICON_SIZE) * 0.5
                             } else {
                                 0.
                             };
                             ui.add_space(inset);
-                            self.identity.icon_warned(ui, self.busy, warning);
+                            self.identity.icon_warned(ui, true, None);
                             ui.add_space(inset);
                         } else if show_badge {
                             let (badge, _) = ui.allocate_exact_size(
@@ -405,44 +397,35 @@ impl ToolGroup<'_> {
                     primary: primary.map(|action| action.show_in_drawer(ui)),
                 }
             })
-            .inner;
-            if let Some(reason) = warning {
-                tool_warning(ui, reason);
-            }
-            actions
+            .inner
         });
-        drawer_accent(ui.painter(), header.response.rect, accent);
+        let mut rect = header.response.rect;
+        if let Some(reason) = warning {
+            let strip = drawer_surface(DRAWER_INSET)
+                .fill(ui.visuals().panel_fill.lerp_to_gamma(accent, 0.12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_top(|ui| {
+                        let (_, response) = ui
+                            .allocate_exact_size(Vec2::splat(TOOL_ICON_SIZE), egui::Sense::hover());
+                        feedback::warning_icon(ui, response, "Tool warning", reason);
+                        tool_warning(ui, reason);
+                    });
+                });
+            rect = rect.union(strip.response.rect);
+        }
+        drawer_accent(ui.painter(), rect, accent);
         header.inner
     }
 
-    fn apply(self, label: &str) -> TextAction<'_> {
-        TextAction::new(label)
-            .enabled(self.apply_enabled)
-            .primary()
+    fn viewer_button(action: TextAction<'_>) -> TextAction<'_> {
+        action
             .toolbar(0.)
             .horizontal_padding(f32::from(TOOL_CONTROL_PADDING))
-            .help("Apply (Enter).")
     }
 
-    fn dismiss(self, label: &'static str, has_primary: bool) -> TextAction<'static> {
-        let dismiss = TextAction::new(label)
-            .enabled(self.cancel_enabled)
-            .toolbar(0.)
-            .horizontal_padding(f32::from(TOOL_CONTROL_PADDING));
-        if has_primary {
-            dismiss
-        } else {
-            dismiss.primary()
-        }
-    }
-
-    pub(in crate::editor) fn width_actions(
-        self,
-        ui: &Ui,
-        primary: Option<&str>,
-        dismiss: &'static str,
-    ) -> f32 {
-        self.minimum_width_actions(ui, primary, dismiss)
+    pub(in crate::editor) fn width_actions(self, ui: &Ui) -> f32 {
+        self.minimum_width_actions(ui)
             + self.natural_title_slot(ui)
             + TOOL_ACTION_SPACE
             + TOOL_TRAILING_SPACE
@@ -452,27 +435,22 @@ impl ToolGroup<'_> {
         ui.spacing().item_spacing.x + tool_title_width(ui, self.identity.viewer_title())
     }
 
-    pub(in crate::editor) fn minimum_width_actions(
-        self,
-        ui: &Ui,
-        primary: Option<&str>,
-        dismiss: &'static str,
-    ) -> f32 {
+    pub(in crate::editor) fn minimum_width_actions(self, ui: &Ui) -> f32 {
         TOOL_ICON_SIZE
-            + self.dismiss(dismiss, primary.is_some()).width(ui)
-            + primary.map_or(0., |label| self.apply(label).width(ui))
-            + (if primary.is_some() { 2. } else { 1. }) * ui.spacing().item_spacing.x
+            + Self::viewer_button(self.dismiss).width(ui)
+            + self
+                .primary
+                .map_or(0., |action| Self::viewer_button(action).width(ui))
+            + (if self.primary.is_some() { 2. } else { 1. }) * ui.spacing().item_spacing.x
             + 2. * f32::from(TOOL_CONTROL_PADDING)
     }
 
     pub(in crate::editor) fn show_actions(
         self,
         ui: &mut Ui,
-        primary: Option<&str>,
-        dismiss: &'static str,
         warning: Option<&str>,
     ) -> egui::InnerResponse<RoleActions> {
-        let fixed = self.minimum_width_actions(ui, primary, dismiss);
+        let fixed = self.minimum_width_actions(ui);
         let flexible = (ui.available_width() - fixed).max(0.);
         // Elide the title and yield surrounding whitespace before squeezing any control.
         let trailing = flexible.min(TOOL_TRAILING_SPACE);
@@ -489,8 +467,10 @@ impl ToolGroup<'_> {
                 tool_identity_badge(ui, self.identity, self.busy, warning, title_slot);
                 ui.add_space(action_space);
                 RoleActions {
-                    dismiss: self.dismiss(dismiss, primary.is_some()).show(ui),
-                    primary: primary.map(|label| self.apply(label).show(ui)),
+                    dismiss: Self::viewer_button(self.dismiss).show_in_viewer(ui),
+                    primary: self
+                        .primary
+                        .map(|action| Self::viewer_button(action).show_in_viewer(ui)),
                 }
             },
         )

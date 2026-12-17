@@ -65,6 +65,8 @@ fn batch_owns_its_global_drawer_allows_grading_and_is_replaced_by_crop_at_both_l
             let conversion = h
                 .get_by_role_and_label(egui::accesskit::Role::Tab, "Conversion")
                 .rect();
+            let count = h.get_by_label("3 of 3 crops found").rect();
+            assert!(count.bottom() <= margin.top());
             assert!(margin.bottom() <= conversion.top());
             let input =
                 h.get_by_role_and_label(egui::accesskit::Role::RadioButton, "Film negative");

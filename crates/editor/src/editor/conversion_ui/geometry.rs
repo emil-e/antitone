@@ -122,12 +122,7 @@ impl Editor {
             if active {
                 self.cancel_active_tool();
             } else {
-                auto_crop::start_review(
-                    self,
-                    self.document.project.source_ids().collect(),
-                    "Whole roll",
-                    cx,
-                );
+                auto_crop::start_review(self, self.document.project.source_ids().collect(), cx);
             }
         }
     }

@@ -46,7 +46,7 @@ pub(in crate::editor) enum Icon {
     Dust,
     FindDust,
     Swap,
-    Guides,
+    FlatField,
     Eye,
     ChevronRight,
     ChevronDown,
@@ -493,12 +493,10 @@ impl Icon {
                 line(&[[2., 5.], [14., 5.], [11., 2.]]);
                 line(&[[14., 11.], [2., 11.], [5., 14.]]);
             }
-            Self::Guides => {
-                line(&[[1., 1.], [15., 1.], [15., 15.], [1., 15.], [1., 1.]]);
-                for n in [5.5, 10.5] {
-                    line(&[[n, 1.], [n, 15.]]);
-                    line(&[[1., n], [15., n]]);
-                }
+            Self::FlatField => {
+                line(&[[1., 3.], [15., 3.], [15., 13.], [1., 13.], [1., 3.]]);
+                ui.painter()
+                    .circle_stroke(point(8., 8.), 2.5 * scale, stroke);
             }
             Self::ChevronRight => line(&[[6., 3.], [11., 8.], [6., 13.]]),
             Self::ChevronDown => line(&[[3., 6.], [8., 11.], [13., 6.]]),
