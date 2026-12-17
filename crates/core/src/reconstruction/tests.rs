@@ -166,6 +166,29 @@ fn affine_reconstruction_integrates_a_diamond_without_using_its_bounding_rectang
 }
 
 #[test]
+fn thin_corner_intersections_keep_their_weight_and_flags_on_either_side() {
+    // The diamond has area two. Shifting it by h past a grid corner cuts a
+    // triangle of area h²/2. Scale its sample by 4/h² to expose cancellation.
+    let h = 1. / 4096.;
+    for (corner, shift) in [(0, -h), (2, h)] {
+        let mut values = vec![[0.; 4]; 9];
+        values[corner] = [4. / (h * h) as f32, 0., 0., 1.];
+        let pixel = evaluate(
+            [3, 3],
+            values,
+            Mapping {
+                start: [1.5 + shift, 0.5],
+                axes: [[1., 1.], [-1., 1.]],
+            },
+            [1, 1],
+            [1, 1],
+        )[0];
+        assert_eq!(pixel[3], 9.);
+        assert!((pixel[0] - 1.).abs() < 2e-6, "shift={shift}: {pixel:?}");
+    }
+}
+
+#[test]
 fn affine_reconstruction_preserves_triangular_shear_weights_in_both_directions() {
     let values = vec![[2., -1., 0.5, 1.], [-1., 4., 2., 2.]];
     for shear in [0.25, 1. / 4096.] {

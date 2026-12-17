@@ -5,7 +5,7 @@ use glam::{DMat2, DVec2};
 use std::sync::Arc;
 
 pub(crate) const SOURCE_TILE: [u32; 2] = [512, 128];
-const MAX_UNIT_SIDE: u32 = 256;
+const REGIONAL_SIDE: u32 = 256;
 
 #[cfg(all(
     test,
@@ -112,6 +112,10 @@ impl Mapping {
             }
         }
         Ok(())
+    }
+
+    fn cell_span(self) -> [f64; 2] {
+        std::array::from_fn(|i| self.axes[0][i].abs() + self.axes[1][i].abs())
     }
 
     fn packed(self) -> Self {
@@ -300,6 +304,22 @@ struct Reconstruction {
     support: Option<Support>,
 }
 impl Reconstruction {
+    // Keep fine reuse boundaries for magnified views and integral pans. When
+    // both source spans exceed one cell, amortize planning over larger units.
+    // Limit their projected sides to leave room for the halo and 128×32 slice
+    // alignment within a 128 MiB RGBA32F binding. Stronger reductions use the
+    // regional size and the ordinary device-limited contribution path.
+    fn unit_side(&self) -> u32 {
+        let [x, y] = self.packed.cell_span();
+        if x.min(y) <= 1. {
+            return REGIONAL_SIDE;
+        }
+        [768, 512]
+            .into_iter()
+            .find(|&side| f64::from(side) * x.max(y) <= 2560.)
+            .unwrap_or(REGIONAL_SIDE)
+    }
+
     #[cfg(test)]
     fn code(masked: bool) -> Arc<str> {
         let support = if masked {
@@ -465,7 +485,7 @@ impl Operation for Reconstruction {
     ) -> Result<WorkUnits, crate::evaluation::Error> {
         if self.tiled {
             region.validate()?;
-            let side = i64::from(MAX_UNIT_SIDE);
+            let side = i64::from(self.unit_side());
             let first = [
                 i64::from(region.x).div_euclid(side) * side,
                 i64::from(region.y).div_euclid(side) * side,
@@ -525,15 +545,15 @@ impl Operation for Reconstruction {
         if !slices {
             return Ok(vec![Read::new(0, demand)]);
         }
-        // Cover an output unit with few source pieces, within the sampler's binding
-        // limits. Powers of two keep the acquisition lattice stable across pans.
+        // Source acquisition keeps its own power-of-two lattice across pans,
+        // independent of how many output cells we compute together.
         let minimum = [128, 32];
+        let span = self.packed.cell_span();
         let size = std::array::from_fn(|axis| {
-            let span = self.packed.axes[0][axis].abs() + self.packed.axes[1][axis].abs();
             let limit = self.input.bounds.map_or(i32::MAX as u32, |bounds| {
                 [bounds.width, bounds.height][axis]
             });
-            let cells = (f64::from(MAX_UNIT_SIDE) * span + 4.)
+            let cells = (f64::from(REGIONAL_SIDE) * span[axis] + 4.)
                 .ceil()
                 .min(f64::from(limit))
                 .max(1.) as u32;

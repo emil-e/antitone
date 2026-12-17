@@ -33,10 +33,7 @@ impl Reconstruction {
         use value::{Access as InputAccess, Calculation, Operation as Mathematics, Shape};
         let demand = self.input_demand(output)?;
         let aligned_inputs = self.tiled;
-        let span = [
-            self.packed.axes[0][0].abs() + self.packed.axes[1][0].abs(),
-            self.packed.axes[0][1].abs() + self.packed.axes[1][1].abs(),
-        ];
+        let span = self.packed.cell_span();
         let footprint = (0..2)
             .map(|axis| {
                 (span[axis].ceil() + 2.).min(self.input.bounds.map_or(f64::INFINITY, |bounds| {
@@ -159,7 +156,9 @@ impl Reconstruction {
                 } else {
                     "fn reconstruction_admitted(p:vec2i, geometry:Geometry)->bool{return true;}"
                 };
-                let affine = self.support.is_some() && !self.mapping.integral();
+                // A view can be requested in differently sized pieces as it pans.
+                // Anchor fractional samples to the grid, not the current unit.
+                let affine = (self.tiled || self.support.is_some()) && !self.mapping.integral();
                 let (axis, affine_body, integrate) = if affine {
                     let axis = if mask.is_some() {
                         "fn affine_axis(i: u32) -> vec4u { return table_1(i); }"

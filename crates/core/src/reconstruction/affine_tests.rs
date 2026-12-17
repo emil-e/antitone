@@ -39,6 +39,38 @@ impl Source for Pattern {
 }
 
 #[test]
+fn partial_view_units_sample_the_same_grid_as_the_full_straightened_view() {
+    let (context, queue) = integration_tests::test_context();
+    let input = source(Arc::new(Pattern(Domain {
+        bounds: Some([0, 0, 3000, 128].into()),
+        grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+    })));
+    let (sin, cos) = (-0.25_f64).to_radians().sin_cos();
+    let pitch = 2.91;
+    let grid = Grid {
+        origin: [13.7, 42.3],
+        axes: [[pitch * cos, pitch * sin], [-pitch * sin, pitch * cos]],
+        pitch: [pitch; 2],
+        coverage: 8,
+    };
+    let read = |x, width| {
+        let output = Domain {
+            bounds: Some(Rect::new([x, 0], [width, 4])),
+            grid,
+        };
+        let root = reconstruct_tiled(input.clone(), output).unwrap();
+        integration_tests::read_pixels(&context, &queue, root, [width, 4])
+    };
+    let full = read(0, 901);
+    let partial = read(731, 97);
+    assert_ne!(full[731], full[732]);
+    for (row, pixels) in partial.chunks(97).enumerate() {
+        let start = row * 901 + 731;
+        assert_eq!(pixels, &full[start..start + 97]);
+    }
+}
+
+#[test]
 fn rotated_graph_footprints_match_scalar_coverage_across_output_blocks() {
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
