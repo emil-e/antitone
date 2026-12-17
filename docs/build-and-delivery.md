@@ -1,6 +1,6 @@
 # Local build and delivery
 
-The [build and run](build-and-run.md) guide owns prerequisites and commands. Local packaging produces a macOS `.app` and ZIP on Apple Silicon and a portable ZIP on Windows x64; Linux packaging is not implemented. [Continuous integration](#continuous-integration) verifies both platforms, and tagging publishes the application packages and matching macOS Lightroom plug-in.
+The [build and run](build-and-run.md) guide owns prerequisites and commands. Local packaging produces a macOS `.app` and ZIP on Apple Silicon and a portable ZIP on Windows x64; Linux packaging is not implemented. [Continuous integration](#continuous-integration) verifies both platforms, and tagging publishes both application packages.
 
 ## Build ownership
 
@@ -32,7 +32,7 @@ On macOS, `package` first builds the production editor, then creates the bundle 
 
 Both packages include a production Cargo dependency-license inventory. The Mac app also includes version/toolchain/source-state metadata, with an archive SHA-256 beside the ZIP. `verify-package` extracts the ZIP outside the checkout, checks libraries, search paths and signature, then executes it with an isolated home and no inherited loader overrides. Both headless inference checks use Burn's CPU backend so they can run without a GPU. They exercise the embedded models; the GPU backend needs separate hardware checks.
 
-The macOS package also produces `Antitone-Lightroom.zip`: an allowlisted `.lrplugin` bundle with matching application version, transport version, component checksums and licence notices. Local executable overrides are excluded. Relocated verification checks the app's protocol query and the plug-in archive's version/integrity; native Lightroom installation and chooser behavior still need a catalogue trial. The app and plug-in share the macOS `SHA256SUMS` manifest. The [Lightroom walkthrough](../guide/lightroom.md) explains installation and returning images.
+Both platforms ship [the Lightroom plug-in](../integrations/lightroom/README.md) inside the application ZIP. The [shared packager](../scripts/lightroom_package.py) stages only allowlisted files, stamps the app version and records component checksums. On macOS this happens before signing. Staged and relocated checks compare the plug-in with the executable's version and protocol and verify the file inventory and checksums. See the [Lightroom walkthrough](../guide/lightroom.md) for installation.
 
 Ad-hoc signing permits local execution; it provides neither Developer ID identity nor notarization/Gatekeeper distribution approval. The package identifier is still development-local and file associations are not configured.
 
@@ -72,7 +72,7 @@ The editor checks and package jobs use [sccache](../.github/actions/compiler-cac
 
 Pushing a `v*` tag publishes both platforms: [release.yml](../.github/workflows/release.yml) first validates that the tag matches the version in `crates/editor/Cargo.toml`, then builds macOS ARM64 and Windows x64 in separate jobs. macOS runs native setup, direct-SDK adapter tests, `cargo xtask package` and relocated-package verification; Windows reuses the [Windows workflow](../.github/workflows/windows.yml), including its tests and package smoke checks.
 
-Only after both jobs succeed does [release assembly](../scripts/prepare-release.py) verify the downloaded ZIPs against each platform's SHA-256 manifest and check their integrity. It appends the tag to the published application and Lightroom ZIP filenames (for example, `Antitone-macos-arm64-v0.2.0.zip`) and writes a combined `SHA256SUMS` with those names.
+Only after both jobs succeed does [release assembly](../scripts/prepare-release.py) verify the downloaded ZIPs against each platform's SHA-256 manifest and check their integrity. It appends the tag to both published ZIP filenames (for example, `Antitone-macos-arm64-v0.2.0.zip`) and writes a combined `SHA256SUMS` with those names.
 
 Publishing is direct rather than draft because pushing a tag is a deliberate act. Device-dependent suites remain the local pre-merge responsibility. Before tagging, complete the license review and clean-machine acceptance under [before public distribution](#before-public-distribution).
 

@@ -15,6 +15,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $dist = Join-Path $root '.cache/dist'
 $stage = Join-Path $dist 'Antitone-windows-x64'
 $archive = Join-Path $dist 'Antitone-windows-x64.zip'
+$pluginTool = Join-Path $PSScriptRoot 'lightroom_package.py'
 
 function Assert-PortableApplication {
     param([string]$Directory, [string]$Version)
@@ -28,8 +29,12 @@ function Assert-PortableApplication {
         [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
         # Windows PowerShell waits for GUI executables and captures stdout only in a pipeline.
         $smoke = @(& '.\antitone.exe' --version | ForEach-Object { $_ })
-        if ($LASTEXITCODE -ne 0 -or $smoke.Count -ne 1 -or $smoke[0] -ne $Version) {
+        if ($LASTEXITCODE -ne 0 -or $smoke.Count -ne 1 -or $smoke[0] -ne "Antitone $Version") {
             throw "Packaged executable failed version check: '$smoke' (exit $LASTEXITCODE)"
+        }
+        $protocol = @(& '.\antitone.exe' --lightroom-protocol-version | ForEach-Object { $_ })
+        if ($LASTEXITCODE -ne 0 -or $protocol.Count -ne 1 -or $protocol[0] -notmatch '^[0-9]+$') {
+            throw "Packaged executable failed Lightroom protocol check: '$protocol' (exit $LASTEXITCODE)"
         }
         foreach ($flag in @('--check-photo-analysis-runtime', '--check-dust-runtime')) {
             $result = @(& '.\antitone.exe' $flag | ForEach-Object { $_ })
@@ -43,6 +48,8 @@ function Assert-PortableApplication {
         $env:ANTITONE_INFERENCE_CPU = $originalInferenceCpu
         Pop-Location
     }
+    & python $pluginTool $Directory $Version --verify-protocol $protocol[0]
+    if ($LASTEXITCODE -ne 0) { throw "Invalid Lightroom plug-in in $Directory" }
 }
 
 if (-not $SkipBuild) {
@@ -61,12 +68,18 @@ $versionLines = @(& $binary --version | ForEach-Object { $_ })
 if ($LASTEXITCODE -ne 0 -or $versionLines.Count -ne 1 -or -not $versionLines[0]) {
     throw "Built executable failed version check: '$versionLines' (exit $LASTEXITCODE)"
 }
-$version = $versionLines[0]
+if ($versionLines[0] -cmatch '^Antitone (.+)$') {
+    $version = $Matches[1]
+} else {
+    throw "Unexpected application version: '$versionLines'"
+}
 
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 
 Copy-Item $binary $stage
+& python $pluginTool $stage $version
+if ($LASTEXITCODE -ne 0) { throw 'Could not package Lightroom plug-in' }
 
 # App-local deployment of the runtime the binary imports; no installer is required.
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -162,7 +175,7 @@ if (Test-Path $licenses) {
 }
 
 @"
-$version — portable Windows build
+Antitone $version — portable Windows build
 
 Run antitone.exe. No installation or VC++ redistributable installation is required; the
 runtime DLLs beside the executable satisfy its imports and the editor presents through Vulkan.
@@ -199,4 +212,4 @@ try {
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
 "$hash  $(Split-Path -Leaf $archive)" | Set-Content (Join-Path $dist 'SHA256SUMS') -Encoding ASCII
 $size = [math]::Round((Get-Item $archive).Length / 1MB, 1)
-Write-Host "Packaged $version -> $archive ($size MB)"
+Write-Host "Packaged Antitone $version -> $archive ($size MB)"

@@ -10,7 +10,6 @@ import zipfile
 
 
 PACKAGES = ("Antitone-macos-arm64.zip", "Antitone-windows-x64.zip")
-LIGHTROOM = "Antitone-Lightroom.zip"
 
 
 def validate_tag(tag: str, manifest: Path) -> None:
@@ -19,20 +18,13 @@ def validate_tag(tag: str, manifest: Path) -> None:
         raise ValueError(f"Tag {tag!r} does not match Cargo.toml version {version}")
 
 
-def read_checksums(directory: Path, expected: tuple[str, ...]) -> dict[str, str]:
-    rows = [
-        line.split() for line in (directory / "SHA256SUMS").read_text(encoding="ascii").splitlines()
-    ]
-    if any(len(row) != 2 for row in rows):
-        raise ValueError(f"Invalid checksum manifest in {directory}")
-    checksums = {name: digest for digest, name in rows}
-    if len(rows) != len(expected) or set(checksums) != set(expected):
-        raise ValueError(f"Expected exactly one checksum for each of {expected} in {directory}")
-    return checksums
-
-
-def verify_package(directory: Path, name: str, digest: str) -> str:
-    """Require matching bytes and an intact ZIP container."""
+def verify_package(directory: Path, name: str) -> str:
+    """Require one checksum, matching bytes and an intact ZIP container."""
+    manifest = (directory / "SHA256SUMS").read_text(encoding="ascii")
+    rows = [line.split() for line in manifest.splitlines()]
+    if len(rows) != 1 or len(rows[0]) != 2 or rows[0][1] != name:
+        raise ValueError(f"Expected exactly one checksum for {name} in {directory}")
+    digest = rows[0][0]
     path = directory / name
     with path.open("rb") as stream:
         actual = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -50,15 +42,8 @@ def verify_package(directory: Path, name: str, digest: str) -> str:
 def assemble(macos: Path, windows: Path, output: Path, *, tag: str) -> None:
     # Validate both inputs before creating anything publishable. A fresh output directory prevents
     # stale assets from an earlier run from being picked up by a release upload.
-    mac_checksums = read_checksums(macos, (PACKAGES[0], LIGHTROOM))
-    win_checksums = read_checksums(windows, (PACKAGES[1],))
-    inputs = [(macos, PACKAGES[0]), (macos, LIGHTROOM), (windows, PACKAGES[1])]
-    hashes = [
-        verify_package(
-            directory, name, (mac_checksums if directory == macos else win_checksums)[name]
-        )
-        for directory, name in inputs
-    ]
+    inputs = [(macos, PACKAGES[0]), (windows, PACKAGES[1])]
+    hashes = [verify_package(directory, name) for directory, name in inputs]
     output.mkdir(parents=True, exist_ok=False)
     try:
         checksums = []

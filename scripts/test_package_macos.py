@@ -361,6 +361,7 @@ class RelocatedBundle(unittest.TestCase):
             runtime.parent.mkdir(parents=True)
             notice.parent.mkdir(parents=True)
             notice.write_text("upstream notice fixture")
+            packager.package_plugin(packager.ROOT, bundle / "Contents/Resources", "1.2.3")
             (root / "runtime.c").write_text("int fixture_value(void) { return 7; }\n")
             (root / "main.c").write_text(
                 """#include <dlfcn.h>
@@ -376,9 +377,9 @@ int main(int argc, char **argv) {
     if (strcmp(argv[1], "--check-photo-analysis-runtime") == 0 || strcmp(argv[1], "--check-dust-runtime") == 0) {
         puts("Burn Flex");
     } else if (strcmp(argv[1], "--lightroom-protocol-version") == 0) {
-        puts("2");
+        puts("5");
     } else {
-        puts("Antitone fixture");
+        puts("Antitone 1.2.3");
     }
     return 0;
 }
@@ -417,18 +418,29 @@ int main(int argc, char **argv) {
                 )
             for path in (runtime, bundle):
                 run("codesign", "--force", "--sign", "-", path)
-            self.assertEqual(packager.verify_bundle(bundle, "fixture"), 2)
+            packager.verify_bundle(bundle, "1.2.3")
+
+            # A valid signature alone cannot establish that the plug-in matches the executable.
+            plugin = bundle / "Contents/Resources/Antitone.lrplugin"
+            manifest = plugin / "package.json"
+            original = manifest.read_bytes()
+            manifest.write_text(json.dumps({**json.loads(original), "protocol": 4}))
+            run("codesign", "--force", "--sign", "-", bundle)
+            with self.assertRaisesRegex(ValueError, "versions do not match"):
+                packager.verify_bundle(bundle, "1.2.3")
+            manifest.write_bytes(original)
+
             notice.rename(root / notice.name)
             with self.assertRaisesRegex(RuntimeError, "DINOv2 license is missing"):
-                packager.verify_bundle(bundle, "fixture")
+                packager.verify_bundle(bundle, "1.2.3")
             (root / notice.name).rename(notice)
             run("install_name_tool", "-add_rpath", str(root / "checkout"), runtime)
             with self.assertRaisesRegex(RuntimeError, "search paths.*libomp"):
-                packager.verify_bundle(bundle, "fixture")
+                packager.verify_bundle(bundle, "1.2.3")
             run("install_name_tool", "-delete_rpath", str(root / "checkout"), runtime)
             run("install_name_tool", "-add_rpath", str(root / "checkout"), binary)
             with self.assertRaisesRegex(RuntimeError, "search paths.*MacOS/antitone"):
-                packager.verify_bundle(bundle, "fixture")
+                packager.verify_bundle(bundle, "1.2.3")
             runtime.unlink()
             with self.assertRaisesRegex(RuntimeError, "missing: libomp"):
-                packager.verify_bundle(bundle, "fixture")
+                packager.verify_bundle(bundle, "1.2.3")

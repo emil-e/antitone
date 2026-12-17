@@ -33,6 +33,7 @@ local function multi()
 end
 local function test(name, work)
     e = sdk.reset(fixture)
+    _PLUGIN.path = root
     work()
     print("PASS " .. name)
 end
@@ -52,6 +53,43 @@ test("Extras exposes editing and explicit saved-project recovery without changin
     assert(config.read() == e.prefs.executable)
     e.appPaths = {"/not-an-application"}
     assert(config.choose() == nil and config.read() == e.prefs.executable)
+end)
+
+test("a relocated Mac bundle uses its own app for both launches and in Plug-in Manager", function()
+    local session = bridge()
+    local provider, properties = dofile(root .. "/PluginInfo.lua"), {}
+    local contents = "/Volumes/Photo Tools/Renamed.app/Contents"
+    _PLUGIN.path = contents .. "/Resources/Antitone.lrplugin"
+    local executable = contents .. "/MacOS/antitone"
+    e.fs[executable] = "bundled binary"
+    local other = "/Applications/Antitone.app/Contents/MacOS/antitone"
+    e.prefs.executable = other
+    provider.startDialog(properties)
+    assert(properties.application == executable)
+    local f = {}
+    function f:static_text(value) return value end
+    function f:push_button() error("Bundled installations must not offer an ineffective chooser") end
+    provider.sectionsForTopOfDialog(f, properties)
+    session.edit()
+    assert(#e.commands == 2 and e.prefs.executable == other)
+    for _, command in ipairs(e.commands) do
+        assert(command:find("'" .. executable .. "'", 1, true) == 1)
+    end
+end)
+
+test("a portable Windows installation takes precedence over a stale preference", function()
+    MAC_ENV, WIN_ENV = false, true
+    local session = bridge()
+    _PLUGIN.path = "D:/Photo Tools/Antitone.lrplugin"
+    local executable = "D:/Photo Tools/antitone.exe"
+    e.fs[executable] = "windows binary"
+    e.prefs.executable, e.appPaths = "C:/old/antitone.exe", nil
+    session.edit()
+    assert(#e.commands == 2 and #e.messages == 0)
+    for _, command in ipairs(e.commands) do
+        assert(command:find(' -Executable "' .. executable .. '"', 1, true))
+        assert(command:find(' -File "' .. _PLUGIN.path .. '/Launch.ps1"', 1, true))
+    end
 end)
 
 test("Windows can choose its executable and launch both checks and editing with quoted space-containing paths", function()

@@ -32,7 +32,24 @@ function config.choose()
     return path
 end
 
+function config.bundled()
+    local parent = LrPathUtils.parent(_PLUGIN.path)
+    if not parent then return end
+    local path
+    if WIN_ENV then
+        path = LrPathUtils.child(parent, "antitone.exe")
+    else
+        local contents = LrPathUtils.parent(parent)
+        if not contents or LrPathUtils.leafName(parent) ~= "Resources"
+            or LrPathUtils.leafName(contents) ~= "Contents" then return end
+        path = LrPathUtils.child(contents, "MacOS/antitone")
+    end
+    if LrFileUtils.exists(path) == "file" then return path end
+end
+
 function config.read()
+    local bundled = config.bundled()
+    if bundled then return bundled end
     if prefs.executable then
         if LrFileUtils.exists(prefs.executable) == "file" then return prefs.executable end
         LrDialogs.message("Antitone application is missing", prefs.executable .. "\nChoose its new location or another installation.", "warning")
