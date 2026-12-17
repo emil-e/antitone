@@ -231,7 +231,6 @@ impl Editor {
             queue.clone(),
             looks,
         );
-        display.start_targets();
 
         // Active GPU work has a separate budget from retained pixels.
         // When RAM is unknown, leave source development on CPU.

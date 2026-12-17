@@ -186,9 +186,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
                 let display = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
-                let renderer = display.renderer(&queue);
-                renderer.targets().unwrap();
-                editor.initialize_viewer(renderer);
+                editor.initialize_viewer(display.renderer(&queue));
                 editor.document.thumbnails =
                     (Thumbnails::with_disk(device.clone(), queue.clone(), display, None))
                         .with_sources(editor.document.cache.clone());
@@ -749,7 +747,6 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                     (Thumbnails::with_disk(device.clone(), queue.clone(), renderers.clone(), None))
                         .with_sources(editor.document.cache.clone());
                 let display = renderers.renderer(&queue);
-                display.targets().unwrap();
                 editor.initialize_viewer(display.clone());
                 let path = directory.path().join("local.ARW");
                 let id = add_source(editor, path.clone());

@@ -47,56 +47,53 @@ fn uploaded_samples_outlive_their_renderer_and_only_the_frame_needs_display_targ
         )
         .unwrap(),
     );
-    let uploader = renderer();
+    let failure = Error::Gpu("controlled display initialization failure".into());
+    let uploader = renderer().with_target_failure(failure.clone());
     let corrections = Arc::downgrade(uploader.corrections());
     let proxy = uploader.camera_proxy(&pixels, area).unwrap();
-    assert!(!uploader.targets_initialized());
     drop(uploader);
     assert!(
         corrections.upgrade().is_none(),
         "camera samples do not retain the upload service's cache"
     );
 
-    let display = renderer();
     let frame = FrameRaster::full(
         crate::geometry::Composition::new(area.into(), Default::default(), Default::default())
             .unwrap(),
     )
     .unwrap();
     let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
+    let failed = renderer().with_target_failure(failure.clone());
+    assert!(matches!(
+        failed.request_frame(&proxy, frame, capture.clone(), OutputTarget::Srgb).now_or_never(),
+        Some(Err(error)) if error == failure
+    ));
     let (other_device, other_queue) = crate::gpu::test_device();
     let other = PreviewRenderer::new(
         crate::evaluation::Context::new(&other_device, Default::default()),
         other_queue,
         Arc::new(crate::photographic::stages::look::Looks::new(&other_device)),
-    );
+    )
+    .with_target_failure(failure);
     let wrong_device = other.request_frame(&proxy, frame, capture.clone(), OutputTarget::Srgb);
     assert!(
         matches!(
             wrong_device.now_or_never(),
             Some(Err(Error::InvalidParameter(_)))
         ),
-        "reject a foreign upload before requesting display resources or submitting commands"
+        "reject a foreign upload before consulting display resources"
     );
 
-    let draw = || display.request_frame(&proxy, frame, capture.clone(), OutputTarget::Srgb);
-    let hold = crate::background::testing::pause();
-    let mut cold = Box::pin(draw());
-    assert!(cold.as_mut().now_or_never().is_none());
-    assert!(!display.targets_initialized());
-    drop(hold);
-    let first = pollster::block_on(cold).unwrap().unwrap();
-    assert!(display.targets_initialized());
+    let display = renderer();
     let _hold = crate::background::testing::pause();
-    let warm = draw()
+    let image = display
+        .request_frame(&proxy, frame, capture.clone(), OutputTarget::Srgb)
         .now_or_never()
         .expect("ready inputs stay in the current paint")
         .unwrap()
         .unwrap();
-    for image in [first, warm] {
-        assert!(image.matches_photograph(&capture));
-        assert!(display.finish_frame(&image, &|| false).unwrap());
-    }
+    assert!(image.matches_photograph(&capture));
+    assert!(display.finish_frame(&image, &|| false).unwrap());
 }
 
 #[cfg(all(
@@ -116,7 +113,6 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
         queue.clone(),
         renderer.looks().clone(),
     );
-    display.targets().unwrap();
     let size = [32, 16];
     let proxy = uploaded(
         &queue,
@@ -217,7 +213,6 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
         queue.clone(),
         renderer.looks().clone(),
     );
-    display.targets().unwrap();
     let size = [7, 5];
     let area = [120, 73, 23, 19];
     let proxy = uploaded(
@@ -345,7 +340,6 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
         queue.clone(),
         renderer.looks().clone(),
     );
-    display.targets().unwrap();
     let proxy = uploaded(
         &queue,
         [2, 2],

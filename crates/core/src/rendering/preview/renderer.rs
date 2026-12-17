@@ -6,14 +6,10 @@ use crate::{
     gpu::submission::Queue,
     photographic::{
         graph::composition::preview::Preview,
-        stages::{
-            display_rendering::{Target, Targets},
-            flat_field::resources::Cache,
-            look::Looks,
-        },
+        stages::{display_rendering::Targets, flat_field::resources::Cache, look::Looks},
     },
 };
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 mod proxy;
 mod thumbnail;
@@ -29,19 +25,21 @@ pub struct PreviewRenderer {
     queue: Queue,
     looks: Arc<Looks>,
     corrections: Arc<Cache>,
-    targets: OnceLock<Result<Arc<Targets>, Error>>,
+    targets: Result<Arc<Targets>, Error>,
 }
 
 impl PreviewRenderer {
     pub fn new(evaluation: Context, queue: Queue, looks: Arc<Looks>) -> Arc<Self> {
         let corrections = Arc::new(Cache::new(evaluation.device()));
+        // Only display requests depend on successful transform preparation.
+        let targets = pollster::block_on(Targets::new(evaluation.device(), &queue)).map(Arc::new);
         Arc::new(Self {
             limits: evaluation.device().limits(),
             evaluation,
             queue,
             looks,
             corrections,
-            targets: OnceLock::new(),
+            targets,
         })
     }
 
@@ -62,24 +60,13 @@ impl PreviewRenderer {
         &self.corrections
     }
 
-    fn preview<'a>(&'a self, target: &'a Target) -> Preview<'a> {
-        Preview {
+    fn preview(&self, target: crate::rendering::OutputTarget) -> Result<Preview<'_>, Error> {
+        Ok(Preview {
             limits: &self.limits,
             corrections: &self.corrections,
             looks: &self.looks,
-            target,
-        }
-    }
-
-    // Startup may still be preparing the transforms when the first paint asks for them.
-    async fn preview_targets(self: &Arc<Self>) -> Result<Arc<Targets>, Error> {
-        if let Some(targets) = self.targets.get() {
-            return targets.clone();
-        }
-        let renderer = self.clone();
-        crate::background::run(move |_| renderer.targets())
-            .await
-            .map_err(|_| Error::Gpu("Display preparation worker panicked".into()))?
+            target: self.targets()?.get(target),
+        })
     }
 
     /// Compose the captured tool view and return its blocking reconstruction job.
@@ -96,11 +83,7 @@ impl PreviewRenderer {
         + use<>,
         Error,
     > {
-        let targets = self.preview_targets().await?;
-        let original = self
-            .preview(targets.get(target))
-            .original(capture, source)
-            .await?;
+        let original = self.preview(target)?.original(capture, source).await?;
         let renderer = self.clone();
         let capture = capture.clone();
         let identity = crate::photographic::camera::identity::Identity::camera(source.identity());
@@ -200,52 +183,18 @@ impl PreviewRenderer {
     }
 
     #[cfg(feature = "export")]
-    pub(crate) fn display_resources(&self) -> Result<(&Looks, Arc<Targets>), Error> {
+    pub(crate) fn display_resources(&self) -> Result<(&Looks, &Targets), Error> {
         Ok((&self.looks, self.targets()?))
     }
 
-    pub fn targets(&self) -> Result<Arc<Targets>, Error> {
-        self.targets
-            .get_or_init(|| {
-                pollster::block_on(Targets::new(self.evaluation.device(), &self.queue))
-                    .map(Arc::new)
-            })
-            .clone()
+    pub fn targets(&self) -> Result<&Arc<Targets>, Error> {
+        self.targets.as_ref().map_err(Clone::clone)
     }
 
-    pub fn start_targets(self: &Arc<Self>) {
-        let renderer = self.clone();
-        std::thread::spawn(move || {
-            let _ = renderer.targets();
-        });
-    }
-
-    #[cfg(all(
-        test,
-        feature = "gpu",
-        feature = "raw",
-        feature = "project",
-        feature = "render"
-    ))]
-    pub(crate) fn targets_initialized(&self) -> bool {
-        self.targets.get().is_some_and(Result::is_ok)
-    }
-
-    #[cfg(all(
-        test,
-        feature = "gpu",
-        feature = "raw",
-        feature = "project",
-        feature = "render"
-    ))]
-    pub(crate) fn with_target_failure(&self, error: Error) -> Arc<Self> {
-        let renderer = Self::new(
-            self.evaluation.clone(),
-            self.queue.clone(),
-            self.looks.clone(),
-        );
-        renderer.targets.set(Err(error)).ok();
-        renderer
+    #[cfg(test)]
+    pub(crate) fn with_target_failure(mut self: Arc<Self>, error: Error) -> Arc<Self> {
+        Arc::get_mut(&mut self).unwrap().targets = Err(error);
+        self
     }
 }
 
@@ -276,7 +225,6 @@ mod tests {
             output: [16, 16],
             frame: None,
         };
-        renderer.targets().unwrap();
         let (submitted, submissions) = mpsc::channel();
         let (completed, result) = mpsc::channel();
         let _submissions_observation = queue.observe_submissions(move || {
@@ -305,31 +253,13 @@ mod tests {
     }
 
     #[test]
-    fn required_targets_do_not_precompile_preview_programs() {
+    fn renderer_construction_prepares_transforms_without_compiling_preview_programs() {
         let (device, queue) = crate::gpu::test_device();
         let evaluation = Context::new(&device, Default::default());
         let renderer =
             PreviewRenderer::new(evaluation.clone(), queue, Arc::new(Looks::new(&device)));
 
-        #[cfg(all(
-            feature = "gpu",
-            feature = "raw",
-            feature = "project",
-            feature = "render"
-        ))]
-        {
-            renderer.start_targets();
-            let timeout = std::time::Instant::now() + std::time::Duration::from_secs(10);
-            while !renderer.targets_initialized() && std::time::Instant::now() < timeout {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            assert!(
-                renderer.targets_initialized(),
-                "startup must prepare targets without demand"
-            );
-        }
-        let targets = renderer.targets().unwrap();
-        assert!(Arc::ptr_eq(&targets, &renderer.targets().unwrap()));
+        renderer.targets().unwrap();
         assert_eq!(evaluation.compiled_program_count(), 0);
     }
 }

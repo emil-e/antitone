@@ -638,7 +638,6 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
     let working = &mut editor.document.visit.working_view;
     working.proxy_only = proxy_only;
     let renderer = working.renderer.as_ref().unwrap();
-    renderer.targets().unwrap();
     let pixels = Arc::new(
         crate::scan::CameraPixels::from_cached(
             [1, 1],

@@ -49,7 +49,7 @@ impl DisplayFixture {
     ) -> Result<Arc<crate::render_fixture::RenderFixture>, Error> {
         self.require_device(device)?;
         Ok(Arc::new(crate::render_fixture::RenderFixture {
-            drt: self.renderer(queue).targets()?,
+            drt: self.renderer(queue).targets()?.clone(),
             looks: self.looks.clone(),
             evaluation: self.evaluation.clone(),
         }))

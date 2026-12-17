@@ -619,7 +619,6 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
     let capture = PhotographRequest::Recipe(recipe);
     let target = OutputTarget::Srgb;
     // Force natural work units so the test cannot pass via inline recording.
-    renderer.targets().unwrap();
     let mut request = Box::pin(renderer.request_frame(&proxy, frame, capture.clone(), target));
     let first = with_suffix(
         |image| {

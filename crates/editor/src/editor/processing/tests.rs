@@ -55,7 +55,6 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .unwrap(),
     );
     let renderer = display.renderer(&queue);
-    renderer.targets().unwrap();
     editor.initialize_viewer(renderer.clone());
     // The local-layer samples below exist only on the synthetic proxy grid.
     editor.document.visit.working_view.proxy_only = true;

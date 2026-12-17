@@ -342,8 +342,6 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
     let preview = editor.renderer.as_ref().unwrap();
     let device = preview.evaluation().device().clone();
     let queue = preview.queue().clone();
-    // This render-only fixture exercises immediate reuse, not startup dispatch.
-    preview.targets().unwrap();
     let canvas = &mut editor.document.visit.canvas;
     let photo = canvas.ready.as_ref().unwrap();
     let proxy = preview.developed_proxy(&photo.developed, 128).unwrap();

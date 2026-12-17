@@ -97,7 +97,7 @@ impl GpuProxy {
 
 impl PreviewRenderer {
     pub async fn request_frame(
-        self: &Arc<Self>,
+        &self,
         proxy: &GpuProxy,
         frame: FrameRaster,
         capture: PhotographRequest,
@@ -117,7 +117,7 @@ impl PreviewRenderer {
     }
 
     async fn proxy_request(
-        self: &Arc<Self>,
+        &self,
         proxy: &GpuProxy,
         capture: &PhotographRequest,
         spec: SourceRequest,
@@ -129,9 +129,8 @@ impl PreviewRenderer {
             ));
         }
         let spec = spec.capture(proxy.identity.clone())?;
-        let targets = self.preview_targets().await?;
         let definition = self
-            .preview(targets.get(target))
+            .preview(target)?
             .proxy(capture, &proxy.source, &spec)
             .await?;
         Request::new(

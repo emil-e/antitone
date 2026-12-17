@@ -92,7 +92,7 @@ pub struct FinishedThumbnail {
 
 impl PreviewRenderer {
     pub async fn camera_thumbnail(
-        self: &Arc<Self>,
+        &self,
         proxy: &CameraPixels,
         recipe: Arc<ImageRecipe>,
         target: OutputTarget,
@@ -136,15 +136,14 @@ impl PreviewRenderer {
     }
 
     pub async fn retained_thumbnail(
-        self: &Arc<Self>,
+        &self,
         camera: Arc<ThumbnailSource>,
         recipe: Arc<ImageRecipe>,
         target: OutputTarget,
     ) -> Result<ThumbnailCalculation, Error> {
         camera.require_device(&self.queue)?;
-        let targets = self.preview_targets().await?;
         let definition = self
-            .preview(targets.get(target))
+            .preview(target)?
             .thumbnail(&recipe, &camera.source, &camera.spec)
             .await?;
         Ok(ThumbnailCalculation {
