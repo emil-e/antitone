@@ -20,7 +20,7 @@ pub(crate) fn apply(source: Value, settings: FilmNoiseReduction) -> Result<Value
     settings.validate()?;
 
     let domain = source.domain();
-    let correction = spectral::correction(&source, settings.scale(), amounts[1] > 0.)?;
+    let correction = spectral::correction(&source, settings.scale, amounts[1] > 0.)?;
     Ok(Value::from_operation(
         domain,
         [source, correction],

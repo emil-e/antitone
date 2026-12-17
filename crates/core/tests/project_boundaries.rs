@@ -88,7 +88,7 @@ fn finite_out_of_range_baseline_and_effect_amounts_survive_open_and_save() {
         wire["input"]["baseline"]["exposure"] = ev.into();
         wire["input"]["baseline"]["wb"] = serde_json::json!({"warmth": warmth, "tint": tint});
         wire["input"]["noise_reduction"] =
-            serde_json::json!({"grain_size": 1.5, "luminance": luminance, "chroma": chroma});
+            serde_json::json!({"scale": 0.75, "luminance": luminance, "chroma": chroma});
         wire["rendering"]["halation"]["strength"] = strength.into();
         std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
 

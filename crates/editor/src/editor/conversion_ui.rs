@@ -141,21 +141,20 @@ impl Editor {
                     default_open: Some(false),
                 },
                 |ui| {
-                    let mut scale = settings.scale();
+                    let mut scale = settings.scale;
                     let response = ui::ParameterRow::new(
                         "denoise-scale",
                         "Scale",
-                        FilmNoiseReduction::MIN_GRAIN_SIZE / defaults.grain_size
-                            ..=FilmNoiseReduction::MAX_GRAIN_SIZE / defaults.grain_size,
+                        FilmNoiseReduction::MIN_SCALE..=FilmNoiseReduction::MAX_SCALE,
                     )
-                    .default_value(defaults.scale())
+                    .default_value(defaults.scale)
                     .logarithmic(true)
                     .step(0.01)
                     .unit("×")
                     .help("Judge at 1:1. Raise for coarser grain, lower to retain finer detail.")
                     .show(ui, &mut scale)
                     .edit;
-                    edit_noise_reduction(self, response, |settings| settings.set_scale(scale));
+                    edit_noise_reduction(self, response, |settings| settings.scale = scale);
 
                     let (response, luminance) = noise_reduction_amount(
                         ui,

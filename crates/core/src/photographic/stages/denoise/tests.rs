@@ -35,9 +35,9 @@ fn fixture(bounds: CellRegion, pitch: f64, pixel: fn(i32, i32) -> [f32; 4]) -> V
     }))
 }
 
-fn settings(grain_size: f64, luminance: f64, chroma: f64) -> FilmNoiseReduction {
+fn settings(scale: f64, luminance: f64, chroma: f64) -> FilmNoiseReduction {
     FilmNoiseReduction {
-        grain_size,
+        scale,
         luminance,
         chroma,
     }
@@ -107,7 +107,7 @@ fn denoise_amounts_share_the_estimate_and_blend_in_linear_light() {
         input
             .same_definition(&apply(input.clone(), settings(0., f64::NAN, f64::INFINITY)).unwrap())
     );
-    let with = |l, c| apply(input.clone(), settings(2.4, l, c)).unwrap();
+    let with = |l, c| apply(input.clone(), settings(1.2, l, c)).unwrap();
     let a = with(1., 0.);
     let b = with(0., 1.);
     let both = with(0.35, 0.65);
@@ -122,7 +122,7 @@ fn denoise_amounts_share_the_estimate_and_blend_in_linear_light() {
             assert!(endpoint.inputs()[0].same_definition(&input));
         }
     }
-    let nearby = apply(input.clone(), settings(2.45, 0.35, 0.65)).unwrap();
+    let nearby = apply(input.clone(), settings(1.225, 0.35, 0.65)).unwrap();
     let first = estimate(&both);
     let next = estimate(&nearby);
     assert!(!first.same_definition(&next));
@@ -201,9 +201,9 @@ fn chroma_reduction_does_not_mottle_a_yellow_surface_with_only_brightness_grain(
     let render = |v| read(&context, &queue, v, [87, 67], region);
     let original = render(source.clone());
     let reference = YELLOW / Y.dot(YELLOW);
-    for size in [2., 2.4] {
+    for scale in [1., 1.2] {
         for (light, colour) in [(0., 1.), (0., 0.5), (0.25, 0.75), (0.5, 0.5)] {
-            let result = render(apply(source.clone(), settings(size, light, colour)).unwrap());
+            let result = render(apply(source.clone(), settings(scale, light, colour)).unwrap());
             let mut error = 0.;
             for (p, q) in original.iter().zip(&result) {
                 let y = Y.dot(rgb(*q));
@@ -215,7 +215,7 @@ fn chroma_reduction_does_not_mottle_a_yellow_surface_with_only_brightness_grain(
             let rms = (error / result.len() as f32).sqrt();
             assert!(
                 rms < 0.001,
-                "size {size}, light {light}, colour {colour}: {rms}"
+                "scale {scale}, light {light}, colour {colour}: {rms}"
             );
         }
     }
@@ -255,7 +255,7 @@ fn half_strength_fades_the_same_clumps_but_preserves_faint_periodic_detail() {
         let region = CellRegion::new([(n / 2) as i32; 2], [n; 2]);
         let render = |source: &Value| {
             let input = crate::reconstruction::reconstruct(source.clone(), domain).unwrap();
-            let half = apply(input.clone(), settings(2., 0.5, 0.5)).unwrap();
+            let half = apply(input.clone(), settings(1., 0.5, 0.5)).unwrap();
             [input, half].map(|v| read(&context, &queue, v, [128; 2], region))
         };
         let [before, faded] = render(&flat);
@@ -314,7 +314,7 @@ fn coarse_grain_fades_without_leaving_a_pattern_at_intermediate_frequencies() {
     let region = CellRegion::new([64; 2], [128; 2]);
     let render = |pixel| {
         let input = fixture(bounds, 1., pixel);
-        let full = apply(input, settings(2.85, 1., 0.)).unwrap();
+        let full = apply(input, settings(1.425, 1., 0.)).unwrap();
         read(&context, &queue, full, [128; 2], region)
     };
     let flat = render(|x, y| Vec3::splat(0.18 + texture(x, y)).extend(1.).to_array());
@@ -351,7 +351,7 @@ fn denoise_composed_shader_variants_validate_without_a_device() {
         let source = fixture(region, pitch, |_, _| {
             unreachable!("shader validation must not read pixels")
         });
-        let result = apply(source, settings(4., 0.6, 0.8)).unwrap();
+        let result = apply(source, settings(2., 0.6, 0.8)).unwrap();
         let computes = evaluation::diagnostics::validate_compute_shaders(
             result,
             region,
@@ -371,7 +371,7 @@ fn large_requests_use_aligned_corrections_with_bounded_aperture_support() {
     let source = fixture(bounds, 1., |_, _| {
         unreachable!("planning must not read pixels")
     });
-    let combined = apply(source, settings(8., 0.3, 1.)).unwrap();
+    let combined = apply(source, settings(4., 0.3, 1.)).unwrap();
     let view = CellRegion::new([123, 234], [3073, 1137]);
     let operation = combined.operation_as::<Finish>().unwrap();
     let tiling = Tiling { tile: [4096; 2] };
@@ -417,14 +417,14 @@ fn denoise_crops_and_unit_cuts_do_not_change_the_spectral_lattice() {
     };
     // Shift by a full lattice repeat. Keep both image boundaries beyond
     // the largest window so the only difference is the work-unit cut.
-    for (size, shift) in [(2., 64), (3., 96), (4., 128)] {
+    for (scale, shift) in [(1., 64), (1.5, 96), (2., 128)] {
         let full = fixture(CellRegion::new([0; 2], [832; 2]), 1., sample);
         let shifted = fixture(
             CellRegion::new([shift; 2], [832 - shift as u32; 2]),
             1.,
             sample,
         );
-        let filtered = |v| apply(v, settings(size, 0.7, 0.8)).unwrap();
+        let filtered = |v| apply(v, settings(scale, 0.7, 0.8)).unwrap();
         let wide = CellRegion::new([477, 476], [70, 72]);
         let cross = CellRegion::new([502, 498], [23, 26]);
         let pixels = read(&context, &queue, filtered(full), [17, 15], wide);
@@ -434,7 +434,7 @@ fn denoise_crops_and_unit_cuts_do_not_change_the_spectral_lattice() {
                 cross.x + (i % cross.width as usize) as i32,
                 cross.y + (i / cross.width as usize) as i32,
             ];
-            assert_eq!(p, pixels[wide.index(at)], "size {size} at {at:?}");
+            assert_eq!(p, pixels[wide.index(at)], "scale {scale} at {at:?}");
         }
     }
 }
@@ -456,9 +456,9 @@ fn coherent_chroma_repeats_survive_while_fine_colour_noise_fades() {
     let region = CellRegion::new([112, 42], [96, 12]);
     let render = |v| read(&context, &queue, v, [49, 7], region);
     let original = render(source.clone());
-    let at = |size| render(apply(source.clone(), settings(size, 0., 1.)).unwrap());
-    let small = at(0.5);
-    let large = at(4.);
+    let at = |scale| render(apply(source.clone(), settings(scale, 0., 1.)).unwrap());
+    let small = at(0.25);
+    let large = at(2.);
     let amplitude = |pixels: &[[f32; 4]], wave: fn(i32, i32) -> f32| {
         pixels
             .iter()
@@ -480,7 +480,7 @@ fn coherent_chroma_repeats_survive_while_fine_colour_noise_fades() {
     assert!(fine > 1e-3);
     assert!(amplitude(&small, noise) < 0.4 * fine);
     assert!(amplitude(&large, noise) < 0.4 * fine);
-    for (a, b) in at(2.5 - 1e-5).into_iter().zip(at(2.5 + 1e-5)) {
+    for (a, b) in at(1.25 - 1e-5).into_iter().zip(at(1.25 + 1e-5)) {
         assert!((rgb(a) - rgb(b)).abs().max_element() < 2e-6);
     }
 }
@@ -508,13 +508,13 @@ fn increasing_scale_fades_broader_chroma_clumps_without_restoring_fine_noise() {
         (Vec3::splat(0.22) + HUE * tint).extend(1.).to_array()
     });
     let region = CellRegion::new([128; 2], [256; 2]);
-    let render = |size| {
-        let input = apply(source.clone(), settings(size, 0., 1.)).unwrap();
+    let render = |scale| {
+        let input = apply(source.clone(), settings(scale, 0., 1.)).unwrap();
         read(&context, &queue, input, [128; 2], region)
     };
     let original = read(&context, &queue, source.clone(), [128; 2], region);
-    let small = render(0.5);
-    let large = render(4.);
+    let small = render(0.25);
+    let large = render(2.);
     let projection = |pixels: &[[f32; 4]], component: fn(i32, i32) -> f32| {
         pixels
             .iter()
@@ -552,7 +552,7 @@ fn isolated_chroma_specks_do_not_spread_into_a_flat_surround() {
             .extend(1.)
             .to_array()
     });
-    let root = apply(source, settings(1., 0., 1.)).unwrap();
+    let root = apply(source, settings(0.5, 0., 1.)).unwrap();
     let pixels = read(&context, &queue, root, [23, 19], bounds);
     for (i, p) in pixels.into_iter().enumerate() {
         let remaining = (rgb(p) - Vec3::splat(0.2)).abs().max_element();
@@ -580,7 +580,7 @@ fn signed_and_hdr_fields_stay_stable_across_scale_transitions() {
         read(
             &context,
             &queue,
-            apply(source, settings(4., 0.8, 0.9)).unwrap(),
+            apply(source, settings(2., 0.8, 0.9)).unwrap(),
             [37, 26],
             bounds,
         )

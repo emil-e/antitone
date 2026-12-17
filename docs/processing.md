@@ -134,7 +134,7 @@ Healing and nonlinear grading do not commute, so pre-grade donor matching can di
 
 **Noise Reduction** in Conversion fades existing Film grain across the roll. It survives Analyze and follows the [input stage's switch and undo behavior](editor.md#input-stage-changes). Both amounts start at zero, bypassing separation. Digital, navigation, proxies, measurements and repair donors skip the stage.
 
-**Scale** sets the expected grain spectrum and analysis neighbourhood. Projects encode 1× as `grain_size: 2`. The [filter](../crates/core/src/photographic/stages/denoise/spectral.rs) targets 128 × Scale original pixels, adjusted for grid pitch. Windows span 8–256 cells; above that limit only the spectrum stretches. Between supported scales the graph blends corrections in proportion to log Scale. Each endpoint is a reusable `Value`, so the evaluator can retain its pixels across slider edits.
+**Scale** sets the expected grain spectrum and analysis neighbourhood. The [filter](../crates/core/src/photographic/stages/denoise/spectral.rs) targets 128 × Scale original pixels, adjusted for grid pitch. Windows span 8–256 cells; above that limit only the spectrum stretches. Between supported scales the graph blends corrections in proportion to log Scale. Each endpoint is a reusable `Value`, so the evaluator can retain its pixels across slider edits.
 
 Staggered, tapered windows estimate grain power after subtracting a plane. The estimator pools nearby frequencies and measures fine grain separately where resolution permits. Broad luminance structure helps protect colour detail only with evidence at the corresponding frequency and orientation or in the colour signal itself.
 

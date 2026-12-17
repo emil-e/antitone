@@ -144,7 +144,7 @@ fn camera_model_roundtrips_explicit_response_and_rejects_missing_or_unknown_shap
 }
 
 #[test]
-fn inactive_noise_reduction_retains_its_grain_size_until_an_amount_is_nonzero() {
+fn inactive_noise_reduction_retains_its_scale_until_an_amount_is_nonzero() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("noise-reduction.antitone");
     let mut film = project();
@@ -154,7 +154,7 @@ fn inactive_noise_reduction_retains_its_grain_size_until_an_amount_is_nonzero() 
     else {
         unreachable!("film fixture");
     };
-    noise_reduction.grain_size = 16.;
+    noise_reduction.scale = 8.;
     let disabled = *noise_reduction;
     film.save(&path, Save::New).unwrap();
     let restored = Project::load(&path).unwrap();
@@ -167,7 +167,7 @@ fn inactive_noise_reduction_retains_its_grain_size_until_an_amount_is_nonzero() 
         std::fs::write(&path, serde_json::to_vec(&active).unwrap()).unwrap();
         assert!(Project::load(&path).is_err(), "{amount}");
     }
-    wire["input"]["noise_reduction"]["grain_size"] = serde_json::Value::Null;
+    wire["input"]["noise_reduction"]["scale"] = serde_json::Value::Null;
     std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
 
@@ -177,7 +177,7 @@ fn inactive_noise_reduction_retains_its_grain_size_until_an_amount_is_nonzero() 
     else {
         unreachable!("film fixture");
     };
-    noise_reduction.grain_size = f64::NAN;
+    noise_reduction.scale = f64::NAN;
     let before = std::fs::read(&path).unwrap();
     assert!(film.save(&path, Save::Replace).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), before);
