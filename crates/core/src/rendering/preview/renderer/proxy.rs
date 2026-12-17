@@ -6,7 +6,6 @@ use crate::rendering::preview::{
 };
 use crate::{
     Error,
-    evaluation::EvaluationRun,
     frame_raster::FrameRaster,
     photographic::{
         camera::{ProcessingSource, SourceGeometry, identity::Identity},
@@ -106,10 +105,7 @@ impl PreviewRenderer {
         let request = self
             .proxy_request(proxy, &capture, SourceRequest::for_frame(frame)?, target)
             .await?;
-        let Some(images) = request
-            .produce(&self.queue, &EvaluationRun::default(), || false)
-            .await?
-        else {
+        let Some(images) = request.produce(&self.queue, || false).await? else {
             return Ok(None);
         };
         let image = images.into_iter().next().expect("one proxy frame raster");

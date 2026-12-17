@@ -145,15 +145,12 @@ impl PendingImages {
     pub async fn finish(
         self,
         queue: &antitone_gpu::submission::Queue,
-        run: &EvaluationRun,
         cancelled: impl Fn() -> bool,
     ) -> Result<Vec<RecordedImage>, Error> {
         if cancelled() {
             return Err(Error::Cancelled);
         }
-        let images = self
-            .context
-            .produce_images(queue, self.plans, run.clone())?;
+        let images = self.context.produce_images(queue, self.plans)?;
         let mut images = Box::pin(futures_util::future::try_join_all(images));
         let completed = futures_util::future::poll_fn(|cx| {
             if cancelled() {
@@ -425,10 +422,30 @@ impl Context {
         if cancelled() {
             return Err(Error::Cancelled);
         }
-        let run = EvaluationRun::default();
-        let preparation = if preparation.needs_production()
-            && run.prepare_sources(self, queue, &preparation.evaluation, &cancelled)
-        {
+        let source = self.acquire_source(
+            queue,
+            preparation
+                .needs_production()
+                .then_some(&preparation.evaluation)
+                .into_iter(),
+            true,
+            &cancelled,
+        );
+        self.produce_one(queue, preparation, source.is_some(), &cancelled, &|| {})
+    }
+
+    fn produce_one(
+        &self,
+        queue: &antitone_gpu::submission::Queue,
+        preparation: Preparation,
+        resident: bool,
+        cancelled: &dyn Fn() -> bool,
+        progress: &dyn Fn(),
+    ) -> Result<Image<ImageLayout>, Error> {
+        if cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let preparation = if resident {
             preparation.resolve_resident_inputs(self)
         } else {
             preparation
@@ -458,8 +475,8 @@ impl Context {
             queue,
             scope: &scope,
             working: &working,
-            cancelled: &cancelled,
-            progress: &|| {},
+            cancelled,
+            progress,
         };
         let value = preparation.produce(&worker, layout)?;
         working.finish_gpu()?;
@@ -476,7 +493,6 @@ impl Context {
         &self,
         queue: &antitone_gpu::submission::Queue,
         prepared: Vec<Preparation>,
-        run: EvaluationRun,
     ) -> Result<Vec<ImageFuture<ImageLayout>>, Error> {
         let scope = self.materializations();
         let mut requests = Vec::new();
@@ -511,22 +527,29 @@ impl Context {
             worker::run(move |stop, progress| {
                 let working = RunWorkingSet::default();
                 let cancelled = || stop.is_cancelled();
-                let resident = missing
-                    .iter()
-                    .map(|&index| &prepared[index])
-                    .find(|plan| plan.needs_production())
-                    .is_some_and(|plan| {
-                        run.prepare_sources(&context, &queue, &plan.evaluation, &cancelled)
-                    });
+                let plans = prepared
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(i, plan)| missing.binary_search(&i).is_ok().then_some(plan))
+                    .collect::<Vec<_>>();
+                let source = context.acquire_source(
+                    &queue,
+                    plans
+                        .iter()
+                        .filter(|plan| plan.needs_production())
+                        .map(|plan| &plan.evaluation),
+                    true,
+                    &cancelled,
+                );
                 if cancelled() {
                     return Err(Error::Cancelled);
                 }
 
-                if missing.len() > 1 {
-                    let jobs = missing
+                if plans.len() > 1 {
+                    let jobs = plans
                         .iter()
-                        .map(|index| {
-                            let evaluation = prepared[*index].evaluation.clone();
+                        .map(|plan| {
+                            let evaluation = plan.evaluation.clone();
                             let layout = ImageLayout {
                                 domain: evaluation.job.image().domain(),
                                 region: evaluation.job.region(),
@@ -537,36 +560,6 @@ impl Context {
                         })
                         .collect::<Vec<_>>();
                     let selected = jobs.iter().collect::<Vec<_>>();
-                    if !jobs.is_empty() {
-                        let worker = Worker {
-                            context: &context,
-                            queue: &queue,
-                            scope: &owned_scope,
-                            working: &working,
-                            cancelled: &cancelled,
-                            progress,
-                        };
-                        if let Some(images) = worker.materialize_units_many(&selected)? {
-                            working.finish_gpu()?;
-                            return Ok(images);
-                        }
-                    }
-                }
-                let mut images = Vec::new();
-                for (index, preparation) in prepared.into_iter().enumerate() {
-                    if !missing.contains(&index) {
-                        continue;
-                    }
-                    if cancelled() {
-                        return Err(Error::Cancelled);
-                    }
-                    let evaluation = &preparation.evaluation;
-                    let layout = ImageLayout {
-                        domain: evaluation.job.image().domain(),
-                        region: evaluation.job.region(),
-                        format: ImageFormat::Rgba32Float,
-                        backing: ImageBacking::Buffer,
-                    };
                     let worker = Worker {
                         context: &context,
                         queue: &queue,
@@ -575,35 +568,60 @@ impl Context {
                         cancelled: &cancelled,
                         progress,
                     };
-                    let identity = evaluation
-                        .job
-                        .image()
-                        .output(layout.region)?
-                        .identity()
-                        .cloned()
-                        .unwrap();
-                    let retain = evaluation.retain;
-                    let preparation = if resident {
-                        preparation.resolve_resident_inputs(&context)
-                    } else {
-                        preparation
-                    };
-                    let image = preparation.produce(&worker, layout)?;
-                    owned_scope.publish(
-                        &Image {
-                            identity,
-                            descriptor: Arc::new(layout),
-                            image: image.clone(),
-                        },
-                        retain,
-                    );
-                    images.push(image);
+                    if let Some(images) = worker.materialize_units_many(&selected)? {
+                        working.finish_gpu()?;
+                        return Ok(images);
+                    }
                 }
-                working.finish_gpu()?;
-                Ok(images)
+                let produce = |plan, cancelled: &dyn Fn() -> bool| {
+                    context
+                        .produce_one(&queue, plan, source.is_some(), cancelled, progress)
+                        .map(|image| image.image)
+                };
+                // Overlap two independent traversals of a resident input without
+                // multiplying upload work or spawning one worker per batch member.
+                if let [a, b] = plans.as_slice()
+                    && source.is_some()
+                    && !batch_units::depends_on(a.evaluation.image(), b.evaluation.image())
+                    && !batch_units::depends_on(b.evaluation.image(), a.evaluation.image())
+                {
+                    let [first, second] = plans.try_into().unwrap_or_else(|_| unreachable!());
+                    return produce_pair(first, second, cancelled, produce);
+                }
+                plans
+                    .into_iter()
+                    .map(|plan| produce(plan, &cancelled))
+                    .collect()
             })
             .await
             .map_err(|_| Error::Gpu("image preparation worker panicked".into()))?
         }))
     }
+}
+
+/// Either failure retires the sibling at its normal cancellation checkpoints.
+/// Join both before dropping the shared input and report the initiating failure.
+fn produce_pair<P: Send, T: Send>(
+    first: P,
+    second: P,
+    cancelled: impl Fn() -> bool + Sync,
+    produce: impl Fn(P, &dyn Fn() -> bool) -> Result<T, Error> + Sync,
+) -> Result<Vec<T>, Error> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let failed = AtomicBool::new(false);
+    let run = |plan| {
+        produce(plan, &|| failed.load(Ordering::Relaxed) || cancelled())
+            .inspect_err(|_| failed.store(true, Ordering::Relaxed))
+    };
+    std::thread::scope(|scope| {
+        let other = scope.spawn(|| run(second));
+        let a = run(first);
+        let b = other
+            .join()
+            .map_err(|_| Error::Gpu("image preparation worker panicked".into()))?;
+        match (a, b) {
+            (Err(Error::Cancelled), Err(error)) => Err(error),
+            (a, b) => Ok(vec![a?, b?]),
+        }
+    })
 }

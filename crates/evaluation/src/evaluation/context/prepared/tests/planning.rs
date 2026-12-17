@@ -160,7 +160,7 @@ fn overlapping_branch_demands_compute_one_shared_value_with_cold_or_available_in
         } else {
             let image = pollster::block_on(
                 context
-                    .produce_images(&queue, vec![shared], EvaluationRun::default())
+                    .produce_images(&queue, vec![shared])
                     .unwrap()
                     .remove(0),
             )
@@ -628,7 +628,7 @@ fn check_projection_reuse(extent: [u32; 2], samples: [u32; 2]) {
 
     let image = pollster::block_on(
         context
-            .produce_images(&queue, vec![work], EvaluationRun::default())
+            .produce_images(&queue, vec![work])
             .unwrap()
             .remove(0),
     )

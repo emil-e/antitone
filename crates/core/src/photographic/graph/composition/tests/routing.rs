@@ -146,14 +146,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let native = processed_originals(&limits, codes.clone(), None, &recipe).unwrap();
     let corrections =
         Arc::new(crate::photographic::stages::flat_field::resources::Cache::new(&device));
-    let physical = preview(
-        &limits,
-        None,
-        &scan,
-        &recipe,
-        (view, PreviewQuality::Detail),
-    )
-    .unwrap();
+    let physical = preview(&limits, None, &scan, &recipe, view).unwrap();
     let thumbnail = thumbnail(&limits, &camera, None, &recipe, frame).unwrap();
     let navigation = capture
         .proxy_processed(&limits, &camera, None, view)
@@ -196,7 +189,6 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                         &capture,
                         &scan,
                         &SourceRequest::for_frame(view).unwrap(),
-                        PreviewQuality::Detail,
                     ))
                     .unwrap(),
                     display,
@@ -356,9 +348,7 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
         };
         let mut frame = FrameRaster::full(off.composition).unwrap();
         frame.output = [48, 16];
-        let view = |recipe, quality| {
-            physical_view(&limits, codes.clone(), None, recipe, (frame, quality)).unwrap()
-        };
+        let view = |recipe| physical_view(&limits, codes.clone(), None, recipe, frame).unwrap();
         let export = |recipe| processed_originals(&limits, codes.clone(), None, recipe).unwrap();
         let InputSettings::Film {
             noise_reduction, ..
@@ -370,10 +360,7 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
                 ..off.clone()
             };
             assert!(export(&off).same_definition(&export(&with_film_settings)));
-            assert!(
-                view(&off, PreviewQuality::Detail)
-                    .same_definition(&view(&with_film_settings, PreviewQuality::Detail))
-            );
+            assert!(view(&off).same_definition(&view(&with_film_settings)));
             continue;
         };
         *noise_reduction = settings;
@@ -398,7 +385,7 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
 
         let reconstructed = reconstruct_for_denoise(repaired, frame).unwrap();
         let view_denoise = denoise::apply(reconstructed, settings).unwrap();
-        let sharp_view = view(&on, PreviewQuality::Detail);
+        let sharp_view = view(&on);
         assert!(
             sharp_view
                 .ancestors()
@@ -410,17 +397,14 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
                 .all(|value| !value.same_definition(&denoised))
         );
         let reduced = pixels(&renderer, &queue, sharp_view.clone());
-        let unfiltered = pixels(&renderer, &queue, view(&off, PreviewQuality::Detail));
+        let unfiltered = pixels(&renderer, &queue, view(&off));
         assert!(contrast(&reduced) < 0.5 * contrast(&unfiltered));
         let full = physical_view(
             &limits,
             codes.clone(),
             None,
             &on,
-            (
-                FrameRaster::full(on.composition).unwrap(),
-                PreviewQuality::Detail,
-            ),
+            FrameRaster::full(on.composition).unwrap(),
         )
         .unwrap();
         let unity = read(&renderer, &queue, full);
@@ -428,9 +412,7 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
         for (preview, original) in unity.iter().zip(&clean) {
             assert!((preview[0] - original[0]).abs() < 1e-6);
         }
-        let navigation = view(&on, PreviewQuality::Navigation);
-        assert!(navigation.same_definition(&view(&off, PreviewQuality::Detail)));
-        assert!(!navigation.same_definition(&sharp_view));
+        assert!(!view(&off).same_definition(&sharp_view));
     }
 }
 
@@ -470,18 +452,8 @@ fn magnified_detail_enlarges_the_denoised_source_pixels() {
                 window(v, CellRegion::new([0; 2], [side; 2])).unwrap(),
             )
         };
-        let preview = |recipe| {
-            render(
-                physical_view(
-                    &limits,
-                    codes.clone(),
-                    None,
-                    recipe,
-                    (frame, PreviewQuality::Detail),
-                )
-                .unwrap(),
-            )
-        };
+        let preview =
+            |recipe| render(physical_view(&limits, codes.clone(), None, recipe, frame).unwrap());
         // With neutral grading, magnification should agree with enlarging
         // the original-grid export, including fractional pixel footprints.
         let expected = render(reconstruct_neutral(originals.clone(), frame).unwrap());
@@ -539,14 +511,7 @@ fn detail_denoise_keeps_its_source_lattice_across_effect_edits_and_integer_pans(
         .unwrap()
     };
     let view = |recipe, frame| {
-        physical_view(
-            &device.limits(),
-            codes.clone(),
-            None,
-            recipe,
-            (frame, PreviewQuality::Detail),
-        )
-        .unwrap()
+        physical_view(&device.limits(), codes.clone(), None, recipe, frame).unwrap()
     };
     let repaired = original_neutral(codes.clone(), None, &recipe).unwrap();
     let reconstructed = reconstruct_for_denoise(repaired.clone(), at(0.)).unwrap();

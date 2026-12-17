@@ -172,11 +172,10 @@ fn live_view_buffers_are_reused_without_retaining_unused_source_inputs() {
             vec![ImageRequest::new(endpoint(input.clone(), delta), spec.clone()).unwrap()],
         )
         .unwrap();
-        let product =
-            pollster::block_on(request.produce(&queue, &e::EvaluationRun::default(), || false))
-                .unwrap()
-                .unwrap()
-                .remove(0);
+        let product = pollster::block_on(request.produce(&queue, || false))
+            .unwrap()
+            .unwrap()
+            .remove(0);
         let capture = crate::photographic::graph::request::PhotographRequest::inspection(
             crate::photographic::parameters::ProcessingParameters::source(),
         )
@@ -259,7 +258,7 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
 
     let cold = request(endpoint(input.clone(), 3.));
     assert!(cold.ready().is_none());
-    let first = pollster::block_on(cold.produce(&queue, &e::EvaluationRun::default(), || false))
+    let first = pollster::block_on(cold.produce(&queue, || false))
         .unwrap()
         .unwrap()
         .remove(0);
@@ -303,37 +302,27 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
     let reads = Arc::new(AtomicUsize::new(0));
     let input = e::source(Arc::new(Coordinates(reads.clone())));
     let make_cold = |delta| {
-        Request::new(
-            cold_context.clone(),
-            vec![
-                ImageRequest::new(
-                    endpoint(input.clone(), delta),
-                    SourceRequest::for_frame(frame).unwrap(),
-                )
-                .unwrap(),
-            ],
+        ImageRequest::new(
+            endpoint(input.clone(), delta),
+            SourceRequest::for_frame(frame).unwrap(),
         )
         .unwrap()
     };
-    let mut view = make_cold(7.);
-    view.underlay = Some(Box::new(make_cold(9.)));
-    assert!(view.underlay_pending());
+    let view = Request::new(cold_context, vec![make_cold(7.), make_cold(9.)]).unwrap();
     assert!(view.ready().is_none());
-    let run = e::EvaluationRun::default();
-    let detail = pollster::block_on(view.produce(&queue, &run, || false))
+    assert_eq!(reads.load(Ordering::Relaxed), 0);
+    let detail = pollster::block_on(view.produce(&queue, || false))
         .unwrap()
         .unwrap();
-    assert_eq!(detail.len(), 1);
+    assert_eq!(detail.len(), 2);
     assert_eq!(
         crate::evaluation_gpu::read_rgba32f(&device, &queue, detail[0].pixels())[0][0],
         7.
     );
-    assert_eq!(reads.load(Ordering::Relaxed), 1);
     assert!(
-        view.underlay_pending(),
-        "displayable detail must not require underlay production"
+        (1..=detail.len()).contains(&reads.load(Ordering::Relaxed)),
+        "without retention, each endpoint may need its own regional read"
     );
-    pollster::block_on(view.produce_underlay(&queue, &run, || false)).unwrap();
     let ready = view.ready().unwrap();
     assert_eq!(ready.len(), 2);
     assert!(Arc::ptr_eq(&detail[0], &ready[0]));
@@ -384,8 +373,7 @@ fn worker_production_preserves_memory_failure_without_publishing_a_view() {
     )
     .unwrap();
     assert!(request.ready().is_none());
-    let result =
-        pollster::block_on(request.produce(&queue, &e::EvaluationRun::default(), || false));
+    let result = pollster::block_on(request.produce(&queue, || false));
     assert!(matches!(result, Err(Error::GpuOutOfMemory(_))));
     assert!(
         request.ready().is_none(),

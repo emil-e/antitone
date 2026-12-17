@@ -39,7 +39,7 @@ pub(crate) use cache::RetainedBuffer;
 pub use cache::RetainedKey;
 pub use context::{BlockProbe, SourceLayoutChanges, Traversal};
 pub use context::{CachePolicy, Context, Evaluation, Region};
-pub use context::{EvaluationRun, ImageDelivery, PendingImages, RecordedImage};
+pub use context::{ImageDelivery, PendingImages, RecordedImage};
 #[cfg(test)]
 pub(crate) use context::{Production, Worker};
 pub use execute::{Sink, WorkCounts};

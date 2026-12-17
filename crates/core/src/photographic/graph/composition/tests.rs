@@ -508,14 +508,7 @@ fn native_canvas_builds_an_8k_graph_before_device_admission() {
         output: [7680, 4320],
         ..FrameRaster::full(recipe.composition).unwrap()
     };
-    let view = physical_view(
-        &wgpu::Limits::default(),
-        codes,
-        None,
-        &recipe,
-        (frame, PreviewQuality::Detail),
-    )
-    .unwrap();
+    let view = physical_view(&wgpu::Limits::default(), codes, None, &recipe, frame).unwrap();
     assert_eq!(view.domain(), view_domain(frame, 8));
 }
 
@@ -609,14 +602,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
 
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     frame.output = [29, 23];
-    let view = physical_view(
-        &device.limits(),
-        codes.clone(),
-        None,
-        &recipe,
-        (frame, PreviewQuality::Detail),
-    )
-    .unwrap();
+    let view = physical_view(&device.limits(), codes.clone(), None, &recipe, frame).unwrap();
     let view_direct =
         authoring::PhotographTaps::preview_with_input(codes, None, &direct, frame).unwrap();
     assert_eq!(view.domain(), view_domain(frame, 8));

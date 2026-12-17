@@ -99,8 +99,7 @@ fn a_long_resident_reduction_stays_phased_instead_of_building_a_large_recording(
     };
     assert!(reads.lock().unwrap().is_empty());
     assert!(published(&context, &root).is_none());
-    let images =
-        pollster::block_on(work.finish(&queue, &EvaluationRun::default(), || false)).unwrap();
+    let images = pollster::block_on(work.finish(&queue, || false)).unwrap();
     assert_eq!(images.len(), 1);
     let image = published(&context, &root).expect("completed worker image");
     assert_eq!(

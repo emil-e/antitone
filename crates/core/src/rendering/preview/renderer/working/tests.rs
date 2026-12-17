@@ -59,17 +59,18 @@ fn request(
     looks: &Arc<Looks>,
 ) -> ViewWork {
     let renderer = PreviewRenderer::new(context.clone(), queue.clone(), looks.clone());
-    pollster::block_on(renderer.working_view(developed, capture, frame, OutputTarget::Srgb, None))
-        .unwrap()
+    pollster::block_on(renderer.working_view(
+        developed,
+        capture,
+        frame,
+        OutputTarget::Srgb,
+        frame.composition.size(),
+    ))
+    .unwrap()
 }
 
 fn produce(work: &ViewWork) -> ViewImages {
-    let production = work.fill();
-    pollster::block_on(async {
-        production.produce(|| false).await.unwrap().unwrap();
-        production.produce_underlay(|| false).await.unwrap();
-    });
-    work.ready().unwrap()
+    pollster::block_on(work.produce(|| false)).unwrap().unwrap()
 }
 
 fn prepare(images: &ViewImages, device: &wgpu::Device, queue: &Queue) {
@@ -260,7 +261,7 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
 
 #[test]
 fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
-    use crate::{image_recipe::quality::PreviewQuality, photographic::graph::composition};
+    use crate::photographic::graph::composition;
 
     let (device, queue) = crate::gpu::test_device();
     let (developed, project, id, mut frame) = photo();
@@ -272,14 +273,8 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
     let with_support = |size| {
         let mut recipe = recipe.clone();
         recipe.halation.size = size;
-        let view = composition::preview(
-            &device.limits(),
-            None,
-            &developed,
-            &recipe,
-            (frame, PreviewQuality::Detail),
-        )
-        .unwrap();
+        let view =
+            composition::preview(&device.limits(), None, &developed, &recipe, frame).unwrap();
         // Camera reads can land in the same source tile even when the display-grid halo shrinks.
         let working = view
             .ancestors()
@@ -396,13 +391,11 @@ fn cancelled_view_keeps_native_lease_until_in_flight_submission_can_finish() {
         }
     });
     let stop = AtomicBool::new(false);
-    let production = work.fill();
-    let mut pending = Box::pin(production.produce(|| stop.load(Ordering::Acquire)));
+    let mut pending = Box::pin(work.produce(|| stop.load(Ordering::Acquire)));
     assert!(pollster::block_on(futures_lite::future::poll_once(&mut pending)).is_none());
     observe.recv_timeout(Duration::from_secs(15)).unwrap();
     stop.store(true, Ordering::Release);
     assert!(pollster::block_on(pending).unwrap().is_none());
-    drop(production);
     drop((work, developed));
     assert!(
         native.upgrade().is_some(),
@@ -540,7 +533,7 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
                 &capture,
                 frame,
                 target,
-                Some(&images.detail),
+                frame.composition.size(),
             ),
         )
         .unwrap();

@@ -345,7 +345,7 @@ fn order(phase: &GpuPhase) -> (bool, i32, i32, std::cmp::Reverse<u64>) {
         ),
     }
 }
-fn depends_on(node: &value::Value, other: &value::Value) -> bool {
+pub(super) fn depends_on(node: &value::Value, other: &value::Value) -> bool {
     node.inputs().iter().any(|input| {
         input.same_capture(other)
             || input.identity().is_some() && input.identity() == other.identity()

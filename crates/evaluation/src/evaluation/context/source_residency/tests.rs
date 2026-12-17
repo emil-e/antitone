@@ -75,27 +75,18 @@ fn evaluate(context: &Context, root: &Value, bounds: CellRegion, tile: [u32; 2])
 }
 
 #[test]
-fn pending_deliveries_share_one_lossless_source_upload_for_the_run() {
+fn narrow_first_batch_shares_one_lossless_source_upload_without_retention() {
     let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let (source, root, domain) = fixture(false);
-    let run = EvaluationRun::default();
-    let full = domain.finite().unwrap();
-    let pending = [full, CellRegion::new([0; 2], [8, 8])].map(|bounds| {
-        let ImageDelivery::Pending(job) = context
-            .request_images(vec![evaluate(&context, &root, bounds, [32, 16])])
-            .unwrap()
-        else {
-            panic!("without an upload the reduction should require worker production");
-        };
-        (bounds, job)
-    });
-    for (bounds, job) in pending {
-        let [image] = pollster::block_on(job.finish(&queue, &run, || false))
-            .unwrap()
-            .try_into()
-            .ok()
-            .unwrap();
+    let regions = [CellRegion::new([0; 2], [8, 8]), domain.finite().unwrap()];
+    let requests = regions.map(|bounds| evaluate(&context, &root, bounds, [32, 16]));
+    let ImageDelivery::Pending(job) = context.request_images(requests.into()).unwrap() else {
+        panic!("cold batch must require production")
+    };
+    let images = pollster::block_on(job.finish(&queue, || false)).unwrap();
+    assert_eq!(images.len(), regions.len());
+    for (bounds, image) in regions.into_iter().zip(images) {
         let pixels = crate::evaluation::read_buffer(&device, &queue, image.pixels());
         assert_eq!(
             pixels,
@@ -103,14 +94,15 @@ fn pending_deliveries_share_one_lossless_source_upload_for_the_run() {
         );
         assert_eq!(source.reads.load(Relaxed), 2048 * 1024);
     }
-    let Some(lease) = run.source.get().and_then(Option::as_ref) else {
-        panic!("the broad request must have leased the developed source");
-    };
-    let image = Arc::downgrade(&lease.image);
-    drop(run);
-    assert!(
-        image.upgrade().is_none(),
-        "zero retention keeps only the active run's lease"
+    assert_eq!(context.retained_bytes(), 0);
+    let demand = evaluate(&context, &root, regions[1], [32, 16]);
+    let _next = context
+        .acquire_source(&queue, std::iter::once(&demand), true, &|| false)
+        .unwrap();
+    assert_eq!(
+        source.reads.load(Relaxed),
+        2 * 2048 * 1024,
+        "the completed batch must release its source"
     );
 }
 
@@ -145,13 +137,11 @@ fn independent_views_reuse_a_budgeted_source_upload_across_pixel_edits() {
         let root = block_mean(edited, domain, [64; 2]);
         let request = evaluate(&context, &root, full, [16, 8]).without_retention();
         let pixels = match context.request_images(vec![request]).unwrap() {
-            ImageDelivery::Pending(job) => {
-                pollster::block_on(job.finish(&queue, &EvaluationRun::default(), || false))
-                    .unwrap()
-                    .remove(0)
-                    .pixels()
-                    .clone()
-            }
+            ImageDelivery::Pending(job) => pollster::block_on(job.finish(&queue, || false))
+                .unwrap()
+                .remove(0)
+                .pixels()
+                .clone(),
             ImageDelivery::Drawable(mut images) => {
                 let image = images.remove(0);
                 if image.inspect_recording(|recording| recording.is_some()) {
@@ -191,9 +181,10 @@ fn a_cached_source_survives_eviction_between_acquisition_and_the_first_tile() {
     );
     let tile = [4, 4];
     let request = evaluate(&context, &root, domain.finite().unwrap(), tile);
-    let first = EvaluationRun::default();
-    assert!(first.prepare_sources(&context, &queue, &request, &|| false));
-    let texture = Arc::downgrade(&first.source.get().unwrap().as_ref().unwrap().image);
+    let first = context
+        .acquire_source(&queue, std::iter::once(&request), true, &|| false)
+        .unwrap();
+    let texture = Arc::downgrade(&first.image);
     drop(first);
     assert_eq!(context.retained_bytes(), 32 << 20);
 

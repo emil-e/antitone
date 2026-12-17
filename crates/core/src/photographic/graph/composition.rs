@@ -7,14 +7,14 @@
 use super::*;
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod preview;
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+use crate::frame_raster::FrameRaster;
 use crate::photographic::stages::healing::operation as healing;
 use crate::photographic::stages::interpretation::InputTransform;
 use crate::photographic::stages::interpretation::operation::{Native, Working};
 use crate::photographic::stages::{
     grain::GrainResponse, halation::HalationParameters, image_mtf::ImageMtfParameters,
 };
-#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-use crate::{frame_raster::FrameRaster, image_recipe::quality::PreviewQuality};
 #[cfg(feature = "project")]
 use crate::{image_recipe::ImageRecipe, photographic::stages::denoise};
 
@@ -337,13 +337,12 @@ fn physical_view(
     codes: Value,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
-    (frame, quality): (FrameRaster, PreviewQuality),
+    frame: FrameRaster,
 ) -> Result<Value, Error> {
     let matrix = original_basis(&codes, recipe)?;
     let unrepaired = recipe_unrepaired(codes, field, recipe, matrix, Mapping::Originals, true)?;
     let repaired = healing::compose(unrepaired, &recipe.repairs)?;
-    let neutral = if let (PreviewQuality::Detail, Some(settings)) =
-        (quality, recipe.noise_reduction())
+    let neutral = if let Some(settings) = recipe.noise_reduction()
         && settings.enabled()
     {
         let [x, y] = frame.cell_pitch();
@@ -367,10 +366,10 @@ pub(crate) fn preview(
     field: Option<Arc<GpuFlatField>>,
     developed: &Arc<crate::scan::DevelopedSource>,
     recipe: &ImageRecipe,
-    request: (FrameRaster, PreviewQuality),
+    request: FrameRaster,
 ) -> Result<Value, Error> {
     let source = native_source(developed, recipe)?;
-    if request.0.composition.area() != crate::geometry::source_region(source.domain().finite()?)? {
+    if request.composition.area() != crate::geometry::source_region(source.domain().finite()?)? {
         return Err(Error::InvalidParameter(
             "frame belongs to a different source grid",
         ));

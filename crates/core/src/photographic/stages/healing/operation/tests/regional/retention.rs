@@ -95,8 +95,7 @@ fn regional_retention(capacity: u64, keeps_regions: bool) {
         let drawables = match context.request_images(requests).unwrap() {
             ImageDelivery::Drawable(drawables) => drawables,
             ImageDelivery::Pending(pending) => {
-                pollster::block_on(pending.finish(&queue, &EvaluationRun::default(), || false))
-                    .unwrap()
+                pollster::block_on(pending.finish(&queue, || false)).unwrap()
             }
         };
         for drawable in &drawables {

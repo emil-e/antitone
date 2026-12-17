@@ -51,11 +51,10 @@ fn fresh_pixels(preview: &PreviewRenderer, wanted: &Demand) -> Vec<[f32; 4]> {
         &wanted.capture,
         wanted.frame,
         wanted.target,
-        None,
+        wanted.fit_output,
     ))
     .unwrap();
-    let fill = work.fill();
-    let images = pollster::block_on(fill.produce(|| false)).unwrap().unwrap();
+    let images = pollster::block_on(work.produce(|| false)).unwrap().unwrap();
     let rendered = images.detail.display().unwrap();
     crate::preview_readback::frame_pixels(preview.evaluation().device(), preview.queue(), &rendered)
 }

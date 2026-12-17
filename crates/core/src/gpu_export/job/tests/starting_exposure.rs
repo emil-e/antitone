@@ -44,10 +44,10 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
         &PhotographRequest::Recipe(recipe.clone()),
         frame,
         target,
-        None,
+        frame.output,
     ))
     .unwrap();
-    let detail = pollster::block_on(view.fill().produce(|| false))
+    let detail = pollster::block_on(view.produce(|| false))
         .unwrap()
         .unwrap()
         .detail

@@ -285,16 +285,11 @@ impl PreparedRaster {
                 }
                 images
             }
-            e::ImageDelivery::Pending(pending) => {
-                match pending
-                    .finish(queue, &e::EvaluationRun::default(), &cancelled)
-                    .await
-                {
-                    Ok(images) => images,
-                    Err(e::Error::Cancelled) => return Ok(None),
-                    Err(error) => return Err(error.into()),
-                }
-            }
+            e::ImageDelivery::Pending(pending) => match pending.finish(queue, &cancelled).await {
+                Ok(images) => images,
+                Err(e::Error::Cancelled) => return Ok(None),
+                Err(error) => return Err(error.into()),
+            },
         };
         if cancelled() {
             return Ok(None);

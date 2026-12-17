@@ -172,11 +172,11 @@ fn independent_preparations_join_the_same_pending_image() {
         .unwrap();
     let second = context.prepare_image(request(&context, root)).unwrap();
     let first = context
-        .produce_images(&queue, vec![first], EvaluationRun::default())
+        .produce_images(&queue, vec![first])
         .unwrap()
         .remove(0);
     let second = context
-        .produce_images(&queue, vec![second], EvaluationRun::default())
+        .produce_images(&queue, vec![second])
         .unwrap()
         .remove(0);
     assert_eq!(reads.load(Ordering::SeqCst), 0);
@@ -215,7 +215,7 @@ fn incomplete_read_descriptions_use_ordinary_preparation() {
     assert_eq!(reads.load(Ordering::SeqCst), 0);
     let image = pollster::block_on(
         context
-            .produce_images(&queue, vec![prepared], EvaluationRun::default())
+            .produce_images(&queue, vec![prepared])
             .unwrap()
             .remove(0),
     )
@@ -279,6 +279,41 @@ impl Operation for Sum {
 }
 
 #[test]
+fn either_parallel_failure_retires_the_sibling_and_reports_the_cause() {
+    use std::{
+        sync::Barrier,
+        time::{Duration, Instant},
+    };
+    for failing in [0, 1] {
+        let entered = Barrier::new(2);
+        let retired = AtomicUsize::new(0);
+        let result = produce_pair(
+            0,
+            1,
+            || false,
+            |index, cancelled| {
+                entered.wait();
+                if index == failing {
+                    return Err(Error::EvaluationLimit("failed member"));
+                }
+                let start = Instant::now();
+                while !cancelled() {
+                    assert!(start.elapsed() < Duration::from_secs(5));
+                    std::thread::yield_now();
+                }
+                retired.fetch_add(1, Ordering::Relaxed);
+                Err::<(), _>(Error::Cancelled)
+            },
+        );
+        assert!(matches!(
+            result,
+            Err(Error::EvaluationLimit("failed member"))
+        ));
+        assert_eq!(retired.load(Ordering::Relaxed), 1);
+    }
+}
+
+#[test]
 fn pending_batch_does_not_start_early_or_record_only_the_resident_member() {
     let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
@@ -313,18 +348,15 @@ fn pending_batch_does_not_start_early_or_record_only_the_resident_member() {
         };
         batch
     };
-    drop(pending().finish(&queue, &EvaluationRun::default(), || {
-        panic!("unpolled job checked cancellation")
-    }));
+    drop(pending().finish(&queue, || panic!("unpolled job checked cancellation")));
     assert!(matches!(
-        pollster::block_on(pending().finish(&queue, &EvaluationRun::default(), || true)),
+        pollster::block_on(pending().finish(&queue, || true)),
         Err(Error::Cancelled)
     ));
     assert_eq!(warm_reads.load(Ordering::SeqCst), 1);
     assert_eq!(cold_reads.load(Ordering::SeqCst), 0);
 
-    let images =
-        pollster::block_on(pending().finish(&queue, &EvaluationRun::default(), || false)).unwrap();
+    let images = pollster::block_on(pending().finish(&queue, || false)).unwrap();
     assert_eq!(images.len(), 2);
     for (image, shift) in images.iter().zip([3., 7.]) {
         assert!(image.inspect_recording(|recorded| recorded.is_none()));
