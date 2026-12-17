@@ -48,11 +48,10 @@ impl PreviewRenderer {
         let capture = capture.clone();
         let previous = previous.map(|view| view.raster.spec.clone());
         async move {
-            let targets = renderer.preview_targets().await?;
             let request = rendering::Request::photograph(
                 renderer.evaluation.clone(),
                 &source,
-                renderer.preview(targets.get(target)),
+                renderer.preview(target)?,
                 &capture,
                 frame,
                 previous.as_ref(),

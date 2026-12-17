@@ -14,7 +14,7 @@ fn graph_renderer(
 
 fn fixture_render(format: Format, renderer: &crate::render_fixture::RenderFixture) -> Render<'_> {
     Render::resolve(format.plan(), || {
-        Ok::<_, Error>((renderer.looks().as_ref(), renderer.drt.clone()))
+        Ok::<_, Error>((renderer.looks().as_ref(), renderer.drt.as_ref()))
     })
     .unwrap()
 }

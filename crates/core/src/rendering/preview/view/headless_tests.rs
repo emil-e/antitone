@@ -357,7 +357,8 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
         crate::evaluation::Context::new(&other_device, Default::default()),
         other_queue,
         Arc::new(crate::photographic::stages::look::Looks::new(&other_device)),
-    );
+    )
+    .with_target_failure(crate::Error::Gpu("display unavailable".into()));
     let recipe = Arc::new(
         project
             .image_recipe_for_native(id, &developed, exposure)
@@ -369,5 +370,4 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             "thumbnail belongs to a different GPU device"
         ))
     ));
-    assert!(!other.targets_initialized());
 }

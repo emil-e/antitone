@@ -37,7 +37,7 @@ fn calculation_retention_honors_the_settings_before_and_after_display_setup() {
         renderer.evaluation.cache_policy().generated_bytes,
         changed.gpu_bytes
     );
-    assert!(Arc::ptr_eq(&renderer.drt, &display.targets().unwrap()));
+    assert!(Arc::ptr_eq(&renderer.drt, display.targets().unwrap()));
     for (pressure, bytes) in [
         (memory::Pressure::Warning, changed.gpu_bytes / 2),
         (memory::Pressure::Critical, 0),

@@ -12,22 +12,20 @@ pub(crate) struct Render<'a> {
 
 struct Display<'a> {
     looks: &'a Looks,
-    targets: Arc<drt::Targets>,
-    target: crate::rendering::OutputTarget,
+    target: &'a drt::Target,
 }
 
 impl<'a> Render<'a> {
     pub(crate) fn resolve<E>(
         plan: Plan,
-        display: impl FnOnce() -> Result<(&'a Looks, Arc<drt::Targets>), E>,
+        display: impl FnOnce() -> Result<(&'a Looks, &'a drt::Targets), E>,
     ) -> Result<Self, E> {
         let display = match plan.target() {
             RenderTarget::Display(target) => {
                 let (looks, targets) = display()?;
                 Some(Display {
                     looks,
-                    targets,
-                    target,
+                    target: targets.get(target),
                 })
             }
             RenderTarget::SceneLinearAp0 => None,
@@ -45,16 +43,12 @@ async fn calculation(
     use crate::photographic::graph::composition;
     let image = renderer.processed_originals(source, recipe)?;
     let definition = match render.display {
-        Some(Display {
-            looks,
-            targets,
-            target,
-        }) => {
+        Some(Display { looks, target }) => {
             composition::display(
                 image,
                 &recipe.luts,
                 looks,
-                targets.get(target),
+                target,
                 composition::Fidelity::RequireAll,
             )
             .await?
