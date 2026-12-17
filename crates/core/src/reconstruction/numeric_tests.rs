@@ -33,6 +33,34 @@ impl Source for Chart {
 }
 
 #[test]
+fn a_near_miss_at_a_cell_corner_excludes_its_flags() {
+    let (context, queue) = test_context();
+    let domain = Domain {
+        bounds: Some([0, 1, 1, 1].into()),
+        grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+    };
+    // In f32 the leading edge has y - x > 1 by about 2.2e-8. Even the
+    // slightest positive weight would admit the cell's categorical marker.
+    let code = format!(
+        r#"
+{}
+fn corner(p: vec4f, xy: vec2f) -> vec4f {{
+    let start = vec2f(-0.0007114031, 0.99928862);
+    let d = 2.1213202f;
+    let weight = overlap(start, vec2f(0.), vec2f(d, d), vec2f(-d, d));
+    return vec4f(weight, 0., 0., select(0., p.w, weight > 0.));
+}}
+"#,
+        include_str!("footprint.wgsl")
+    );
+    let root = pointwise(
+        source(Arc::new(Chart { domain, marker: 1. })),
+        Function::new(code, "corner"),
+    );
+    assert_eq!(read_pixels(&context, &queue, root, [1, 1])[0], [0.; 4]);
+}
+
+#[test]
 fn rotated_cell_areas_preserve_constant_mass_at_large_coordinates_and_true_source_edges() {
     let (context, queue) = test_context();
     let domain = Domain {

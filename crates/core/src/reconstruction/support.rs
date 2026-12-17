@@ -144,61 +144,43 @@ fn row_span(polygon: [[f64; 2]; 4], low: f64, high: f64) -> Option<[f64; 2]> {
         return (low.max(a[1].min(c[1])) < high.min(a[1].max(c[1])))
             .then_some([a[0].min(c[0]), a[0].max(c[0])]);
     }
-    // Clipping four edges to a horizontal strip produces at most eight vertices.
-    let mut vertices = [[0.; 2]; 8];
-    vertices[..4].copy_from_slice(&polygon);
-    let mut count = 4;
-    for (edge, greater) in [(low, true), (high, false)] {
-        if count == 0 {
-            return None;
-        }
-        let mut clipped = [[0.; 2]; 8];
-        let mut clipped_count = 0;
-        let inside = |point: [f64; 2]| {
-            if greater {
-                point[1] >= edge
-            } else {
-                point[1] <= edge
-            }
-        };
-        let mut a = vertices[count - 1];
-        for &b in &vertices[..count] {
-            if inside(a) != inside(b) {
-                let fraction = (edge - a[1]) / (b[1] - a[1]);
-                clipped[clipped_count] = [a[0] + fraction * (b[0] - a[0]), edge];
-                clipped_count += 1;
-            }
-            if inside(b) {
-                clipped[clipped_count] = b;
-                clipped_count += 1;
-            }
-            a = b;
-        }
-        vertices = clipped;
-        count = clipped_count;
-    }
-    let vertices = &vertices[..count];
-    let min_y = vertices
-        .iter()
-        .map(|point| point[1])
-        .fold(f64::INFINITY, f64::min);
-    let max_y = vertices
-        .iter()
-        .map(|point| point[1])
-        .fold(f64::NEG_INFINITY, f64::max);
-    if max_y <= min_y {
+    let bottom = a[1].min(b[1]).min(c[1].min(d[1]));
+    let top = a[1].max(b[1]).max(c[1].max(d[1]));
+    if low.max(bottom) >= high.min(top) {
         return None;
     }
-    Some([
-        vertices
-            .iter()
-            .map(|point| point[0])
-            .fold(f64::INFINITY, f64::min),
-        vertices
-            .iter()
-            .map(|point| point[0])
-            .fold(f64::NEG_INFINITY, f64::max),
-    ])
+
+    // The extrema are original vertices in the strip or crossings of its two
+    // boundaries. Keep the low-then-high clipping order: rounding at an integer
+    // source coordinate can change which samples enter the dependency key.
+    let crossing = |from: [f64; 2], to: [f64; 2], y: f64| {
+        let t = (y - from[1]) / (to[1] - from[1]);
+        [from[0] + t * (to[0] - from[0]), y]
+    };
+    let mut left = f64::INFINITY;
+    let mut right = f64::NEG_INFINITY;
+    let mut include = |x: f64| {
+        left = left.min(x);
+        right = right.max(x);
+    };
+    for (mut from, mut to) in [(d, a), (a, b), (b, c), (c, d)] {
+        if (low..=high).contains(&to[1]) {
+            include(to[0]);
+        }
+        if (from[1] < low) != (to[1] < low) {
+            let point = crossing(from, to, low);
+            include(point[0]);
+            if from[1] < low {
+                from = point;
+            } else {
+                to = point;
+            }
+        }
+        if (from[1] > high) != (to[1] > high) {
+            include(crossing(from, to, high)[0]);
+        }
+    }
+    Some([left, right])
 }
 
 #[cfg(test)]
