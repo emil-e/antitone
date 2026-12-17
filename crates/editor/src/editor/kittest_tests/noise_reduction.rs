@@ -43,10 +43,10 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         scroll_to_control(&mut h, Role::Button, LABEL);
         h.get_by_role_and_label(Role::Button, LABEL).click();
         h.step();
-        enter_numeric(&mut h, "Grain Size", "2.65");
+        enter_numeric(&mut h, "Scale", "1.33");
         enter_numeric(&mut h, "Chroma", "55");
         let settings = FilmNoiseReduction {
-            grain_size: 2.65,
+            scale: 1.33,
             chroma: 0.55,
             luminance: 0.,
         };

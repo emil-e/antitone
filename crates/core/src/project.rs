@@ -21,7 +21,7 @@ pub use json::Save;
 pub(crate) use json::zero_number;
 mod lut;
 
-pub const SCHEMA_VERSION: u32 = 53;
+pub const SCHEMA_VERSION: u32 = 54;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;

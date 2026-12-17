@@ -51,20 +51,19 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
     assert_eq!(saved_input["kind"], "film");
     assert_eq!(saved_input["interpretation"]["kind"], "negative");
     assert!(saved_input.get("noise_reduction").is_none());
-    // An omitted block is still off. An explicit size, including the former
-    // default, is an authored setting even with both amounts at zero.
+    // A non-default scale remains an authored choice even when both amounts are zero.
     let mut explicit = off.clone();
     explicit["input"]["noise_reduction"] = serde_json::json!({
-        "grain_size": 1., "luminance": 0., "chroma": 0.
+        "scale": 0.5, "luminance": 0., "chroma": 0.
     });
     let restored: Project = serde_json::from_value(explicit).unwrap();
     assert_eq!(
-        serde_json::to_value(restored).unwrap()["input"]["noise_reduction"]["grain_size"],
-        1.
+        serde_json::to_value(restored).unwrap()["input"]["noise_reduction"]["scale"],
+        0.5
     );
     let reopened_off: Project = serde_json::from_value(off).unwrap();
     let inactive = reopened_off.input.noise_reduction().unwrap();
-    assert_eq!(inactive.grain_size, 2.);
+    assert_eq!(inactive.scale, 1.);
     assert!(!inactive.enabled());
     assert_eq!(
         reopened_off
@@ -81,7 +80,7 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
         .fixture_recipe(first, [12, 12, 864, 576].into())
         .unwrap();
     let settings = antitone::processing::FilmNoiseReduction {
-        grain_size: 3.7,
+        scale: 1.85,
         luminance: 0.15,
         chroma: 0.65,
     };
@@ -94,6 +93,10 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
     *noise_reduction = settings;
     assert_eq!(unfiltered.noise_reduction(), Some(Default::default()));
     let mut encoded = serde_json::to_value(&project).unwrap();
+    assert_eq!(
+        encoded["input"]["noise_reduction"],
+        serde_json::json!({"scale": 1.85, "luminance": 0.15, "chroma": 0.65})
+    );
     let mut reopened: Project = serde_json::from_value(encoded.clone()).unwrap();
     for source in [first, second] {
         assert_eq!(
@@ -126,20 +129,16 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invalid-noise-reduction.antitone");
-    for old_schema in [true, false] {
-        let mut obsolete = encoded.clone();
-        if old_schema {
-            obsolete["schema"] = 48.into();
-        }
-        obsolete["input"]["noise_reduction"] =
-            serde_json::json!({"scale": 4, "luminance": 0.15, "chroma": 0.65});
-        std::fs::write(&path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
-        assert!(
-            Project::load(&path).is_err(),
-            "obsolete Scale must not be reinterpreted"
-        );
-    }
-    encoded["input"]["noise_reduction"]["grain_size"] = 0.into();
+    let mut obsolete = encoded.clone();
+    obsolete["schema"] = 48.into();
+    obsolete["input"]["noise_reduction"]["scale"] = 4.into();
+    std::fs::write(&path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
+    assert!(
+        Project::load(&path).is_err(),
+        "schema 48 used a different scale"
+    );
+
+    encoded["input"]["noise_reduction"]["scale"] = 0.into();
     std::fs::write(&path, serde_json::to_vec(&encoded).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
     let InputSettings::Film {
@@ -148,7 +147,7 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
     else {
         unreachable!("negative fixture");
     };
-    noise_reduction.grain_size = f64::NAN;
+    noise_reduction.scale = f64::NAN;
     assert!(project.save(&path, Save::Replace).is_err());
 }
 

@@ -20,7 +20,7 @@ pub(crate) fn apply(source: Value, settings: FilmNoiseReduction) -> Result<Value
     settings.validate()?;
 
     let domain = source.domain();
-    let correction = spectral::correction(&source, settings.grain_size as f32, amounts[1] > 0.)?;
+    let correction = spectral::correction(&source, settings.scale, amounts[1] > 0.)?;
     Ok(Value::from_operation(
         domain,
         [source, correction],
@@ -69,10 +69,10 @@ impl Operation for Finish {
         out: CellRegion,
         _: Tiling,
     ) -> Result<Option<Calculation>, crate::evaluation::Error> {
-        let code = "fn pixel(p: vec2i, pos: vec2f, a: vec4f, delta: vec4f, u: vec4f) -> vec4f {
-            let rgb = a.rgb + vec3f(u.x * delta.w) + u.y * delta.rgb;
-            return vec4f(rgb, a.w);
-        }";
+        let code = concat!(
+            include_str!("denoise/conditioning.wgsl"),
+            include_str!("denoise/finish.wgsl"),
+        );
         let [light, colour] = self.amounts;
         Calculation::new(
             domain,

@@ -350,7 +350,7 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
 
         let off = recipe(&project);
         let settings = FilmNoiseReduction {
-            grain_size: 1.,
+            scale: 0.5,
             luminance: 1.,
             chroma: 0.,
         };
@@ -521,7 +521,7 @@ fn detail_denoise_keeps_its_source_lattice_across_effect_edits_and_integer_pans(
         unreachable!();
     };
     let settings = FilmNoiseReduction {
-        grain_size: 4.,
+        scale: 2.,
         luminance: 0.65,
         chroma: 0.8,
     };

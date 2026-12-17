@@ -64,13 +64,13 @@ sets contrast.
 
 ## Noise Reduction
 
-- **Grain Size** starts at 1 original-image pixel. Raise it when broader mottling remains.
-- **Luminance** reduces brightness noise, including visible grain.
-- **Chroma** reduces colour noise without smoothing luminance grain. Try it first
-  if you want to keep the grain.
+To reduce colour noise while keeping the grain, raise **Chroma** and leave
+**Luminance** at zero. Raise Luminance to fade brightness grain too.
 
-Both amounts start at zero and work independently. Judge changes in the settled
-preview, not while navigating. Noise reduction applies across the roll and in
+Judge the settled preview at 1:1. Start with **Scale** at 1×. Raise it if
+coarse grain remains, or lower it if fine detail looks soft.
+
+Both amounts start at zero. Noise reduction applies across the roll and in
 export; Analyze leaves it alone.
 
 ## White balance and exposure

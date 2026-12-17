@@ -132,13 +132,13 @@ Healing and nonlinear grading do not commute, so pre-grade donor matching can di
 
 ### Negative noise reduction
 
-**Noise Reduction** in Conversion fades the grain already in a Film negative. It starts off, survives Analyze, and follows the [input stage's switch and undo behavior](editor.md#input-stage-changes). Set **Grain Size** once for the roll at 1:1, starting at 2 original-image pixels. Raising it shifts the expected noise spectrum toward coarser texture and can cost fine detail.
+**Noise Reduction** in Conversion fades existing Film grain across the roll. It survives Analyze and follows the [input stage's switch and undo behavior](editor.md#input-stage-changes). Both amounts start at zero, bypassing separation. Digital, navigation, proxies, measurements and repair donors skip the stage.
 
-[Local Wiener filtering](../crates/core/src/photographic/stages/denoise/spectral.rs) subtracts a plane in each overlapping, tapered window. The spectrum's shape is generic; each window estimates its level and adjusts its slope within bounds. Pooling neighbouring frequencies limits the influence of isolated peaks. Excess low-frequency luminance power helps protect detail in all channels.
+**Scale** sets the expected grain spectrum and analysis neighbourhood. The [filter](../crates/core/src/photographic/stages/denoise/spectral.rs) targets 128 × Scale original pixels, adjusted for grid pitch. Windows span 8–256 cells; above that limit only the spectrum stretches. Between supported scales the graph blends corrections in proportion to log Scale. Each endpoint is a reusable `Value`, so the evaluator can retain its pixels across slider edits.
 
-**Luminance** and **Chroma** independently scale the estimated corrections in linear AP1. Chroma uses red and blue differences relative to local brightness, so it needs the luminance estimate even when only Chroma is active. Its correction preserves luminance. With both amounts zero, the graph bypasses separation entirely.
+Staggered, tapered windows estimate grain power after subtracting a plane. The estimator pools nearby frequencies and measures fine grain separately where resolution permits. Broad luminance structure helps protect colour detail only with evidence at the corresponding frequency and orientation or in the colour signal itself.
 
-From Fit through 1:1, the target window spans 128 original pixels. The view grid's pitch scales both window and grain size. Source-aligned units read a bounded halo and can reuse corrections across amount edits. Digital, temporary navigation, proxies, measurements and repair donors skip the stage.
+**Luminance** and **Chroma** [fade the correction](../crates/core/src/photographic/stages/denoise/finish.wgsl) in linear AP1. Equal amounts interpolate toward the joint result. When Chroma is higher, its extra share restores colour relative to the original brightness. Using fully denoised brightness for that share would turn retained brightness grain into saturation changes.
 
 ### One complete image recipe
 
