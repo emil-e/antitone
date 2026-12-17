@@ -12,6 +12,7 @@ use crate::{
     spatial_metadata::SourceRegions,
 };
 use glam::{DMat3, DVec3};
+use rayon::prelude::*;
 
 mod baseline;
 mod picture_base;
@@ -116,11 +117,12 @@ pub enum BaseSource {
     PictureShadows,
 }
 
+/// The cancellation check can run concurrently while measuring picture shadows.
 pub fn fit_inversion(
     frames: &[InversionFrame<'_>],
     interpretation: InputInterpretation,
     field: Option<&FlatField>,
-    cancelled: &impl Fn() -> bool,
+    cancelled: &(impl Fn() -> bool + Sync),
 ) -> Result<Option<(NegativeInput, BaseSource)>, Error> {
     let samples = supported_frames(frames.iter().map(|frame| FrameSamples {
         camera_to_ap1: frame.measurements.camera_to_ap1,
@@ -151,26 +153,31 @@ fn guard_shadows(
     frames: &[InversionFrame<'_>],
     field: Option<&FlatField>,
     mut negative: NegativeInput,
-    cancelled: &impl Fn() -> bool,
+    cancelled: &(impl Fn() -> bool + Sync),
 ) -> Result<Option<NegativeInput>, Error> {
-    let mut scale = 1.;
-    for frame in frames {
+    // All frames test the same unguarded inversion. Collect in source order so
+    // worker completion order cannot decide which error or cancellation wins.
+    let measure = |frame: &InversionFrame<'_>| {
         if cancelled() {
             return Ok(None);
         }
         if frame.areas.picture.is_none() {
-            continue;
+            return Ok(Some(1.));
         }
         let support = SamplingEligibility::new(frame.grid.area(), frame.areas, frame.regions)?;
-        let Some(frame_scale) = shadows::frame_scale(
+        shadows::frame_scale(
             frame.grid,
             frame.measurements.camera_to_ap1,
             field,
             &support,
             negative,
             cancelled,
-        )?
-        else {
+        )
+    };
+    let scales: Vec<_> = frames.par_iter().map(measure).collect();
+    let mut scale = 1.;
+    for result in scales {
+        let Some(frame_scale) = result? else {
             return Ok(None);
         };
         scale = f64::max(scale, frame_scale);

@@ -18,6 +18,11 @@ struct Observation {
     lines: [Option<Line>; 4],
 }
 
+struct Pose {
+    region: Option<Region>,
+    score: f64,
+}
+
 pub(super) struct Explanation {
     pub base: Option<Base>,
     pub size: CommonSize,
@@ -74,10 +79,11 @@ impl Search<'_> {
                     },
                 ));
             let placement = roll_placement(self.photos, &observations);
-            for size in size_hypotheses(measurements, pitch) {
+            let sizes = size_hypotheses(measurements, pitch);
+            let poses = self.pose(&base, &observations, placement, &sizes, checkpoint)?;
+            for (index, size) in sizes.into_iter().enumerate() {
                 checkpoint()?;
-                let (pictures, support) =
-                    self.pose(&base, &observations, placement, &size, checkpoint)?;
+                let support = poses.iter().map(|row| row[index].score).sum::<f64>();
                 let objective = support - penalty;
                 log::debug!(base = tried.len(), dimensions:? = size.extent, support, penalty, objective; "framing hypothesis");
                 if objective > best.objective {
@@ -85,7 +91,7 @@ impl Search<'_> {
                         base: Some(base),
                         size,
                         native: observations.iter().map(|row| row.region.clone()).collect(),
-                        pictures,
+                        pictures: poses.iter().map(|row| row[index].region.clone()).collect(),
                         objective,
                     };
                 }
@@ -162,9 +168,9 @@ impl Search<'_> {
         base: &Base,
         observations: &[Observation],
         placement: physical::objective::Placement,
-        size: &CommonSize,
+        sizes: &[CommonSize],
         checkpoint: &(impl Fn() -> Result<(), String> + Sync),
-    ) -> Result<(Vec<Option<Region>>, f64), String> {
+    ) -> Result<Vec<Vec<Pose>>, String> {
         let started = std::time::Instant::now();
         let fit = |index: usize| {
             checkpoint()?;
@@ -173,57 +179,67 @@ impl Search<'_> {
             let observation = &observations[index];
             let roles = &observation.roles;
             let observed = observation.target_geometry.as_ref();
-            let found = if let [Some(width), Some(height)] = size.extent {
-                physical::objective::fit(
-                    base,
-                    capture,
-                    roles,
-                    physical::objective::Cues {
-                        observed,
-                        lines: &observation.lines,
-                        evidence: &photo.frame.evidence,
-                        placement,
-                    },
-                    [width, height],
-                    checkpoint,
-                )?
-            } else {
-                None
-            };
-            if let Some(choice) = found {
-                let region = Region::from_picture(&choice.frame, capture.area, choice.measured)
-                    .map_err(|e| e.to_string())?;
-                Ok::<_, String>((Some(region), choice.score))
-            } else {
-                let score = observation
-                    .region
-                    .as_ref()
-                    .filter(|region| {
-                        // A measured span can support a colour without locating
-                        // a crop. A cut into bare light needs another reference.
-                        let span = region
-                            .boundaries
-                            .as_chunks::<2>()
-                            .0
-                            .iter()
-                            .any(|pair| pair.iter().all(Boundary::is_measured));
-                        photo.interior.is_some()
-                            || photo.aperture.shared
-                            || region.visible_crop(capture.area, &[]).is_ok()
-                            || (span && preparation::film_limits(capture, roles).is_none())
-                    })
-                    .and(observed)
-                    .map_or(0., |frame| {
-                        physical::objective::partial_score(base, capture, roles, frame)
+            // Finish all size trials here so only active workers retain edge scores.
+            let mut edges = physical::objective::Edges::new(base, capture, roles);
+            let mut poses = Vec::with_capacity(sizes.len());
+            for size in sizes {
+                checkpoint()?;
+                let found = if let [Some(width), Some(height)] = size.extent {
+                    physical::objective::fit(
+                        &mut edges,
+                        physical::objective::Cues {
+                            observed,
+                            lines: &observation.lines,
+                            evidence: &photo.frame.evidence,
+                            placement,
+                        },
+                        [width, height],
+                        checkpoint,
+                    )?
+                } else {
+                    None
+                };
+                if let Some(choice) = found {
+                    let region = Region::from_picture(&choice.frame, capture.area, choice.measured)
+                        .map_err(|e| e.to_string())?;
+                    poses.push(Pose {
+                        region: Some(region),
+                        score: choice.score,
                     });
-                Ok((observation.region.clone(), score))
+                } else {
+                    let score = observation
+                        .region
+                        .as_ref()
+                        .filter(|region| {
+                            // A measured span can support a colour without locating
+                            // a crop. A cut into bare light needs another reference.
+                            let span = region
+                                .boundaries
+                                .as_chunks::<2>()
+                                .0
+                                .iter()
+                                .any(|pair| pair.iter().all(Boundary::is_measured));
+                            photo.interior.is_some()
+                                || photo.aperture.shared
+                                || region.visible_crop(capture.area, &[]).is_ok()
+                                || (span && preparation::film_limits(capture, roles).is_none())
+                        })
+                        .and(observed)
+                        .map_or(0., |frame| {
+                            physical::objective::partial_score(base, capture, roles, frame)
+                        });
+                    poses.push(Pose {
+                        region: observation.region.clone(),
+                        score,
+                    });
+                }
             }
+            Ok::<_, String>(poses)
         };
         let frames = self.workers.map(0..self.photos.len(), fit)?;
         log::debug!(seconds = started.elapsed().as_secs_f64(), photos = frames.len(); "framing pose pass");
 
-        let (pictures, scores): (Vec<_>, Vec<_>) = frames.into_iter().unzip();
-        Ok((pictures, scores.into_iter().sum()))
+        Ok(frames)
     }
 }
 

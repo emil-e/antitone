@@ -125,7 +125,10 @@ impl Fit {
         Outcome::from_estimate(&request, &estimate, || cancelled.is_cancelled())
     }
 
-    fn finish_for_test(self, cancelled: impl Fn() -> bool) -> Result<Option<Outcome>, Error> {
+    fn finish_for_test(
+        self,
+        cancelled: impl Fn() -> bool + Sync,
+    ) -> Result<Option<Outcome>, Error> {
         let request = self.capture.request.clone();
         let Some(estimate) = self.finish(&PhotoCache::default(), &cancelled)? else {
             return Ok(None);
