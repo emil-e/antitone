@@ -1,8 +1,8 @@
 //! Original-coordinate camera samples from the shared, source-owned analysis raster.
 use super::*;
 use crate::{
-    photographic::camera::ProcessingSource, photographic::stages::flat_field::GpuFlatField,
-    roll_analysis::MAX_SAMPLES_PER_FRAME, scan::AnalysisInput,
+    photographic::stages::flat_field::GpuFlatField, roll_analysis::MAX_SAMPLES_PER_FRAME,
+    scan::AnalysisInput,
 };
 
 #[cfg(test)]
@@ -39,7 +39,6 @@ impl evaluation::Source for CameraSites {
         let pixels = (region.y..region.y + region.height)
             .map(|y| self.input.pixel(self.indices[y as usize]))
             .collect::<Result<Vec<_>, _>>()?;
-        ProcessingSource::validate_continuous(&pixels)?;
         Ok(pixels)
     }
 }

@@ -3,6 +3,55 @@ use crate::evaluation::numeric_fixture::NumericKey;
 use crate::evaluation::test_support::block_mean;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[test]
+fn interrupted_texture_uploads_drain_both_strips_without_returning_a_partial_image() {
+    struct Strips(Domain);
+    impl Source for Strips {
+        fn domain(&self) -> Domain {
+            self.0
+        }
+        fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+            if region.y >= 512 {
+                return Err(Error::InvalidParameter("third strip failed"));
+            }
+            Ok(vec![[1.; 4]; (region.width * region.height) as usize])
+        }
+    }
+    let (device, queue) = crate::evaluation::test_device();
+    let region = CellRegion::new([0, 0], [1024, 513]);
+    let domain = Domain {
+        bounds: Some(region),
+        grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+    };
+    let layout = ImageLayout {
+        region,
+        domain,
+        format: ImageFormat::Rgba32Float,
+        backing: ImageBacking::Texture,
+    };
+    for cancel in [true, false] {
+        let submitted = std::cell::Cell::new(0);
+        let result = upload_source_texture(
+            &device,
+            &queue,
+            &Strips(domain),
+            layout,
+            &|| cancel && submitted.get() == 2,
+            &|| submitted.set(submitted.get() + 1),
+        );
+        assert_eq!(submitted.get(), 2);
+        if cancel {
+            assert!(matches!(result, Err(Error::Cancelled)));
+        } else {
+            assert!(matches!(
+                result,
+                Err(Error::InvalidParameter("third strip failed"))
+            ));
+        }
+        assert!(!queue.pending());
+    }
+}
+
 #[derive(Clone)]
 struct Pixels {
     domain: Domain,

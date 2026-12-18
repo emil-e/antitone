@@ -275,6 +275,28 @@ fn native_camera_textures_preserve_each_code_and_cannot_bind_to_another_capture(
 }
 
 #[test]
+fn a_nonfinite_sample_does_not_prevent_materializing_the_source() {
+    let (device, queue) = crate::evaluation::test_device();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let mut values = vec![[42.; 4]; 48];
+    values[13] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.];
+    let original = source(Arc::new(Float(Arc::new(values))));
+    for backing in [ImageBacking::Texture, ImageBacking::Buffer] {
+        let scope = context.test_materializations(false);
+        let job = context
+            .materialize(
+                &queue,
+                &scope,
+                request(&context, original.clone(), domain().finite().unwrap()),
+                ImageFormat::Rgba32Float,
+                backing,
+            )
+            .unwrap();
+        pollster::block_on(job).unwrap();
+    }
+}
+
+#[test]
 fn split_continuous_textures_preserve_fractional_signed_and_above_code_range_values() {
     let (device, queue) = crate::evaluation::test_device();
     let values = Arc::new(
@@ -376,7 +398,8 @@ fn source_texture_uploads_are_bounded_and_preserve_every_row_across_strips() {
     let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let scope = context.test_materializations(false);
-    let bounds: Rect = [17, 19, 1024, 300].into();
+    // Unaligned rows, with a short last strip that reuses the first staging buffer.
+    let bounds: Rect = [17, 19, 1023, 531].into();
     let reads = Arc::new(std::sync::Mutex::new(Vec::new()));
     let original = source(Arc::new(Rows {
         domain: Domain {
@@ -400,8 +423,8 @@ fn source_texture_uploads_are_bounded_and_preserve_every_row_across_strips() {
     {
         let reads = reads.lock().unwrap();
         assert!(
-            reads.len() > 1,
-            "the fixture must exceed the upload working-set cap"
+            reads.len() > 2,
+            "the fixture must exercise staging buffer reuse"
         );
         assert!(
             reads
