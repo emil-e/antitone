@@ -9,60 +9,43 @@ use std::{
 #[cfg(test)]
 mod tests;
 
-enum Upload {
-    Codes(Vec<[u16; 4]>),
-    Continuous(Vec<[f32; 4]>),
-}
-impl Upload {
-    fn bytes(&self) -> &[u8] {
-        match self {
-            Self::Codes(pixels) => bytemuck::cast_slice(pixels),
-            Self::Continuous(pixels) => bytemuck::cast_slice(pixels),
-        }
-    }
-}
-
-fn read_source(
+fn fill_buffer(
+    buffer: &wgpu::Buffer,
     source: &dyn Source,
     region: CellRegion,
     format: ImageFormat,
-) -> Result<Upload, Error> {
-    let upload = match format {
-        ImageFormat::Rgba16Uint => Upload::Codes(source.read_u16(region)?),
-        ImageFormat::Rgba32Float => {
-            let values = source.read(region)?;
-            if !values.iter().fold(true, |finite, pixel| {
-                pixel
-                    .iter()
-                    .fold(finite, |finite, x| finite & x.is_finite())
-            }) {
-                return Err(Error::InvalidParameter(
-                    "source materialization contains non-finite values",
-                ));
-            }
-            Upload::Continuous(values)
-        }
-    };
-    let expected = u64::from(region.width) * u64::from(region.height) * format.pixel_bytes();
-    if upload.bytes().len() as u64 != expected {
-        return Err(Error::InvalidParameter(
-            "source differs from admitted materialization layout",
-        ));
-    }
-    Ok(upload)
+    pitch: u64,
+) -> Result<(), Error> {
+    let mut mapped = buffer
+        .get_mapped_range_mut(..)
+        .map_err(|error| Error::Gpu(error.to_string()))?;
+    source.write_rows(region, format, pitch as usize, mapped.slice(..))?;
+    drop(mapped);
+    buffer.unmap();
+    Ok(())
 }
 
-fn wait_for_upload(device: &wgpu::Device, done: mpsc::Receiver<()>) -> Result<(), Error> {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        // A blocking poll holds a device lock needed by surface presentation.
-        device
-            .poll(wgpu::PollType::Poll)
-            .map_err(|error| Error::Gpu(error.to_string()))?;
-        match done.recv_timeout(Duration::from_millis(1)) {
-            Ok(()) => return Ok(()),
-            Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
-            Err(error) => return Err(Error::Gpu(format!("Texture upload completion: {error}"))),
+struct Upload {
+    buffer: wgpu::Buffer,
+    done: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+}
+
+impl Upload {
+    fn finish(self, device: &wgpu::Device) -> Result<wgpu::Buffer, Error> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            // A blocking poll holds a device lock needed by surface presentation.
+            device
+                .poll(wgpu::PollType::Poll)
+                .map_err(|error| Error::Gpu(error.to_string()))?;
+            match self.done.recv_timeout(Duration::from_millis(1)) {
+                Ok(Ok(())) => return Ok(self.buffer),
+                Ok(Err(error)) => return Err(Error::Gpu(error.to_string())),
+                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
+                Err(error) => {
+                    return Err(Error::Gpu(format!("Texture upload completion: {error}")));
+                }
+            }
         }
     }
 }
@@ -95,41 +78,55 @@ fn upload_source_texture(
             | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     })?;
-    // Bound CPU and queued upload storage independently of image size.
-    let row_bytes = u64::from(layout.region.width) * format.pixel_bytes();
+    // Alternate two strips: the CPU fills one while the GPU consumes the other.
+    let row_bytes = (u64::from(layout.region.width) * format.pixel_bytes())
+        .next_multiple_of(u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
     let rows = ((4 << 20) / row_bytes)
         .max(1)
         .min(u64::from(layout.region.height)) as u32;
     let started = Instant::now();
     let mut read_time = Duration::ZERO;
     let mut queue_time = Duration::ZERO;
-    let mut uploads = std::collections::VecDeque::new();
+    let mut uploads = std::collections::VecDeque::<Upload>::with_capacity(2);
     let transferred = (|| -> Result<(), Error> {
         for y in (0..layout.region.height).step_by(rows as usize) {
             if cancelled() {
-                break;
+                return Err(Error::Cancelled);
             }
             let region = CellRegion {
                 y: layout.region.y + y as i32,
                 height: rows.min(layout.region.height - y),
                 ..layout.region
             };
+            let buffer = if uploads.len() == 2 {
+                uploads.pop_front().unwrap().finish(device)?
+            } else {
+                device.try_create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("source texture staging"),
+                    size: row_bytes * u64::from(rows),
+                    usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: true,
+                })?
+            };
             let reading = Instant::now();
-            let upload = read_source(source, region, format)?;
+            fill_buffer(&buffer, source, region, format, row_bytes)?;
             read_time += reading.elapsed();
             let submitting = Instant::now();
-            queue.write_texture(
+            let mut encoder = device.create_command_encoder(&Default::default());
+            encoder.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(row_bytes as u32),
+                        rows_per_image: None,
+                    },
+                },
                 wgpu::TexelCopyTextureInfo {
                     texture: &texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d { x: 0, y, z: 0 },
                     aspect: wgpu::TextureAspect::All,
-                },
-                upload.bytes(),
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row_bytes as u32),
-                    rows_per_image: Some(region.height),
                 },
                 wgpu::Extent3d {
                     width: region.width,
@@ -138,17 +135,17 @@ fn upload_source_texture(
                 },
             );
             let (send, done) = mpsc::sync_channel(1);
-            queue.submit_with_completion(std::iter::empty(), move || {
-                let _ = send.send(());
+            let pending = queue.track();
+            encoder.map_buffer_on_submit(&buffer, wgpu::MapMode::Write, .., move |result| {
+                let _ = send.send(result);
+                drop(pending);
             });
+            queue.submit([encoder.finish()]);
             queue_time += submitting.elapsed();
             if y == 0 {
                 log::debug!(format:? = format, bytes = layout.bytes(); "texture_source_upload_started");
             }
-            uploads.push_back(done);
-            if uploads.len() == 2 {
-                wait_for_upload(device, uploads.pop_front().unwrap())?;
-            }
+            uploads.push_back(Upload { buffer, done });
             progress();
         }
 
@@ -156,8 +153,8 @@ fn upload_source_texture(
     })();
     // Queued uploads own storage until completion, including cancellation
     // and a later read failure.
-    for done in uploads {
-        wait_for_upload(device, done)?;
+    for upload in uploads {
+        upload.finish(device)?;
     }
     transferred?;
     log::debug!(
@@ -324,19 +321,24 @@ impl Context {
                         match backing {
                             ImageBacking::Host => unreachable!(),
                             ImageBacking::Buffer => {
-                                let upload = read_source(source.as_ref(), layout.region, format)?;
-                                if stop.is_cancelled() {
-                                    return Err(Error::Cancelled);
-                                }
-                                ImageValue::new(context.device.try_create_buffer_init(
-                                    &wgpu::util::BufferInitDescriptor {
+                                let buffer =
+                                    context.device.try_create_buffer(&wgpu::BufferDescriptor {
                                         label: Some("materialized source image"),
-                                        contents: upload.bytes(),
+                                        size: bytes,
                                         usage: wgpu::BufferUsages::STORAGE
                                             | wgpu::BufferUsages::COPY_SRC
                                             | wgpu::BufferUsages::COPY_DST,
-                                    },
-                                )?)
+                                        mapped_at_creation: true,
+                                    })?;
+                                let pitch = u64::from(layout.region.width) * format.pixel_bytes();
+                                fill_buffer(
+                                    &buffer,
+                                    source.as_ref(),
+                                    layout.region,
+                                    format,
+                                    pitch,
+                                )?;
+                                ImageValue::new(buffer)
                             }
                             ImageBacking::Texture => upload_source_texture(
                                 &context.device,

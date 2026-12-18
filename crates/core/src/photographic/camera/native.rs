@@ -1,6 +1,5 @@
 //! Developed camera rectangles on the original grid.
 
-use super::ProcessingSource;
 use crate::{
     Error,
     evaluation::{CellRegion, Domain, Grid, ImageFormat, RetainedKey, Source, Value, source},
@@ -22,20 +21,61 @@ impl std::fmt::Debug for NativeIdentity {
     }
 }
 
+impl Native {
+    fn area(&self, region: CellRegion) -> Result<crate::geometry::SourceRegion, Error> {
+        if !self.bounds.contains_region(region) {
+            return Err(Error::InvalidParameter(
+                "camera storage outside acquired image",
+            ));
+        }
+        crate::geometry::source_region(region)
+    }
+}
+
 impl Source for Native {
     fn storage_format(&self) -> ImageFormat {
         self.format
     }
 
     fn read_u16(&self, region: CellRegion) -> Result<Vec<[u16; 4]>, crate::evaluation::Error> {
-        if !self.bounds.contains_region(region) {
-            return Err(Error::InvalidParameter("camera storage outside acquired image").into());
-        }
+        let area = self.area(region)?;
         self.developed
             .camera_image()
             .map_err(Error::from)?
-            .read_codes(crate::geometry::source_region(region)?)
+            .read_codes(area)
             .map_err(|error| Error::from(error).into())
+    }
+
+    fn write_rows(
+        &self,
+        region: CellRegion,
+        format: ImageFormat,
+        pitch: usize,
+        mut output: wgpu::WriteOnly<'_, [u8]>,
+    ) -> Result<(), crate::evaluation::Error> {
+        let area = self.area(region)?;
+        let image = self.developed.camera_image().map_err(Error::from)?;
+        let width = area.width as usize * format.pixel_bytes() as usize;
+        match format {
+            ImageFormat::Rgba16Uint => {
+                for (y, row) in image.code_rows(area).map_err(Error::from)?.enumerate() {
+                    output
+                        .slice(y * pitch..y * pitch + width)
+                        .copy_from_slice(bytemuck::cast_slice(row));
+                }
+            }
+            ImageFormat::Rgba32Float => {
+                for (y, row) in image.sample_rows(area).map_err(Error::from)?.enumerate() {
+                    let (pixels, _) = output
+                        .slice(y * pitch..y * pitch + width)
+                        .into_chunks::<16>();
+                    for (dst, pixel) in pixels.into_iter().zip(row) {
+                        dst.write(bytemuck::cast(pixel));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     fn identity(&self) -> Option<RetainedKey> {
@@ -50,10 +90,7 @@ impl Source for Native {
     }
 
     fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
-        if !self.bounds.contains_region(region) {
-            return Err(Error::InvalidParameter("camera storage outside acquired image").into());
-        }
-        let region = crate::geometry::source_region(region)?;
+        let region = self.area(region)?;
         let width = region.width as usize;
         let mut values = vec![[0.; 4]; width * region.height as usize];
         self.developed
@@ -61,7 +98,6 @@ impl Source for Native {
             .map_err(Error::from)?
             .copy_samples(region, &mut values, width)
             .map_err(Error::from)?;
-        ProcessingSource::validate_continuous(&values)?;
         Ok(values)
     }
 }
@@ -159,6 +195,30 @@ mod tests {
                     assert!(expected.iter().all(|pixel| pixel[0] > 65535.));
                     assert_eq!(input.read(region).unwrap(), expected);
                     assert!(input.read_u16(region).is_err());
+                }
+            }
+            for format in [ImageFormat::Rgba16Uint, ImageFormat::Rgba32Float] {
+                if format == ImageFormat::Rgba16Uint && format != expected_format {
+                    continue;
+                }
+                let mut bytes = [0x55; 128];
+                input
+                    .write_rows(region, format, 64, (&mut bytes[..]).into())
+                    .unwrap();
+                let expected: Vec<u8> = match format {
+                    ImageFormat::Rgba16Uint => {
+                        bytemuck::cast_slice(&input.read_u16(region).unwrap()).to_vec()
+                    }
+                    ImageFormat::Rgba32Float => {
+                        bytemuck::cast_slice(&input.read(region).unwrap()).to_vec()
+                    }
+                };
+                for (row, samples) in bytes
+                    .chunks(64)
+                    .zip(expected.chunks_exact(expected.len() / 2))
+                {
+                    assert_eq!(&row[..samples.len()], samples);
+                    assert!(row[samples.len()..].iter().all(|&b| b == 0x55));
                 }
             }
             let outside = CellRegion::new([bounds.right() - 1, region.y], [2, 1]);

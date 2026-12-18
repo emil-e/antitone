@@ -108,6 +108,35 @@ pub trait Source: Send + Sync {
         ImageFormat::Rgba32Float
     }
 
+    /// Write the same samples as `read` or `read_u16` directly into mapped storage.
+    /// Rows start `pitch` bytes apart; padding between them is not sampled.
+    fn write_rows(
+        &self,
+        region: Rect,
+        format: ImageFormat,
+        pitch: usize,
+        mut output: wgpu::WriteOnly<'_, [u8]>,
+    ) -> Result<(), Error> {
+        let width = region.width as usize * format.pixel_bytes() as usize;
+        let mut copy = |data: &[u8]| {
+            if data.len() != width * region.height as usize {
+                return Err(Error::InvalidParameter(
+                    "source differs from admitted materialization layout",
+                ));
+            }
+            for (y, row) in data.chunks_exact(width).enumerate() {
+                output
+                    .slice(y * pitch..y * pitch + width)
+                    .copy_from_slice(row);
+            }
+            Ok(())
+        };
+        match format {
+            ImageFormat::Rgba16Uint => copy(bytemuck::cast_slice(&self.read_u16(region)?)),
+            ImageFormat::Rgba32Float => copy(bytemuck::cast_slice(&self.read(region)?)),
+        }
+    }
+
     /// Read the exact sample values when `storage_format` is `Rgba16Uint`.
     fn read_u16(&self, _region: Rect) -> Result<Vec<[u16; 4]>, Error> {
         Err(Error::InvalidParameter(

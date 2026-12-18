@@ -143,7 +143,6 @@ impl ProcessingSource {
         matrix: DMat3,
         geometry: Option<SourceGeometry>,
     ) -> Result<Self, Error> {
-        Self::validate_continuous(pixels)?;
         Self::from_bytes(
             device,
             bytemuck::cast_slice(pixels),
@@ -152,21 +151,6 @@ impl ProcessingSource {
             geometry,
             true,
         )
-    }
-
-    pub(crate) fn validate_continuous(pixels: &[[f32; 4]]) -> Result<(), Error> {
-        // A full reduction keeps valid-source checks vectorizable; finite bounds reject NaN/Inf too.
-        let valid = pixels.iter().fold(true, |valid, pixel| {
-            pixel.iter().fold(valid, |valid, &value| {
-                valid & (0. ..=crate::source::MAX_CAMERA_SOURCE_CODE).contains(&value)
-            })
-        });
-        if !valid {
-            return Err(Error::Gpu(
-                "continuous camera samples exceed the supported code domain".into(),
-            ));
-        }
-        Ok(())
     }
 
     fn from_bytes(

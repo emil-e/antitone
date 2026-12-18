@@ -459,9 +459,7 @@ impl Worker<'_> {
             UnitWork::Source(source) => {
                 let values = source.read(unit.output)?;
                 counts.source_read(values.len() as u64);
-                if values.len() != cells(unit.output)?
-                    || values.iter().flatten().any(|value| !value.is_finite())
-                {
+                if values.len() != cells(unit.output)? {
                     return Err(Error::InvalidParameter(
                         "source result differs from its unit layout",
                     ));

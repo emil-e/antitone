@@ -160,19 +160,6 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
             }
             assert_eq!(actual[3], 0.);
         }
-        assert!(
-            ProcessingSource::new_continuous(
-                &device,
-                &[[f32::NAN, 0., 0., 0.]],
-                DMat3::IDENTITY,
-                None
-            )
-            .is_err()
-        );
-        assert!(
-            ProcessingSource::new_continuous(&device, &[[-0.1, 0., 0., 0.]], DMat3::IDENTITY, None)
-                .is_err()
-        );
     });
 }
 

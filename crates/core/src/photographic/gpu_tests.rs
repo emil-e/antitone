@@ -254,32 +254,6 @@ fn native_and_continuous_transport_preserve_normalization_and_source_addressing(
 }
 
 #[test]
-fn camera_sample_validation_checks_each_channel_and_incomplete_vector_tail() {
-    let maximum = crate::source::MAX_CAMERA_SOURCE_CODE;
-    let mut pixels = vec![[0., maximum, -0., 1.]; 65];
-    assert!(ProcessingSource::validate_continuous(&pixels).is_ok());
-    for index in [0, 7, 64] {
-        for channel in 0..4 {
-            let original = pixels[index][channel];
-            for value in [
-                f32::NAN,
-                f32::INFINITY,
-                f32::NEG_INFINITY,
-                -1.,
-                maximum.next_up(),
-            ] {
-                pixels[index][channel] = value;
-                assert!(
-                    ProcessingSource::validate_continuous(&pixels).is_err(),
-                    "index={index} channel={channel} value={value}"
-                );
-            }
-            pixels[index][channel] = original;
-        }
-    }
-}
-
-#[test]
 fn packed_camera_constants_do_not_stand_in_for_a_captured_photograph() {
     pollster::block_on(async {
         let adapter = instance()

@@ -856,13 +856,7 @@ impl Executor {
                     if cancelled() {
                         return Err(Error::Cancelled);
                     }
-                    if values.len() != output.cells() as usize
-                        || !values.iter().fold(true, |valid, pixel| {
-                            pixel
-                                .iter()
-                                .fold(valid, |valid, value| valid & value.is_finite())
-                        })
-                    {
+                    if values.len() != output.cells() as usize {
                         return Err(Error::InvalidParameter(
                             "source differs from admitted evaluation layout",
                         ));

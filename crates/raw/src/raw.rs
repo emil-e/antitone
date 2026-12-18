@@ -1178,12 +1178,10 @@ impl Developed<'_> {
         Ok(self.pixels[offset..offset + 4].try_into().unwrap())
     }
 
-    pub fn read_codes(&self, area: Rect) -> Result<Vec<[u16; 4]>, Error> {
-        if self.is_continuous() {
-            return Err(Error::Raw(
-                "camera samples are continuous, not RGB16 codes".into(),
-            ));
-        }
+    fn row_ranges(
+        &self,
+        area: Rect,
+    ) -> Result<impl Iterator<Item = std::ops::Range<usize>>, Error> {
         if area.width == 0
             || area.height == 0
             || area
@@ -1196,16 +1194,30 @@ impl Developed<'_> {
                 .is_none_or(|end| end > self.height)
         {
             return Err(Error::InvalidParameter(
-                "camera code rectangle outside developed image",
+                "camera rectangle outside developed image",
             ));
         }
-        let width = area.width as usize;
-        let pitch = self.width as usize;
+        Ok((area.y..area.bottom()).map(move |y| {
+            let start = y as usize * self.width as usize + area.x as usize;
+            start..start + area.width as usize
+        }))
+    }
+
+    pub fn code_rows(&self, area: Rect) -> Result<impl Iterator<Item = &[[u16; 4]]>, Error> {
+        if self.is_continuous() {
+            return Err(Error::Raw(
+                "camera samples are continuous, not RGB16 codes".into(),
+            ));
+        }
         let pixels = self.pixels.as_chunks::<4>().0;
-        let mut codes = Vec::with_capacity(width * area.height as usize);
-        for y in area.y..area.bottom() {
-            let start = y as usize * pitch + area.x as usize;
-            codes.extend_from_slice(&pixels[start..start + width]);
+        Ok(self.row_ranges(area)?.map(move |row| &pixels[row]))
+    }
+
+    pub fn read_codes(&self, area: Rect) -> Result<Vec<[u16; 4]>, Error> {
+        let rows = self.code_rows(area)?;
+        let mut codes = Vec::with_capacity(area.width as usize * area.height as usize);
+        for row in rows {
+            codes.extend_from_slice(row);
         }
         Ok(codes)
     }
@@ -1215,19 +1227,27 @@ impl Developed<'_> {
         if x >= self.width || y >= self.height {
             return Err(Error::Raw("pixel outside developed image".into()));
         }
+        Ok(self.sample(y as usize * self.width as usize + x as usize))
+    }
+
+    #[inline]
+    fn sample(&self, index: usize) -> [f32; 4] {
+        let scale = self.sample_scale;
         if let Some(pixels) = self.continuous {
-            let [r, g, b] = pixels[y as usize * self.width as usize + x as usize];
-            return Ok([
-                r * self.sample_scale,
-                g * self.sample_scale,
-                b * self.sample_scale,
-                0.,
-            ]);
+            let [r, g, b] = pixels[index];
+            [r * scale, g * scale, b * scale, 0.]
+        } else {
+            std::array::from_fn(|c| f32::from(self.pixels[4 * index + c]) * scale)
         }
-        let offset = (y as usize * self.width as usize + x as usize) * 4;
-        Ok(std::array::from_fn(|channel| {
-            f32::from(self.pixels[offset + channel]) * self.sample_scale
-        }))
+    }
+
+    pub fn sample_rows(
+        &self,
+        area: Rect,
+    ) -> Result<impl Iterator<Item = impl Iterator<Item = [f32; 4]>>, Error> {
+        Ok(self
+            .row_ranges(area)?
+            .map(move |row| row.map(move |i| self.sample(i))))
     }
 
     /// Copy original camera cells in code units to the supplied row-strided buffer.
@@ -1237,47 +1257,17 @@ impl Developed<'_> {
         output: &mut [[f32; 4]],
         stride: usize,
     ) -> Result<(), Error> {
-        if area.width == 0
-            || area.height == 0
-            || area
-                .x
-                .checked_add(area.width)
-                .is_none_or(|v| v > self.width)
-            || area
-                .y
-                .checked_add(area.height)
-                .is_none_or(|v| v > self.height)
-            || stride < area.width as usize
+        let rows = self.sample_rows(area)?;
+        if stride < area.width as usize
             || (area.height as usize)
                 .checked_mul(stride)
                 .is_none_or(|n| n > output.len())
         {
             return Err(Error::InvalidParameter("invalid camera sample destination"));
         }
-        for (dy, row) in output
-            .chunks_exact_mut(stride)
-            .take(area.height as usize)
-            .enumerate()
-        {
-            let start = (area.y as usize + dy) * self.width as usize + area.x as usize;
-            let row = &mut row[..area.width as usize];
-            if let Some(pixels) = self.continuous {
-                for (out, rgb) in row
-                    .iter_mut()
-                    .zip(&pixels[start..start + area.width as usize])
-                {
-                    *out = [
-                        rgb[0] * self.sample_scale,
-                        rgb[1] * self.sample_scale,
-                        rgb[2] * self.sample_scale,
-                        0.,
-                    ];
-                }
-            } else {
-                let samples = &self.pixels[start * 4..(start + row.len()) * 4];
-                for (out, codes) in row.iter_mut().zip(samples.as_chunks::<4>().0) {
-                    *out = std::array::from_fn(|c| f32::from(codes[c]) * self.sample_scale);
-                }
+        for (row, samples) in output.chunks_exact_mut(stride).zip(rows) {
+            for (out, pixel) in row.iter_mut().zip(samples) {
+                *out = pixel;
             }
         }
         Ok(())
