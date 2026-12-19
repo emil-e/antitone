@@ -48,7 +48,7 @@ impl Editor {
         cx: &UiContext<'_, Self>,
         uncalibrated: bool,
     ) {
-        let active = self.document.analysis_operation().is_some();
+        let active = self.document.analysis.is_active();
         let (label, help) = if active && self.tool_start_available() {
             (
                 "Close review",
@@ -77,7 +77,7 @@ impl Editor {
             );
         if launch.clicked() {
             if active {
-                self.cancel_active_tool();
+                self.end_tool();
             } else {
                 self.request_analysis(cx);
             }

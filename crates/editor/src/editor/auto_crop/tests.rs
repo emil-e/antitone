@@ -293,9 +293,8 @@ fn all_failed_attempts_stay_selected_with_reasons_but_cannot_apply_or_edit_crops
     assert!(e.document.auto_crop.reviewing() && e.auto_crop_context());
     assert!(!e.auto_crop_valid());
     assert!(
-        !e.current_tool()
+        !e.tool_presentation()
             .unwrap()
-            .presentation()
             .actions
             .primary()
             .unwrap()
@@ -769,7 +768,7 @@ fn photo_initialization_stays_in_manual_crop_and_keeps_its_cancel_baseline() {
     let active = e.document.visit.source.ready.as_ref().unwrap().area();
     let expected = default_crop(active, prepared_crop(&e, before.sources[0].id));
     e.begin_crop();
-    e.document.crop_edit_mut().unwrap().draft = Crop::from_region(active);
+    e.document.crop_state().unwrap().borrow_mut().draft = Crop::from_region(active);
     with_application(e, |app| {
         suggest_photo_crop(app);
         app.update(|e| {
@@ -800,7 +799,7 @@ fn photo_initialization_stays_in_manual_crop_and_keeps_its_cancel_baseline() {
 fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
     let (mut e, _directory) = fixture();
     e.begin_crop();
-    e.document.crop_edit_mut().unwrap().draft = small();
+    e.document.crop_state().unwrap().borrow_mut().draft = small();
     let before = e.document.state.project.clone();
     let viewport = e.document.visit.viewport;
     let ready = e.document.visit.source.ready.as_mut().unwrap();
@@ -854,7 +853,7 @@ fn photo_keeps_its_manual_draft_when_preparation_cannot_offer_a_crop() {
             roll.sources[0].picture = None;
         }
         e.begin_crop();
-        e.document.crop_edit_mut().unwrap().draft = small();
+        e.document.crop_state().unwrap().borrow_mut().draft = small();
 
         with_application(e, |app| {
             let reply = app.enter(|e, cx| {

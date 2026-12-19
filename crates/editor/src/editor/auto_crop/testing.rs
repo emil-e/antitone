@@ -51,10 +51,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn finish_auto_crop(&mut self, apply: bool) {
-        if self
-            .current_tool()
-            .is_some_and(|tool| tool.is::<AutoCropTool>())
-        {
+        if self.document.auto_crop_tool.is_active() {
             self.hosted_action(if apply {
                 tool::Action::Primary
             } else {

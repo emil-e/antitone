@@ -79,7 +79,11 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
         }
         drop(admission);
 
-        h.update(|editor| editor.document.crop_viewport_mut().unwrap().zoom = Some(12.));
+        h.update(|editor| {
+            editor
+                .document
+                .with_crop_viewport(|viewport| viewport.zoom = Some(12.))
+        });
         h.step();
         wait_for(&mut h, |editor| {
             editor.document.visit.preview.working.idle()
@@ -99,11 +103,9 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
         let admission = crate::background::testing::pause();
         h.update(|editor| {
             let (layout, density) = editor.canvas_frame.layout.unwrap();
-            editor.document.crop_viewport_mut().unwrap().pan(
-                layout,
-                density,
-                egui::vec2(-240., 0.),
-            );
+            editor.document.with_crop_viewport(|viewport| {
+                viewport.pan(layout, density, egui::vec2(-240., 0.))
+            });
         });
         let panned = painted_scope(&mut h);
         h.read(|editor| {

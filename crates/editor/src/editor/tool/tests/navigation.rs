@@ -24,30 +24,24 @@ impl Tool for AroundCanvas {
         }
     }
 
-    fn viewport<'a>(&'a mut self, editor: &'a mut Editor) -> &'a mut Viewport {
-        self.viewport
-            .as_mut()
-            .unwrap_or(&mut editor.document.visit.viewport)
-    }
-
     fn canvas(
         &mut self,
-        viewer: &mut canvas::Viewer<'_>,
+        canvas: &mut crate::canvas::Canvas<'_>,
+        selected: Option<Composition>,
         editor: &mut Editor,
         _cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        viewer.show(editor, |canvas, selected, editor| {
-            let trace = self.trace.clone();
-            let call_shared = self.call_shared;
-            let viewport = self.viewport(editor);
-            let mut layout = canvas.layout(viewport, selected?);
-            trace.borrow_mut().push(("before", layout.scale));
-            if call_shared {
-                layout = canvas.navigate(viewport, layout).0;
-            }
-            trace.borrow_mut().push(("after", layout.scale));
-            Some(layout)
-        })
+        let viewport = self
+            .viewport
+            .as_mut()
+            .unwrap_or(&mut editor.document.visit.viewport);
+        let mut layout = canvas.layout(viewport, selected?);
+        self.trace.borrow_mut().push(("before", layout.scale));
+        if self.call_shared {
+            layout = canvas.navigate(viewport, layout).0;
+        }
+        self.trace.borrow_mut().push(("after", layout.scale));
+        Some(layout)
     }
 
     fn action(&mut self, _action: Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
@@ -66,14 +60,18 @@ fn tool_composes_layout_and_wraps_or_omits_navigation_with_its_chosen_viewport()
                 editor.document.visit.viewport.zoom = Some(1.);
                 let mut viewport = Viewport::default();
                 viewport.zoom = Some(1.);
-                assert!(editor.activate_tool(
-                    Placement::Photo,
-                    Box::new(AroundCanvas {
-                        call_shared,
-                        viewport: private_viewport.then_some(viewport),
-                        trace: trace.clone(),
-                    })
-                ));
+                assert!(
+                    editor
+                        .activate_tool(
+                            Placement::Photo,
+                            AroundCanvas {
+                                call_shared,
+                                viewport: private_viewport.then_some(viewport),
+                                trace: trace.clone(),
+                            }
+                        )
+                        .is_some()
+                );
                 crate::application::test_support::with_application(editor, |app| {
                     let context = egui::Context::default();
                     ui::configure_fonts(&context);
@@ -114,14 +112,15 @@ fn tool_composes_layout_and_wraps_or_omits_navigation_with_its_chosen_viewport()
                     let expected = if call_shared && enabled { 2. } else { 1. };
                     assert_eq!(*trace.borrow(), [("before", 1.), ("after", expected)]);
                     assert_eq!(result.scale, expected);
-                    app.update(|editor| {
+                    assert_eq!(
+                        render(vec![]).scale,
+                        expected,
+                        "zoom survives the next pass"
+                    );
+                    app.read(|editor| {
                         assert_eq!(
                             editor.document.visit.viewport.zoom,
                             Some(if private_viewport { 1. } else { expected })
-                        );
-                        assert_eq!(
-                            editor.with_tool_viewport(|viewport| viewport.zoom),
-                            Some(expected)
                         );
                     });
                 });

@@ -3,7 +3,7 @@ use super::{Editor, InputSettings, UiContext, editing::ProjectEdit, ui};
 impl Editor {
     pub(super) fn input_mode_control(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let negative = self.input().is_negative();
-        let next = ui::input_selector(ui, negative, !self.tool_interacting());
+        let next = ui::input_selector(ui, negative, !self.has_hosted_tool());
         if next != negative {
             let target = if next {
                 InputSettings::default()
@@ -80,7 +80,7 @@ impl Editor {
         self.document.auto_orient = None;
         self.document.gamma_pivot.retire_gesture();
         self.cancel_spatial();
-        self.document.hosted_tool = Default::default();
+        self.document.tools.end();
     }
 
     fn reinterpret_input(&mut self, cx: &UiContext<'_, Self>) {

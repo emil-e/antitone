@@ -113,7 +113,7 @@ impl Editor {
         if target != self.adjustment_layer_target()
             && self.mask_target().map(Target::Layer) != Some(target)
         {
-            self.finish_mask(false);
+            self.cancel_mask();
         }
         if self
             .document

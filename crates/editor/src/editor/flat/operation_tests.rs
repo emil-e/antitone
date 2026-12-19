@@ -48,6 +48,7 @@ fn flat_reuses_unity_pixels_without_initializing_a_registered_photo() {
             wait(app);
             app.read(|e| {
                 let edit = e.document.flat_edit().expect("drawable reference");
+                let edit = edit.borrow();
                 edit.view.ready.as_ref().unwrap().source.clone()
             })
         };
@@ -105,6 +106,7 @@ fn flat_resolves_the_chosen_locator_on_demand_and_keeps_its_name_when_reusing_a_
         wait(app);
         app.read(|e| {
             let edit = e.document.flat_edit().unwrap();
+            let edit = edit.borrow();
             let reference = edit.view.ready.as_ref().unwrap();
             assert!(Arc::ptr_eq(&photo, &reference.source));
             assert_eq!(reference.path, alias);
@@ -219,12 +221,20 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
             (e.history_snapshot(), e.visit_lifetime(), (camera, proxy))
         });
         begin(app, "bare-light.dng");
-        assert!(app.read(|e| e.document.flat_edit().unwrap().task.is_some()));
+        assert!(app.read(|e| e.document.flat_edit().unwrap().borrow().task.is_some()));
         wait(app);
         app.read(|e| {
             assert_eq!(e.document.state.project, before);
             assert!(e.test_pick_region().is_some());
-            assert!(e.document.flat_edit().unwrap().view.ready.is_some());
+            assert!(
+                e.document
+                    .flat_edit()
+                    .unwrap()
+                    .borrow()
+                    .view
+                    .ready
+                    .is_some()
+            );
             assert!(visit.upgrade().is_some());
         });
         apply(app);
@@ -505,12 +515,30 @@ fn departed_reference_waiter_cannot_publish_into_a_new_setup_for_the_same_source
         assert_eq!(current.key, retired.key);
         assert_eq!(current.priority, Priority::Foreground);
         assert!(!retired.resume(), "retired preparation cannot publish");
-        app.read(|e| assert!(e.document.flat_edit().unwrap().view.ready.is_none()));
+        app.read(|e| {
+            assert!(
+                e.document
+                    .flat_edit()
+                    .unwrap()
+                    .borrow()
+                    .view
+                    .ready
+                    .is_none()
+            )
+        });
         assert!(current.resume());
 
         wait(app);
         app.read(|e| {
-            assert!(e.document.flat_edit().unwrap().view.ready.is_some());
+            assert!(
+                e.document
+                    .flat_edit()
+                    .unwrap()
+                    .borrow()
+                    .view
+                    .ready
+                    .is_some()
+            );
             assert!(e.document.visit.source.ready.is_none());
             assert!(e.document.state.project.input.flat_field().is_none());
         });
@@ -525,7 +553,15 @@ fn reference_session_keeps_its_prepared_input_when_the_display_visit_retires() {
         app.update(|e| {
             e.replace_photo_scope(e.document.visit.current_source);
             assert!(e.document.visit.source.ready.is_none());
-            assert!(e.document.flat_edit().unwrap().view.ready.is_some());
+            assert!(
+                e.document
+                    .flat_edit()
+                    .unwrap()
+                    .borrow()
+                    .view
+                    .ready
+                    .is_some()
+            );
         });
         apply(app);
         assert!(app.read(|e| e.document.flat_correction.is_some()));
@@ -564,13 +600,23 @@ fn history_interpretation_change_retires_the_old_stage_reference_scope() {
         assert!(app.read(|e| e.document.project.input.is_negative()));
         begin(app, "bare-light.dng");
         wait(app);
-        app.read(|e| assert!(e.document.flat_edit().unwrap().view.ready.is_some()));
+        app.read(|e| {
+            assert!(
+                e.document
+                    .flat_edit()
+                    .unwrap()
+                    .borrow()
+                    .view
+                    .ready
+                    .is_some()
+            )
+        });
         app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
         wait(app);
         let restored = app.read(|e| {
             assert!(!e.document.project.input.is_negative());
             assert!(e.document.flat_edit().is_none());
-            assert!(e.current_tool().is_none());
+            assert!(!e.has_hosted_tool());
             e.document.state.project.clone()
         });
         apply(app);
@@ -594,6 +640,7 @@ fn history_keeps_the_prepared_reference_and_apply_uses_the_restored_document() {
         wait(app);
         let (reference, region) = app.read(|e| {
             let state = e.document.flat_edit().unwrap();
+            let state = state.borrow();
             (
                 state.view.ready.as_ref().unwrap().source.clone(),
                 state.region,
@@ -603,6 +650,7 @@ fn history_keeps_the_prepared_reference_and_apply_uses_the_restored_document() {
         app.read(|e| {
             assert_eq!(e.document.state.project, before);
             let state = e.document.flat_edit().unwrap();
+            let state = state.borrow();
             assert!(Arc::ptr_eq(
                 &reference,
                 &state.view.ready.as_ref().unwrap().source
@@ -777,6 +825,7 @@ fn invalid_measured_support_fails_without_accepting_reference_records_or_history
                 .document
                 .flat_edit()
                 .unwrap()
+                .borrow()
                 .view
                 .ready
                 .as_ref()
@@ -834,6 +883,7 @@ fn failed_replacement_preserves_the_previous_correction_and_adds_no_history_entr
                 .document
                 .flat_edit()
                 .unwrap()
+                .borrow()
                 .view
                 .ready
                 .as_ref()
@@ -915,7 +965,8 @@ fn missing_reference_services_finish_activity_and_preserve_accepted_state() {
         let before = app.update(|e| e.history_snapshot());
         begin(app, "bare-light.dng");
         assert!(
-            app.read(|e| e.interaction_blocked() && e.document.flat_edit().unwrap().task.is_some())
+            app.read(|e| e.interaction_blocked()
+                && e.document.flat_edit().unwrap().borrow().task.is_some())
         );
         wait(app);
         app.read(|e| {
@@ -957,7 +1008,15 @@ fn ending_setup_while_waiting_for_support_leaves_the_working_view_and_allows_a_n
         begin(app, "bare-light.dng");
         wait(app);
         app.update(|e| {
-            assert!(e.document.flat_edit().unwrap().view.ready.is_some());
+            assert!(
+                e.document
+                    .flat_edit()
+                    .unwrap()
+                    .borrow()
+                    .view
+                    .ready
+                    .is_some()
+            );
             assert!(!e.interaction_blocked());
             e.finish_flat_edit();
         });
@@ -1001,7 +1060,7 @@ fn retired_setup_cleanup_does_not_end_a_new_reference_interaction() {
                 .document
                 .flat_edit()
                 .expect("replacement setup remains active");
-            assert!(edit.view.ready.is_some());
+            assert!(edit.borrow().view.ready.is_some());
             assert!(!e.interaction_blocked());
             assert!(e.test_pick_region().is_some());
             assert_eq!(e.document.state.project, before);
@@ -1147,19 +1206,13 @@ fn apply_captures_support_before_the_correction_task_runs() {
         import(app);
         begin(app, "bare-light.dng");
         wait(app);
-        let former = app.read(|e| {
-            let tool = e.document.hosted_tool.installed().unwrap();
-            (tool as &dyn std::any::Any)
-                .downcast_ref::<FlatTool>()
-                .unwrap()
-                .state
-                .clone()
-        });
+        let former = app.read(|e| e.document.flat_edit().unwrap());
         let chosen = app.enter(|e, cx| {
             let area = e
                 .document
                 .flat_edit()
                 .unwrap()
+                .borrow()
                 .view
                 .ready
                 .as_ref()
@@ -1411,7 +1464,7 @@ fn unpolled_preparation_can_be_retired_and_closed_execution_rejects_new_work() {
                 );
                 app.update(Editor::new_project);
             } else {
-                assert!(app.read(|e| e.document.flat_edit().unwrap().task.is_some()));
+                assert!(app.read(|e| e.document.flat_edit().unwrap().borrow().task.is_some()));
                 app.update(Editor::finish_flat_edit);
             }
             wait(app);

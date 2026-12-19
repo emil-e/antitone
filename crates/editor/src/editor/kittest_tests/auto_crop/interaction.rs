@@ -77,12 +77,7 @@ fn batch_owns_its_global_drawer_allows_grading_and_is_replaced_by_crop_at_both_l
             }
             let before = h.read(|editor| editor.document.state.project.clone());
             h.read(|editor| {
-                assert!(
-                    editor
-                        .current_tool()
-                        .unwrap()
-                        .is::<super::super::super::auto_crop::AutoCropTool>()
-                )
+                assert!(editor.document.auto_crop_tool.is_active());
             });
             h.get_by_role_and_label(egui::accesskit::Role::Slider, "Gamma")
                 .scroll_to_me();
@@ -400,11 +395,7 @@ fn a_noop_history_request_does_not_retire_an_unfinished_batch() {
         h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         h.step();
         h.read(|e| {
-            assert!(
-                e.current_tool()
-                    .unwrap()
-                    .is::<crate::editor::auto_crop::AutoCropTool>()
-            );
+            assert!(e.document.auto_crop_tool.is_active());
             assert_eq!(e.document.state.project, before);
             assert_eq!(e.auto_crop_margin, 2.);
         });

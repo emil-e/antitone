@@ -15,7 +15,7 @@ impl Editor {
     fn auto_orient_start_input(&self) -> Option<NegativeInput> {
         if self.interaction_blocked()
             || self.dialogs.is_open()
-            || self.tool_interacting()
+            || self.has_hosted_tool()
             || self.editing()
             || self.document.auto_orient.is_some()
             || self.document.project.sources.is_empty()

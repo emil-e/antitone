@@ -237,7 +237,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
             adjustment_layers::Target::Layer(id)
         );
         assert!(editor.masking());
-        assert!(editor.current_tool().is_some());
+        assert!(editor.has_hosted_tool());
         assert!(editor.mask_preview_source().is_none());
         assert_eq!(editor.document.state.project, before);
         assert_eq!(input.as_ref(), &editor.document.photograph().unwrap());
@@ -278,7 +278,7 @@ fn creation_draft_keeps_ids_and_navigation_until_accepted() {
         editor.begin_linear_mask(None);
         assert!(editor.creating_mask());
         assert!(editor.mask_preview_geometry().is_none());
-        assert!(editor.current_tool().unwrap().is::<MaskTool>());
+        assert!(editor.masking());
         let draft = editor.mask_creation().unwrap();
         assert!(!draft.borrow().valid());
         editor.test_mask_preview(AdjustmentLayerCoverage::Linear {

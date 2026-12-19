@@ -373,7 +373,6 @@ impl Editor {
             Export => return self.open_export_dialog(),
             Lightbox => self.set_view_mode(viewer_ui::Mode::Lightbox),
             SinglePhoto => self.set_view_mode(viewer_ui::Mode::Photo),
-            Fit => self.with_tool_viewport(Viewport::fit),
             Scopes => {
                 self.scopes.visible = !self.scopes.visible;
                 self.preferences.scopes_visible = self.scopes.visible;

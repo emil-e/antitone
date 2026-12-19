@@ -396,7 +396,13 @@ fn selecting_the_active_photo_preserves_pending_and_failed_acquisition_and_its_c
             editor.begin_crop();
             assert!(editor.cropping() && editor.document.visit.source.pending());
             let visit = editor.visit_lifetime();
-            editor.document.crop_edit_mut().unwrap().draft.size = [240, 160];
+            editor
+                .document
+                .crop_state()
+                .unwrap()
+                .borrow_mut()
+                .draft
+                .size = [240, 160];
 
             editor.select_roll_photo(0, egui::Modifiers::NONE, cx);
             editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);

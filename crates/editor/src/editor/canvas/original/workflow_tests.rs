@@ -79,7 +79,8 @@ fn reference_demand(
     cx: &UiContext<'_, Editor>,
 ) -> std::sync::Weak<crate::scan::DevelopedSource> {
     let (wanted, resource) = demand_input(ev);
-    let mut state = e.document.flat_edit_mut().unwrap();
+    let state = e.document.flat_edit().unwrap();
+    let mut state = state.borrow_mut();
     let original = state.view.test_original_mut();
     original.observe(wanted);
     original.last_edit = Instant::now() - Duration::from_secs(1);
@@ -228,6 +229,7 @@ fn working_view_can_complete_while_the_reference_view_is_active() {
         app.read(|e| {
             assert!(e.document.flat_edit().is_some());
             let state = e.document.flat_edit().unwrap();
+            let state = state.borrow();
             assert!(state.view.test_original().settled().is_none());
             assert!(!state.view.test_original().refining());
             assert!(!e.document.visit.preview.working.preparing());
@@ -290,6 +292,7 @@ fn working_view_and_flat_reconstruction_complete_and_request_repaint_without_pai
             && e.document
                 .flat_edit()
                 .unwrap()
+                .borrow()
                 .view
                 .test_original()
                 .rendered()
@@ -297,6 +300,7 @@ fn working_view_and_flat_reconstruction_complete_and_request_repaint_without_pai
     });
     app.read(|e| {
         let flat = e.document.flat_edit().unwrap();
+        let flat = flat.borrow();
         let photo = &e.document.visit.preview.working;
         assert!(photo.completed_capture().unwrap() == &inspection(0.));
         assert_eq!(photo.current_frame().unwrap().output, [16, 12]);

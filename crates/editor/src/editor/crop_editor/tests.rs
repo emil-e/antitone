@@ -1,81 +1,41 @@
 use super::*;
-use std::{
-    any::Any,
-    cell::{Ref, RefMut},
-};
+use std::rc::Weak;
 
 fn handles(image: egui::Rect) -> [(egui::Pos2, [i8; 2]); 8] {
     outline::handles(outline::corners(image))
 }
 
+#[derive(Default)]
+pub(in crate::editor) struct CropFixture(pub(super) Weak<RefCell<CropTool>>);
+
 impl DocumentScope {
-    fn clear_crop_edit(&mut self) {
-        if self.visit.hosted_tool.is::<CropTool>() {
-            self.visit.hosted_tool = tool::Slot::Empty;
-        }
+    fn crop_fixture(&self) -> Rc<RefCell<CropTool>> {
+        self.visit.crop_fixture.0.upgrade().expect("active crop")
     }
 
-    pub(in crate::editor) fn crop_edit(&self) -> Option<Ref<'_, CropEdit>> {
-        let tool = self.visit.hosted_tool.installed()?;
-        let crop = (tool as &dyn Any).downcast_ref::<crop_editor::CropTool>()?;
-        Some(crop.edit.borrow())
+    pub(in crate::editor) fn crop_edit(&self) -> Option<CropEdit> {
+        Some(self.crop_state()?.borrow().clone())
     }
-    pub(in crate::editor) fn crop_edit_mut(&mut self) -> Option<RefMut<'_, CropEdit>> {
-        let tool = self.visit.hosted_tool.installed()?;
-        let crop = (tool as &dyn Any).downcast_ref::<crop_editor::CropTool>()?;
-        Some(crop.edit.borrow_mut())
+
+    pub(in crate::editor) fn crop_state(&self) -> Option<Rc<RefCell<CropEdit>>> {
+        Some(self.visit.crop_fixture.0.upgrade()?.borrow().edit.clone())
     }
-    pub(in crate::editor) fn set_crop_edit(&mut self, edit: Option<CropEdit>) {
-        if let Some(edit) = edit {
-            self.set_hosted_tool(
-                tool::Placement::Photo,
-                Box::new(crop_editor::CropTool::from_edit(edit)),
-            );
-        } else {
-            self.clear_crop_edit();
-        }
-    }
-    pub(in crate::editor) fn crop_state(
-        &self,
-    ) -> Option<std::rc::Rc<std::cell::RefCell<CropEdit>>> {
-        let tool = self.visit.hosted_tool.installed()?;
-        Some(
-            (tool as &dyn Any)
-                .downcast_ref::<crop_editor::CropTool>()?
-                .edit
-                .clone(),
-        )
-    }
+
     pub(in crate::editor) fn crop_auto_crop_pending(&self) -> bool {
-        self.visit
-            .hosted_tool
-            .installed()
-            .and_then(|tool| (tool as &dyn Any).downcast_ref::<crop_editor::CropTool>())
-            .is_some_and(crop_editor::CropTool::auto_crop_pending)
-    }
-    pub(in crate::editor) fn crop_viewport_mut(&mut self) -> Option<&mut Viewport> {
-        let tool = self.visit.hosted_tool.installed_mut()?;
-        Some(
-            &mut (tool as &mut dyn Any)
-                .downcast_mut::<crop_editor::CropTool>()?
-                .viewport,
-        )
-    }
-}
-
-impl CropTool {
-    fn auto_crop_pending(&self) -> bool {
-        self.auto_crop_task
-            .as_ref()
-            .is_some_and(|task| !task.is_finished())
+        self.visit.crop_fixture.0.upgrade().is_some_and(|crop| {
+            crop.borrow()
+                .auto_crop_task
+                .as_ref()
+                .is_some_and(|task| !task.is_finished())
+        })
     }
 
-    fn from_edit(edit: CropEdit) -> Self {
-        Self {
-            edit: Rc::new(RefCell::new(edit)),
-            viewport: Viewport::default(),
-            auto_crop_task: None,
-        }
+    pub(in crate::editor) fn crop_viewport(&self) -> Viewport {
+        self.crop_fixture().borrow().viewport
+    }
+
+    pub(in crate::editor) fn with_crop_viewport(&mut self, body: impl FnOnce(&mut Viewport)) {
+        body(&mut self.crop_fixture().borrow_mut().viewport);
     }
 }
 
@@ -84,12 +44,8 @@ pub(in crate::editor) fn request_auto_crop(
     editor: &mut Editor,
     cx: &UiContext<'_, Editor>,
 ) {
-    editor.with_current_tool(|tool, editor| {
-        let crop = (tool as &mut dyn std::any::Any)
-            .downcast_mut::<CropTool>()
-            .unwrap();
-        crop.request_auto_crop(editor, photo, cx);
-    });
+    let crop = editor.document.crop_fixture();
+    crop.borrow_mut().request_auto_crop(editor, photo, cx);
 }
 
 mod resizing;
@@ -116,12 +72,7 @@ fn painting_uses_the_pass_frame_even_after_a_different_draft_has_been_staged() {
                 ..Default::default()
             },
             |ui| {
-                h.editor.with_current_tool(|tool, _| {
-                    (tool as &mut dyn std::any::Any)
-                        .downcast_mut::<CropTool>()
-                        .unwrap()
-                        .paint(ui, layout);
-                });
+                h.editor.document.crop_fixture().borrow().paint(ui, layout);
             },
         );
         output.textures_delta.clear();
@@ -164,8 +115,9 @@ fn painting_uses_the_pass_frame_even_after_a_different_draft_has_been_staged() {
     next.coverage().unwrap().bounds(AREA).unwrap();
     h.editor
         .document
-        .crop_edit_mut()
+        .crop_state()
         .unwrap()
+        .borrow_mut()
         .install_proposal(next);
     assert_eq!(paint_pass(&mut h, pass), corners(pass));
     let next_pass = h.frame(vec![]);
@@ -177,50 +129,51 @@ fn painting_uses_the_pass_frame_even_after_a_different_draft_has_been_staged() {
 }
 
 #[test]
-fn construction_seeds_the_draft_and_projection_keeps_the_draft_and_navigation_unchanged() {
-    let base = Composition::with_crop(
-        AREA,
-        Orientation {
-            flip_horizontal: true,
-            ..Default::default()
-        },
-        Orientation {
-            turns: crate::geometry::QuarterTurns::One,
-            ..Default::default()
-        },
-        Some(Crop::from_region(PATCH)),
-    )
-    .unwrap();
-    let mut editor = Editor::state();
+fn crop_canvas_starts_from_the_accepted_crop_then_uses_its_own_draft_and_zoom() {
+    use crate::editor::tests::{add_ready_fixture, app_frame, fixture};
+
+    let mut editor = fixture();
+    add_ready_fixture(&mut editor);
+    editor.started = true;
+    *editor.photo_crop_mut() = Some(Crop::from_region(PATCH));
+    *editor.photo_orientation_mut() = Orientation {
+        turns: crate::geometry::QuarterTurns::One,
+        flip_horizontal: true,
+        ..Default::default()
+    };
     editor.document.visit.viewport.zoom = Some(1.75);
-    let before = editor.document.visit.viewport;
-    let mut crop = CropTool::new(base);
-    assert_eq!(crop.edit.borrow().draft, base.crop());
-    assert_eq!(tool::Tool::composition(&crop, base), base);
+    let normal = editor.document.visit.viewport;
+
+    editor.begin_crop();
+    let context = egui::Context::default();
+    app_frame(&mut editor, &context, vec![]);
+    let initial = editor.canvas_frame.layout.unwrap().0;
+    assert_eq!(initial.composition.crop(), Crop::from_region(PATCH));
+    assert_eq!(initial.composition.size(), [PATCH.height, PATCH.width]);
+    assert_eq!(initial.composition.handedness(), -1.);
+
     let changed = Crop {
         size: [42, 28],
-        ..base.crop()
+        ..Crop::from_region(PATCH)
     };
-    crop.edit.borrow_mut().draft = changed;
-    crop.viewport.zoom = Some(2.5);
-    let other_view =
-        Composition::new(AREA, Orientation::default(), Orientation::default()).unwrap();
-    assert_ne!(other_view, base);
+    editor.document.crop_state().unwrap().borrow_mut().draft = changed;
+    editor
+        .document
+        .with_crop_viewport(|viewport| viewport.zoom = Some(2.5));
     for _ in 0..3 {
-        assert_eq!(tool::Tool::composition(&crop, other_view).crop(), changed);
-        assert_eq!(
-            crop.edit.borrow().base,
-            base,
-            "a projection must not retarget the edit"
-        );
-        assert_eq!(tool::Tool::composition(&crop, base).crop(), changed);
-        assert_eq!(tool::Tool::viewport(&mut crop, &mut editor).zoom, Some(2.5));
-        assert_eq!(editor.document.visit.viewport, before);
+        app_frame(&mut editor, &context, vec![]);
+        let (layout, density) = editor.canvas_frame.layout.unwrap();
+        assert_eq!(layout.composition.crop(), changed);
+        assert_eq!(layout.composition.size(), [28, 42]);
+        assert_eq!(layout.composition.handedness(), -1.);
+        assert_eq!(layout.scale * density, 2.5);
+        assert_eq!(editor.document.visit.viewport, normal);
+        assert_eq!(editor.photo_crop(), Some(Crop::from_region(PATCH)));
     }
 }
 
 #[test]
-fn crop_can_accept_its_draft_before_any_projection_query_or_paint() {
+fn crop_can_accept_its_draft_before_painting() {
     let mut editor = Editor::state();
     crate::editor::tests::add_ready_fixture(&mut editor);
 
@@ -231,7 +184,7 @@ fn crop_can_accept_its_draft_before_any_projection_query_or_paint() {
         ..Crop::from_region(area)
     };
     editor.begin_crop();
-    editor.document.crop_edit_mut().unwrap().draft = draft;
+    editor.document.crop_state().unwrap().borrow_mut().draft = draft;
     editor.hosted_action(tool::Action::Primary);
     assert!(!editor.has_hosted_tool());
     assert_eq!(
@@ -250,7 +203,7 @@ fn photo_scope_drop_discards_crop_navigation_without_copying_it_into_the_next_vi
     h.editor.document.visit.viewport.zoom = Some(3.5);
     let normal = h.editor.document.visit.viewport;
     h.frame(vec![]);
-    assert_ne!(*h.editor.document.crop_viewport_mut().unwrap(), normal);
+    assert_ne!(h.editor.document.crop_viewport(), normal);
     let project = h.editor.document.state.project.clone();
     let status = h.editor.status.clone();
     h.editor
@@ -312,7 +265,7 @@ fn rotated_resize_stays_frame_aligned_and_move_keeps_coverage_inside_source() {
         Orientation::default(),
         None,
     );
-    h.editor.document.crop_edit_mut().unwrap().draft =
+    h.editor.document.crop_state().unwrap().borrow_mut().draft =
         Crop::from_region(PATCH).straightened(AREA, 0.31).unwrap();
     let before = h.frame(vec![]);
     assert!(before.canvas.shrink(19.).contains_rect(before.image));
@@ -414,14 +367,10 @@ fn angle_control_reframing_keeps_magnification_and_screen_pivot() {
         Some(crop),
     )
     .unwrap();
-    reframe_crop(
-        h.editor.document.crop_viewport_mut().unwrap(),
-        before,
-        next,
-        1.,
-        true,
-    );
-    h.editor.document.crop_edit_mut().unwrap().draft = crop;
+    h.editor.document.with_crop_viewport(|viewport| {
+        reframe_crop(viewport, before, next, 1., true);
+    });
+    h.editor.document.crop_state().unwrap().borrow_mut().draft = crop;
     let after = h.frame(vec![]);
     assert_eq!(before.scale, after.scale);
     assert!(before.image.center().distance(after.image.center()) < 0.001);
@@ -515,7 +464,7 @@ fn crop_brackets_and_thirds_follow_the_frame_without_changing_geometry() {
     );
     h.press(resized.image.max, false);
     let draft = h.editor.document.crop_edit().unwrap().draft;
-    h.editor.document.crop_edit_mut().unwrap().guides = false;
+    h.editor.document.crop_state().unwrap().borrow_mut().guides = false;
     let no_guides = h.frame(vec![]);
     assert_eq!(no_guides.composition, resized.composition);
     assert_eq!(h.editor.document.crop_edit().unwrap().draft, draft);
@@ -803,16 +752,13 @@ impl Harness {
             flip_horizontal: true,
             flip_vertical: false,
         };
-        editor.document.set_crop_edit(Some(CropEdit {
-            draft: Crop::from_region(PATCH),
-            base: Composition::new(AREA, roll, editor.photo_orientation()).unwrap(),
-            ratio,
-            drag: None,
-            layout: None,
-            guides: true,
-            auto_problem: None,
-            refit: false,
-        }));
+        editor.open_crop(Composition::new(AREA, roll, editor.photo_orientation()).unwrap());
+        {
+            let state = editor.document.crop_state().unwrap();
+            let mut edit = state.borrow_mut();
+            edit.draft = Crop::from_region(PATCH);
+            edit.ratio = ratio;
+        }
         Self {
             editor,
             enabled: true,
@@ -857,29 +803,25 @@ impl Harness {
                         Some(self.editor.document.crop_edit().unwrap().draft),
                     )
                     .unwrap();
-                    let mut layout = self
-                        .editor
-                        .document
-                        .crop_viewport_mut()
-                        .unwrap()
-                        .layout_crop(canvas.shrink(20.), composition, ui.ctx().pixels_per_point());
+                    let crop = self.editor.document.crop_fixture();
+                    let mut crop = crop.borrow_mut();
+                    let mut layout = crop.viewport.layout_crop(
+                        canvas.shrink(20.),
+                        composition,
+                        ui.ctx().pixels_per_point(),
+                    );
                     layout.canvas = canvas;
                     let input_allowed = self.editor.canvas_input_allowed(ui, canvas);
-                    self.editor.with_current_tool(|tool, editor| {
-                        let tool = (tool as &mut dyn std::any::Any)
-                            .downcast_mut::<CropTool>()
-                            .unwrap();
-                        let layout = ui
-                            .add_enabled_ui(input_allowed, |ui| {
-                                tool.interact(ui, &response, layout, &mut editor.status)
-                            })
-                            .inner;
-                        tool.paint(ui, layout);
-                        if input_allowed {
-                            tool.rotation_cursor(ui, &response, layout);
-                        }
-                        result = Some(layout);
-                    });
+                    let layout = ui
+                        .add_enabled_ui(input_allowed, |ui| {
+                            crop.interact(ui, &response, layout, &mut self.editor.status)
+                        })
+                        .inner;
+                    crop.paint(ui, layout);
+                    if input_allowed {
+                        crop.rotation_cursor(ui, &response, layout);
+                    }
+                    result = Some(layout);
                 });
         });
         self.cursor = output.platform_output.cursor_icon;
@@ -1077,7 +1019,8 @@ fn crop_omits_shared_navigation_during_its_drag_and_resumes_it_afterward() {
         render(vec![]);
         let before = render(vec![egui::Event::PointerMoved(canvas.center())]);
         app.update(|editor| {
-            let mut edit = editor.document.crop_edit_mut().unwrap();
+            let state = editor.document.crop_state().unwrap();
+            let mut edit = state.borrow_mut();
             edit.drag = Some(CropDrag::Move {
                 start: canvas.center(),
                 crop: edit.draft,
@@ -1086,7 +1029,7 @@ fn crop_omits_shared_navigation_during_its_drag_and_resumes_it_afterward() {
         });
         let held = render(vec![egui::Event::Zoom(1.5)]);
         assert_eq!(held.scale, before.scale);
-        app.update(|editor| editor.document.crop_edit_mut().unwrap().drag = None);
+        app.update(|editor| editor.document.crop_state().unwrap().borrow_mut().drag = None);
         let released = render(vec![egui::Event::Zoom(1.5)]);
         assert!((released.scale - before.scale * 1.5).abs() < 1e-5);
         app.read(|editor| assert_eq!(editor.document.visit.viewport, normal));

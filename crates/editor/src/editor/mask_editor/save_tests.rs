@@ -163,19 +163,10 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                         layers.rename(id, "Later name".into()).unwrap();
                     });
                     editor.commit_project(edit).unwrap();
-                    if creating {
-                        editor
-                            .with_current_tool(|tool, editor| {
-                                (tool as &mut dyn std::any::Any)
-                                    .downcast_mut::<MaskTool>()
-                                    .unwrap()
-                                    .finish(editor);
-                            })
-                            .unwrap();
-                    } else {
+                    if !creating {
                         assert!(editor.mask_preview_source().is_some());
-                        editor.finish_mask(true);
                     }
+                    editor.finish_mask(true);
                     assert!(editor.masking(), "{}", editor.status);
                     assert!(!editor.mask_dragging());
                     assert!(editor.document.dirty());
@@ -232,14 +223,7 @@ fn creation_allocates_against_current_layers_after_history_without_reinstalling_
                 .ids
                 .next_layer(editor.document.project.source(source).unwrap()),
         );
-        editor
-            .with_current_tool(|tool, editor| {
-                (tool as &mut dyn std::any::Any)
-                    .downcast_mut::<MaskTool>()
-                    .unwrap()
-                    .finish(editor);
-            })
-            .unwrap();
+        editor.finish_mask(true);
         let layers = editor
             .document
             .project

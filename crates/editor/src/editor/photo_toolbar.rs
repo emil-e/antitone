@@ -68,9 +68,9 @@ impl Editor {
         let cropping = self.cropping();
         let dusting = self.dusting();
         let finding_dust = self.finding_dust();
-        let tool_active = self.tool_interacting();
+        let tool_active = self.has_hosted_tool();
         let ready = !self.interaction_blocked() && self.selected_area().is_some();
-        let commands_enabled = ready && !tool_active && !self.picking();
+        let commands_enabled = ready && !tool_active;
         let tool_ready = self.tool_start_available() && self.selected_area().is_some();
         let crop_enabled = cropping || tool_ready;
         let dust_enabled = dusting || tool_ready && self.document.project.input.ready();

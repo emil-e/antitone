@@ -102,8 +102,6 @@ pub fn inference_device() -> String {
 pub fn check_dust_runtime() -> Result<(), String> {
     crate::inference::find_dust().check_runtime()
 }
-#[cfg(test)]
-use analysis::AnalyzeTool;
 mod correction;
 mod dust;
 mod flat;
@@ -252,7 +250,7 @@ impl Editor {
     }
 
     fn install_project(&mut self, document: Document) {
-        self.cancel_active_tool();
+        self.end_tool();
         self.document = self.document.replacement(document);
         self.welcome = false;
         self.apply_cache_budgets();

@@ -44,69 +44,69 @@ impl MaskTool {
             },
         }
     }
+}
 
-    fn refresh(&mut self, editor: &mut Editor) -> bool {
-        let edit = self.edit.borrow();
-        let Some(id) = edit.target else {
-            return true;
-        };
-        let current = editor.selected_mask().is_some_and(|layer| {
-            editor.adjustment_layer_target() == adjustment_layers::Target::Layer(id)
-                && matches!(
-                    (edit.kind, layer.mask),
-                    (Kind::Linear, AdjustmentLayerCoverage::Linear { .. })
-                        | (Kind::Radial, AdjustmentLayerCoverage::Radial { .. })
-                )
-        });
-        if !current {
-            drop(edit);
-            editor.end_tool();
-        }
-        current
-    }
-
-    pub(super) fn finish(&mut self, editor: &mut Editor) {
-        let edit = self.edit.borrow();
-        if edit
-            .gesture
-            .as_ref()
-            .and_then(|gesture| gesture.mask)
-            .is_none()
-        {
-            drop(edit);
-            self.edit.borrow_mut().cancel_gesture();
-            return;
-        }
-        let result = editor.accept_mask(&edit);
+fn refresh(state: &RefCell<MaskEdit>, editor: &mut Editor) -> bool {
+    let edit = state.borrow();
+    let Some(id) = edit.target else {
+        return true;
+    };
+    let current = editor.selected_mask().is_some_and(|layer| {
+        editor.adjustment_layer_target() == adjustment_layers::Target::Layer(id)
+            && matches!(
+                (edit.kind, layer.mask),
+                (Kind::Linear, AdjustmentLayerCoverage::Linear { .. })
+                    | (Kind::Radial, AdjustmentLayerCoverage::Radial { .. })
+            )
+    });
+    if !current {
         drop(edit);
-        match result {
-            Ok(id) => {
-                {
-                    let mut edit = self.edit.borrow_mut();
-                    edit.target = Some(id);
-                    edit.cancel_gesture();
-                }
-                editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
-                editor.status = format!("{} selected", self.edit.borrow().kind.title());
-            }
-            Err(error) => {
-                editor.status = format!("Mask rejected: {error}");
-                let mut edit = self.edit.borrow_mut();
-                edit.cancel_gesture();
-                edit.error = Some(match error {
-                    Error::InvalidParameter("mask geometry changed") => {
-                        "The gradient changed during the drag. Adjust it again.".into()
-                    }
-                    Error::InvalidParameter("unknown adjustment-layer ID") => {
-                        "This gradient was removed.".into()
-                    }
-                    Error::InvalidParameter(reason) => format!("Gradient not applied: {reason}."),
-                    _ => "Could not apply the gradient.".into(),
-                });
-            }
-        }
-        self.refresh(editor);
+        editor.end_tool();
     }
+    current
+}
+
+pub(super) fn finish(state: &RefCell<MaskEdit>, editor: &mut Editor) {
+    let edit = state.borrow();
+    if edit
+        .gesture
+        .as_ref()
+        .and_then(|gesture| gesture.mask)
+        .is_none()
+    {
+        drop(edit);
+        state.borrow_mut().cancel_gesture();
+        return;
+    }
+    let result = editor.accept_mask(&edit);
+    drop(edit);
+    match result {
+        Ok(id) => {
+            {
+                let mut edit = state.borrow_mut();
+                edit.target = Some(id);
+                edit.cancel_gesture();
+            }
+            editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
+            editor.status = format!("{} selected", state.borrow().kind.title());
+        }
+        Err(error) => {
+            editor.status = format!("Mask rejected: {error}");
+            let mut edit = state.borrow_mut();
+            edit.cancel_gesture();
+            edit.error = Some(match error {
+                Error::InvalidParameter("mask geometry changed") => {
+                    "The gradient changed during the drag. Adjust it again.".into()
+                }
+                Error::InvalidParameter("unknown adjustment-layer ID") => {
+                    "This gradient was removed.".into()
+                }
+                Error::InvalidParameter(reason) => format!("Gradient not applied: {reason}."),
+                _ => "Could not apply the gradient.".into(),
+            });
+        }
+    }
+    refresh(state, editor);
 }
 
 impl tool::Tool for MaskTool {
@@ -147,100 +147,100 @@ impl tool::Tool for MaskTool {
         editor: &mut Editor,
         _cx: &UiContext<'_, Editor>,
     ) {
-        self.refresh(editor);
+        refresh(&self.edit, editor);
     }
 
     fn canvas(
         &mut self,
-        viewer: &mut canvas::Viewer<'_>,
+        canvas: &mut crate::canvas::Canvas<'_>,
+        selected: Option<Composition>,
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        let current = self.refresh(editor);
-        viewer.show(editor, |canvas, selected, editor| {
-            if !current {
-                self.edit.borrow_mut().cancel_gesture();
-                return Some(editor.show_photograph(canvas, selected?, cx));
-            }
-            let composition = selected?;
-            let (pressed, released, down, space, origin, point) = canvas.ui.input(|input| {
-                (
-                    input.pointer.button_pressed(egui::PointerButton::Primary),
-                    input.pointer.button_released(egui::PointerButton::Primary),
-                    input.pointer.button_down(egui::PointerButton::Primary),
-                    input.key_down(egui::Key::Space),
-                    input.pointer.press_origin(),
-                    input.pointer.interact_pos(),
-                )
-            });
-            let active = editing_blocker(editor).is_none();
-            let allowed = active && canvas.ui.is_enabled() && !editor.interaction_blocked();
-            let captured = self.edit.borrow().dragging();
-            if captured && (!allowed || !down && !released) {
-                self.edit.borrow_mut().cancel_gesture();
-                editor.status = "Mask gesture cancelled".into();
-            }
-            let captured = self.edit.borrow().dragging();
-            let layout = canvas.layout(&mut editor.document.visit.viewport, composition);
-            let interested = allowed && {
-                let edit = self.edit.borrow();
-                captured
-                    || edit.creating()
-                    || origin.filter(|_| down).or(point).is_some_and(|point| {
-                        editor
-                            .selected_mask()
-                            .is_some_and(|layer| hits(layer.mask, layout, point))
-                    })
-            };
-            let viewport = &mut editor.document.visit.viewport;
-            let (layout, panning) = if interested {
-                canvas.navigate_explicit(viewport, layout)
-            } else {
-                canvas.navigate(viewport, layout)
-            };
-            if allowed && !panning {
-                if pressed
-                    && !space
-                    && interested
-                    && canvas.response.is_pointer_button_down_on()
-                    && let Some(origin) = origin.filter(|point| layout.canvas.contains(*point))
-                {
-                    let mut edit = self.edit.borrow_mut();
-                    edit.begin_drag(
-                        layout,
-                        origin,
-                        editor.selected_mask().map(|layer| layer.mask),
-                    );
-                    edit.error = None;
-                }
-                if let Some(point) = point {
-                    let mut edit = self.edit.borrow_mut();
-                    if edit.dragging() {
-                        edit.update(layout, point);
-                        canvas.ui.ctx().request_repaint();
-                    }
-                }
-                if released && self.edit.borrow().dragging() {
-                    self.finish(editor);
-                }
-            }
-            if active {
-                let photograph = self.photograph(&editor.document);
-                editor.paint_photograph(canvas, layout.view(), photograph, cx);
-                self.edit.borrow().paint(
-                    canvas.ui,
+        let current = refresh(&self.edit, editor);
+
+        if !current {
+            self.edit.borrow_mut().cancel_gesture();
+            return Some(editor.show_photograph(canvas, selected?, cx));
+        }
+        let composition = selected?;
+        let (pressed, released, down, space, origin, point) = canvas.ui.input(|input| {
+            (
+                input.pointer.button_pressed(egui::PointerButton::Primary),
+                input.pointer.button_released(egui::PointerButton::Primary),
+                input.pointer.button_down(egui::PointerButton::Primary),
+                input.key_down(egui::Key::Space),
+                input.pointer.press_origin(),
+                input.pointer.interact_pos(),
+            )
+        });
+        let active = editing_blocker(editor).is_none();
+        let allowed = active && canvas.ui.is_enabled() && !editor.interaction_blocked();
+        let captured = self.edit.borrow().dragging();
+        if captured && (!allowed || !down && !released) {
+            self.edit.borrow_mut().cancel_gesture();
+            editor.status = "Mask gesture cancelled".into();
+        }
+        let captured = self.edit.borrow().dragging();
+        let layout = canvas.layout(&mut editor.document.visit.viewport, composition);
+        let interested = allowed && {
+            let edit = self.edit.borrow();
+            captured
+                || edit.creating()
+                || origin.filter(|_| down).or(point).is_some_and(|point| {
+                    editor
+                        .selected_mask()
+                        .is_some_and(|layer| hits(layer.mask, layout, point))
+                })
+        };
+        let viewport = &mut editor.document.visit.viewport;
+        let (layout, panning) = if interested {
+            canvas.navigate_explicit(viewport, layout)
+        } else {
+            canvas.navigate(viewport, layout)
+        };
+        if allowed && !panning {
+            if pressed
+                && !space
+                && interested
+                && canvas.response.is_pointer_button_down_on()
+                && let Some(origin) = origin.filter(|point| layout.canvas.contains(*point))
+            {
+                let mut edit = self.edit.borrow_mut();
+                edit.begin_drag(
                     layout,
-                    editor.selected_mask(),
-                    editor.document.visit.adjustment_layers.show_coverage,
+                    origin,
+                    editor.selected_mask().map(|layer| layer.mask),
                 );
-                if interested && !panning && !space && canvas.response.hovered() {
-                    canvas.ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
-                }
-            } else {
-                editor.paint_canvas(canvas, layout.view(), cx);
+                edit.error = None;
             }
-            Some(layout)
-        })
+            if let Some(point) = point {
+                let mut edit = self.edit.borrow_mut();
+                if edit.dragging() {
+                    edit.update(layout, point);
+                    canvas.ui.ctx().request_repaint();
+                }
+            }
+            if released && self.edit.borrow().dragging() {
+                finish(&self.edit, editor);
+            }
+        }
+        if active {
+            let photograph = self.photograph(&editor.document);
+            editor.paint_photograph(canvas, layout.view(), photograph, cx);
+            self.edit.borrow().paint(
+                canvas.ui,
+                layout,
+                editor.selected_mask(),
+                editor.document.visit.adjustment_layers.show_coverage,
+            );
+            if interested && !panning && !space && canvas.response.hovered() {
+                canvas.ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+        } else {
+            editor.paint_canvas(canvas, layout.view(), cx);
+        }
+        Some(layout)
     }
 
     fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {

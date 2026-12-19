@@ -20,7 +20,7 @@ use search::SearchInput;
 
 impl Editor {
     pub(super) fn finding_dust(&self) -> bool {
-        self.document.visit.hosted_tool.is::<review::Review>()
+        self.document.visit.dust.review.is_active()
     }
 
     pub(super) fn find_dust_supported(&self) -> bool {
@@ -40,7 +40,8 @@ impl Editor {
         }
         match review::Review::start(self, cx) {
             Ok(review) => {
-                if self.activate_tool(tool::Placement::Photo, Box::new(review)) {
+                if self.prepare_tool() {
+                    self.document.visit.dust.review = self.document.visit.tools.install(review);
                     self.document.source = false;
                 }
             }
@@ -89,14 +90,14 @@ struct DonorDrag {
 }
 
 #[derive(Clone)]
-pub(super) struct DonorDraft {
+struct DonorDraft {
     previous: Repair,
-    pub offset: [i32; 2],
+    offset: [i32; 2],
     drag: Option<DonorDrag>,
 }
 
 #[derive(Clone)]
-pub(super) struct MaskDraft {
+struct MaskDraft {
     previous: Option<Repair>,
     pixels: BTreeSet<[u32; 2]>,
     last: Option<[f64; 2]>,
@@ -171,13 +172,13 @@ struct Edit {
 // Search continuations capture Edit, never this task owner.
 #[derive(Default)]
 struct Interaction {
+    gpu: Option<GpuHandles>,
     edit: Rc<RefCell<Edit>>,
     searches: RefCell<SearchState>,
     feedback: Rc<RefCell<feedback::State>>,
 }
 
-pub(super) struct DustTool {
-    gpu: Option<GpuHandles>,
+struct DustTool {
     interaction: Rc<Interaction>,
     feedback_task: Option<crate::application::Task<()>>,
 }
@@ -186,6 +187,8 @@ pub(super) struct DustTool {
 pub(super) struct PhotoState {
     pub brush_size: u32,
     brush_source: Option<SourceId>,
+    review: tool::Installation,
+    cleanup: tool::Installation,
     preview: Weak<Interaction>,
 }
 
@@ -194,8 +197,20 @@ impl Default for PhotoState {
         Self {
             brush_size: 12,
             brush_source: None,
+            review: Default::default(),
+            cleanup: Default::default(),
             preview: Weak::new(),
         }
+    }
+}
+
+impl PhotoState {
+    fn interaction(&self) -> Option<Rc<Interaction>> {
+        // A dismissed tool can still be on the stack until its callback returns.
+        if !self.cleanup.is_active() {
+            return None;
+        }
+        self.preview.upgrade()
     }
 }
 
@@ -483,11 +498,11 @@ fn repair_outline_hit(
 
 impl Editor {
     pub(super) fn dusting(&self) -> bool {
-        self.document.visit.hosted_tool.is::<DustTool>()
+        self.document.visit.dust.cleanup.is_active()
     }
 
     fn dust_session(&self) -> Option<Rc<Interaction>> {
-        self.document.visit.dust.preview.upgrade()
+        self.document.visit.dust.interaction()
     }
 
     #[cfg(test)]
@@ -514,17 +529,6 @@ impl Editor {
             .source_mut(source)
             .expect("accepted source")
             .repairs
-    }
-
-    fn dust_repair_feedback(
-        &self,
-        capture: &crate::image_recipe::ImageRecipe,
-        repair: &Repair,
-    ) -> RepairFeedback {
-        self.dust_session()
-            .map_or(RepairFeedback::Pending, |session| {
-                session.feedback.borrow().repair(capture, repair)
-            })
     }
 
     pub(super) fn reset_dust_repairs(&mut self, source: SourceId) {
@@ -565,8 +569,9 @@ impl Editor {
         }
         let tool = DustTool::new(self.gpu.clone());
         let preview = Rc::downgrade(&tool.interaction);
-        if self.activate_tool(tool::Placement::Photo, Box::new(tool)) {
+        if self.prepare_tool() {
             self.document.source = false;
+            self.document.visit.dust.cleanup = self.document.visit.tools.install(tool);
             self.document.visit.dust.preview = preview;
         }
     }
@@ -669,6 +674,7 @@ impl tool::Tool for DustTool {
             },
             actions: tool::Actions::Done,
             warning: self
+                .interaction
                 .mask_draft()
                 .is_some_and(|draft| draft.rejected)
                 .then(|| "Stroke too large. Release and try a smaller stroke.".into()),
@@ -699,7 +705,7 @@ impl tool::Tool for DustTool {
         }
         let reset_enabled = !editor.interaction_blocked()
             && editor.selected_area().is_some()
-            && self.donor().is_none()
+            && self.interaction.donor().is_none()
             && (repair_count > 0 || searching);
         let (_, reset) = body.with_tool(
             ui::SectionTool {
@@ -748,52 +754,49 @@ impl tool::Tool for DustTool {
 
     fn canvas(
         &mut self,
-        viewer: &mut canvas::Viewer<'_>,
+        canvas: &mut crate::canvas::Canvas<'_>,
+        selected: Option<Composition>,
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<crate::viewport::CanvasLayout> {
         self.update_feedback(editor, cx);
-        viewer.show(editor, |canvas, selected, editor| {
-            let layout = canvas.layout(&mut editor.document.visit.viewport, selected?);
-            if canvas.ui.is_enabled() {
-                self.adjust_dust_brush_from_scroll(editor, canvas.ui, layout);
-            }
-            let (layout, panning) =
-                canvas.navigate_explicit(&mut editor.document.visit.viewport, layout);
-            let canvas_pointer =
-                canvas.response.hovered() || canvas.response.is_pointer_button_down_on();
-            canvas.ui.add_enabled_ui(!panning, |ui| {
-                self.dust_interaction(editor, ui, canvas.response, layout, cx);
+        let interaction = &self.interaction;
+
+        let layout = canvas.layout(&mut editor.document.visit.viewport, selected?);
+        if canvas.ui.is_enabled() {
+            interaction.adjust_dust_brush_from_scroll(editor, canvas.ui, layout);
+        }
+        let (layout, panning) =
+            canvas.navigate_explicit(&mut editor.document.visit.viewport, layout);
+        let canvas_pointer =
+            canvas.response.hovered() || canvas.response.is_pointer_button_down_on();
+        canvas.ui.add_enabled_ui(!panning, |ui| {
+            interaction.dust_interaction(editor, ui, canvas.response, layout, cx);
+        });
+        let ready = if editor.document.source {
+            editor.paint_canvas(canvas, layout.view(), cx)
+        } else {
+            let photograph = interaction.photograph(&editor.document);
+            editor.paint_photograph(canvas, layout.view(), photograph, cx)
+        };
+        interaction.paint_dust(editor, canvas.ui, layout, canvas_pointer);
+        if canvas_pointer && canvas.ui.is_enabled() && ready && !panning && !editor.document.source
+        {
+            let (point, modifying, space) = canvas.ui.input(|input| {
+                (
+                    input.pointer.hover_pos(),
+                    input.modifiers.alt || input.modifiers.shift,
+                    input.key_down(egui::Key::Space),
+                )
             });
-            let ready = if editor.document.source {
-                editor.paint_canvas(canvas, layout.view(), cx)
-            } else {
-                let photograph = self.interaction.photograph(&editor.document);
-                editor.paint_photograph(canvas, layout.view(), photograph, cx)
-            };
-            self.paint_dust(editor, canvas.ui, layout, canvas_pointer);
-            if canvas_pointer
-                && canvas.ui.is_enabled()
-                && ready
-                && !panning
-                && !editor.document.source
-            {
-                let (point, modifying, space) = canvas.ui.input(|input| {
-                    (
-                        input.pointer.hover_pos(),
-                        input.modifiers.alt || input.modifiers.shift,
-                        input.key_down(egui::Key::Space),
-                    )
-                });
-                if !space && point.is_some_and(|point| layout.image.contains(point)) {
-                    canvas
-                        .ui
-                        .ctx()
-                        .set_cursor_icon(self.dust_canvas_cursor(editor, layout, point, modifying));
-                }
+
+            if !space && point.is_some_and(|point| layout.image.contains(point)) {
+                canvas.ui.ctx().set_cursor_icon(
+                    interaction.dust_canvas_cursor(editor, layout, point, modifying),
+                );
             }
-            Some(layout)
-        })
+        }
+        Some(layout)
     }
 
     fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
@@ -809,8 +812,8 @@ impl tool::Tool for DustTool {
 impl DustTool {
     fn new(gpu: Option<GpuHandles>) -> Self {
         Self {
-            gpu,
             interaction: Rc::new(Interaction {
+                gpu,
                 edit: Rc::new(RefCell::new(Edit {
                     show_masks: true,
                     ..Default::default()
@@ -821,40 +824,39 @@ impl DustTool {
             feedback_task: None,
         }
     }
+}
 
+impl Interaction {
     fn mask_draft(&self) -> Option<Ref<'_, MaskDraft>> {
-        Ref::filter_map(self.interaction.edit.borrow(), |edit| {
-            edit.mask_draft.as_ref()
-        })
-        .ok()
+        Ref::filter_map(self.edit.borrow(), |edit| edit.mask_draft.as_ref()).ok()
     }
-    fn mask_draft_mut(&mut self) -> Option<RefMut<'_, MaskDraft>> {
-        RefMut::filter_map(self.interaction.edit.borrow_mut(), |edit| {
-            edit.mask_draft.as_mut()
-        })
-        .ok()
+
+    fn mask_draft_mut(&self) -> Option<RefMut<'_, MaskDraft>> {
+        RefMut::filter_map(self.edit.borrow_mut(), |edit| edit.mask_draft.as_mut()).ok()
     }
-    fn set_mask(&mut self, value: Option<MaskDraft>) {
-        self.interaction.edit.borrow_mut().mask_draft = value;
+
+    fn set_mask(&self, value: Option<MaskDraft>) {
+        self.edit.borrow_mut().mask_draft = value;
     }
+
     fn donor(&self) -> Option<DonorDraft> {
-        self.interaction.edit.borrow().donor_draft.clone()
+        self.edit.borrow().donor_draft.clone()
     }
-    fn donor_mut(&mut self) -> Option<RefMut<'_, DonorDraft>> {
-        RefMut::filter_map(self.interaction.edit.borrow_mut(), |edit| {
-            edit.donor_draft.as_mut()
-        })
-        .ok()
+
+    fn donor_mut(&self) -> Option<RefMut<'_, DonorDraft>> {
+        RefMut::filter_map(self.edit.borrow_mut(), |edit| edit.donor_draft.as_mut()).ok()
     }
-    fn set_donor(&mut self, value: Option<DonorDraft>) {
-        self.interaction.edit.borrow_mut().donor_draft = value;
+
+    fn set_donor(&self, value: Option<DonorDraft>) {
+        self.edit.borrow_mut().donor_draft = value;
     }
-    fn take_donor(&mut self) -> Option<DonorDraft> {
-        self.interaction.edit.borrow_mut().donor_draft.take()
+
+    fn take_donor(&self) -> Option<DonorDraft> {
+        self.edit.borrow_mut().donor_draft.take()
     }
 
     fn dust_interaction(
-        &mut self,
+        &self,
         editor: &mut Editor,
         ui: &egui::Ui,
         response: &egui::Response,
@@ -936,14 +938,14 @@ impl DustTool {
         }
     }
 
-    fn begin_dust_mask(&mut self, editor: &mut Editor, target: Option<RepairId>) {
+    fn begin_dust_mask(&self, editor: &mut Editor, target: Option<RepairId>) {
         if let (Some(source), Some(repair)) = (editor.document.visit.current_source, target)
-            && editor.dust_target_pending(source, repair)
+            && self.searches.borrow().has_target(source, repair)
         {
             editor.status = "Wait for this repair's donor search before editing its mask".into();
             return;
         }
-        self.interaction.edit.borrow_mut().show_masks = true;
+        self.edit.borrow_mut().show_masks = true;
         self.set_donor(None);
         let previous = target.and_then(|id| {
             let source = editor.document.visit.current_source?;
@@ -960,12 +962,12 @@ impl DustTool {
         self.set_mask(Some(MaskDraft::new(previous)));
     }
 
-    fn cancel_dust_mask(&mut self) {
+    fn cancel_dust_mask(&self) {
         self.set_mask(None);
         self.set_donor(None);
     }
 
-    fn commit_dust_mask(&mut self, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
+    fn commit_dust_mask(&self, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
         let Some((previous, empty)) = self
             .mask_draft()
             .map(|draft| (draft.previous.clone(), draft.pixels.is_empty()))
@@ -994,7 +996,7 @@ impl DustTool {
     }
 
     fn adjust_dust_brush_from_scroll(
-        &mut self,
+        &self,
         editor: &mut Editor,
         ui: &egui::Ui,
         geometry: crate::viewport::CanvasLayout,
@@ -1049,7 +1051,7 @@ impl DustTool {
         };
     }
 
-    fn apply_dust_mask(&mut self, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
+    fn apply_dust_mask(&self, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
         let Some(source) = editor.document.visit.current_source else {
             self.cancel_dust_mask();
             return;
@@ -1106,14 +1108,14 @@ impl DustTool {
         .then_some(source)
     }
 
-    fn begin_dust_stroke(&mut self) {
+    fn begin_dust_stroke(&self) {
         if let Some(mut draft) = self.mask_draft_mut() {
             draft.clear_stroke();
         }
     }
 
     fn paint_dust_stroke(
-        &mut self,
+        &self,
         editor: &mut Editor,
         geometry: crate::viewport::CanvasLayout,
         point: egui::Pos2,
@@ -1138,7 +1140,7 @@ impl DustTool {
         }
     }
 
-    fn end_dust_stroke(&mut self) {
+    fn end_dust_stroke(&self) {
         if let Some(mut draft) = self.mask_draft_mut() {
             draft.clear_stroke();
         }
@@ -1172,8 +1174,7 @@ impl DustTool {
     ) -> Option<RepairId> {
         if editor.interaction_blocked()
             || editor.document.source
-            || !self.interaction.edit.borrow().show_masks
-            || editor.picking()
+            || !self.edit.borrow().show_masks
             || self.donor().is_some()
         {
             return None;
@@ -1201,27 +1202,24 @@ impl DustTool {
             .map(|repair| repair.id)
     }
 
-    fn select_dust_repair(&mut self, editor: &mut Editor, id: RepairId) {
+    fn select_dust_repair(&self, editor: &mut Editor, id: RepairId) {
         if let Some(source) = editor.document.visit.current_source
             && editor
                 .dust_repairs(source)
                 .is_some_and(|set| set.repairs().iter().any(|repair| repair.id == id))
         {
-            self.interaction
-                .searches
-                .borrow_mut()
-                .manual_selection(source);
+            self.searches.borrow_mut().manual_selection(source);
             editor.document.dust.selected.insert(source, id);
         }
     }
 
-    fn delete_selected_dust_repair(&mut self, editor: &mut Editor) {
+    fn delete_selected_dust_repair(&self, editor: &mut Editor) {
         if let Some(id) = editor.selected_dust_repair() {
             self.delete_dust_repair(editor, id);
         }
     }
 
-    fn delete_dust_repair(&mut self, editor: &mut Editor, id: RepairId) {
+    fn delete_dust_repair(&self, editor: &mut Editor, id: RepairId) {
         let Some(source) = editor.document.visit.current_source else {
             return;
         };
@@ -1233,10 +1231,7 @@ impl DustTool {
         })();
         if result.is_ok() {
             editor.document.dust.removed(source, id);
-            self.interaction
-                .searches
-                .borrow_mut()
-                .cancel_target(source, id);
+            self.searches.borrow_mut().cancel_target(source, id);
             editor.status = "Dust repair deleted".into();
         }
     }
@@ -1257,7 +1252,7 @@ impl DustTool {
                     .then(|| editor.selected_dust_repair())
                     .flatten()
             })?;
-        if editor.dust_target_pending(source, repair_id) {
+        if self.searches.borrow().has_target(source, repair_id) {
             return None;
         }
         let effective = editor.effective_dust_repair(source, repair_id)?;
@@ -1291,7 +1286,7 @@ impl DustTool {
         geometry: crate::viewport::CanvasLayout,
         point: egui::Pos2,
     ) -> Option<DonorRegion> {
-        if !self.interaction.edit.borrow().show_masks {
+        if !self.edit.borrow().show_masks {
             return None;
         }
         let position = self.dust_source_position(editor, geometry, point)?;
@@ -1315,7 +1310,7 @@ impl DustTool {
     }
 
     fn begin_dust_donor_drag(
-        &mut self,
+        &self,
         editor: &mut Editor,
         geometry: crate::viewport::CanvasLayout,
         point: egui::Pos2,
@@ -1361,7 +1356,7 @@ impl DustTool {
     }
 
     fn drag_dust_donor(
-        &mut self,
+        &self,
         editor: &mut Editor,
         geometry: crate::viewport::CanvasLayout,
         point: egui::Pos2,
@@ -1417,7 +1412,7 @@ impl DustTool {
         self.donor().is_some_and(|draft| draft.drag.is_some())
     }
 
-    fn end_dust_donor_drag(&mut self, editor: &mut Editor) {
+    fn end_dust_donor_drag(&self, editor: &mut Editor) {
         let Some(draft) = self.take_donor() else {
             return;
         };
@@ -1483,7 +1478,7 @@ impl DustTool {
         }
         let painter = ui.painter().with_clip_rect(geometry.canvas);
         let overlays_hidden = ui.input(|input| input.key_down(egui::Key::H));
-        let show_masks = self.interaction.edit.borrow().show_masks;
+        let show_masks = self.edit.borrow().show_masks;
         if show_masks && !overlays_hidden {
             self.paint_repair_outlines(editor, source, ui, geometry, &painter);
         }
@@ -1508,14 +1503,15 @@ impl DustTool {
     ) {
         let set = editor.dust_repairs(source);
         let selected = editor.selected_dust_repair();
-        let capture = self.interaction.photograph(&editor.document).ok();
+        let capture = self.photograph(&editor.document).ok();
         let mask_target = self.mask_draft().and_then(|draft| draft.target());
+        let searches = self.searches.borrow();
         for repair in set.into_iter().flat_map(RepairSet::repairs) {
-            if mask_target == Some(repair.id) || editor.dust_target_pending(source, repair.id) {
+            if mask_target == Some(repair.id) || searches.has_target(source, repair.id) {
                 continue;
             }
             let feedback = capture.as_ref().map_or(RepairFeedback::Pending, |capture| {
-                editor.dust_repair_feedback(capture, repair)
+                self.feedback.borrow().repair(capture, repair)
             });
             let active = selected == Some(repair.id);
             let color = if mask_target.is_some() {
@@ -1538,11 +1534,11 @@ impl DustTool {
                 if active { 1.5 } else { 1. },
             );
         }
-        for mask in editor.dust_pending_masks(source) {
+        for mask in searches.masks(source) {
             paint_mask_outline(
                 painter,
                 geometry,
-                &mask,
+                mask,
                 [0., 0.],
                 ui.visuals().weak_text_color(),
                 1.5,
@@ -1630,7 +1626,6 @@ impl DustTool {
         painter: &egui::Painter,
     ) {
         let failed = self
-            .interaction
             .photograph(&editor.document)
             .ok()
             .is_some_and(|capture| {
@@ -1639,7 +1634,7 @@ impl DustTool {
                     .iter()
                     .find(|repair| Some(repair.id) == editor.selected_dust_repair())
                     .is_some_and(|repair| {
-                        editor.dust_repair_feedback(&capture, repair) == RepairFeedback::Failed
+                        self.feedback.borrow().repair(&capture, repair) == RepairFeedback::Failed
                     })
             });
         let target_color = if failed {
@@ -1779,8 +1774,8 @@ async fn apply_stroke(
     .unwrap_or(Ok(None))
 }
 
+#[cfg(test)]
 impl Editor {
-    #[cfg(test)]
     pub(super) fn pending_dust_strokes(&self) -> Vec<PendingStroke> {
         self.dust_session().map_or_else(Vec::new, |session| {
             session
@@ -1792,29 +1787,15 @@ impl Editor {
         })
     }
 
-    #[cfg(test)]
     pub(super) fn dust_search_pending(&self) -> bool {
         self.dust_session()
             .is_some_and(|session| !session.searches.borrow().is_empty())
     }
-
-    fn dust_target_pending(&self, source: SourceId, repair: RepairId) -> bool {
-        self.dust_session()
-            .is_some_and(|session| session.searches.borrow().has_target(source, repair))
-    }
-
-    fn dust_pending_masks(&self, source: SourceId) -> impl Iterator<Item = RepairMask> {
-        self.dust_session()
-            .map_or_else(Vec::new, |session| {
-                session.searches.borrow().masks(source).cloned().collect()
-            })
-            .into_iter()
-    }
 }
 
-impl DustTool {
+impl Interaction {
     fn find_dust_donor(
-        &mut self,
+        &self,
         editor: &mut Editor,
         source: SourceId,
         previous: Option<Repair>,
@@ -1829,7 +1810,7 @@ impl DustTool {
                 return;
             }
         };
-        let recipe = match self.interaction.photograph(&editor.document) {
+        let recipe = match self.photograph(&editor.document) {
             Ok(recipe) => recipe,
             Err(error) => {
                 editor.status = error.to_string();
@@ -1854,12 +1835,12 @@ impl DustTool {
             editor.document.dust.selected.remove(&source);
         }
         {
-            let mut searches = self.interaction.searches.borrow_mut();
+            let mut searches = self.searches.borrow_mut();
             searches.prune();
             searches.manual_selection(source);
         }
         let model = stroke.clone();
-        let editing = self.interaction.edit.clone();
+        let editing = self.edit.clone();
         match cx.spawn(move |cx| async move {
             let context = match source_context.await {
                 Ok(context) => context,
@@ -1883,7 +1864,6 @@ impl DustTool {
             apply_stroke(input, stroke, active, editing, cx).await
         }) {
             Some(task) => self
-                .interaction
                 .searches
                 .borrow_mut()
                 .tasks

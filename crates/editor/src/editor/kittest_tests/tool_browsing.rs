@@ -127,10 +127,11 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
         harness.step();
         harness.get_by_label("Zoom in").click();
         harness.step();
-        let viewport = harness.update(|editor| editor.with_tool_viewport(|viewport| *viewport));
+        let viewport = harness.update(|editor| editor.document.flat_viewport());
         let before = harness.read(|editor| editor.document.state.project.clone());
         let (reference, region) = harness.read(|editor| {
             let state = editor.document.flat_edit().unwrap();
+            let state = state.borrow();
             (
                 state.view.ready.as_ref().unwrap().source.clone(),
                 state.region.unwrap(),
@@ -142,11 +143,12 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
             depart(&mut harness, keyboard);
             workflow::wait_settled(&mut harness);
             assert_eq!(
-                harness.update(|editor| editor.with_tool_viewport(|viewport| *viewport)),
+                harness.update(|editor| editor.document.flat_viewport()),
                 viewport
             );
             harness.read(|editor| {
                 let state = editor.document.flat_edit().unwrap();
+                let state = state.borrow();
                 assert!(Arc::ptr_eq(
                     &reference,
                     &state.view.ready.as_ref().unwrap().source

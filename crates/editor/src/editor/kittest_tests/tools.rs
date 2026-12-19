@@ -62,8 +62,8 @@ fn capture_tool(harness: &mut Harness<'_, Editor>, name: &str, size: egui::Vec2)
         ))
     });
     harness.update(|editor| {
-        if let Some(mut state) = editor.document.flat_edit_mut() {
-            state.view.paint_observer = Some(timing.clone());
+        if let Some(state) = editor.document.flat_edit() {
+            state.borrow_mut().view.paint_observer = Some(timing.clone());
         } else {
             editor.document.visit.selection_timing = Some(timing.clone());
         }
@@ -568,7 +568,7 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
             set_layout(&mut harness, size, width);
             harness.get_by_label("Fit").click();
             harness.step();
-            harness.read(|editor| assert!(editor.current_tool().unwrap().is::<flat::FlatTool>()));
+            harness.read(|editor| assert!(editor.document.flat_tool.is_active()));
             harness.read(|editor| assert!(editor.document.flat_edit().is_some()));
             workflow::wait_settled(&mut harness);
             harness.read(|editor| assert!(editor.test_pick_region().is_some(), "proposed support"));

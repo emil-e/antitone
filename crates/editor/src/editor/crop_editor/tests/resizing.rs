@@ -13,7 +13,7 @@ fn option_and_shift_resize_all_handles_through_orientation_and_straightening() {
                 for shift in [false, true] {
                     for index in 0..8 {
                         let mut h = Harness::new(turns, Orientation::default(), None);
-                        h.editor.document.crop_edit_mut().unwrap().draft =
+                        h.editor.document.crop_state().unwrap().borrow_mut().draft =
                             Crop::from_region(PATCH).straightened(AREA, angle).unwrap();
                         h.modifiers = egui::Modifiers {
                             alt,
@@ -76,7 +76,7 @@ fn every_free_handle_tracks_pointer_motion_and_preserves_the_grab_offset() {
                     for index in 0..8 {
                         let mut h = Harness::new(turns, Default::default(), None);
                         h.density = density;
-                        h.editor.document.crop_edit_mut().unwrap().draft =
+                        h.editor.document.crop_state().unwrap().borrow_mut().draft =
                             Crop::from_region(PATCH).straightened(AREA, angle).unwrap();
                         h.modifiers.alt = alt;
                         let before = h.frame(vec![]);
@@ -168,7 +168,7 @@ fn centered_expansion_stops_at_source_without_translating_the_crop() {
     for angle in [0., 0.31] {
         for (index, shift) in (0..8).flat_map(|index| [false, true].map(|shift| (index, shift))) {
             let mut h = Harness::new(Default::default(), Default::default(), None);
-            h.editor.document.crop_edit_mut().unwrap().draft =
+            h.editor.document.crop_state().unwrap().borrow_mut().draft =
                 Crop::from_region(PATCH).straightened(AREA, angle).unwrap();
             h.modifiers = egui::Modifiers {
                 alt: true,
@@ -222,7 +222,7 @@ fn ordinary_expansion_preserves_the_opposite_source_anchor_at_image_bounds() {
     for angle in [0., 0.31] {
         for index in 0..8 {
             let mut h = Harness::new(crate::geometry::QuarterTurns::One, Default::default(), None);
-            h.editor.document.crop_edit_mut().unwrap().draft =
+            h.editor.document.crop_state().unwrap().borrow_mut().draft =
                 Crop::from_region(PATCH).straightened(AREA, angle).unwrap();
             let before = h.frame(vec![]);
             let (start, handle) = handles(before.image)[index];
@@ -295,14 +295,13 @@ fn changing_aspect_keeps_magnification_and_screen_center() {
 fn resize_retains_screen_pan_and_physical_magnification() {
     let mut h = Harness::new(Default::default(), Default::default(), None);
     let fitted = h.frame(vec![]);
-    let viewport = h.editor.document.crop_viewport_mut().unwrap();
-    viewport.zoom_at(fitted, 1., fitted.scale * 1.25, fitted.canvas.center());
+    h.editor.document.with_crop_viewport(|viewport| {
+        viewport.zoom_at(fitted, 1., fitted.scale * 1.25, fitted.canvas.center());
+    });
     let zoomed = h.frame(vec![]);
-    h.editor
-        .document
-        .crop_viewport_mut()
-        .unwrap()
-        .pan(zoomed, 1., egui::vec2(-45., 27.));
+    h.editor.document.with_crop_viewport(|viewport| {
+        viewport.pan(zoomed, 1., egui::vec2(-45., 27.));
+    });
     let before = h.frame(vec![]);
     let offset = before.image.center() - before.canvas.center();
     assert!(offset.length() > 20., "fixture must actually pan");

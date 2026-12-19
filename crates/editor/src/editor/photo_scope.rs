@@ -5,13 +5,15 @@ mod tests;
 
 /// Visit-owned images, readiness, contextual mask editing and repair evaluation.
 /// Hosted photo interactions and unfinished mask gestures end with the visit.
-#[derive(Default)]
 pub(super) struct PhotoScope {
     pub current_source: Option<super::SourceId>,
     pub adjustment_layers: super::AdjustmentLayerEditor,
     pub viewport: super::Viewport,
     pub project_preview: super::editing::Preview<crate::project::Project>,
-    pub hosted_tool: super::tool::Slot,
+    pub tools: super::tool::ToolHost<dyn super::tool::Tool>,
+    pub crop: super::tool::Installation,
+    #[cfg(test)]
+    pub crop_fixture: super::crop_editor::tests::CropFixture,
     pub dust: super::dust::PhotoState,
     pub masks: super::mask_editor::MaskEditor,
     pub preview: PhotoPreview,
@@ -27,6 +29,36 @@ pub(super) struct PhotoScope {
     pub measurement_gate: Option<super::measurement::testing::Gate>,
     pub interaction_action: Option<crate::application::Task<()>>,
     pub source: super::source::State,
+}
+
+impl PhotoScope {
+    pub(super) fn new(host: &super::tool::ToolHost<dyn super::tool::Tool>) -> Self {
+        Self {
+            current_source: None,
+            adjustment_layers: Default::default(),
+            viewport: Default::default(),
+            project_preview: Default::default(),
+            tools: host.another_scope(),
+            crop: Default::default(),
+            #[cfg(test)]
+            crop_fixture: Default::default(),
+            dust: Default::default(),
+            masks: Default::default(),
+            preview: Default::default(),
+            selection_timing: None,
+            pending_preview: None,
+            return_notice: None,
+            picker: Default::default(),
+            analysis_view: Default::default(),
+            auto_crop_view: Default::default(),
+            #[cfg(test)]
+            lifetime: Default::default(),
+            #[cfg(test)]
+            measurement_gate: None,
+            interaction_action: None,
+            source: Default::default(),
+        }
+    }
 }
 
 impl Editor {
@@ -65,7 +97,7 @@ impl Editor {
         self.document.visit = PhotoScope {
             preview: self.document.visit.preview.for_visit(),
             current_source: source,
-            ..Default::default()
+            ..PhotoScope::new(&self.document.tools)
         };
     }
 }

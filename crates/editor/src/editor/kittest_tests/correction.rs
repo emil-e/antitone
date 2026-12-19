@@ -458,6 +458,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                 e.document
                     .flat_edit()
                     .unwrap()
+                    .borrow()
                     .view
                     .ready
                     .as_ref()
@@ -471,6 +472,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                 e.document
                     .flat_edit()
                     .unwrap()
+                    .borrow()
                     .view
                     .ready
                     .as_ref()
@@ -482,7 +484,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                 shown_area,
                 e.document.visit.source.ready.as_ref().unwrap().area()
             );
-            assert!(e.with_tool_viewport(|viewport| *viewport).zoom.is_none());
+            assert!(e.document.flat_viewport().zoom.is_none());
             assert!(
                 e.canvas_frame
                     .displayed
@@ -504,7 +506,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                 layout.image.width() > layout.canvas.width()
                     || layout.image.height() > layout.canvas.height()
             );
-            let viewport = e.with_tool_viewport(|viewport| *viewport);
+            let viewport = e.document.flat_viewport();
             assert!(viewport.zoom.is_some());
             viewport
         });
@@ -527,7 +529,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
         harness.step();
         wait_settled(&mut harness);
         harness.update(|e| {
-            assert_ne!(e.with_tool_viewport(|viewport| *viewport), before_pan);
+            assert_ne!(e.document.flat_viewport(), before_pan);
             normal_unchanged(e);
         });
         harness.update(|e| {
@@ -536,12 +538,12 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
         harness.step();
         wait_settled(&mut harness);
         harness.update(|e| {
-            assert!(e.with_tool_viewport(|viewport| *viewport).zoom.is_none());
+            assert!(e.document.flat_viewport().zoom.is_none());
             normal_unchanged(e);
         });
         harness.get_by_label("100%").click();
         harness.step();
-        harness.update(|e| assert_eq!(e.with_tool_viewport(|viewport| viewport.zoom), Some(1.)));
+        harness.update(|e| assert_eq!(e.document.flat_viewport().zoom, Some(1.)));
         harness.get_by_label("Fullscreen viewing").click();
         harness.step();
         harness.read(|e| assert!(e.fullscreen.is_some()));
@@ -562,7 +564,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
         });
         harness.step();
         harness.update(|e| {
-            assert!(e.with_tool_viewport(|viewport| *viewport).zoom.is_none());
+            assert!(e.document.flat_viewport().zoom.is_none());
             normal_unchanged(e);
         });
         let layout = harness.read(|e| e.canvas_frame.layout.unwrap().0);
@@ -575,6 +577,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
             e.document
                 .flat_edit()
                 .unwrap()
+                .borrow()
                 .region
                 .expect("fullscreen reference selection")
         });
@@ -585,8 +588,11 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
         wait_settled(&mut harness);
         harness.update(|e| {
             assert!(e.fullscreen.is_none());
-            assert!(e.with_tool_viewport(|viewport| viewport.zoom).is_none());
-            assert_eq!(e.document.flat_edit().unwrap().region, Some(region));
+            assert!(e.document.flat_viewport().zoom.is_none());
+            assert_eq!(
+                e.document.flat_edit().unwrap().borrow().region,
+                Some(region)
+            );
             normal_unchanged(e);
         });
         harness.get_by_label("Cancel").click();
@@ -605,13 +611,21 @@ fn reference_rendering_progresses_while_modal_input_is_reserved() {
         h.enter(|editor, cx| editor.begin_flat_edit(fixture("bare-light.dng"), None, cx));
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         wait_for(&mut h, |editor| {
-            editor.document.flat_edit().unwrap().view.ready.is_some()
+            editor
+                .document
+                .flat_edit()
+                .unwrap()
+                .borrow()
+                .view
+                .ready
+                .is_some()
         });
         h.update(|editor| {
             editor
                 .document
-                .flat_edit_mut()
+                .flat_edit()
                 .unwrap()
+                .borrow_mut()
                 .view
                 .test_original_mut()
                 .leave();
@@ -620,6 +634,7 @@ fn reference_rendering_progresses_while_modal_input_is_reserved() {
         h.step();
         wait_for(&mut h, |editor| {
             let state = editor.document.flat_edit().unwrap();
+            let state = state.borrow();
             let original = state.view.test_original();
             original.request().is_some() || original.task.is_some()
         });
@@ -627,6 +642,7 @@ fn reference_rendering_progresses_while_modal_input_is_reserved() {
         h.read(|editor| {
             assert!(editor.interaction_blocked());
             let state = editor.document.flat_edit().unwrap();
+            let state = state.borrow();
             let original = state.view.test_original();
             assert!(
                 original.task.is_some() || original.settled().is_some(),
@@ -638,6 +654,7 @@ fn reference_rendering_progresses_while_modal_input_is_reserved() {
                 .document
                 .flat_edit()
                 .unwrap()
+                .borrow()
                 .view
                 .test_original()
                 .settled()
@@ -649,6 +666,7 @@ fn reference_rendering_progresses_while_modal_input_is_reserved() {
                 .document
                 .flat_edit()
                 .unwrap()
+                .borrow()
                 .view
                 .test_original()
                 .rendered()
@@ -847,6 +865,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .document
                         .flat_edit()
                         .unwrap()
+                        .borrow()
                         .view
                         .ready
                         .as_ref()
@@ -863,6 +882,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .document
                         .flat_edit()
                         .unwrap()
+                        .borrow()
                         .view
                         .ready
                         .as_ref()
@@ -896,6 +916,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .document
                         .flat_edit()
                         .unwrap()
+                        .borrow()
                         .view
                         .ready
                         .as_ref()

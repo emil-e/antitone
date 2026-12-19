@@ -32,7 +32,7 @@ impl Editor {
     fn scan_orientation_controls(&mut self, ui: &mut egui::Ui, changed: bool) {
         let enabled = !self.interaction_blocked()
             && self.selected_area().is_some()
-            && !self.tool_interacting()
+            && !self.has_hosted_tool()
             && !self.dialogs.is_open();
         ui::ToolBar::INSPECTOR.show(ui, |ui| {
             let mut command = |ui: &mut egui::Ui, icon, name, help, action| {
@@ -97,9 +97,7 @@ impl Editor {
             "Turn individual photos upright across the whole roll.",
         )
         .enabled(self.can_auto_orient());
-        let active = self
-            .current_tool()
-            .is_some_and(|tool| tool.is::<auto_crop::AutoCropTool>());
+        let active = self.document.auto_crop_tool.is_active();
         let help = if active {
             "Exit roll Auto-crop without applying the proposals."
         } else {
@@ -120,7 +118,7 @@ impl Editor {
             self.auto_orient_roll(cx);
         } else if crop {
             if active {
-                self.cancel_active_tool();
+                self.end_tool();
             } else {
                 auto_crop::start_review(self, self.document.project.source_ids().collect(), cx);
             }

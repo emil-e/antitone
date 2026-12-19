@@ -24,7 +24,7 @@ fn creation_has_a_compact_drawer_with_cancel_and_no_apply_step() {
                 h.read(|editor| {
                     assert!(editor.creating_mask());
                     assert!(editor.mask_preview_geometry().is_none());
-                    assert!(editor.current_tool().unwrap().is::<mask_editor::MaskTool>());
+                    assert!(editor.masking());
                 });
                 let canvas = h.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
                 let hint = h

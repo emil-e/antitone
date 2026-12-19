@@ -61,7 +61,7 @@ fn queue(
     cx: &UiContext<'_, Editor>,
 ) -> super::super::PendingStroke {
     e.begin_dust_mask(None);
-    e.document.dust_mask_draft_mut().unwrap().pixels = (origin[1]..origin[1] + 3)
+    e.dust_session().unwrap().mask_draft_mut().unwrap().pixels = (origin[1]..origin[1] + 3)
         .flat_map(|y| (origin[0]..origin[0] + 3).map(move |x| [x, y]))
         .collect();
     e.commit_dust_mask(cx);
@@ -177,8 +177,9 @@ fn failed_heal_keeps_the_completed_search_donor_draggable() {
 
 fn change_support(e: &mut Editor, cx: &UiContext<'_, Editor>) {
     e.begin_dust_mask(Some(RepairId(1)));
-    e.document
-        .dust_mask_draft_mut()
+    e.dust_session()
+        .unwrap()
+        .mask_draft_mut()
         .unwrap()
         .pixels
         .insert([53, 50]);
@@ -216,7 +217,7 @@ fn starting_another_edit_cannot_discard_a_released_pending_mask() {
         let source = app.enter(|e, cx| {
             change_support(e, cx);
             e.begin_dust_mask(Some(RepairId(1)));
-            assert!(e.document.dust_mask_draft().is_none());
+            assert!(e.dust_session().unwrap().mask_draft().is_none());
             e.cancel_dust_mask();
             assert!(e.dust_search_pending());
             e.document.visit.current_source.unwrap()
@@ -315,8 +316,9 @@ fn stopped_execution_leaves_no_pending_stroke_or_accepted_edit() {
         app.close_execution();
         app.enter(|e, cx| {
             e.begin_dust_mask(None);
-            e.document
-                .dust_mask_draft_mut()
+            e.dust_session()
+                .unwrap()
+                .mask_draft_mut()
                 .unwrap()
                 .pixels
                 .insert([80, 80]);
@@ -371,7 +373,8 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
 
             let before = e.history_snapshot();
             e.begin_dust_mask(None);
-            e.document.dust_mask_draft_mut().unwrap().pixels = (active.y..active.y + active.height)
+            e.dust_session().unwrap().mask_draft_mut().unwrap().pixels = (active.y
+                ..active.y + active.height)
                 .flat_map(|y| (active.x..active.x + active.width).map(move |x| [x, y]))
                 .collect();
             e.commit_dust_mask(cx);
@@ -453,11 +456,12 @@ fn retirement_drops_search_owner_without_borrowing_captured_edits() {
                         let before = e.history_snapshot();
                         let accepted = e.effective_dust_repairs(source);
                         queue(e, [80, 80], cx);
-                        assert!(e.current_tool().unwrap().is::<DustTool>());
+                        assert!(e.dusting());
                         assert!(e.mask_preview_geometry().is_none());
                         e.begin_dust_mask(Some(RepairId(1)));
-                        e.document
-                            .dust_mask_draft_mut()
+                        e.dust_session()
+                            .unwrap()
+                            .mask_draft_mut()
                             .unwrap()
                             .pixels
                             .insert([54, 50]);
@@ -480,11 +484,13 @@ fn retirement_drops_search_owner_without_borrowing_captured_edits() {
                             } else {
                                 e.end_tool();
                             }
+                            assert!(!e.dusting());
+                            assert!(e.dust_session().is_none());
                             assert_eq!(e.document.state.project, before);
                             assert_eq!(e.history_label(history::Direction::Undo), None);
                         };
                         if executing {
-                            e.with_current_tool(|_, e| retire(e)).unwrap();
+                            e.during_tool_dispatch(retire).unwrap();
                         } else {
                             retire(e);
                         }
@@ -723,6 +729,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
                 e.document
                     .flat_edit()
                     .unwrap()
+                    .borrow()
                     .view
                     .test_original()
                     .task
@@ -732,6 +739,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
                 &e.document
                     .flat_edit()
                     .unwrap()
+                    .borrow()
                     .view
                     .ready
                     .as_ref()
@@ -1004,7 +1012,12 @@ fn stroke_tasks_return_their_outcome_and_completion_withdraws_pending_geometry()
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 editor.begin_dust_mask(None);
-                editor.document.dust_mask_draft_mut().unwrap().pixels = (80..83)
+                editor
+                    .dust_session()
+                    .unwrap()
+                    .mask_draft_mut()
+                    .unwrap()
+                    .pixels = (80..83)
                     .flat_map(|y| (80..83).map(move |x| [x, y]))
                     .collect();
                 editor.commit_dust_mask(cx);
@@ -1016,8 +1029,9 @@ fn stroke_tasks_return_their_outcome_and_completion_withdraws_pending_geometry()
             });
             app.update(|editor| {
                 assert!(editor.pending_dust_strokes().is_empty());
+                let session = editor.dust_session().unwrap();
                 {
-                    let searches = crate::editor::dust::testing::searches(editor).borrow();
+                    let searches = session.searches.borrow();
                     assert_eq!(searches.tasks[0].task.get(), Some(&expected));
                 }
                 let source = editor.document.visit.current_source.unwrap();
@@ -1025,7 +1039,7 @@ fn stroke_tasks_return_their_outcome_and_completion_withdraws_pending_geometry()
                     editor.dust_repairs(source).is_some(),
                     matches!(expected, Ok(Some(_)))
                 );
-                let mut searches = crate::editor::dust::testing::searches(editor).borrow_mut();
+                let mut searches = session.searches.borrow_mut();
                 searches.prune();
                 assert!(searches.tasks.is_empty());
             });

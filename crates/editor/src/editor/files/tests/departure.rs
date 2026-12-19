@@ -25,7 +25,7 @@ fn draft_crop(editor: &mut Editor) -> Crop {
         width: 320,
         height: 240,
     });
-    editor.document.crop_edit_mut().unwrap().draft = draft;
+    editor.document.crop_state().unwrap().borrow_mut().draft = draft;
     assert!(!editor.editing());
     draft
 }

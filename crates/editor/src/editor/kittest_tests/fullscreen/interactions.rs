@@ -198,14 +198,16 @@ fn dmin_picker_keeps_cropped_positive_composition_anchor_and_selection_fullscree
             let scale = (layout.canvas.width() / size[0] as f32)
                 .max(layout.canvas.height() / size[1] as f32)
                 * 1.5;
-            editor.with_tool_viewport(|viewport| viewport.zoom = Some(scale * density));
+            editor.document.visit.viewport.zoom = Some(scale * density);
         });
         h.step();
         h.update(|editor| {
             let (layout, density) = editor.canvas_frame.layout.unwrap();
-            editor.with_tool_viewport(|viewport| {
-                viewport.pan(layout, density, egui::vec2(80., -20.))
-            });
+            editor
+                .document
+                .visit
+                .viewport
+                .pan(layout, density, egui::vec2(80., -20.));
         });
         h.step();
         let before = h.read(|editor| editor.canvas_frame.layout.unwrap().0);

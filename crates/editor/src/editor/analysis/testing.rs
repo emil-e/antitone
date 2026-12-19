@@ -163,7 +163,87 @@ pub(in crate::editor) fn authored_areas(
     Approved { entries }
 }
 
+pub(in crate::editor) struct Observation {
+    pub cancelled: Cancellation,
+    pub activity: Option<ActivityReporter>,
+}
+
+impl DocumentScope {
+    fn active_analysis(&self) -> Option<Rc<Operation>> {
+        if !self.analysis.is_active() {
+            return None;
+        }
+        self.analysis.operation.upgrade()
+    }
+
+    pub(in crate::editor) fn analysis_operation(&self) -> Option<Observation> {
+        let operation = self.active_analysis()?;
+        Some(Observation {
+            cancelled: operation.cancelled.clone(),
+            activity: operation.activity.borrow().clone(),
+        })
+    }
+
+    pub(in crate::editor) fn analysis_review(&self) -> Option<Review> {
+        self.active_analysis()?.phase.borrow().review().cloned()
+    }
+
+    pub(in crate::editor) fn edit_analysis_review(&self, edit: impl FnOnce(&mut Review)) {
+        let operation = self.active_analysis().expect("active analysis");
+        let mut phase = operation.phase.borrow_mut();
+        let Phase::Manual { review, .. } = &mut *phase else {
+            panic!("expected manual review")
+        };
+        edit(review);
+    }
+
+    pub(in crate::editor) fn analysis_region(&self) -> Option<Coverage> {
+        self.active_analysis()?
+            .selected_region(self.visit.current_source?)
+    }
+
+    pub(in crate::editor) fn set_analysis_region(&self, region: Coverage) {
+        if let (Some(operation), Some(id)) = (self.active_analysis(), self.visit.current_source) {
+            operation.edit_region(id, region).unwrap();
+        }
+    }
+}
+
 impl Editor {
+    pub(in crate::editor) fn analysis_preparing(&self) -> bool {
+        self.document
+            .active_analysis()
+            .is_some_and(|op| matches!(*op.phase.borrow(), Phase::Preparing))
+    }
+
+    pub(in crate::editor) fn analysis_fitting(&self) -> bool {
+        self.document
+            .active_analysis()
+            .is_some_and(|op| op.phase.borrow().fitting())
+    }
+
+    pub(in crate::editor) fn review_areas(&self, id: SourceId) -> Option<Areas> {
+        let operation = self.document.active_analysis()?;
+        let phase = operation.phase.borrow();
+        Some(phase.review()?.approved.entry(id)?.areas.clone())
+    }
+
+    pub(in crate::editor) fn confirm_analysis_review(&mut self, cx: &UiContext<'_, Self>) {
+        assert!(self.document.analysis.is_active());
+        self.dispatch_tool(tool::Action::Primary, cx);
+    }
+
+    pub(in crate::editor) fn end_analysis_review(&mut self, cx: &UiContext<'_, Self>) {
+        assert!(self.document.analysis.is_active());
+        self.dispatch_tool(tool::Action::Dismiss, cx);
+    }
+
+    pub(in crate::editor) fn cancel_analysis(&mut self) {
+        if self.document.analysis.is_active() {
+            self.hosted_action(tool::Action::Dismiss);
+        }
+    }
+
     pub(in crate::editor) fn analysis_request(&self) -> Option<Document> {
         self.can_request_analysis().then(|| self.document.capture())
     }
@@ -180,21 +260,16 @@ impl Editor {
         document: Document,
         cx: &UiContext<'_, Self>,
     ) {
-        self.document
-            .set_analysis_operation(Some(Operation::new(Phase::Review)));
-        let activity = self.begin_analysis_preparation();
-        let cancelled = self
-            .document
-            .analysis_operation()
-            .unwrap()
-            .cancelled
-            .clone();
-        let retire = cancelled.cancel_on_drop();
-        let task = cx.spawn(move |cx| async move {
-            let _retire = retire;
-            sampling_review(document, activity, cancelled, Mode::Manual, cx).await;
-        });
-        self.document.analysis_operation_mut().unwrap().task = task;
+        let operation = Operation::new();
+        let activity = operation.begin_analysis_preparation(self);
+        let prepare = sampling_review(
+            document,
+            activity,
+            operation.clone(),
+            Mode::Manual,
+            cx.clone(),
+        );
+        operation.start(self, cx, prepare);
     }
 
     pub(in crate::editor) fn prepared_analysis_review(
@@ -202,18 +277,9 @@ impl Editor {
         approved: Approved,
         cx: &UiContext<'_, Self>,
     ) {
-        let operation = Operation::new(Phase::Review);
-        let cancelled = operation.cancelled.clone();
-        let retire = cancelled.cancel_on_drop();
-        self.document.set_analysis_operation(Some(operation));
-        let decision = self.open_analysis_review(approved);
-        let task = cx.spawn(move |cx| async move {
-            let _retire = retire;
-            await_review(decision, cancelled, &cx).await;
-        });
-        if let Some(operation) = self.document.analysis_operation_mut() {
-            operation.task = task;
-        }
+        let operation = Operation::new();
+        let decision = operation.open_review(self, approved);
+        operation.start(self, cx, async move { decision.await.ok() });
     }
 
     pub(in crate::editor) fn start_reviewed_fit(
@@ -221,18 +287,8 @@ impl Editor {
         request: Request,
         cx: &UiContext<'_, Self>,
     ) {
-        let operation = Operation::new(Phase::Review);
-        let cancelled = operation.cancelled.clone();
-        let retire = cancelled.cancel_on_drop();
-        self.document.set_analysis_operation(Some(operation));
-        let Some(fit) = self.begin_analysis_fit(request.document.project.sources.len()) else {
-            self.document.set_analysis_operation(None);
-            return;
-        };
-        let task = cx.spawn(move |cx| async move {
-            let _retire = retire;
-            fit_and_accept(request, fit, cancelled, &cx).await;
-        });
-        self.document.analysis_operation_mut().unwrap().task = task;
+        let operation = Operation::new();
+        let confirmed = operation.automatic_fit(self, request);
+        operation.start(self, cx, std::future::ready(Some(confirmed)));
     }
 }

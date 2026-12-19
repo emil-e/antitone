@@ -58,7 +58,7 @@ impl DustTool {
         let Ok(source) = editor.capture_source_context() else {
             return;
         };
-        let gpu = self.gpu.clone();
+        let gpu = self.interaction.gpu.clone();
         let state = self.interaction.feedback.clone();
         self.feedback_task = cx.spawn(move |cx| async move {
             let results = match source.await {

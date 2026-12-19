@@ -20,8 +20,8 @@ fn start(editor: &mut Editor) -> AdjustmentLayerId {
         end: SourcePoint([149., 99.]),
     });
     assert!(editor.mask_preview_source().is_some());
-    assert!(editor.tool_interacting());
-    assert!(editor.current_tool().unwrap().is::<MaskTool>());
+    assert!(editor.has_hosted_tool());
+    assert!(editor.masking());
     id
 }
 
@@ -312,7 +312,7 @@ fn snapshots_and_roll_commands_remain_available_during_private_refinement() {
         let before = editor.document.state.project.clone();
         crate::application::test_support::with_application(editor, |app| {
             app.read(|editor| {
-                assert!(editor.tool_interacting());
+                assert!(editor.has_hosted_tool());
                 assert!(editor.document_command_available());
                 for action in [
                     crate::platform::menu::Action::New,

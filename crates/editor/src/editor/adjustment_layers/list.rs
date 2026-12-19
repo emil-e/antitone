@@ -378,7 +378,7 @@ impl Editor {
 
     fn edit_layer_mask(&mut self, record: &AdjustmentLayerRecord) {
         if self.mask_target() == Some(record.id) {
-            self.finish_mask(false);
+            self.cancel_mask();
             self.status = "Mask editing finished".into();
             return;
         }

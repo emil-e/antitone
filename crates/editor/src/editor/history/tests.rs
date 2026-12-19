@@ -106,14 +106,26 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let before_crop = editor.history_snapshot();
     editor.begin_crop();
-    editor.document.crop_edit_mut().unwrap().draft.size = [256, 256];
+    editor
+        .document
+        .crop_state()
+        .unwrap()
+        .borrow_mut()
+        .draft
+        .size = [256, 256];
     editor.hosted_action(tool::Action::Dismiss);
     assert_eq!(
         editor.document.state.project, before_crop,
         "cancelled crops are not edits"
     );
     editor.begin_crop();
-    editor.document.crop_edit_mut().unwrap().draft.size = [256, 256];
+    editor
+        .document
+        .crop_state()
+        .unwrap()
+        .borrow_mut()
+        .draft
+        .size = [256, 256];
     editor.hosted_action(tool::Action::Primary);
     let cropped = editor.document.state.project.clone();
     editor = round_trip(editor, &before_crop, &cropped);
@@ -208,12 +220,13 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         });
         app.enter(|editor, cx| {
             crate::editor::analysis::testing::AuthoredRebate::Roll.install(editor);
-            let review = editor.document.analysis_review_mut().unwrap();
-            for entry in &mut review.approved.entries {
-                entry
-                    .areas
-                    .edit_picture(Coverage::rectangle([96, 96, 320, 320].into()));
-            }
+            editor.document.edit_analysis_review(|review| {
+                for entry in &mut review.approved.entries {
+                    entry
+                        .areas
+                        .edit_picture(Coverage::rectangle([96, 96, 320, 320].into()));
+                }
+            });
             editor.confirm_analysis_review(cx);
         });
         app.run_until(Duration::from_secs(60), |editor| {

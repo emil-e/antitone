@@ -6,6 +6,7 @@ use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
 use futures_channel::oneshot;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::{cell::RefCell, rc::Rc};
 
 use crate::roll_analysis::{
     self,
@@ -175,25 +176,21 @@ impl Editor {
         snapshot: &Request,
         result: Result<Option<Box<Outcome>>, String>,
         cancelled: bool,
-        cx: &UiContext<'_, Self>,
     ) {
         if cancelled {
             self.status = "Analysis cancelled".into();
-            self.end_analysis_review(cx);
             return;
         }
         match result {
             Ok(Some(outcome)) => {
                 if let Err(error) = verify(snapshot) {
                     self.status = format!("Analysis discarded: {error}; grade unchanged");
-                    self.end_analysis_review(cx);
                     return;
                 }
                 let mut transaction = match self.edit_project("Analyze roll") {
                     Ok(edit) => edit,
                     Err(error) => {
                         self.status = format!("Analysis rejected: {error}");
-                        self.end_analysis_review(cx);
                         return;
                     }
                 };
@@ -202,7 +199,6 @@ impl Editor {
                     .and_then(|()| self.commit_project(transaction))
                 {
                     self.status = format!("Analysis rejected: {error}");
-                    self.end_analysis_review(cx);
                     return;
                 }
                 self.document.visit.adjustment_layers = AdjustmentLayerEditor::default();
@@ -239,7 +235,6 @@ impl Editor {
             Ok(None) => self.status = "Analysis cancelled".into(),
             Err(error) => self.status = format!("Analysis failed: {error}. Grade unchanged."),
         }
-        self.end_analysis_review(cx);
     }
 }
 
@@ -249,27 +244,36 @@ pub(super) struct ReviewView {
     pub viewport: Viewport,
 }
 
-pub(super) struct AnalyzeTool {
-    pub operation: Operation,
-    pub review: Option<Review>,
+#[derive(Default)]
+pub(super) struct State {
+    installation: tool::Installation,
+    #[cfg(test)]
+    operation: std::rc::Weak<Operation>,
 }
 
-impl AnalyzeTool {
-    pub fn new(operation: Operation) -> Self {
-        Self {
-            operation,
-            review: None,
-        }
+impl State {
+    pub(super) fn is_active(&self) -> bool {
+        self.installation.is_active()
     }
-    pub fn fitting(&self) -> bool {
-        matches!(self.operation.phase, Phase::Fitting)
+}
+
+// The continuation can share the draft, but only the installation keeps the task alive.
+struct AnalyzeTool {
+    operation: Rc<Operation>,
+    _task: crate::application::Task<()>,
+}
+
+impl Drop for AnalyzeTool {
+    fn drop(&mut self) {
+        self.operation.cancelled.cancel();
     }
 }
 
 impl tool::Tool for AnalyzeTool {
     fn presentation(&self, editor: &Editor) -> tool::Presentation {
-        let selected = self.review.as_ref().is_some_and(Review::has_selection);
-        let reviewing = self.review.is_some();
+        let phase = self.operation.phase.borrow();
+        let reviewing = phase.review().is_some();
+        let selected = phase.review().is_some_and(Review::has_selection);
         tool::Presentation {
             identity: ui::ToolIdentity {
                 icon: ui::icons::Icon::Analyze,
@@ -278,7 +282,7 @@ impl tool::Tool for AnalyzeTool {
             actions: tool::Actions::Confirm(tool::Primary {
                 label: "Analyze roll".into(),
                 enabled: !editor.interaction_blocked()
-                    && !self.fitting()
+                    && !phase.fitting()
                     && selected
                     && editor.document.visit.current_source.is_some(),
             }),
@@ -289,62 +293,52 @@ impl tool::Tool for AnalyzeTool {
             help: "Draw inside the picture, excluding borders. The same relative area is used on every scan.",
             navigation_help: None,
             fit_label: "Fit",
-            inspection: if self.review.is_some() {
+            inspection: if reviewing {
                 viewer_ui::Inspection::Source
             } else {
                 viewer_ui::Inspection::Photograph
             },
         }
     }
-    fn composition(&self, normal: Composition) -> Composition {
-        if self.review.is_some() {
-            normal.uncropped()
-        } else {
-            normal
-        }
-    }
-    fn viewport<'a>(&'a mut self, editor: &'a mut Editor) -> &'a mut Viewport {
-        if self.review.is_some() {
-            &mut editor.document.visit.analysis_view.viewport
-        } else {
-            &mut editor.document.visit.viewport
-        }
-    }
+
     fn canvas(
         &mut self,
-        viewer: &mut canvas::Viewer<'_>,
+        canvas: &mut crate::canvas::Canvas<'_>,
+        selected: Option<Composition>,
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        if self.review.is_none() {
-            return viewer.show(editor, |canvas, selected, editor| {
-                Some(editor.show_photograph(canvas, selected?, cx))
-            });
+        if self.operation.phase.borrow().review().is_none() {
+            return Some(editor.show_photograph(canvas, selected?, cx));
         }
-        viewer.show(editor, |canvas, selected, editor| {
-            let composition = self.composition(selected?);
-            let blocked = editor.interaction_blocked();
-            let view = AreaView::new(canvas, self.viewport(editor), composition, blocked);
-            let layout = view.layout;
-            let source = editor.document.visit.current_source;
-            let drag = &mut editor.document.visit.analysis_view.drag;
-            let region = source.and_then(|id| self.selected_region(id));
-            if let Some(AreaChange::Area(region)) = view.select(drag, region, Selection::CanvasArea)
-                && let Some(id) = source
-                && let Err(error) = self.edit_region(id, region)
-            {
-                editor.status = format!("Cannot set picture area: {error}");
-            }
-            view.show_cursor(drag, source.and_then(|id| self.selected_region(id)));
+        let composition = selected?.uncropped();
+        let blocked = editor.interaction_blocked();
+        let viewport = &mut editor.document.visit.analysis_view.viewport;
+        let view = AreaView::new(canvas, viewport, composition, blocked);
+        let layout = view.layout;
+        let source = editor.document.visit.current_source;
+        let drag = &mut editor.document.visit.analysis_view.drag;
+        let region = source.and_then(|id| self.operation.selected_region(id));
+        if let Some(AreaChange::Area(region)) = view.select(drag, region, Selection::CanvasArea)
+            && let Some(id) = source
+            && let Err(error) = self.operation.edit_region(id, region)
+        {
+            editor.status = format!("Cannot set picture area: {error}");
+        }
+        let region = source.and_then(|id| self.operation.selected_region(id));
+        view.show_cursor(drag, region);
 
-            editor.paint_inspection(canvas, layout.view(), cx);
-            self.paint_review_areas(editor, canvas.ui, layout, layout.canvas);
-            Some(layout)
-        })
+        editor.paint_inspection(canvas, layout.view(), cx);
+        if let Some(region) = region {
+            paint_review_area(canvas.ui, layout, region);
+        }
+        Some(layout)
     }
+
     fn roll_preview(&self, editor: &Editor) -> tool::RollPreview {
         let mut preview = tool::RollPreview::default();
-        let Some(review) = &self.review else {
+        let phase = self.operation.phase.borrow();
+        let Some(review) = phase.review() else {
             return preview;
         };
         for row in &review.approved.entries {
@@ -357,7 +351,7 @@ impl tool::Tool for AnalyzeTool {
                 preview
                     .images
                     .compositions
-                    .push((row.source, self.composition(composition)));
+                    .push((row.source, composition.uncropped()));
             }
             preview.images.sources.push((
                 row.source,
@@ -371,85 +365,16 @@ impl tool::Tool for AnalyzeTool {
         }
         preview
     }
-    fn action(&mut self, action: tool::Action, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
+
+    fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
         match action {
-            tool::Action::Primary => self.confirm_analysis_review(editor, cx),
-            tool::Action::Dismiss => self.cancel(editor),
+            tool::Action::Primary => self.operation.confirm(editor),
+            tool::Action::Dismiss => self.operation.cancel(editor),
         }
     }
 }
 
-impl AnalyzeTool {
-    pub fn cancel(&mut self, editor: &mut Editor) {
-        match self.operation.phase {
-            Phase::Regions => {
-                editor.cancel_spatial();
-                editor.status = "Analysis cancelled; grade unchanged".into();
-                editor.end_tool();
-            }
-            Phase::Review => {
-                editor.status = "Analysis review cancelled; grade unchanged".into();
-                editor.end_tool();
-            }
-            Phase::Preparing | Phase::Fitting => {
-                self.operation.cancelled.cancel();
-
-                editor.status = "Cancelling analysis…".into();
-            }
-        }
-    }
-}
-
-impl DocumentScope {
-    pub(super) fn analyze_tool(&self) -> Option<&AnalyzeTool> {
-        let value: &dyn std::any::Any = self.hosted_tool.installed()?;
-        value.downcast_ref()
-    }
-    pub(super) fn analyze_tool_mut(&mut self) -> Option<&mut AnalyzeTool> {
-        let value: &mut dyn std::any::Any = self.hosted_tool.installed_mut()?;
-        value.downcast_mut()
-    }
-    pub fn analysis_operation(&self) -> Option<&Operation> {
-        Some(&self.analyze_tool()?.operation)
-    }
-    pub fn analysis_operation_mut(&mut self) -> Option<&mut Operation> {
-        Some(&mut self.analyze_tool_mut()?.operation)
-    }
-    pub fn set_analysis_operation(&mut self, operation: Option<Operation>) {
-        if let Some(operation) = operation {
-            self.set_hosted_tool(
-                tool::Placement::Document,
-                Box::new(AnalyzeTool::new(operation)),
-            );
-        } else if self.hosted_tool.is::<AnalyzeTool>() {
-            self.hosted_tool = tool::Slot::Empty;
-        }
-    }
-    #[cfg(test)]
-    pub fn analysis_review(&self) -> Option<&Review> {
-        self.analyze_tool()?.review.as_ref()
-    }
-    #[cfg(test)]
-    pub fn analysis_review_mut(&mut self) -> Option<&mut Review> {
-        self.analyze_tool_mut()?.review.as_mut()
-    }
-}
-
-impl Editor {
-    pub(super) fn with_analyze_tool<R>(
-        &mut self,
-        body: impl FnOnce(&mut AnalyzeTool, &mut Editor) -> R,
-    ) -> Option<R> {
-        if !self.document.hosted_tool.is::<AnalyzeTool>() {
-            return None;
-        }
-        self.with_current_tool(|tool, editor| {
-            let value: &mut dyn std::any::Any = tool;
-            body(value.downcast_mut().expect("Analyze owner"), editor)
-        })
-    }
-}
-
+#[cfg_attr(test, derive(Clone))]
 pub(super) struct Review {
     pub approved: Approved,
 }
@@ -519,141 +444,42 @@ fn review_label(canvas: egui::Rect, q: [egui::Pos2; 4]) -> egui::Rect {
     egui::Rect::from_min_size(p, egui::vec2(50., 14.))
 }
 
-impl Editor {
-    fn open_analysis_review(
-        &mut self,
-        approved: Approved,
-    ) -> Option<oneshot::Receiver<Confirmation>> {
-        self.with_analyze_tool(|tool, editor| {
-            tool.review = Some(Review { approved });
-            editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
-            editor.document.visit.analysis_view = ReviewView::default();
-            editor.document.visit.analysis_view.viewport.fit();
-            editor.status = "Set picture area for roll".into();
-            let (decision, result) = oneshot::channel();
-            tool.operation.decision = Some(decision);
-            result
-        })
+fn paint_review_area(ui: &egui::Ui, geometry: CanvasLayout, coverage: Coverage) {
+    let canvas = geometry.canvas;
+    let painter = ui.painter().with_clip_rect(canvas);
+    let points = coverage
+        .corners()
+        .map(|p| geometry.screen_point(egui::pos2(p.0[0] as f32, p.0[1] as f32)));
+    let stroke = ui.visuals().selection.stroke;
+    painter.add(egui::Shape::closed_line(
+        points.to_vec(),
+        egui::Stroke::new(3., egui::Color32::from_black_alpha(180)),
+    ));
+    painter.add(egui::Shape::closed_line(points.to_vec(), stroke));
+    for p in points {
+        painter.rect_filled(
+            egui::Rect::from_center_size(p, egui::vec2(8., 8.)),
+            0.,
+            egui::Color32::from_black_alpha(180),
+        );
+        painter.rect_filled(
+            egui::Rect::from_center_size(p, egui::vec2(6., 6.)),
+            0.,
+            stroke.color,
+        );
     }
-
-    pub(super) fn close_analysis(&mut self) {
-        if self.document.hosted_tool.is::<AnalyzeTool>() {
-            self.end_tool();
-        }
-    }
-    pub(super) fn end_analysis_review(&mut self, _cx: &UiContext<'_, Self>) {
-        self.close_analysis();
-    }
-    #[cfg(test)]
-    pub(super) fn confirm_analysis_review(&mut self, cx: &UiContext<'_, Self>) {
-        self.with_analyze_tool(|tool, editor| tool.confirm_analysis_review(editor, cx));
-    }
-    #[cfg(test)]
-    pub(super) fn review_areas(&self, id: SourceId) -> Option<&Areas> {
-        self.document.analyze_tool()?.review_areas(id)
-    }
-}
-
-impl AnalyzeTool {
-    pub(super) fn review_areas(&self, id: SourceId) -> Option<&Areas> {
-        self.review
-            .as_ref()?
-            .approved
-            .entry(id)
-            .map(|row| &row.areas)
-    }
-
-    pub(super) fn selected_region(&self, id: SourceId) -> Option<Coverage> {
-        Areas::coverage(self.review_areas(id)?.picture?).ok()
-    }
-
-    pub(super) fn edit_region(&mut self, source: SourceId, region: Coverage) -> Result<(), Error> {
-        if !self.fitting()
-            && let Some(review) = self.review.as_mut()
-        {
-            review.set_picture(source, region)?;
-        }
-        Ok(())
-    }
-
-    pub(super) fn confirm_analysis_review(
-        &mut self,
-        editor: &mut Editor,
-        _cx: &UiContext<'_, Editor>,
-    ) {
-        if editor.interaction_blocked() || self.fitting() {
-            return;
-        }
-        let (Some(review), Some(_)) = (&self.review, &self.operation.decision) else {
-            return;
-        };
-        if !review.has_selection() {
-            return;
-        }
-        let document = editor.document.capture();
-        if let Err(error) = verify_areas(&document, &review.approved) {
-            editor.status = format!("Cannot analyze: {error}. Grade unchanged.");
-            return;
-        }
-        let request = Request {
-            document,
-            areas: review.approved.clone(),
-        };
-        let fit = self.begin_analysis_fit(editor, request.areas.entries.len());
-        let decision = self.operation.decision.take().unwrap();
-        let _ = decision.send(Confirmation { request, fit });
-    }
-
-    pub(super) fn paint_review_areas(
-        &self,
-        editor: &Editor,
-        ui: &egui::Ui,
-        geometry: crate::viewport::CanvasLayout,
-        canvas: egui::Rect,
-    ) {
-        let Some(coverage) = editor
-            .document
-            .visit
-            .current_source
-            .and_then(|id| self.selected_region(id))
-        else {
-            return;
-        };
-        let painter = ui.painter().with_clip_rect(canvas);
-        let points = coverage
-            .corners()
-            .map(|p| geometry.screen_point(egui::pos2(p.0[0] as f32, p.0[1] as f32)));
-        let stroke = ui.visuals().selection.stroke;
-        painter.add(egui::Shape::closed_line(
-            points.to_vec(),
-            egui::Stroke::new(3., egui::Color32::from_black_alpha(180)),
-        ));
-        painter.add(egui::Shape::closed_line(points.to_vec(), stroke));
-        for p in points {
-            painter.rect_filled(
-                egui::Rect::from_center_size(p, egui::vec2(8., 8.)),
-                0.,
-                egui::Color32::from_black_alpha(180),
-            );
-            painter.rect_filled(
-                egui::Rect::from_center_size(p, egui::vec2(6., 6.)),
-                0.,
-                stroke.color,
-            );
-        }
-        let point = review_label(canvas, points).min;
-        for (offset, color) in [
-            (egui::vec2(1., 1.), egui::Color32::BLACK),
-            (egui::Vec2::ZERO, stroke.color),
-        ] {
-            painter.text(
-                point + offset,
-                egui::Align2::LEFT_TOP,
-                "Picture",
-                egui::FontId::proportional(11.),
-                color,
-            );
-        }
+    let point = review_label(canvas, points).min;
+    for (offset, color) in [
+        (egui::vec2(1., 1.), egui::Color32::BLACK),
+        (egui::Vec2::ZERO, stroke.color),
+    ] {
+        painter.text(
+            point + offset,
+            egui::Align2::LEFT_TOP,
+            "Picture",
+            egui::FontId::proportional(11.),
+            color,
+        );
     }
 }
 
@@ -676,41 +502,214 @@ async fn prepare_review(
     .map(Option::flatten)
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Phase {
+enum Phase {
     Regions,
     Preparing,
-    Review,
-    Fitting,
+    Manual {
+        review: Review,
+        // Keep displaying the confirmed areas while the captured request is fitting.
+        decision: Option<oneshot::Sender<Confirmation>>,
+    },
+    AutomaticFit,
 }
 
-pub(super) struct Operation {
-    pub phase: Phase,
-
-    pub cancelled: Cancellation,
-    #[cfg(test)]
-    pub activity: Option<ActivityReporter>,
-    pub decision: Option<oneshot::Sender<Confirmation>>,
-    pub task: Option<crate::application::Task<()>>,
-}
-
-impl Operation {
-    pub(super) fn new(phase: Phase) -> Self {
-        Self {
-            phase,
-
-            cancelled: Cancellation::default(),
-            #[cfg(test)]
-            activity: None,
-            decision: None,
-            task: None,
+impl Phase {
+    fn review(&self) -> Option<&Review> {
+        match self {
+            Self::Manual { review, .. } => Some(review),
+            _ => None,
         }
+    }
+
+    fn fitting(&self) -> bool {
+        matches!(
+            self,
+            Self::AutomaticFit | Self::Manual { decision: None, .. }
+        )
     }
 }
 
-impl Drop for Operation {
-    fn drop(&mut self) {
-        self.cancelled.cancel();
+struct Operation {
+    phase: RefCell<Phase>,
+    cancelled: Cancellation,
+    #[cfg(test)]
+    activity: RefCell<Option<ActivityReporter>>,
+}
+
+impl Operation {
+    fn new() -> Rc<Self> {
+        Rc::new(Self {
+            phase: RefCell::new(Phase::Regions),
+            cancelled: Cancellation::default(),
+            #[cfg(test)]
+            activity: RefCell::default(),
+        })
+    }
+
+    fn start<'scope>(
+        self: Rc<Self>,
+        editor: &mut Editor,
+        cx: &UiContext<'scope, Editor>,
+        confirmation: impl Future<Output = Option<Confirmation>> + 'scope,
+    ) {
+        let cancelled = self.cancelled.clone();
+        let retire = cancelled.cancel_on_drop();
+        let Some(task) = cx.spawn(move |cx| async move {
+            let _retire = retire;
+            if let Some(Confirmation { request, fit }) = confirmation.await {
+                fit_and_accept(request, fit, cancelled, &cx).await;
+            }
+            cx.update(Editor::end_tool);
+        }) else {
+            editor.cancel_spatial();
+            return;
+        };
+
+        #[cfg(test)]
+        let operation = Rc::downgrade(&self);
+        let tool = AnalyzeTool {
+            operation: self,
+            _task: task,
+        };
+        let installation = editor.document.tools.install(tool);
+        editor.document.analysis = State {
+            installation,
+            #[cfg(test)]
+            operation,
+        };
+    }
+
+    fn cancel(&self, editor: &mut Editor) {
+        match &*self.phase.borrow() {
+            Phase::Regions => {
+                editor.cancel_spatial();
+                editor.status = "Analysis cancelled; grade unchanged".into();
+                editor.end_tool();
+            }
+            Phase::Manual {
+                decision: Some(_), ..
+            } => {
+                editor.status = "Analysis review cancelled; grade unchanged".into();
+                editor.end_tool();
+            }
+            Phase::Preparing | Phase::AutomaticFit | Phase::Manual { decision: None, .. } => {
+                self.cancelled.cancel();
+                editor.status = "Cancelling analysis…".into();
+            }
+        }
+    }
+
+    fn selected_region(&self, id: SourceId) -> Option<Coverage> {
+        let phase = self.phase.borrow();
+        let row = phase.review()?.approved.entry(id)?;
+        Areas::coverage(row.areas.picture?).ok()
+    }
+
+    fn edit_region(&self, source: SourceId, region: Coverage) -> Result<(), Error> {
+        if let Phase::Manual {
+            review,
+            decision: Some(_),
+        } = &mut *self.phase.borrow_mut()
+        {
+            review.set_picture(source, region)?;
+        }
+        Ok(())
+    }
+
+    fn open_review(
+        &self,
+        editor: &mut Editor,
+        approved: Approved,
+    ) -> oneshot::Receiver<Confirmation> {
+        editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
+        editor.document.visit.analysis_view = ReviewView::default();
+        editor.document.visit.analysis_view.viewport.fit();
+        editor.status = "Set picture area for roll".into();
+        let (decision, result) = oneshot::channel();
+        *self.phase.borrow_mut() = Phase::Manual {
+            review: Review { approved },
+            decision: Some(decision),
+        };
+        #[cfg(test)]
+        self.activity.take();
+        result
+    }
+
+    fn confirm(&self, editor: &mut Editor) {
+        if editor.interaction_blocked() {
+            return;
+        }
+        let (request, decision) = {
+            let mut phase = self.phase.borrow_mut();
+            let Phase::Manual { review, decision } = &mut *phase else {
+                return;
+            };
+            if !review.has_selection() {
+                return;
+            }
+            let document = editor.document.capture();
+            if let Err(error) = verify_areas(&document, &review.approved) {
+                editor.status = format!("Cannot analyze: {error}. Grade unchanged.");
+                return;
+            }
+            let Some(decision) = decision.take() else {
+                return;
+            };
+            let request = Request {
+                document,
+                areas: review.approved.clone(),
+            };
+            (request, decision)
+        };
+        let fit = self.begin_analysis_fit(editor, request.areas.entries.len());
+        let _ = decision.send(Confirmation { request, fit });
+    }
+
+    fn begin_analysis_preparation(&self, editor: &mut Editor) -> Activity {
+        let activity = editor.activities.start(
+            ActivityOptions::new("Preparing analysis areas…")
+                .modal()
+                .cancellable(
+                    "Cancel analysis",
+                    "Cancelling analysis…",
+                    self.cancelled.clone(),
+                ),
+        );
+        #[cfg(test)]
+        {
+            *self.activity.borrow_mut() = Some(activity.reporter());
+        }
+        *self.phase.borrow_mut() = Phase::Preparing;
+        editor.status = "Preparing analysis areas…".into();
+        activity
+    }
+
+    fn automatic_fit(&self, editor: &mut Editor, request: Request) -> Confirmation {
+        *self.phase.borrow_mut() = Phase::AutomaticFit;
+        let fit = self.begin_analysis_fit(editor, request.areas.entries.len());
+        Confirmation { request, fit }
+    }
+
+    fn begin_analysis_fit(&self, editor: &mut Editor, total: usize) -> FitInput {
+        let options = ActivityOptions::new("Analyzing roll…").modal().cancellable(
+            "Cancel analysis",
+            "Cancelling analysis…",
+            self.cancelled.clone(),
+        );
+        let activity = editor.activities.start(options);
+        #[cfg(test)]
+        {
+            *self.activity.borrow_mut() = Some(activity.reporter());
+        }
+        activity.progress(0, total);
+        editor.status = "Analyzing roll…".into();
+        FitInput {
+            activity,
+            photo_analysis: editor.document.photo_analysis.access(),
+            correction: editor.correction(),
+            sources: editor.source_provider(),
+            sampling_inputs: editor.document.sampling_inputs.access(),
+        }
     }
 }
 
@@ -722,7 +721,7 @@ struct FitInput {
     sampling_inputs: Sampler,
 }
 
-pub(super) struct Confirmation {
+struct Confirmation {
     request: Request,
     fit: FitInput,
 }
@@ -730,10 +729,11 @@ pub(super) struct Confirmation {
 async fn sampling_review(
     document: Document,
     activity: Activity,
-    cancelled: Cancellation,
+    operation: Rc<Operation>,
     mode: Mode,
     cx: UiContext<'_, Editor>,
-) {
+) -> Option<Confirmation> {
+    let cancelled = &operation.cancelled;
     let produced = activity.reporter();
     let result = async {
         #[cfg(test)]
@@ -751,23 +751,17 @@ async fn sampling_review(
     }
     .await;
     drop(activity);
-    let approved = cx
-        .update(|editor| {
-            editor.finish_analysis_work();
-            match result {
-                Ok(Some(approved)) if !cancelled.is_cancelled() => return Some(approved),
-                Err(error) if !cancelled.is_cancelled() => {
-                    editor.status = format!("Area preparation failed: {error}. Grade unchanged.");
-                }
-                _ => editor.status = "Analysis-area preparation cancelled; grade unchanged".into(),
-            }
-            editor.document.set_analysis_operation(None);
+    let mut approved = cx.update(|editor| match result {
+        Ok(Some(approved)) if !cancelled.is_cancelled() => Some(approved),
+        Err(error) if !cancelled.is_cancelled() => {
+            editor.status = format!("Area preparation failed: {error}. Grade unchanged.");
             None
-        })
-        .flatten();
-    let Some(mut approved) = approved else {
-        return;
-    };
+        }
+        _ => {
+            editor.status = "Analysis-area preparation cancelled; grade unchanged".into();
+            None
+        }
+    })??;
     if mode == Mode::Manual
         || !approved
             .entries
@@ -777,47 +771,21 @@ async fn sampling_review(
         for row in &mut approved.entries {
             row.areas.picture = None;
         }
-        let decision = cx
-            .update(|editor| editor.open_analysis_review(approved))
-            .flatten();
-        await_review(decision, cancelled, &cx).await;
-        return;
+        let decision = cx.update(|editor| operation.open_review(editor, approved))?;
+        return decision.await.ok();
     }
-    let confirmed = cx
-        .update(|editor| {
-            let document = editor.document.capture();
-            if let Err(error) = verify_areas(&document, &approved) {
-                editor.status = format!("Cannot analyze: {error}. Grade unchanged.");
-                editor.document.set_analysis_operation(None);
-                return None;
-            }
-            let fit = editor.begin_analysis_fit(approved.entries.len())?;
-            Some(Confirmation {
-                request: Request {
-                    document,
-                    areas: approved,
-                },
-                fit,
-            })
-        })
-        .flatten();
-    if let Some(confirmation) = confirmed {
-        fit_and_accept(confirmation.request, confirmation.fit, cancelled, &cx).await;
-    }
-}
-
-async fn await_review(
-    decision: Option<oneshot::Receiver<Confirmation>>,
-    cancelled: Cancellation,
-    cx: &UiContext<'_, Editor>,
-) {
-    if let Some(decision) = decision
-        && let Ok(confirmation) = decision.await
-    {
-        fit_and_accept(confirmation.request, confirmation.fit, cancelled, cx).await;
-        return;
-    }
-    cx.update(|editor| editor.document.set_analysis_operation(None));
+    cx.update(|editor| {
+        let document = editor.document.capture();
+        if let Err(error) = verify_areas(&document, &approved) {
+            editor.status = format!("Cannot analyze: {error}. Grade unchanged.");
+            return None;
+        }
+        let request = Request {
+            document,
+            areas: approved,
+        };
+        Some(operation.automatic_fit(editor, request))
+    })?
 }
 
 async fn fit_and_accept(
@@ -878,59 +846,11 @@ async fn fit_and_accept(
     .await;
     drop(activity);
     cx.update(|editor| {
-        editor.finish_analysis_work();
-        editor.accept_analysis(&request, result, cancelled.is_cancelled(), cx);
-        editor.document.set_analysis_operation(None);
+        editor.accept_analysis(&request, result, cancelled.is_cancelled());
     });
 }
 
 impl Editor {
-    #[cfg(test)]
-    pub(super) fn analysis_preparing(&self) -> bool {
-        self.document
-            .analysis_operation()
-            .is_some_and(|op| matches!(op.phase, Phase::Preparing))
-    }
-
-    #[cfg(test)]
-    pub(super) fn analysis_fitting(&self) -> bool {
-        self.document
-            .analysis_operation()
-            .is_some_and(|op| matches!(op.phase, Phase::Fitting))
-    }
-
-    fn begin_analysis_preparation(&mut self) -> Activity {
-        let cancelled = self
-            .document
-            .analysis_operation()
-            .unwrap()
-            .cancelled
-            .clone();
-        let activity = self.activities.start(
-            ActivityOptions::new("Preparing analysis areas…")
-                .modal()
-                .cancellable("Cancel analysis", "Cancelling analysis…", cancelled),
-        );
-        #[cfg(test)]
-        {
-            self.document.analysis_operation_mut().unwrap().activity = Some(activity.reporter());
-        }
-        self.document.analysis_operation_mut().unwrap().phase = Phase::Preparing;
-
-        self.status = "Preparing analysis areas…".into();
-        activity
-    }
-
-    fn finish_analysis_work(&mut self) {
-        if let Some(op) = self.document.analysis_operation_mut() {
-            op.phase = Phase::Review;
-            #[cfg(test)]
-            {
-                op.activity = None;
-            }
-        }
-    }
-
     pub(super) fn request_analysis(&mut self, cx: &UiContext<'_, Self>) {
         if !self.tool_start_available() || !self.can_request_analysis() {
             return;
@@ -964,71 +884,21 @@ impl Editor {
         if !self.can_request_analysis() {
             return;
         }
-        let operation = Operation::new(Phase::Regions);
         let Some(regions) = self.prepare_regions(cx) else {
             return;
         };
-
-        let cancelled = operation.cancelled.clone();
-        let retire = cancelled.cancel_on_drop();
-        self.document.set_analysis_operation(Some(operation));
-        let task = cx.spawn(move |cx| async move {
-            let _retire = retire;
-            if regions.await.is_none() {
-                cx.update(|editor| editor.document.set_analysis_operation(None));
-                return;
-            }
-            let prepared = cx.update(|editor| {
-                let document = editor.document.capture();
-                (document, editor.begin_analysis_preparation())
-            });
-            if let Some((document, activity)) = prepared {
-                sampling_review(document, activity, cancelled, mode, cx.clone()).await;
-            } else {
-                cx.update(|editor| editor.document.set_analysis_operation(None));
-            }
+        let operation = Operation::new();
+        let workflow = operation.clone();
+        let access = cx.clone();
+        operation.start(self, cx, async move {
+            regions.await?;
+            let (document, activity) = access.update(|editor| {
+                (
+                    editor.document.capture(),
+                    workflow.begin_analysis_preparation(editor),
+                )
+            })?;
+            sampling_review(document, activity, workflow, mode, access).await
         });
-        if let Some(task) = task {
-            self.document.analysis_operation_mut().unwrap().task = Some(task);
-        } else {
-            self.document.set_analysis_operation(None);
-            self.cancel_spatial();
-        }
-    }
-
-    fn begin_analysis_fit(&mut self, total: usize) -> Option<FitInput> {
-        self.with_analyze_tool(|tool, editor| tool.begin_analysis_fit(editor, total))
-    }
-
-    #[cfg(test)]
-    pub(super) fn cancel_analysis(&mut self) {
-        self.with_analyze_tool(|tool, editor| tool.cancel(editor));
-    }
-}
-
-impl AnalyzeTool {
-    fn begin_analysis_fit(&mut self, editor: &mut Editor, total: usize) -> FitInput {
-        let activity =
-            editor
-                .activities
-                .start(ActivityOptions::new("Analyzing roll…").modal().cancellable(
-                    "Cancel analysis",
-                    "Cancelling analysis…",
-                    self.operation.cancelled.clone(),
-                ));
-        #[cfg(test)]
-        {
-            self.operation.activity = Some(activity.reporter());
-        }
-        self.operation.phase = Phase::Fitting;
-        activity.progress(0, total);
-        editor.status = "Analyzing roll…".into();
-        FitInput {
-            activity,
-            photo_analysis: editor.document.photo_analysis.access(),
-            correction: editor.correction(),
-            sources: editor.source_provider(),
-            sampling_inputs: editor.document.sampling_inputs.access(),
-        }
     }
 }

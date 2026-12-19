@@ -38,8 +38,9 @@ fn confirmation_after_history_freezes_reviewed_areas_and_captures_the_restored_d
             assert!(editor.analysis_fitting(), "{}", editor.status);
             // Deliberately bypass disabled controls before the action resumes.
             // The fit owns the draft captured at confirmation.
-            let review = editor.document.analysis_review_mut().unwrap();
-            review.approved.entries[0].areas.picture = None;
+            editor.document.edit_analysis_review(|review| {
+                review.approved.entries[0].areas.picture = None;
+            });
             (reviewed, reply)
         });
         let request = testing::request(app, &mut reply);
@@ -138,22 +139,20 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
                 .approved
                 .entries
                 .clone();
-            editor
-                .document
-                .analysis_review_mut()
-                .unwrap()
-                .approved
-                .entries
-                .remove(0);
+            editor.document.edit_analysis_review(|review| {
+                review.approved.entries.remove(0);
+            });
             editor.confirm_analysis_review(cx);
             assert!(!editor.analysis_fitting());
             assert!(editor.document.analysis_review().is_some() && !editor.interaction_blocked());
             assert_eq!(editor.document.project, before);
             assert!(editor.history_label(Direction::Undo).is_none());
-            let approved = &mut editor.document.analysis_review_mut().unwrap().approved;
-            approved.entries = reviewed;
-            approved.entries[0].areas.picture = None;
-            approved.entries[1].areas.opening = None;
+            editor.document.edit_analysis_review(|review| {
+                let approved = &mut review.approved;
+                approved.entries = reviewed;
+                approved.entries[0].areas.picture = None;
+                approved.entries[1].areas.opening = None;
+            });
             testing::AuthoredRebate::Roll.install(editor);
             editor.confirm_analysis_review(cx);
             assert!(editor.analysis_fitting(), "{}", editor.status);
@@ -194,11 +193,13 @@ fn reviewed_pictures_without_rebate_can_initialize_the_grade_from_shadows() {
     with_application(editor, |app| {
         open(app);
         app.enter(|editor, cx| {
-            let approved = &mut editor.document.analysis_review_mut().unwrap().approved;
-            for entry in &mut approved.entries {
-                assert!(entry.areas.picture.is_some());
-                entry.areas.opening = None;
-            }
+            editor.document.edit_analysis_review(|review| {
+                let approved = &mut review.approved;
+                for entry in &mut approved.entries {
+                    assert!(entry.areas.picture.is_some());
+                    entry.areas.opening = None;
+                }
+            });
             editor.confirm_analysis_review(cx);
             assert!(editor.analysis_fitting(), "{}", editor.status);
         });

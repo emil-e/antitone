@@ -37,7 +37,12 @@ pub(super) struct DocumentScope {
     pub correction: super::correction::State,
     pub flat_preview_bypass: std::sync::Weak<crate::flat_field::FlatField>,
     pub flat_correction: Option<crate::application::Task<()>>,
-    pub hosted_tool: super::tool::Slot,
+    pub tools: super::tool::ToolHost<dyn super::tool::Tool>,
+    pub analysis: super::analysis::State,
+    pub auto_crop_tool: super::tool::Installation,
+    pub flat_tool: super::tool::Installation,
+    #[cfg(test)]
+    pub flat_fixture: std::rc::Weak<std::cell::RefCell<super::flat::FlatTool>>,
     pub state: Document,
     pub cache: Arc<crate::source::SourceCache>,
     pub spatial: crate::spatial_metadata::Store,
@@ -186,6 +191,8 @@ impl DocumentScope {
 impl From<Document> for DocumentScope {
     fn from(state: Document) -> Self {
         let cache = Arc::new(crate::source::SourceCache::new(0));
+        let tools = super::tool::ToolHost::default();
+        let visit = PhotoScope::new(&tools);
         Self {
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
             document_preview: Default::default(),
@@ -194,7 +201,12 @@ impl From<Document> for DocumentScope {
             correction: Default::default(),
             flat_preview_bypass: Default::default(),
             flat_correction: None,
-            hosted_tool: Default::default(),
+            tools,
+            analysis: Default::default(),
+            auto_crop_tool: Default::default(),
+            flat_tool: Default::default(),
+            #[cfg(test)]
+            flat_fixture: Default::default(),
             roll_selection: super::RollSelection::default(),
             roll_order: Default::default(),
             viewer_mode: Default::default(),
@@ -220,7 +232,7 @@ impl From<Document> for DocumentScope {
             state,
             cache,
             history: History::default(),
-            visit: PhotoScope::default(),
+            visit,
             write: super::save::State::default(),
             files: super::files::State::default(),
             external_edit: super::external_edit::State::default(),
