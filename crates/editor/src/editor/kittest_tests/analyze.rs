@@ -97,32 +97,30 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         assert!(!editor.analysis_fitting());
     });
     wait_for(harness, |editor| {
+        let working = &editor.document.visit.preview.working;
         editor.document.visit.canvas.ready.is_some()
-            && editor.document.visit.canvas.original.wanted.is_some()
-            && editor
-                .scope_request()
-                .is_some_and(|input| input.view().is_inspection())
+            && !working.updating
+            && working.displayed.as_ref().is_some_and(|view| {
+                view.is_inspection()
+                    && editor
+                        .scope_request()
+                        .is_some_and(|input| Arc::ptr_eq(input.view(), view))
+            })
     });
     harness.read(|editor| {
         let source = editor.source_parameters(editor.source_exposure).unwrap();
-        let signature = editor
-            .document
-            .visit
-            .canvas
-            .original
-            .wanted
-            .as_ref()
-            .expect("recovery uses original-source tool presentation");
+        let working = &editor.document.visit.preview.working;
+        let shown = working.displayed.as_ref().unwrap();
         let correction = editor.correction();
         let expected = crate::rendering::preview::PhotographRequest::inspection(source)
             .unwrap()
             .with_inspection_correction(correction.prepared().map(|ready| ready.field().clone()));
         assert!(
-            signature.capture == expected,
+            shown.matches_photograph(&expected),
             "recovery uses source inspection with the applied correction"
         );
         assert_eq!(
-            signature.composition,
+            shown.frame().composition,
             Composition::new(
                 editor.document.visit.canvas.ready.as_ref().unwrap().area(),
                 editor.document.project.input.scan_orientation(),
@@ -197,7 +195,8 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
             let view = editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap();
@@ -217,8 +216,7 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
                 Instant::now(),
             ))
         });
-        harness
-            .update(|editor| editor.document.visit.canvas.selection_timing = Some(timing.clone()));
+        harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
         harness.step();
         let png = harness.render().unwrap();
         assert!(timing.ready_was_painted());
@@ -956,16 +954,31 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
                 .document
                 .visit
                 .canvas
-                .original
-                .wanted
-                .clone()
+                .ready
+                .as_ref()
                 .unwrap()
+                .developed
+                .clone()
         });
         visit_photo(&mut harness, before.sources[1].id);
         harness.read(|editor| assert_ne!(editor.document.visit.current_source, first));
         assert!(visit.upgrade().is_none());
-        harness.read(|editor| {
-            assert!(editor.document.visit.canvas.original.wanted.as_ref() != Some(&original));
+        wait_for(&mut harness, |editor| {
+            let working = &editor.document.visit.preview.working;
+            working.displayed.as_ref().is_some_and(|view| {
+                view.is_inspection()
+                    && view.matches_camera(
+                        &editor
+                            .document
+                            .visit
+                            .canvas
+                            .ready
+                            .as_ref()
+                            .unwrap()
+                            .developed,
+                    )
+                    && !view.matches_camera(&original)
+            })
         });
         harness.read(|editor| {
             let scope_binding = editor.scope_request().unwrap();

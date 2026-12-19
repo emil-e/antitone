@@ -6,7 +6,7 @@ pub(super) fn scope_sample_count(editor: &Editor, input: &ScopeImage) -> u32 {
     let settings = editor.scopes.settings(input.target());
     assert_eq!(input.status(gpu, settings), Some(Ok(())));
 
-    let working = &editor.document.visit.working_view;
+    let working = &editor.document.visit.preview.working;
     let device = working.device().unwrap();
     let queue = working.queue().unwrap();
     let size = gpu.totals.size();
@@ -93,7 +93,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
         harness.enter(|editor, cx| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
             editor.document.source = false;
-            let working = &mut editor.document.visit.working_view;
+            let working = &mut editor.document.visit.preview.working;
             working.clear();
             // Keep the real reduced camera view stable across pans; isolate mapping
             // changes from any newly acquired physical image.

@@ -163,8 +163,7 @@ fn lossless_linear_dng_import_paints_a_developed_photo() {
             Arc::new(SelectionTiming::new(visit.current_source, Instant::now()))
         });
         wait_settled(&mut harness);
-        harness
-            .update(|editor| editor.document.visit.canvas.selection_timing = Some(timing.clone()));
+        harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
         harness.step();
         harness.render().unwrap();
         assert!(timing.ready_was_painted());
@@ -821,9 +820,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                     Instant::now(),
                 ))
             });
-            harness.update(|editor| {
-                editor.document.visit.canvas.selection_timing = Some(timing.clone())
-            });
+            harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
             harness.step();
             let png = harness.render().unwrap();
             assert!(timing.ready_was_painted());
@@ -867,15 +864,15 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         assert_eq!(working_pixel(&harness), adjusted_pixel_edited);
         let selected = harness.read(|editor| editor.document.visit.current_source);
         wait_for(&mut harness, |editor| {
-            editor.document.visit.canvas.proxy_task.is_none()
+            !editor.document.visit.preview.preparing_proxy()
         });
         let ready = harness.read(|editor| {
             editor
                 .document
                 .visit
-                .canvas
-                .developed_proxy
-                .clone()
+                .preview
+                .developed_proxy()
+                .cloned()
                 .unwrap()
         });
         let mut unsupported = serde_json::to_value(&adjusted).unwrap();
@@ -901,9 +898,8 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                     editor
                         .document
                         .visit
-                        .canvas
-                        .developed_proxy
-                        .as_ref()
+                        .preview
+                        .developed_proxy()
                         .unwrap()
                         .same_source(&ready)
                 )

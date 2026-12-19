@@ -136,7 +136,14 @@ fn context_updates_and_spawns_after_shutdown_do_not_mutate_notify_or_enter_the_f
         })
         .unwrap();
     app.run_until(Duration::from_secs(5), |value| *value == 42);
+    let executor = cx.executor();
     app.close_execution();
+    executor.request_repaint();
+    assert!(
+        executor
+            .spawn(async { panic!("closed executor ran") })
+            .is_none()
+    );
     let saved = saved.borrow();
     let saved = saved.as_ref().unwrap();
     assert!(saved.update(|_| panic!("retired state mutated")).is_none());

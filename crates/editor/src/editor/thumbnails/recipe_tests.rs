@@ -464,7 +464,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
     let (commands, requests) = mpsc::channel();
     thumbnails.processed.services = Some(Services::Controlled(commands));
     let mut editor = Editor::state();
-    editor.presentation = Ok(presentation);
+    editor.display.presentation = Ok(presentation);
     editor.document = document;
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     editor.load_input(editor.document.state.project.input.clone());
@@ -803,7 +803,7 @@ fn assert_document_cards_finish(show_selected: bool) {
     )
     .unwrap();
     let target = editor.document.target();
-    editor.document.visit.working_view.observe(
+    editor.document.visit.preview.working.observe(
         frame,
         PhotographRequest::inspection(ProcessingParameters::source()).unwrap(),
         target,
@@ -838,7 +838,7 @@ fn assert_document_cards_finish(show_selected: bool) {
             );
         });
         app.read(|editor| {
-            assert!(!editor.document.visit.working_view.idle());
+            assert!(!editor.document.visit.preview.working.idle());
             assert_eq!(
                 editor.document.thumbnails.processed.attempted_sources.len(),
                 3

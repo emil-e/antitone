@@ -498,8 +498,16 @@ fn fullscreen_source_replacement_retires_the_departed_image_not_window_presentat
             );
             assert!(editor.document.visit.canvas.ready.is_none());
             assert!(editor.selected_canvas_area().is_none());
-            assert!(editor.document.visit.working_view.displayed.is_none());
-            assert!(editor.active_canvas().original.wanted.is_none());
+            assert!(editor.document.visit.preview.working.displayed.is_none());
+            assert!(
+                editor
+                    .document
+                    .visit
+                    .preview
+                    .working
+                    .current_frame()
+                    .is_none()
+            );
         });
         drop(hold);
         app.run_until(Duration::from_secs(20), |editor| {

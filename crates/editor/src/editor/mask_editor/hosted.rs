@@ -237,7 +237,7 @@ impl tool::Tool for MaskTool {
                     canvas.ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
                 }
             } else {
-                editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx);
+                editor.paint_canvas(canvas, layout.view(), cx);
             }
             Some(layout)
         })

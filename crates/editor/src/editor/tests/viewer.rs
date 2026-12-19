@@ -154,7 +154,13 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
         reference.ready = Some(canvas::ReferenceImage {
             path: input.ready.as_ref().unwrap().key.path().to_owned(),
             source: input.ready.as_ref().unwrap().developed.clone(),
-            proxy: input.developed_proxy.clone().unwrap(),
+            proxy: editor
+                .document
+                .visit
+                .preview
+                .developed_proxy()
+                .cloned()
+                .unwrap(),
         });
         editor.document.set_flat_edit(Some(flat::FlatEdit {
             view: reference,
@@ -383,7 +389,7 @@ fn bar_inspector_and_help_own_pointer_drag_wheel_and_escape_before_the_canvas() 
         assert!(
             egui::Popup::is_any_open(&context),
             "cropping={cropping}, help={help:?}, error={:?}",
-            editor.document.visit.working_view.error
+            editor.document.visit.preview.working.error()
         );
         let canvas = editor
             .document

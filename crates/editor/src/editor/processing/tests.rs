@@ -57,7 +57,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     let renderer = display.renderer(&queue);
     editor.initialize_viewer(renderer.clone());
     // The local-layer samples below exist only on the synthetic proxy grid.
-    editor.document.visit.working_view.proxy_only = true;
+    editor.document.visit.preview.working.proxy_only = true;
     let proxy = renderer
         .camera_proxy(&pixels, key.development().layout.active_area)
         .unwrap();
@@ -66,7 +66,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         developed: crate::editor::tests::developed_fixture(),
         key,
     });
-    editor.document.visit.canvas.developed_proxy = Some(proxy);
+    editor.document.visit.preview.set_proxy(proxy);
     editor.document.source = false;
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let mut layers = AdjustmentLayers::default();
@@ -163,9 +163,9 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
         let proxy = editor
             .document
             .visit
-            .canvas
-            .developed_proxy
-            .clone()
+            .preview
+            .developed_proxy()
+            .cloned()
             .unwrap();
         let first = positive(&editor);
         let unchanged = positive(&editor);
@@ -241,17 +241,7 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
         assert_ne!(graded.clone(), roll_graded.clone());
         assert_eq!(graded.grade, roll_graded.grade);
         assert_eq!(first.grade, old_snapshot);
-        assert!(
-            proxy.same_source(
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .developed_proxy
-                    .as_ref()
-                    .unwrap()
-            )
-        );
+        assert!(proxy.same_source(editor.document.visit.preview.developed_proxy().unwrap()));
     });
 }
 
@@ -469,10 +459,10 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
         };
         let accepted = app.read(capture);
         let before = paint(app, &accepted);
-        let request = app.update(|editor| {
+        let request = app.read(|editor| {
             let layout = editor.document.visit.canvas.last_layout.unwrap().0;
             let raster = layout.physical_frame_raster(1.);
-            let demand = original_view::Demand {
+            Arc::new(original_view::Demand {
                 capture: accepted.clone(),
                 target: editor.document.target(),
                 view: ViewRequest {
@@ -482,11 +472,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
                 },
                 composition: layout.composition,
                 source: editor.source_context().unwrap().source,
-            };
-            editor.document.visit.canvas.original.observe(demand);
-            editor.document.visit.canvas.original.last_edit =
-                Instant::now() - Duration::from_secs(1);
-            editor.document.visit.canvas.original.request().unwrap()
+            })
         });
         let captured = request.capture.clone();
         assert_eq!(request.target, before.target());
@@ -509,10 +495,9 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
         assert!(changed != captured);
         let after = paint(app, &changed);
         app.read(|editor| {
-            assert!(editor.document.visit.canvas.original.wanted.is_none());
             assert_eq!(editor.scope_input().unwrap().1.recipe(), changed.recipe());
         });
-        let preview = app.read(|editor| editor.renderer.clone().unwrap());
+        let preview = app.read(|editor| editor.display.renderer.clone().unwrap());
         let read = |view| {
             crate::preview_readback::frame_pixels(
                 preview.evaluation().device(),
@@ -528,11 +513,9 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
 
         let late = pollster::block_on(original_view::OriginalView::prepare(request, preview))
             .unwrap()
-            .expect("captured original view renders independently of its retired visit");
+            .expect("the held request must still render the earlier grade");
         assert_eq!(late.capture().recipe(), accepted.recipe());
         app.update(|editor| {
-            assert!(editor.document.visit.canvas.original.settled().is_none());
-            assert!(!editor.document.visit.canvas.original.refining());
             editor.document.source = true;
             editor.source_exposure = 2.;
             assert!(
@@ -548,8 +531,14 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
         app.read(|editor| {
             assert!(editor.scope_input().unwrap().1.is_inspection());
             assert!(
-                editor.document.visit.canvas.original.wanted.is_none(),
-                "ordinary source inspection does not request original tool rendering"
+                editor
+                    .document
+                    .visit
+                    .preview
+                    .working
+                    .capture()
+                    .unwrap()
+                    .is_inspection()
             );
         });
     });
@@ -566,30 +555,25 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
         let published = editor.scope_request().unwrap().view().clone();
         let before = crate::preview_readback::frame_pixels(&device, &queue, &published);
 
-        let observe = |editor: &mut Editor| {
+        let mut original = original_view::OriginalView::default();
+        let observe = |editor: &Editor, original: &mut original_view::OriginalView| {
             let layout = editor.document.visit.canvas.last_layout.unwrap().0;
             let frame = layout.physical_frame_raster(1.);
             let recipe = editor.document.photograph().unwrap();
             let target = editor.document.target();
             let source = editor.source_context().unwrap().source;
-            editor
-                .document
-                .visit
-                .canvas
-                .original
-                .observe(original_view::Demand {
-                    capture: PhotographRequest::Recipe(Arc::new(recipe)),
-                    target,
-                    view: ViewRequest {
-                        area: frame.bounds().unwrap(),
-                        output: frame.output,
-                        frame: Some(frame),
-                    },
-                    composition: layout.composition,
-                    source,
-                });
-            editor.document.visit.canvas.original.last_edit =
-                Instant::now() - Duration::from_secs(1);
+            original.observe(original_view::Demand {
+                capture: PhotographRequest::Recipe(Arc::new(recipe)),
+                target,
+                view: ViewRequest {
+                    area: frame.bounds().unwrap(),
+                    output: frame.output,
+                    frame: Some(frame),
+                },
+                composition: layout.composition,
+                source,
+            });
+            original.last_edit = Instant::now() - Duration::from_secs(1);
         };
         let track_recipe = |request: &original_view::Demand| -> Weak<ImageRecipe> {
             match &request.capture {
@@ -603,15 +587,15 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
                 .filter(|recipe| recipe.strong_count() != 0)
                 .count()
         };
-        observe(&mut editor);
+        observe(&editor, &mut original);
         // Keep a consumer independently of current demand; workflow tests exercise actual jobs.
-        let held = editor.document.visit.canvas.original.request().unwrap();
+        let held = original.request().unwrap();
         let held_recipe = track_recipe(&held);
         let mut requested = vec![held_recipe.clone()];
         for i in 1..=40 {
             editor.set_test_photo_settings(|photo| photo.exposure = f64::from(i) / 100.);
-            observe(&mut editor);
-            let latest = editor.document.visit.canvas.original.request().unwrap();
+            observe(&editor, &mut original);
+            let latest = original.request().unwrap();
             let latest_recipe = track_recipe(&latest);
             let expected = editor.document.photograph().unwrap();
             assert_eq!(*latest_recipe.upgrade().unwrap(), expected);
@@ -629,13 +613,13 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
                 "only held work and current demand retain recipe captures"
             );
         }
-        let newest = editor.document.visit.canvas.original.request().unwrap();
+        let newest = original.request().unwrap();
         assert!(!Arc::ptr_eq(&newest, &held));
-        assert!(editor.document.visit.canvas.original.settled().is_none());
+        assert!(original.settled().is_none());
         drop(held);
         assert!(held_recipe.upgrade().is_none());
 
-        editor.document.visit.canvas.original.leave();
+        original.leave();
         assert_eq!(
             live_recipes(&requested),
             1,
@@ -713,7 +697,7 @@ fn document_replacement_leaves_a_held_painted_frame_usable() {
         let captured = editor.document.capture();
         let id = editor.document.visit.current_source;
         editor.install_project(captured);
-        assert!(editor.document.visit.working_view.device().is_some());
+        assert!(editor.document.visit.preview.working.device().is_some());
         assert!(editor.scope_request().is_none());
         assert!(
             recipe.upgrade().is_some(),

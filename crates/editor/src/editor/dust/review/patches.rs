@@ -62,7 +62,7 @@ pub(super) fn load_visible(
     ui: egui::Context,
     cx: &UiContext<'_, Editor>,
 ) -> Option<crate::application::Task<()>> {
-    let renderer = editor.renderer.clone();
+    let renderer = editor.display.renderer.clone();
     cx.spawn(move |cx| async move {
         let result = async {
             let renderer = renderer.ok_or("Missing display services")?;

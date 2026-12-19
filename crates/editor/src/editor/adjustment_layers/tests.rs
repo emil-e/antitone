@@ -96,11 +96,11 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         editor.select_layer_from_list(Target::Layer(order[0]));
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(order[0]));
         let accepted = editor.prepared_positive_recipe().unwrap();
-        let demand = editor.document.visit.canvas.original.wanted.clone();
+        let demand = editor.document.visit.preview.revision();
         editor.rename_layer(order[0], "Sky".into());
         assert!(
-            editor.document.visit.canvas.original.wanted == demand,
-            "metadata must not change original reconstruction demand"
+            editor.document.visit.preview.revision() == demand,
+            "metadata must not change the preview revision"
         );
         let renamed = editor.prepared_positive_recipe().unwrap();
         assert_eq!(accepted.clone(), renamed.clone());
@@ -119,7 +119,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
                 .enabled
         );
         let before = editor.document.state.project.clone();
-        let demand = editor.document.visit.canvas.original.wanted.clone();
+        let demand = editor.document.visit.preview.revision();
         assert!(
             editor
                 .edit_adjustment_layers(|layers| {
@@ -128,7 +128,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
                 .is_err()
         );
         assert_eq!(editor.document.state.project, before);
-        assert!(editor.document.visit.canvas.original.wanted == demand);
+        assert!(editor.document.visit.preview.revision() == demand);
         reorder_layer(
             &mut editor,
             order[0],
@@ -304,7 +304,7 @@ fn layer_drop_preserves_accepted_values_after_layer_removal_or_scope_retirement(
             }
             let before = editor.document.state.project.clone();
             let target = editor.adjustment_layer_target();
-            let demand = editor.document.visit.canvas.original.wanted.clone();
+            let demand = editor.document.visit.preview.revision();
             let input = editor.prepared_positive_recipe().unwrap();
             apply_drop(&mut editor, key, DropPosition::Above(order[1]));
             if removed_layer {
@@ -316,7 +316,7 @@ fn layer_drop_preserves_accepted_values_after_layer_removal_or_scope_retirement(
             }
             assert!(editor.document.visit.adjustment_layers.reorder.0.is_none());
             assert_eq!(editor.document.state.project, before);
-            assert!(editor.document.visit.canvas.original.wanted == demand);
+            assert!(editor.document.visit.preview.revision() == demand);
             assert_eq!(editor.adjustment_layer_target(), target);
             let current = editor.prepared_positive_recipe().unwrap();
             assert_eq!(input.clone(), current.clone());
@@ -541,7 +541,7 @@ fn malformed_mask_edit_preserves_grade_view_revision_and_allocator() {
         let (mut editor, _, _) = processing::tests::fixture().await;
         let accepted = editor.prepared_positive_recipe().unwrap();
         let before = editor.document.state.project.clone();
-        let demand = editor.document.visit.canvas.original.wanted.clone();
+        let demand = editor.document.visit.preview.revision();
         let viewport = editor.document.visit.canvas.viewport;
         let result = editor.edit_adjustment_layers(|layers| {
             let mut adjustment = layers.records()[0].adjustment;
@@ -562,7 +562,7 @@ fn malformed_mask_edit_preserves_grade_view_revision_and_allocator() {
         });
         assert!(result.is_err());
         assert_eq!(editor.document.state.project, before);
-        assert!(editor.document.visit.canvas.original.wanted == demand);
+        assert!(editor.document.visit.preview.revision() == demand);
         assert_eq!(editor.document.visit.canvas.viewport, viewport);
         let current = editor.prepared_positive_recipe().unwrap();
         assert_eq!(accepted.clone(), current.clone());

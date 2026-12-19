@@ -11,11 +11,12 @@ fn done(editor: &Editor, count: usize) -> bool {
             .dust_repairs(source)
             .map_or(0, |set| set.repairs().len())
             == count
-        && editor.document.visit.working_view.idle()
+        && editor.document.visit.preview.working.idle()
         && editor
             .document
             .visit
-            .working_view
+            .preview
+            .working
             .displayed
             .as_ref()
             .is_some_and(|view| {
@@ -36,7 +37,7 @@ fn paint_until(h: &mut Harness<'_, Editor>, count: usize) {
                 Instant::now() < deadline,
                 "latency diagnostic did not settle: {} {:?}",
                 e.status,
-                e.document.visit.working_view.error
+                e.document.visit.preview.working.error()
             )
         });
         std::thread::sleep(Duration::from_millis(2));
@@ -107,7 +108,8 @@ fn profile_dust_pointer_to_gpu_display() {
         h.read(|e| e
             .document
             .visit
-            .working_view
+            .preview
+            .working
             .regional()
             .map(|view| view.frame().output))
     );
@@ -131,7 +133,7 @@ fn profile_dust_pointer_to_gpu_display() {
             });
             h.step();
             h.render().unwrap();
-            let acquisition_pending = h.read(|e| e.document.visit.working_view.task.is_some());
+            let acquisition_pending = h.read(|e| e.document.visit.preview.working.preparing());
             h.update(|e| {
                 let layout = e.document.visit.canvas.last_layout.unwrap().0;
                 e.document.visit.canvas.viewport.pan(

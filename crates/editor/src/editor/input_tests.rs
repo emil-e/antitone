@@ -53,7 +53,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
     editor.document.visit.current_source = Some(selected);
     editor.document.visit.canvas.viewport.zoom = Some(2.25);
     assert!(editor.source_backend.is_none());
-    assert!(editor.document.visit.working_view.device().is_none());
+    assert!(editor.document.visit.preview.working.device().is_none());
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.update(|editor| {
@@ -304,7 +304,7 @@ fn editor_with_loader(loader: source_loading::SourceLoader, document: Document) 
     editor.source_backend = Some(loader.provider(None));
     editor.source_loader = Some(loader);
     editor.document = editor.document.replacement(document);
-    assert!(editor.document.visit.working_view.device().is_some());
+    assert!(editor.document.visit.preview.working.device().is_some());
     editor
 }
 

@@ -207,7 +207,7 @@ impl Editor {
                 }
                 self.document.visit.adjustment_layers = AdjustmentLayerEditor::default();
                 self.document.source = false;
-                self.document.visit.working_view.clear();
+                self.document.visit.preview.clear_working();
                 let calibration = match outcome.base_source {
                     BaseSource::Rebate => "Adjust normally; re-pick Dmin if needed.",
                     BaseSource::PictureShadows => {
@@ -337,7 +337,7 @@ impl tool::Tool for AnalyzeTool {
             }
             view.show_cursor(drag, source.and_then(|id| self.selected_region(id)));
 
-            editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::SourceSample, cx);
+            editor.paint_inspection(canvas, layout.view(), cx);
             self.paint_review_areas(editor, canvas.ui, layout, layout.canvas);
             Some(layout)
         })

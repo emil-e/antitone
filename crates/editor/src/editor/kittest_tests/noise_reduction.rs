@@ -212,7 +212,8 @@ fn shows_settings(editor: &Editor, source: SourceId, settings: Option<FilmNoiseR
         && editor
             .document
             .visit
-            .working_view
+            .preview
+            .working
             .displayed
             .as_ref()
             .and_then(|view| view.capture().recipe())

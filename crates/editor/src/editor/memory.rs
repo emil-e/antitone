@@ -71,7 +71,7 @@ impl super::Editor {
 
     pub(super) fn apply_cache_budgets(&mut self) {
         let budgets = self.cache_budgets();
-        if let Some(renderer) = &self.renderer {
+        if let Some(renderer) = &self.display.renderer {
             renderer.set_look_retention(self.memory_pressure != Pressure::Critical);
         }
         let sources = self.document.cache.clone();

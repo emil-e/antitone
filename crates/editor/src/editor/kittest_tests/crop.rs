@@ -346,7 +346,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
             e.photo_orientation_mut().turn_clockwise();
             e.photo_orientation_mut().flip_vertical = true;
         });
-        wait_for(&mut h, |e| e.document.visit.working_view.idle());
+        wait_for(&mut h, |e| e.document.visit.preview.working.idle());
         h.event(egui::Event::PointerGone);
         h.step();
         h.render().unwrap();
@@ -440,7 +440,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 .recipe()
                 .is_some_and(|recipe| recipe.as_ref() == &expected)
             && !painted.view().in_flight()
-            && e.document.visit.working_view.idle()
+            && e.document.visit.preview.working.idle()
     }
 
     fn sampled_patch(
@@ -488,10 +488,10 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
             format!(
                 "crop={} idle={} updating={} evaluations={:?} displayed_repairs={:?} painted_repairs={:?} painted_frame={:?} status={}",
                 e.document.crop_edit().is_some(),
-                e.document.visit.working_view.idle(),
-                e.document.visit.working_view.updating,
+                e.document.visit.preview.working.idle(),
+                e.document.visit.preview.working.updating,
                 e.dust_signature().map(|_| e.dust_images().len()),
-                e.document.visit.working_view.displayed.as_ref().and_then(|v| v.capture().recipe()).map(|recipe| recipe.repairs.len()),
+                e.document.visit.preview.working.displayed.as_ref().and_then(|v| v.capture().recipe()).map(|recipe| recipe.repairs.len()),
                 e.canvas_frame.displayed.as_ref().and_then(|p| p.view().capture().recipe()).map(|recipe| recipe.repairs.len()),
                 e.canvas_frame.displayed.as_ref().map(|p| p.view().frame()),
                 e.status,

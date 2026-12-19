@@ -1,5 +1,5 @@
 //! Original-sample tool reconstruction, independent of normal working-view acceptance.
-use crate::application::Task;
+use crate::application::{Executor, Task};
 use crate::editor::*;
 use crate::rendering::preview::{DisplayFrame, PhotographRequest, PreviewRenderer};
 
@@ -93,18 +93,21 @@ impl OriginalView {
         Some(demand.clone())
     }
 
-    pub fn request_with(
+    pub fn request_with<'scope>(
         &mut self,
         renderer: Option<&Arc<PreviewRenderer>>,
         status: &mut String,
         context: &egui::Context,
-        cx: &UiContext<'_, Editor>,
+        executor: &Executor<'scope>,
+        report: impl FnOnce(String) + 'scope,
     ) {
         if let Some(demand) = self.request() {
-            self.task = Some(Self::start(demand, renderer, cx).unwrap_or_else(|error| {
-                *status = format!("Original view failed: {error}");
-                Task::completed(Err(error))
-            }));
+            self.task = Some(
+                Self::start(demand, renderer, executor, report).unwrap_or_else(|error| {
+                    *status = format!("Original view failed: {error}");
+                    Task::completed(Err(error))
+                }),
+            );
         }
         if matches!(self.outcome(), None | Some(Ok(None))) {
             context.request_repaint_after(Duration::from_millis(50));
@@ -125,47 +128,28 @@ impl OriginalView {
             .map_err(|error| error.to_string())
     }
 
-    fn start(
+    fn start<'scope>(
         demand: Arc<Demand>,
         renderer: Option<&Arc<PreviewRenderer>>,
-        cx: &UiContext<'_, Editor>,
+        executor: &Executor<'scope>,
+        report: impl FnOnce(String) + 'scope,
     ) -> Result<Task<Outcome>, String> {
         let renderer = renderer
             .cloned()
             .ok_or_else(|| "Original reconstruction services unavailable".to_owned())?;
-        cx.spawn(move |cx| async move {
-            let outcome = Self::prepare(demand, renderer).await;
-            // Retirement drops the task. Reaching this UI-thread tail means the
-            // owner still wants the result; there is no await before publication.
-            if let Err(error) = &outcome {
-                cx.update(|editor| editor.status = format!("Original view failed: {error}"));
-            } else {
-                cx.request_repaint();
-            }
-            outcome
-        })
-        .ok_or_else(|| "Application stopped".to_owned())
-    }
-}
-
-impl Editor {
-    pub(in crate::editor) fn observe_original(&mut self, demand: Option<Demand>) {
-        match demand {
-            Some(demand) => self.active_canvas_mut().original.observe(demand),
-            None => self.active_canvas_mut().original.leave(),
-        }
-    }
-
-    pub(in crate::editor) fn request_original(
-        &mut self,
-        context: &egui::Context,
-        cx: &UiContext<'_, Self>,
-    ) {
-        self.document.visit.canvas.original.request_with(
-            self.renderer.as_ref(),
-            &mut self.status,
-            context,
-            cx,
-        );
+        let repaint = executor.clone();
+        executor
+            .spawn(async move {
+                let outcome = Self::prepare(demand, renderer).await;
+                // Retirement drops the task. Reaching this UI-thread tail means the
+                // owner still wants the result; there is no await before publication.
+                if let Err(error) = &outcome {
+                    report(format!("Original view failed: {error}"));
+                } else {
+                    repaint.request_repaint();
+                }
+                outcome
+            })
+            .ok_or_else(|| "Application stopped".to_owned())
     }
 }

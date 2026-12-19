@@ -28,7 +28,7 @@ fn documented_states_render() {
             assert!(editor.document.project.rendering.reproduction.is_none());
         });
         wait_for_with_timeout(&mut harness, WAIT, |e| {
-            !e.document.visit.working_view.updating
+            !e.document.visit.preview.working.updating
                 && e.canvas_frame.displayed.as_ref().is_some_and(|painted| {
                     painted.view().capture().is_inspection()
                         && e.active_canvas().last_layout.is_some_and(|(layout, _)| {
@@ -245,18 +245,16 @@ fn analyze(harness: &mut Harness<'_, Editor>, authored_fixture: bool) {
 
 fn settle_inspection(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, WAIT, |editor| {
-        editor
-            .active_canvas()
-            .original
-            .settled()
-            .is_some_and(|(_, image)| {
+        let working = &editor.document.visit.preview.working;
+        !working.updating
+            && working.displayed.as_ref().is_some_and(|image| {
                 editor
                     .canvas_frame
                     .displayed
                     .as_ref()
                     .is_some_and(|painted| {
                         painted.view().capture().is_inspection()
-                            && Arc::ptr_eq(painted.view(), &image)
+                            && Arc::ptr_eq(painted.view(), image)
                     })
             })
     });
@@ -374,18 +372,19 @@ fn frames(harness: &mut Harness<'_, Editor>) {
 fn settle_view(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
         assert!(
-            e.document.visit.working_view.error.is_none(),
+            e.document.visit.preview.working.error().is_none(),
             "{:?}",
-            e.document.visit.working_view.error
+            e.document.visit.preview.working.error()
         );
-        if e.document.visit.working_view.revision().is_none() {
+        if e.document.visit.preview.working.revision().is_none() {
             return false;
         }
         let expected = e.expected_preview().unwrap();
-        !e.document.visit.working_view.updating
+        !e.document.visit.preview.working.updating
             && e.document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .is_some_and(|view| {

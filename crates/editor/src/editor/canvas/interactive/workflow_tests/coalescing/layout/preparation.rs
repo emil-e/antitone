@@ -26,7 +26,7 @@ fn await_production(
 }
 
 fn check_wake(app: &TestApplication<'_, Editor>, action: impl FnOnce()) {
-    let mailbox = app.read(|e| e.document.visit.working_view.mailbox.clone());
+    let mailbox = app.read(|e| e.document.visit.preview.working.mailbox.clone());
     let mut waiting = Box::pin(mailbox.1.listen());
     let wakes = Arc::new(Wakes::default());
     let waker = Waker::from(wakes.clone());
@@ -70,7 +70,7 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
         .unwrap();
         let next = demand(frame, scan, inspection(0.));
         assert!(!base.same_source(&next));
-        let preview = editor.renderer.clone().unwrap();
+        let preview = editor.display.renderer.clone().unwrap();
         preview.evaluation().set_retention_limit(0);
         let (entered, release) = park_production(&editor);
         with_application(editor, |app| {
@@ -87,7 +87,7 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
             });
             let _ = release.send(());
             app.run_until(Duration::from_secs(15), |e| {
-                old_source.upgrade().is_none() && e.document.visit.working_view.support_ready()
+                old_source.upgrade().is_none() && e.document.visit.preview.working.support_ready()
             });
             app.update(|editor| {
                 assert_coherent(editor, &next);
@@ -100,7 +100,7 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
 #[test]
 fn eviction_retires_optional_ownership_without_withdrawing_pending_publication() {
     let (editor, wanted) = fixture();
-    let preview = editor.renderer.clone().unwrap();
+    let preview = editor.display.renderer.clone().unwrap();
     preview.evaluation().set_retention_limit(8 << 20);
     let (entered, release) = park_production(&editor);
     with_application(editor, |app| {
@@ -108,12 +108,12 @@ fn eviction_retires_optional_ownership_without_withdrawing_pending_publication()
         await_production(app, entered);
         preview.evaluation().set_retention_limit(0);
         app.read(|editor| {
-            let working = &editor.document.visit.working_view;
-            assert!(!working.support_ready() && working.task.is_some());
+            let working = &editor.document.visit.preview.working;
+            assert!(!working.support_ready() && working.preparing());
         });
         release.send(()).unwrap();
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.working_view.support_ready()
+            e.document.visit.preview.working.support_ready()
         });
         assert_eq!(preview.evaluation().retained_bytes(), 0);
         app.update(|editor| {
@@ -126,7 +126,7 @@ fn preparation_survives_view_change(retire_view: bool) {
     let (editor, base) = fixture();
     let first = pane(&base, [16., 16.], [112., 88.]);
     let latest = pane(&base, [24., 20.], [120., 92.]);
-    let preview = editor.renderer.clone().unwrap();
+    let preview = editor.display.renderer.clone().unwrap();
     let budget = 8 << 20;
     preview.evaluation().set_retention_limit(budget);
     let (entered, release) = park_production(&editor);
@@ -135,17 +135,17 @@ fn preparation_survives_view_change(retire_view: bool) {
         await_production(app, entered);
         if retire_view {
             check_wake(app, || {
-                app.update(|e| e.document.visit.working_view.clear())
+                app.update(|e| e.document.visit.preview.working.clear())
             });
             app.read(|editor| {
-                let working = &editor.document.visit.working_view;
-                assert!(working.task.is_none() && !working.needs_preparation());
+                let working = &editor.document.visit.preview.working;
+                assert!(!working.preparing() && !working.needs_preparation());
             });
         }
         app.enter(|editor, cx| editor.request_working(latest.clone(), cx));
         let _ = release.send(());
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.working_view.support_ready()
+            e.document.visit.preview.working.support_ready()
         });
         app.update(|editor| assert_eq!(assert_coherent(editor, &latest).frame(), latest.frame));
         assert!(preview.evaluation().retained_bytes() <= budget);

@@ -194,7 +194,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
             );
             let wanted = crate::rendering::preview::PhotographRequest::Recipe(Arc::new(recipe));
             assert!(
-                editor.document.visit.working_view.capture() == Some(&wanted),
+                editor.document.visit.preview.working.capture() == Some(&wanted),
                 "the drag frame must request the draft before another paint"
             );
             wanted

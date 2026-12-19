@@ -79,11 +79,9 @@ mod processing;
 mod treatments;
 use adjustment_layers::AdjustmentLayerEditor;
 mod white_balance;
-use canvas::{
-    controls as viewer_ui, interactive as working_view, original as original_view,
-    state as canvas_view,
-};
-use working_view::WorkingView;
+#[cfg(test)]
+use canvas::interactive::{self as working_view, WorkingView};
+use canvas::{controls as viewer_ui, original as original_view, state as canvas_view};
 mod selected_preview;
 use selected_preview::{SelectionPaint, SelectionTiming};
 mod scopes;
@@ -182,8 +180,7 @@ pub struct Editor {
     scopes: Scopes,
     fullscreen: Option<Fullscreen>,
     canvas_frame: canvas::Frame,
-    presentation: Result<Presentation, Error>,
-    effective_preview_target: Option<OutputTarget>,
+    display: canvas::preview::Display,
     treatments: treatments::Session,
     status: String,
     workspace_input: workspace_input::WorkspaceInput,
@@ -207,15 +204,13 @@ pub struct Editor {
     // Shutdown closes the loader even if background jobs still hold a provider.
     source_loader: Option<source_loading::SourceLoader>,
     source_backend: Option<Arc<dyn source_loading::SourceProvider>>,
-    renderer: Option<Arc<crate::rendering::preview::PreviewRenderer>>,
     gpu: Option<GpuHandles>,
     dust_search: antitone_dust_detection::search::FindDust,
 }
 
 impl Editor {
     fn preview_target(&self) -> OutputTarget {
-        self.effective_preview_target
-            .unwrap_or_else(|| self.document.target())
+        self.display.target(self.document.target())
     }
 
     fn interaction_blocked(&self) -> bool {
@@ -293,9 +288,8 @@ impl Editor {
     }
 
     fn initialize_viewer(&mut self, renderer: Arc<crate::rendering::preview::PreviewRenderer>) {
-        self.presentation = pollster::block_on(Presentation::new(renderer.evaluation().device()));
-        self.document.visit.working_view = WorkingView::new(renderer.clone());
-        self.renderer = Some(renderer);
+        self.display = canvas::preview::Display::new(renderer);
+        self.document.visit.preview = self.display.photo_preview();
     }
 
     pub fn open_initial(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
@@ -314,14 +308,12 @@ impl Editor {
         let mut editor = Self {
             source_loader: None,
             source_backend: None,
-            renderer: None,
             gpu: None,
             dust_search: crate::inference::find_dust(),
             scopes: Scopes::default(),
             fullscreen: None,
             canvas_frame: Default::default(),
-            presentation: Err(Error::Gpu("viewer presentation not initialized".into())),
-            effective_preview_target: None,
+            display: Default::default(),
             started: false,
             menus: menu::Menus::default(),
             panel: None,
@@ -554,23 +546,20 @@ impl host::App for Editor {
     }
 
     fn preview_changed(&mut self, target: OutputTarget, linear_srgb_to_composite: glam::DMat3) {
-        self.effective_preview_target = Some(target);
-        if let Ok(presentation) = &mut self.presentation {
-            presentation.set_composite(linear_srgb_to_composite);
-        }
+        self.display.set_output(target, linear_srgb_to_composite);
     }
 
     fn processing_revision(&self) -> Option<(u64, u64)> {
         let source = self.document.visit.current_source?;
         self.document
             .visit
-            .working_view
+            .preview
             .revision()
             .map(|revision| (source.0, revision))
     }
 
     fn on_exit(&mut self) {
-        self.document.visit.working_view.clear();
+        self.document.visit.preview.clear_working();
         if let Some(loader) = &self.source_loader {
             loader.close();
         }

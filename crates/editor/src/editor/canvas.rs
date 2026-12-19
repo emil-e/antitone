@@ -10,6 +10,7 @@ pub(super) mod controls;
 pub(super) mod interactive;
 pub(super) mod original;
 pub(super) mod outline;
+pub(super) mod preview;
 pub(super) mod state;
 
 #[cfg(test)]
@@ -20,7 +21,7 @@ pub(super) struct Frame {
     pub input_id: Option<egui::Id>,
     pub layout: Option<(CanvasLayout, f32)>,
     pub displayed: Option<crate::rendering::preview::PaintedFrame>,
-    original_requested: bool,
+
     pub preserve_anchor: bool,
 }
 
@@ -66,25 +67,6 @@ impl Viewer<'_> {
             }
             layout
         })
-    }
-}
-
-/// Photographic endpoint requested by a canvas consumer.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ImageMode {
-    Photograph,
-    SourceSample,
-}
-
-impl ImageMode {
-    pub fn is_sample(self) -> bool {
-        self == Self::SourceSample
-    }
-    pub fn inspection(self, normal: bool) -> bool {
-        match self {
-            Self::Photograph => normal,
-            Self::SourceSample => true,
-        }
     }
 }
 
@@ -136,6 +118,15 @@ fn preview_mapping(image: egui::Rect, draw: egui::Rect) -> crate::geometry::Text
     }
 }
 
+pub(super) fn report_status<'scope>(
+    cx: &UiContext<'scope, Editor>,
+) -> impl FnOnce(String) + 'scope {
+    let cx = cx.clone();
+    move |message| {
+        cx.update(|editor| editor.status = message);
+    }
+}
+
 impl Editor {
     pub(super) fn prepare_selected_proxy(
         &mut self,
@@ -144,58 +135,28 @@ impl Editor {
     ) {
         self.validate_pending_preview();
         let visit = &mut self.document.visit;
-        let canvas = &mut visit.canvas;
-        let Some(ready) = &canvas.ready else { return };
-        if let Some(preview) = &visit.pending_preview {
-            canvas.developed_proxy = Some(preview.proxy.clone());
-            return;
-        }
-        let Some(display) = self.renderer.clone() else {
+        let Some(ready) = &visit.canvas.ready else {
             return;
         };
-        let source = ready.developed.clone();
+        if let Some(preview) = &visit.pending_preview {
+            visit.preview.set_proxy(preview.proxy.clone());
+            return;
+        }
         let key = ready.key.clone();
-        #[cfg(test)]
-        let gate = canvas.proxy_gate.take();
-        canvas.proxy_task = cx.spawn(move |cx| async move {
-            let result = async {
-                #[cfg(test)]
-                if let Some(gate) = gate {
-                    gate.await.map_err(|_| Error::Cancelled)??;
-                }
-                crate::background::run(move |stop| {
-                    if stop.is_cancelled() {
-                        return Err(Error::Cancelled);
-                    }
-                    let pixels = match cached {
-                        Some(pixels) => pixels,
-                        None => source.camera_proxy()?,
-                    };
-                    let proxy =
-                        display.camera_proxy(&pixels, key.development().layout.active_area)?;
-                    Ok((key, pixels, proxy))
-                })
-                .await
-                .map_err(|_| Error::Gpu("Canvas proxy worker panicked".into()))?
-            }
-            .await;
-            cx.update(|editor| {
-                let canvas = &mut editor.document.visit.canvas;
-                canvas.proxy_task = None;
-                match result {
-                    Ok((key, pixels, proxy)) => {
-                        canvas.developed_proxy = Some(proxy);
-                        editor.document.thumbnails.seed_proxy(key, pixels);
-                    }
-                    Err(error) => canvas.proxy_error = Some(error),
-                }
-            });
-        });
+        let cx = cx.clone();
+        visit.preview.prepare_proxy(
+            ready.developed.clone(),
+            cached,
+            &cx.executor(),
+            move |pixels| {
+                cx.update(|editor| editor.document.thumbnails.seed_proxy(key, pixels));
+            },
+        );
     }
 
     pub(super) fn refresh_canvas_preview(&mut self) {
         if self.document.visit.canvas.ready.is_none() {
-            self.document.visit.working_view.clear();
+            self.document.visit.preview.working.clear();
         }
         self.validate_pending_preview();
     }
@@ -208,10 +169,9 @@ impl Editor {
     ) -> super::thumbnails::ThumbnailProvider {
         use viewer_ui::Mode;
 
-        self.canvas_frame.original_requested = false;
         let bar_zoom = self.show_viewer_bar(ui, cx);
         let fullscreen = self.fullscreen.is_some();
-        let demand = match self.document.viewer_mode {
+        match self.document.viewer_mode {
             Mode::Lightbox if !self.document.project.sources.is_empty() => {
                 ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx))
             }
@@ -231,11 +191,7 @@ impl Editor {
                 }
                 super::thumbnails::ThumbnailProvider::default()
             }
-        };
-        if !self.canvas_frame.original_requested {
-            self.observe_original(None);
         }
-        demand
     }
 
     #[cfg(test)]
@@ -322,7 +278,7 @@ impl Editor {
         let viewport = &mut self.active_canvas_mut().viewport;
         let layout = canvas.layout(viewport, composition);
         let (layout, _) = canvas.navigate(viewport, layout);
-        self.paint_canvas(canvas, layout.view(), ImageMode::Photograph, cx);
+        self.paint_canvas(canvas, layout.view(), cx);
         layout
     }
 
@@ -330,11 +286,41 @@ impl Editor {
         &mut self,
         canvas: &mut Canvas<'_>,
         view: ImageView,
-        image: ImageMode,
         cx: &UiContext<'_, Self>,
     ) -> bool {
-        let capture = self.canvas_calculation(image);
-        self.paint_request(canvas, view, image, capture, cx)
+        if self.canvas_inspection() {
+            return self.paint_inspection(canvas, view, cx);
+        }
+        let photograph = self.document.photograph().map(|mut recipe| {
+            if self.preview_bypasses_flat_field() {
+                recipe.neutral.correction = None;
+            }
+            recipe
+        });
+        self.paint_photograph(canvas, view, photograph, cx)
+    }
+
+    pub(super) fn paint_inspection(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        view: ImageView,
+        cx: &UiContext<'_, Self>,
+    ) -> bool {
+        let capture = self
+            .source_parameters(self.source_exposure)
+            .and_then(PhotographRequest::inspection)
+            .map(|capture| {
+                if self.preview_bypasses_flat_field() {
+                    return capture;
+                }
+                let correction = self.correction();
+                let map = correction
+                    .map()
+                    .filter(|_| correction.error().is_none())
+                    .cloned();
+                capture.with_inspection_correction(map)
+            });
+        self.paint_request(canvas, view, "Source inspection", capture, cx)
     }
 
     pub(super) fn paint_photograph(
@@ -345,265 +331,79 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) -> bool {
         let capture = photograph.map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)));
-        self.paint_request(canvas, view, ImageMode::Photograph, capture, cx)
+        self.paint_request(canvas, view, "Positive preview", capture, cx)
     }
 
     fn paint_request(
         &mut self,
         canvas: &mut Canvas<'_>,
         view: ImageView,
-        image: ImageMode,
+        subject: &str,
         capture: Result<PhotographRequest, Error>,
         cx: &UiContext<'_, Self>,
     ) -> bool {
         self.active_canvas_mut().last_layout =
             Some((view.layout, canvas.ui.ctx().pixels_per_point()));
-        let Some((draw, paint)) = self.canvas_image(canvas.ui, view, image, capture, cx) else {
-            return false;
-        };
-        canvas
-            .painter()
-            .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
-        true
-    }
-
-    fn canvas_calculation(&self, image: ImageMode) -> Result<PhotographRequest, Error> {
-        let bypass = image == ImageMode::Photograph && self.preview_bypasses_flat_field();
-        if image.inspection(self.canvas_inspection()) {
-            return self
-                .source_parameters(self.source_exposure)
-                .and_then(PhotographRequest::inspection)
-                .map(|capture| {
-                    let map = if bypass {
-                        None
-                    } else {
-                        let correction = self.correction();
-                        correction
-                            .map()
-                            .filter(|_| correction.error().is_none())
-                            .cloned()
-                    };
-                    capture.with_inspection_correction(map)
-                });
-        }
-        let mut recipe = self.document.photograph()?;
-        if bypass {
-            recipe.neutral.correction = None;
-        }
-        Ok(PhotographRequest::Recipe(Arc::new(recipe)))
-    }
-
-    fn canvas_image(
-        &mut self,
-        ui: &mut egui::Ui,
-        view: ImageView,
-        image: ImageMode,
-        capture: Result<PhotographRequest, Error>,
-        cx: &UiContext<'_, Self>,
-    ) -> Option<(egui::Rect, SelectionPaint)> {
-        let pixels_per_point = ui.ctx().pixels_per_point();
-        let geometry = view.layout;
-        let canvas = geometry.canvas;
-        let inspection = image.inspection(self.canvas_inspection());
-        let composition = view.composition;
-        let (physical_frame, fit_output, physical_draw) = view.working_rasters(pixels_per_point)?;
-        let working = !image.is_sample() && self.document.visit.working_view.enabled();
-        let draw = if working {
-            physical_draw
-        } else {
-            view.visible()
-        };
         let capture = match capture {
             Ok(capture) => capture,
             Err(error) => {
-                self.document.visit.working_view.clear();
-                self.active_canvas_mut().preview.clear();
-                let subject = if inspection {
-                    "Source inspection"
-                } else {
-                    "Positive preview"
-                };
-                preview_error(ui, canvas, subject, &error);
-                return None;
+                let preview = &mut self.document.visit.preview;
+                preview.working.clear();
+                preview.fallback.clear();
+                preview_error(canvas.ui, view.layout.canvas, subject, &error);
+                return false;
             }
         };
-        let target = self.preview_target();
-        let demand = if image.is_sample() {
-            self.document.visit.canvas.ready.as_ref().map(|photo| {
-                let area = geometry.visible_area();
-                let frame =
-                    (!composition.is_exact()).then(|| geometry.frame_raster(pixels_per_point));
-                let output = frame.map_or_else(
-                    || geometry.output_size(area, pixels_per_point),
-                    |frame| frame.output,
-                );
-                original_view::Demand {
-                    capture: capture.clone(),
-                    target,
-                    view: ViewRequest {
-                        area,
-                        output,
-                        frame,
-                    },
-                    composition,
-                    source: photo.developed.clone(),
+        let (preview, pixels, output) = self.preview_parts(cx);
+        let result = preview.image(canvas.ui.ctx(), view, pixels, capture, output);
+        self.canvas_frame.displayed = match result {
+            Ok(Some(drawable)) => {
+                let cached = drawable.cached_proxy;
+                let visit = &mut self.document.visit;
+                if !cached {
+                    visit.pending_preview = None;
                 }
-            })
-        } else {
-            None
-        };
-        let precision = demand.is_some();
-        self.canvas_frame.original_requested = precision;
-        self.observe_original(demand);
-        let rendered = match self.working_view(physical_frame, fit_output, &capture, ui.ctx(), cx) {
-            Ok(view) => view,
-            Err(error @ Error::InvalidCalibration { .. }) => {
-                preview_error(ui, canvas, "Positive preview", &error);
-                return None;
-            }
-            Err(error) => {
-                self.document.visit.working_view.presentation_failed(error);
-                self.document.visit.working_view.hold(target)
-            }
-        };
-        if precision {
-            self.request_original(ui.ctx(), cx);
-        }
-        let rendered = rendered.filter(|rendered| {
-            // Do not show the comparison frame behind a picker using the accepted map.
-            rendered.capture().correction_map().is_some() == capture.correction_map().is_some()
-        });
-        let tool = if precision {
-            self.active_canvas().original.rendered()
-        } else {
-            None
-        };
-        let preferred = tool.or(rendered).and_then(|rendered| {
-            let mapping = if geometry.composition != composition {
-                view.mapping(draw, rendered.frame())
-            } else {
-                rendered.mapping(if working {
-                    physical_frame
-                } else {
-                    geometry.frame_raster(pixels_per_point)
+                drawable.paint(canvas, |image| {
+                    SelectionPaint::new(image, visit.selection_timing.clone(), cached)
                 })
-            };
-            self.rendered_paint(rendered, mapping, ui.ctx().clone())
-        });
-
-        let paint = if let Some(paint) = preferred {
-            self.active_canvas_mut().preview.clear();
-            self.document.visit.pending_preview = None;
-            Some(SelectionPaint::new(
-                paint,
-                self.active_canvas().selection_timing.clone(),
-                false,
-            ))
-        } else {
-            self.fallback_paint(view, draw, &capture, ui.ctx(), cx)
-        };
-        let Some(paint) = paint else {
-            let canvas = self.active_canvas();
-            let working = &self.document.visit.working_view;
-            ui.label(
-                if canvas.proxy_task.is_some()
-                    || canvas.preview.pending()
-                    || (working.updating && working.error.is_none())
-                {
-                    "Loading preview…"
-                } else {
-                    "Preview unavailable"
-                },
-            );
-            return None;
-        };
-        let size =
-            [draw.width(), draw.height()].map(|v| (v * pixels_per_point).round().max(1.) as u32);
-        self.canvas_frame.displayed = paint.displayed(size);
-        Some((draw, paint))
-    }
-
-    fn fallback_paint(
-        &mut self,
-        view: ImageView,
-        draw: egui::Rect,
-        capture: &PhotographRequest,
-        context: &egui::Context,
-        cx: &UiContext<'_, Self>,
-    ) -> Option<SelectionPaint> {
-        let visit = &self.document.visit;
-        let cached = visit.pending_preview.as_ref();
-        let proxy = cached
-            .map(|preview| &preview.proxy)
-            .or(visit.canvas.developed_proxy.as_ref())?
-            .clone();
-        let cached_proxy = cached.is_some();
-        let paint = self.preview_paint(&proxy, view, draw, capture, context, cx)?;
-        let timing = self.active_canvas().selection_timing.clone();
-        Some(SelectionPaint::new(paint, timing, cached_proxy))
-    }
-
-    fn rendered_paint(
-        &mut self,
-        rendered: Arc<crate::rendering::preview::DisplayFrame>,
-        mapping: crate::geometry::TextureMapping,
-        context: egui::Context,
-    ) -> Option<ImagePaint> {
-        let presentation = match &self.presentation {
-            Ok(presentation) => presentation,
+            }
+            Ok(None) => {
+                if view.visible().is_positive() {
+                    canvas
+                        .ui
+                        .label(if self.document.visit.preview.updating(false) {
+                            "Loading preview…"
+                        } else {
+                            "Preview unavailable"
+                        });
+                }
+                None
+            }
             Err(error) => {
-                self.document
-                    .visit
-                    .working_view
-                    .presentation_failed(error.clone());
-                return None;
+                preview_error(canvas.ui, view.layout.canvas, subject, &error);
+                None
             }
         };
-        let queue = self.document.visit.working_view.queue()?.clone();
-        match ImagePaint::display_frame(
-            presentation,
-            rendered.clone(),
-            mapping,
-            queue.clone(),
-            context.clone(),
-        ) {
-            Ok(paint) => Some(paint),
-            Err(error) => {
-                self.document.visit.working_view.presentation_failed(error);
-                let retained = rendered.retained_mapping();
-                ImagePaint::display_frame(presentation, rendered, retained, queue, context).ok()
-            }
-        }
+        self.canvas_frame.displayed.is_some()
     }
 
-    fn preview_paint(
-        &mut self,
-        proxy: &crate::rendering::preview::GpuProxy,
-        view: ImageView,
-        draw: egui::Rect,
-        capture: &PhotographRequest,
-        context: &egui::Context,
-        cx: &UiContext<'_, Self>,
-    ) -> Option<ImagePaint> {
-        let working = &self.document.visit.working_view;
-        let renderer = working
-            .renderer
-            .as_ref()
-            .filter(|_| !matches!(&working.error, Some(Error::GpuOutOfMemory(_))))
-            .cloned();
-        let frame = preview_frame(view.composition, proxy.size()).ok()?;
-        let demand = canvas_view::PreviewDemand {
-            proxy: proxy.clone(),
-            frame,
-            capture: capture.clone(),
-            target: self.preview_target(),
+    pub(super) fn preview_parts<'a, 'scope>(
+        &'a mut self,
+        cx: &UiContext<'scope, Self>,
+    ) -> (
+        &'a mut preview::PhotoPreview,
+        preview::Pixels<'a>,
+        preview::Output<'a, 'scope>,
+    ) {
+        let output = self
+            .display
+            .output(self.document.target(), self.allow_close, cx.executor());
+        let visit = &mut self.document.visit;
+        let pixels = preview::Pixels {
+            native: visit.canvas.ready.as_ref().map(|photo| &photo.developed),
+            cached: visit.pending_preview.as_ref().map(|pending| &pending.proxy),
         };
-        let rendered = self
-            .active_canvas_mut()
-            .preview
-            .request_frame(demand, renderer, cx)?;
-        let mapping = view.mapping(draw, rendered.frame());
-        self.rendered_paint(rendered, mapping, context.clone())
+        (&mut visit.preview, pixels, output)
     }
 
     pub(super) fn viewer_canvas(
@@ -675,7 +475,7 @@ impl Editor {
             layout
         };
         self.canvas_frame.layout = Some((layout, pixels_per_point));
-        self.paint_canvas(&mut canvas, layout.view(), ImageMode::Photograph, cx);
+        self.paint_canvas(&mut canvas, layout.view(), cx);
     }
 
     fn empty_viewer(&mut self, ui: &mut egui::Ui, canvas: egui::Rect, cx: &UiContext<'_, Self>) {
@@ -747,20 +547,20 @@ impl SourceView {
         &mut self.original
     }
 
-    pub fn paint(
+    pub fn paint<'scope>(
         &mut self,
         canvas: &mut Canvas<'_>,
         layout: CanvasLayout,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
-    ) -> bool {
-        let Some(ReferenceImage { source, proxy, .. }) = &self.ready else {
-            return false;
-        };
+        exposure: f64,
+        white_balance: crate::raw::SourceWhiteBalance,
+        output: preview::Output<'_, 'scope>,
+        (status, report): (&mut String, impl FnOnce(String) + 'scope),
+    ) -> Option<crate::rendering::preview::PaintedFrame> {
+        let ReferenceImage { source, proxy, .. } = self.ready.as_ref()?;
         let preview = source.metadata().source_preview(source.white_balance());
         let capture = match crate::photographic::parameters::ProcessingParameters::source_preview(
-            editor.source_exposure,
-            preview.transform(editor.source_white_balance),
+            exposure,
+            preview.transform(white_balance),
         )
         .and_then(PhotographRequest::inspection)
         {
@@ -769,7 +569,7 @@ impl SourceView {
                 canvas
                     .ui
                     .label(format!("Source inspection unavailable: {error}"));
-                return false;
+                return None;
             }
         };
         let ppp = canvas.ui.ctx().pixels_per_point();
@@ -781,23 +581,28 @@ impl SourceView {
         };
         self.original.observe(original_view::Demand {
             capture: capture.clone(),
-            target: editor.preview_target(),
+            target: output.target,
             view,
             composition,
             source: source.clone(),
         });
-        if let Some(renderer) = &editor.renderer {
-            self.original
-                .request_with(Some(renderer), &mut editor.status, canvas.ui.ctx(), cx);
+        if let Some(renderer) = &output.display.renderer {
+            self.original.request_with(
+                Some(renderer),
+                status,
+                canvas.ui.ctx(),
+                &output.executor,
+                report,
+            );
         }
         let original = self.original.rendered();
         let draw = layout.image.intersect(layout.canvas);
-        let presentation = match &editor.presentation {
+        let presentation = match &output.display.presentation {
             Ok(presentation) => presentation,
             Err(error) => {
-                editor.status = error.to_string();
+                *status = error.to_string();
                 canvas.ui.label("Preview unavailable");
-                return false;
+                return None;
             }
         };
         let visible = if let Some(rendered) = original {
@@ -808,19 +613,18 @@ impl SourceView {
             let frame = match preview_frame(composition, proxy.size()) {
                 Ok(frame) => frame,
                 Err(error) => {
-                    editor.status = error.to_string();
-                    return false;
+                    *status = error.to_string();
+                    return None;
                 }
             };
-            let working = &editor.document.visit.working_view;
             let demand = canvas_view::PreviewDemand {
                 proxy: proxy.clone(),
                 frame,
                 capture,
-                target: editor.preview_target(),
+                target: output.target,
             };
             self.preview
-                .request_frame(demand, working.renderer.clone(), cx)
+                .request_frame(demand, output.display.renderer.clone(), &output.executor)
                 .map(|rendered| (rendered, preview_mapping(layout.image, draw)))
         };
         let paint = visible.and_then(|(rendered, mapping)| {
@@ -828,10 +632,10 @@ impl SourceView {
                 presentation,
                 rendered,
                 mapping,
-                editor.document.visit.working_view.queue()?.clone(),
+                output.display.renderer.as_ref()?.queue().clone(),
                 canvas.ui.ctx().clone(),
             )
-            .map_err(|error| editor.status = error.to_string())
+            .map_err(|error| *status = error.to_string())
             .ok()
         });
         let Some(paint) = paint else {
@@ -840,15 +644,15 @@ impl SourceView {
             } else {
                 "Preview unavailable"
             });
-            return false;
+            return None;
         };
         let size = [draw.width(), draw.height()].map(|v| (v * ppp).round().max(1.) as u32);
-        editor.canvas_frame.displayed = paint.displayed(size);
+        let displayed = paint.displayed(size);
         #[cfg(test)]
         let paint = SelectionPaint::new(paint, self.paint_observer.clone(), false);
         canvas
             .painter()
             .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
-        true
+        displayed
     }
 }

@@ -68,7 +68,8 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
                 editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .clone()
                     .unwrap()
@@ -147,7 +148,8 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
                     editor
                         .document
                         .visit
-                        .working_view
+                        .preview
+                        .working
                         .displayed
                         .as_ref()
                         .unwrap()

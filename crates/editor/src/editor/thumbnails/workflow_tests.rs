@@ -33,7 +33,7 @@ fn editor(
             .await
             .unwrap();
         let mut editor = crate::editor::tests::fixture();
-        editor.presentation = Ok(Presentation::new(&device).await.unwrap());
+        editor.display.presentation = Ok(Presentation::new(&device).await.unwrap());
         editor.document = editor.document.replacement(document);
         editor.set_dmin(editor.document.state.project.dmin().map(DVec3::from_array));
 
@@ -50,8 +50,7 @@ fn editor(
             cpu_bytes: 0,
             gpu_bytes: 0,
         });
-        editor.document.visit.canvas.original.last_edit =
-            std::time::Instant::now() - Duration::from_secs(1);
+
         editor.source_backend = Some(scheduler.provider(None));
         editor
     })

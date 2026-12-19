@@ -64,12 +64,20 @@ impl<'scope> Application<'scope> {
     pub fn access<T: 'scope>(&self, state: &'scope RefCell<Option<T>>) -> UiContext<'scope, T> {
         UiContext {
             state: Some(state),
-            executor: self
+            executor: self.executor(),
+        }
+    }
+
+    pub(crate) fn executor(&self) -> Executor<'scope> {
+        Executor {
+            local: self
                 .executor
                 .as_ref()
                 .map(Rc::downgrade)
                 .unwrap_or_default(),
-            repaint: self.repaint.clone(),
+            repaint: Arc::downgrade(&self.repaint),
+            #[cfg(test)]
+            render_only: false,
         }
     }
 
@@ -155,13 +163,59 @@ impl<T> Task<T> {
     }
 }
 
+/// Schedules local work without granting access to any application model.
+/// Only the application owns the executor; closing it also retires these handles.
+#[derive(Clone)]
+pub(crate) struct Executor<'scope> {
+    local: Weak<LocalExecutor<'scope>>,
+    repaint: std::sync::Weak<dyn Fn() + Send + Sync>,
+    #[cfg(test)]
+    render_only: bool,
+}
+
+impl<'scope> Executor<'scope> {
+    pub(crate) fn is_open(&self) -> bool {
+        self.local.strong_count() != 0
+    }
+
+    pub(crate) fn request_repaint(&self) {
+        if self.is_open()
+            && let Some(repaint) = self.repaint.upgrade()
+        {
+            repaint();
+        }
+    }
+
+    pub(crate) fn spawn<R: 'scope>(
+        &self,
+        future: impl Future<Output = R> + 'scope,
+    ) -> Option<Task<R>> {
+        #[cfg(test)]
+        assert!(
+            !self.render_only,
+            "workflow input requires a live application fixture"
+        );
+        let executor = self.local.upgrade()?;
+        let output = Rc::new(OnceCell::new());
+        let publish_to = Rc::downgrade(&output);
+        let work = executor.spawn(async move {
+            let result = future.await;
+            if let Some(output) = publish_to.upgrade() {
+                assert!(output.set(result).is_ok(), "a task produces one output");
+            }
+        });
+        Some(Task {
+            state: TaskState::Spawned { work, output },
+        })
+    }
+}
+
 /// Borrowed UI-thread state access, task spawning and update notification.
 /// Use the existing mutable model during synchronous UI, and short context
 /// transactions in continuations; overlapping transactions still panic.
 pub struct UiContext<'scope, T> {
     state: Option<&'scope RefCell<Option<T>>>,
-    executor: Weak<LocalExecutor<'scope>>,
-    repaint: Repaint,
+    executor: Executor<'scope>,
 }
 
 impl<'scope, T: 'scope> UiContext<'scope, T> {
@@ -179,7 +233,7 @@ impl<'scope, T: 'scope> UiContext<'scope, T> {
     /// Reads are silent; this is not field-level change detection.
     pub fn update<R>(&self, update: impl FnOnce(&mut T) -> R) -> Option<R> {
         self.state();
-        let _executor = self.executor.upgrade()?;
+        let _executor = self.executor.local.upgrade()?;
         let result = self.with_mut(update);
         self.request_repaint();
         Some(result)
@@ -187,7 +241,7 @@ impl<'scope, T: 'scope> UiContext<'scope, T> {
 
     /// Schedule a paint for feature-owned state without borrowing the application model.
     pub(crate) fn request_repaint(&self) {
-        (self.repaint)();
+        self.executor.request_repaint();
     }
 
     /// Defer the factory itself until the host polls outside the UI borrow.
@@ -199,19 +253,12 @@ impl<'scope, T: 'scope> UiContext<'scope, T> {
         Fut: Future<Output = R> + 'scope,
     {
         self.state();
-        let executor = self.executor.upgrade()?;
         let cx = self.clone();
-        let output = Rc::new(OnceCell::new());
-        let publish_to = Rc::downgrade(&output);
-        let work = executor.spawn(async move {
-            let result = body(cx).await;
-            if let Some(output) = publish_to.upgrade() {
-                assert!(output.set(result).is_ok(), "a task produces one output");
-            }
-        });
-        Some(Task {
-            state: TaskState::Spawned { work, output },
-        })
+        self.executor.spawn(async move { body(cx).await })
+    }
+
+    pub(crate) fn executor(&self) -> Executor<'scope> {
+        self.executor.clone()
     }
 
     // Controller/layout tests have no application state or execution. Starting
@@ -220,8 +267,11 @@ impl<'scope, T: 'scope> UiContext<'scope, T> {
     pub(crate) fn render_only() -> Self {
         Self {
             state: None,
-            executor: Weak::new(),
-            repaint: Arc::new(|| {}),
+            executor: Executor {
+                local: Weak::new(),
+                repaint: std::sync::Weak::<fn()>::new(),
+                render_only: true,
+            },
         }
     }
 
@@ -231,7 +281,6 @@ impl<'scope, T: 'scope> UiContext<'scope, T> {
         UiContext {
             state: Some(state),
             executor: self.executor.clone(),
-            repaint: self.repaint.clone(),
         }
     }
 
@@ -248,7 +297,6 @@ impl<T> Clone for UiContext<'_, T> {
         Self {
             state: self.state,
             executor: self.executor.clone(),
-            repaint: self.repaint.clone(),
         }
     }
 }

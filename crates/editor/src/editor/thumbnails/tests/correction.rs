@@ -241,7 +241,7 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
         .image
         .unwrap()
         .unwrap();
-    let renderer = editor.renderer.as_ref().unwrap();
+    let renderer = editor.display.renderer.as_ref().unwrap();
     super::super::recipe_tests::assert_changed_pixels(
         renderer.evaluation().device(),
         renderer.queue(),

@@ -21,7 +21,7 @@ pub(super) fn display_reference(
     #[cfg(not(target_os = "macos"))]
     {
         // This checks the composed view against the standalone DRT, not the DRT's arithmetic.
-        let preview = harness.read(|editor| editor.renderer.clone().unwrap());
+        let preview = harness.read(|editor| editor.display.renderer.clone().unwrap());
         move |scene| standalone_output(&preview, target, scene)
     }
 }
@@ -93,7 +93,7 @@ fn standalone_output(preview: &PreviewRenderer, target: OutputTarget, scene: DVe
 #[test]
 fn standalone_display_reference_agrees_with_ocio_for_distinct_scene_samples() {
     super::editor_harness(|harness, _| {
-        let preview = harness.read(|editor| editor.renderer.clone().unwrap());
+        let preview = harness.read(|editor| editor.display.renderer.clone().unwrap());
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             let ocio = display_reference(&harness, target);
             for scene in [DVec3::new(0.18, 0.035, 0.008), DVec3::new(0.02, 0.8, 0.3)] {

@@ -65,7 +65,7 @@ fn capture_tool(harness: &mut Harness<'_, Editor>, name: &str, size: egui::Vec2)
         if let Some(mut state) = editor.document.flat_edit_mut() {
             state.view.paint_observer = Some(timing.clone());
         } else {
-            editor.document.visit.canvas.selection_timing = Some(timing.clone());
+            editor.document.visit.selection_timing = Some(timing.clone());
         }
     });
     harness.step();
@@ -155,7 +155,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             wait_for(&mut h, |e| {
                 !e.interaction_blocked()
                     && e.document.visit.canvas.ready.is_some()
-                    && e.document.visit.canvas.proxy_task.is_none()
+                    && !e.document.visit.preview.preparing_proxy()
             });
             h.update(|e| {
                 e.set_dmin(Some(DVec3::splat(3000. / 4031.)));
@@ -176,7 +176,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 });
 
                 // A uniform placeholder cannot supply the authored native patch colours.
-                let preview = e.renderer.as_ref().unwrap();
+                let preview = e.display.renderer.as_ref().unwrap();
                 let ready = e.document.visit.canvas.ready.as_ref().unwrap();
                 let pixels = crate::scan::CameraPixels::from_cached(
                     [2, 2],
@@ -187,7 +187,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 let proxy = preview
                     .camera_proxy(&pixels, ready.key.development().layout.active_area)
                     .unwrap();
-                e.document.visit.canvas.developed_proxy = Some(proxy);
+                e.document.visit.preview.set_proxy(proxy);
             });
             let (tab, label, kind) = if angle == 0. {
                 ("Conversion", "Pick Dmin (film base)", PickerCase::Dmin)
@@ -206,11 +206,11 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             h.step();
             h.render().unwrap();
             let (layout, target, matrix, pipeline) = h.read(|e| {
-                let proxy = e.active_canvas().developed_proxy.as_ref().unwrap();
+                let proxy = e.document.visit.preview.developed_proxy().unwrap();
                 assert!(proxy.size().into_iter().all(|edge| edge <= 2));
                 assert!(Arc::ptr_eq(
                     e.canvas_frame.displayed.as_ref().unwrap().view(),
-                    e.document.visit.working_view.displayed.as_ref().unwrap(),
+                    e.document.visit.preview.working.displayed.as_ref().unwrap(),
                 ));
                 let matrix = e
                     .document
@@ -278,7 +278,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             h.step();
             h.read(|e| {
                 assert!(
-                    e.document.visit.working_view.displayed.is_some(),
+                    e.document.visit.preview.working.displayed.is_some(),
                     "ending a picker keeps the normal image"
                 )
             });

@@ -46,7 +46,7 @@ fn ready(h: &mut Harness<'_, Editor>, count: usize) {
         !e.dust_search_pending()
             && e.dust_signature()
                 .is_some_and(|_| e.dust_images().len() == count)
-            && e.document.visit.working_view.idle()
+            && e.document.visit.preview.working.idle()
     });
 }
 
@@ -227,7 +227,7 @@ fn exposure_precision_drag_owns_the_cursor_over_the_dust_canvas() {
         }
         scroll_to_control(&mut h, role, "Exposure");
         wait_for(&mut h, |editor| {
-            editor.document.visit.working_view.idle() && editor.dusting()
+            editor.document.visit.preview.working.idle() && editor.dusting()
         });
         let slider = h.get_by_role_and_label(role, "Exposure").rect();
         let image = h.read(|editor| editor.active_canvas().last_layout.unwrap().0.image);
@@ -327,7 +327,9 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
             h.read(|editor| assert_eq!(editor.document.visit.canvas.viewport, view));
         }
         h.read(|editor| assert!(editor.document.visit.dust.brush_size > diameter));
-        wait_for(&mut h, |editor| editor.document.visit.working_view.idle());
+        wait_for(&mut h, |editor| {
+            editor.document.visit.preview.working.idle()
+        });
         let developed = h.read(|e| e.active_canvas().ready.as_ref().unwrap().developed.clone());
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         ready(&mut h, 1);
@@ -337,7 +339,8 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .regional()
                 .unwrap()
                 .clone()
@@ -439,7 +442,7 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         h.read(|editor| assert_eq!(editor.dust_signature().as_ref(), Some(&sig)));
         h.read(|editor| assert!(first.same_definition(&editor.dust_images()[0])));
         h.read(|editor| {
-            let shown = editor.document.visit.working_view.regional().unwrap();
+            let shown = editor.document.visit.preview.working.regional().unwrap();
             assert!(same_detail(editor, shown, &initial));
             assert_ne!(
                 shown.capture().recipe().unwrap().baseline,
@@ -533,7 +536,7 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
             ))
         });
         h.read(|editor| {
-            let shown = editor.document.visit.working_view.regional().unwrap();
+            let shown = editor.document.visit.preview.working.regional().unwrap();
             assert!(shown.matches_camera(&developed));
             assert_eq!(shown.capture().recipe().unwrap().repairs.len(), 2);
             assert_eq!(initial.capture().recipe().unwrap().repairs.len(), 1);
@@ -553,7 +556,8 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap()
@@ -614,7 +618,7 @@ fn accepted_repairs_remain_in_the_painted_image_after_crop_replaces_dust() {
                 assert_eq!(e.cropping(), phase == "dust-replaced-by-crop");
                 assert_eq!(e.document.state.project, before);
                 assert_eq!(e.history_label(Direction::Undo), history);
-                let view = e.document.visit.working_view.displayed.as_ref().unwrap();
+                let view = e.document.visit.preview.working.displayed.as_ref().unwrap();
                 let repairs = &view.capture().recipe().unwrap().repairs;
                 assert_eq!(repairs.len(), 1);
                 assert_eq!(&repairs[0].mask, evaluated.mask());
@@ -623,7 +627,7 @@ fn accepted_repairs_remain_in_the_painted_image_after_crop_replaces_dust() {
                     e.canvas_frame.displayed.as_ref().unwrap().view(),
                     view
                 ));
-                assert!(e.active_canvas().preview.demand().is_none());
+                assert!(e.document.visit.preview.fallback.demand().is_none());
                 assert!(
                     e.dust_images()[0].same_definition(&evaluated),
                     "tool replacement preserves the healing calculation"
@@ -716,7 +720,7 @@ fn fullscreen_adds_dust_repairs_and_keeps_them_after_exit_and_done() {
             h.get_by_label("View source").click();
             h.step();
             wait_for(&mut h, |editor| {
-                editor.document.visit.working_view.idle()
+                editor.document.visit.preview.working.idle()
                     && editor
                         .canvas_frame
                         .displayed

@@ -556,7 +556,8 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
         });
         held.release();
         wait_for(&mut h, |e| {
-            !e.document.visit.source.pending() && e.document.visit.working_view.displayed.is_some()
+            !e.document.visit.source.pending()
+                && e.document.visit.preview.working.displayed.is_some()
         });
         h.read(|e| {
             assert_eq!(

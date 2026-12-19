@@ -112,14 +112,15 @@ fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
     h.read(|editor| assert!(!editor.document.auto_crop.reviewing()));
     wait_for(h, |e| {
         assert!(
-            e.document.visit.working_view.error.is_none(),
+            e.document.visit.preview.working.error().is_none(),
             "{:?}",
-            e.document.visit.working_view.error
+            e.document.visit.preview.working.error()
         );
-        !e.document.visit.working_view.updating
+        !e.document.visit.preview.working.updating
             && e.document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .is_some_and(|v| v.frame().composition.crop() == crop)
@@ -144,7 +145,7 @@ fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
             Instant::now(),
         ))
     });
-    h.update(|editor| editor.document.visit.canvas.selection_timing = Some(timing.clone()));
+    h.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
     h.step();
     h.render().unwrap();
     assert!(timing.ready_was_painted());
@@ -158,7 +159,8 @@ fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap()

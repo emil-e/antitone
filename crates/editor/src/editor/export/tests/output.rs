@@ -350,7 +350,8 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
                 editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .completed_capture()
                     .is_none()
             );
@@ -385,7 +386,8 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
                 editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .completed_capture()
                     .is_none()
             );

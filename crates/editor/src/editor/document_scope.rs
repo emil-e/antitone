@@ -87,7 +87,7 @@ impl DocumentScope {
     pub fn replacement(&self, state: Document) -> Self {
         let mut next: Self = state.into();
         next.thumbnails = self.thumbnails.for_document(next.cache.clone());
-        next.visit.working_view = self.visit.working_view.for_visit();
+        next.visit.preview = self.visit.preview.for_visit();
         next
     }
 

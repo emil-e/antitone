@@ -48,13 +48,6 @@ impl SelectionPaint {
             cached_proxy,
         }
     }
-
-    pub(super) fn displayed(
-        &self,
-        size: [u32; 2],
-    ) -> Option<crate::rendering::preview::PaintedFrame> {
-        self.image.displayed(size)
-    }
 }
 
 impl CallbackTrait for SelectionPaint {
@@ -109,7 +102,7 @@ impl Editor {
             })
         {
             self.document.visit.pending_preview = None;
-            self.document.visit.canvas.preview.clear();
+            self.document.visit.preview.fallback.clear();
         }
     }
 

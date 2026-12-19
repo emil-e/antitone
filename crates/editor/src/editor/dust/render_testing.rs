@@ -143,7 +143,8 @@ impl Editor {
         let Some(completed) = self
             .document
             .visit
-            .working_view
+            .preview
+            .working
             .completed_capture()
             .and_then(|capture| capture.recipe())
             .filter(|completed| {

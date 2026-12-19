@@ -97,41 +97,35 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
                 .is_some_and(|demand| demand.target == e.document.target())
                 && original.settled().is_some();
         }
-        assert!(!e.document.visit.canvas.original.failed(), "{}", e.status);
-        if e.document.visit.working_view.revision().is_some() {
-            let expected = if e.document.source {
-                let correction = e.correction();
-                let map = correction
-                    .map()
-                    .filter(|_| !e.preview_bypasses_flat_field() && correction.error().is_none())
-                    .cloned();
-                PhotographRequest::inspection(e.source_parameters(e.source_exposure).unwrap())
-                    .unwrap()
-                    .with_inspection_correction(map)
-            } else {
-                let mut recipe = e.expected_preview().unwrap();
-                if e.preview_bypasses_flat_field() {
-                    recipe.neutral.correction = None;
-                }
-                PhotographRequest::Recipe(Arc::new(recipe))
-            };
-            !e.document.visit.working_view.updating
-                && e.document
-                    .visit
-                    .working_view
-                    .displayed
-                    .as_ref()
-                    .is_some_and(|view| {
-                        view.matches_photograph(&expected) && view.target() == e.document.target()
-                    })
-        } else {
-            e.active_canvas()
-                .original
-                .wanted
-                .as_ref()
-                .is_some_and(|demand| demand.target == e.document.target())
-                && e.active_canvas().original.settled().is_some()
+        if e.document.visit.preview.working.revision().is_none() {
+            return false;
         }
+        let expected = if e.document.source || e.document.analysis_review().is_some() {
+            let correction = e.correction();
+            let map = correction
+                .map()
+                .filter(|_| !e.preview_bypasses_flat_field() && correction.error().is_none())
+                .cloned();
+            PhotographRequest::inspection(e.source_parameters(e.source_exposure).unwrap())
+                .unwrap()
+                .with_inspection_correction(map)
+        } else {
+            let mut recipe = e.expected_preview().unwrap();
+            if e.preview_bypasses_flat_field() {
+                recipe.neutral.correction = None;
+            }
+            PhotographRequest::Recipe(Arc::new(recipe))
+        };
+        !e.document.visit.preview.working.updating
+            && e.document
+                .visit
+                .preview
+                .working
+                .displayed
+                .as_ref()
+                .is_some_and(|view| {
+                    view.matches_photograph(&expected) && view.target() == e.document.target()
+                })
     });
 }
 
@@ -228,12 +222,7 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                         }
                     }
                 }
-                harness
-                    .read(|editor| assert!(editor.document.visit.canvas.original.wanted.is_none()));
-                harness.read(|editor| assert!(!editor.document.visit.canvas.original.refining()));
-                harness.read(|editor| {
-                    assert!(editor.document.visit.canvas.original.settled().is_none())
-                });
+
                 let mut expected = project.clone();
                 expected.rendering.display_target = target;
                 harness.read(|editor| assert_eq!(editor.document.state.project, expected));
@@ -378,9 +367,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     Instant::now(),
                 ))
             });
-            harness.update(|editor| {
-                editor.document.visit.canvas.selection_timing = Some(timing.clone())
-            });
+            harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
             harness.step();
             let png = harness.render().unwrap();
             assert!(timing.ready_was_painted());
@@ -420,9 +407,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     Instant::now(),
                 ))
             });
-            harness.update(|editor| {
-                editor.document.visit.canvas.selection_timing = Some(timing.clone())
-            });
+            harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
             harness.step();
             let png = harness.render().unwrap();
             assert!(timing.ready_was_painted());
@@ -487,7 +472,8 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap()
@@ -601,8 +587,8 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
 
 fn warm_regraded_view(harness: &mut Harness<'_, Editor>) {
     let resident = |editor: &Editor| {
-        let view = &editor.document.visit.working_view;
-        view.support_ready() && view.idle() && view.task.is_none()
+        let view = &editor.document.visit.preview.working;
+        view.support_ready() && view.idle() && !view.preparing()
     };
     wait_for(harness, resident);
     // The first edit must display from resident detail while new acquisition is blocked.
@@ -628,7 +614,8 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .clone()
                 .unwrap()
@@ -698,20 +685,21 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             harness.render().unwrap();
             harness.read(|editor| {
                 assert!(
-                    editor.document.visit.working_view.error.is_none(),
+                    editor.document.visit.preview.working.error().is_none(),
                     "{:?}",
-                    editor.document.visit.working_view.error
+                    editor.document.visit.preview.working.error()
                 );
                 let displayed = editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .unwrap();
                 assert!(same_detail(editor, displayed, &initial));
                 assert_eq!(displayed.capture().recipe().unwrap().as_ref(), &input);
-                assert!(editor.document.visit.working_view.task.is_none());
+                assert!(!editor.document.visit.preview.working.preparing());
                 let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
                 assert!(
                     std::sync::Arc::ptr_eq(&original_pixels, &ready.developed),
@@ -726,21 +714,42 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             incompatible.camera_to_ap1[0][0] *= 1.01;
             bad.neutral.binding = incompatible.into();
             let bad = PhotographRequest::Recipe(Arc::new(bad));
-            let frame = editor.document.visit.working_view.current_frame().unwrap();
-            let error = editor
-                .working_view(frame, frame.output, &bad, &egui::Context::default(), cx)
+            let frame = editor
+                .document
+                .visit
+                .preview
+                .working
+                .current_frame()
+                .unwrap();
+            let (preview, pixels, output) = editor.preview_parts(cx);
+            let error = preview
+                .working
+                .show(
+                    pixels.native,
+                    frame,
+                    frame.output,
+                    &bad,
+                    &egui::Context::default(),
+                    &output,
+                )
                 .err();
             assert!(error.is_some());
-            editor.document.visit.working_view.error = error;
+            editor
+                .document
+                .visit
+                .preview
+                .working
+                .presentation_failed(error.unwrap());
         });
         harness.step();
         harness.render().unwrap();
-        harness.read(|editor| assert!(editor.document.visit.working_view.error.is_none()));
+        harness.read(|editor| assert!(editor.document.visit.preview.working.error().is_none()));
         harness.read(|editor| {
             let shown = editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap();
@@ -761,14 +770,15 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .clone()
                 .expect("working view")
         });
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.preview.demand().is_none(),
+                editor.document.visit.preview.fallback.demand().is_none(),
                 "scopes must not recreate unused provisional storage after accepted working presentation"
             );
         });
@@ -786,7 +796,8 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                 let current = editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .unwrap();
@@ -794,9 +805,9 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                     same_detail(editor, current, &first),
                     "{label} must not reacquire or demote source detail"
                 );
-                let working = &editor.document.visit.working_view;
-                assert!(working.task.is_none());
-                assert!(editor.document.visit.canvas.preview.demand().is_none());
+                let working = &editor.document.visit.preview.working;
+                assert!(!working.preparing());
+                assert!(editor.document.visit.preview.fallback.demand().is_none());
                 assert!(current.matches_photograph(working.capture().unwrap()));
             });
         }
@@ -825,7 +836,8 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                 let view = editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .unwrap();
@@ -833,11 +845,11 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                     same_detail(editor, view, &first),
                     "dragging must not switch detail levels"
                 );
-                let working = &editor.document.visit.working_view;
-                assert!(working.task.is_none());
+                let working = &editor.document.visit.preview.working;
+                assert!(!working.preparing());
                 assert!(view.matches_photograph(working.capture().unwrap()));
                 assert!(
-                    editor.document.visit.canvas.preview.demand().is_none(),
+                    editor.document.visit.preview.fallback.demand().is_none(),
                     "dragging/scopes must not allocate a second presentation path"
                 );
                 exposures.push(editor.photo_settings().exposure);
@@ -857,7 +869,8 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .clone()
                 .unwrap()
@@ -871,7 +884,8 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                     editor
                         .document
                         .visit
-                        .working_view
+                        .preview
+                        .working
                         .displayed
                         .as_ref()
                         .unwrap()
@@ -886,7 +900,8 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .clone()
                 .unwrap()
@@ -895,15 +910,10 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             assert!(same_detail(editor, &srgb, &edited));
             assert!(srgb.matches_photograph(edited.capture()));
             assert_eq!(srgb.target(), OutputTarget::Srgb);
-            assert!(editor.document.visit.working_view.task.is_none());
+            assert!(!editor.document.visit.preview.working.preparing());
         });
         wait_settled(&mut harness);
-        harness.read(|editor| {
-            assert!(
-                editor.document.visit.canvas.original.wanted.is_none(),
-                "normal grading does not prepare hidden original work"
-            )
-        });
+
         assert!(
             harness
                 .query_by_label("Original-resolution reference")
@@ -917,7 +927,8 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                 editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .unwrap()
@@ -926,14 +937,15 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
         harness.get_by_label("100%").click();
         harness.step();
         wait_for(&mut harness, |e| {
-            e.document.visit.working_view.support_ready()
+            e.document.visit.preview.working.support_ready()
         });
         harness.render().unwrap();
         let navigated = harness.read(|editor| {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .clone()
                 .unwrap()
@@ -944,7 +956,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             "100% must acquire a new sampling frame"
         );
         harness.read(|editor| {
-            let working = &editor.document.visit.working_view;
+            let working = &editor.document.visit.preview.working;
             assert_eq!(Some(navigated.frame()), working.current_frame());
             assert!(Arc::ptr_eq(&navigated, working.regional().unwrap()));
         });
@@ -956,14 +968,15 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
         });
         harness.step();
         harness.render().unwrap();
-        harness.read(|editor| assert!(editor.document.visit.canvas.original.settled().is_none()));
+
         harness.read(|editor| {
             assert!(
                 Arc::ptr_eq(
                     editor
                         .document
                         .visit
-                        .working_view
+                        .preview
+                        .working
                         .displayed
                         .as_ref()
                         .unwrap(),

@@ -34,11 +34,12 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
                     );
                 });
                 wait_for(&mut h, |editor| {
-                    editor.document.visit.working_view.support_ready()
+                    editor.document.visit.preview.working.support_ready()
                         && editor
                             .document
                             .visit
-                            .working_view
+                            .preview
+                            .working
                             .displayed
                             .as_ref()
                             .is_some_and(|view| view.capture().is_inspection() == source)

@@ -1,4 +1,4 @@
-use super::{Editor, WorkingView};
+use super::{Editor, canvas::preview::PhotoPreview};
 
 #[cfg(test)]
 mod tests;
@@ -14,7 +14,8 @@ pub(super) struct PhotoScope {
     pub hosted_tool: super::tool::Slot,
     pub dust: super::dust::PhotoState,
     pub masks: super::mask_editor::MaskEditor,
-    pub working_view: WorkingView,
+    pub preview: PhotoPreview,
+    pub selection_timing: Option<std::sync::Arc<super::SelectionTiming>>,
     pub pending_preview: Option<super::thumbnails::SelectedPreview>,
     pub return_notice: Option<String>,
     pub picker: super::picking::State,
@@ -62,7 +63,7 @@ impl Editor {
     fn reset_photo_scope(&mut self, source: Option<super::SourceId>) {
         self.canvas_frame = Default::default();
         self.document.visit = PhotoScope {
-            working_view: self.document.visit.working_view.for_visit(),
+            preview: self.document.visit.preview.for_visit(),
             current_source: source,
             ..Default::default()
         };

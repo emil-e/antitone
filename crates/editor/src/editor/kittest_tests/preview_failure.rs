@@ -80,43 +80,45 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
         h.update(|e| e.document.project.input = InputSettings::Digital {});
         h.enter(|e, cx| e.add_raws(vec![file.path().to_owned()], cx));
         wait_opened_photo(&mut h);
-        wait_for(&mut h, |e| e.active_canvas().developed_proxy.is_some());
+        wait_for(&mut h, |e| {
+            e.document.visit.preview.developed_proxy().is_some()
+        });
 
         let held = h.enter(|e, cx| {
-            let working = &mut e.document.visit.working_view;
+            let working = &mut e.document.visit.preview.working;
             working.clear();
             // Hold the preferred view without pausing the shared GPU workers.
             working.task = cx.spawn(|_| std::future::pending());
-            let preview = &mut e.active_canvas_mut().preview;
+            let preview = &mut e.document.visit.preview.fallback;
             preview.clear();
             preview.hold_next_delivery()
         });
 
         h.step();
         h.read(|e| {
-            let preview = &e.active_canvas().preview;
+            let preview = &e.document.visit.preview.fallback;
             assert!(
                 preview.pending(),
                 "expected deferred proxy; proxy error={:?}, proxy ready={}, displayed={}, working error={:?}",
                 preview.error(),
                 preview.rendered().is_some(),
                 e.canvas_frame.displayed.is_some(),
-                e.document.visit.working_view.error,
+                e.document.visit.preview.working.error(),
             );
             assert!(e.canvas_frame.displayed.is_none());
-            assert!(e.document.visit.working_view.error.is_none());
+            assert!(e.document.visit.preview.working.error().is_none());
         });
         assert!(h.query_by_label("Loading preview…").is_some());
         assert!(h.query_by_label("Preview unavailable").is_none());
 
         h.run_until(Duration::from_secs(15), |_| held.produced());
-        h.read(|e| assert!(e.active_canvas().preview.pending()));
+        h.read(|e| assert!(e.document.visit.preview.fallback.pending()));
         assert!(held.release());
         h.run_until(Duration::from_secs(15), |e| {
-            e.active_canvas().preview.rendered().is_some()
+            e.document.visit.preview.fallback.rendered().is_some()
         });
         h.read(|e| {
-            assert!(!e.active_canvas().preview.pending());
+            assert!(!e.document.visit.preview.fallback.pending());
             assert!(
                 e.canvas_frame.displayed.is_none(),
                 "no paint since publication"
@@ -130,18 +132,18 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
         assert!(spinner.rect().is_positive() && spinner.rect().left() >= help.right());
         assert!(spinner.accesskit_node().numeric_value().is_none());
         h.read(|e| {
-            let proxy = e.active_canvas().preview.rendered().unwrap();
+            let proxy = e.document.visit.preview.fallback.rendered().unwrap();
             assert!(Arc::ptr_eq(
                 proxy,
                 e.canvas_frame.displayed.as_ref().unwrap().view()
             ));
-            assert!(e.document.visit.working_view.displayed.is_none());
-            assert!(e.document.visit.working_view.error.is_none());
+            assert!(e.document.visit.preview.working.displayed.is_none());
+            assert!(e.document.visit.preview.working.error().is_none());
         });
 
-        h.update(|e| e.document.visit.working_view.task = None);
+        h.update(|e| e.document.visit.preview.working.task = None);
         wait_for(&mut h, |e| {
-            let working = &e.document.visit.working_view;
+            let working = &e.document.visit.preview.working;
             !working.updating
                 && e.canvas_frame.displayed.as_ref().is_some_and(|painted| {
                     working
@@ -151,8 +153,8 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
                 })
         });
         h.read(|e| {
-            assert!(e.active_canvas().preview.demand().is_none());
-            assert!(e.document.visit.working_view.error.is_none());
+            assert!(e.document.visit.preview.fallback.demand().is_none());
+            assert!(e.document.visit.preview.working.error().is_none());
         });
         // The bar is painted before the canvas and observes its result on the next frame.
         h.step();
@@ -214,7 +216,7 @@ fn assert_passive_status(h: &Harness<'_, Editor>, label: &str) {
             "failure belongs in the existing status bar"
         );
         assert!(
-            e.document.visit.working_view.task.is_none(),
+            !e.document.visit.preview.working.preparing(),
             "a failed demand must not spin retries"
         );
         assert!(!e.dialogs.is_open() && !e.interaction_blocked());
@@ -226,14 +228,14 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     h.step();
     stage(&mut h, "Photo");
     wait_for(&mut h, |e| {
-        e.document.visit.working_view.support_ready()
-            && e.document.visit.working_view.displayed.is_some()
+        e.document.visit.preview.working.support_ready()
+            && e.document.visit.preview.working.displayed.is_some()
     });
     h.render().unwrap();
-    wait_for(&mut h, |e| e.document.visit.working_view.idle());
-    let previous = h.read(|e| e.document.visit.working_view.displayed.clone().unwrap());
+    wait_for(&mut h, |e| e.document.visit.preview.working.idle());
+    let previous = h.read(|e| e.document.visit.preview.working.displayed.clone().unwrap());
     h.update(|e| {
-        e.document.visit.working_view.fail_next = Some(Error::GpuOutOfMemory(
+        e.document.visit.preview.working.fail_next = Some(Error::GpuOutOfMemory(
             "Injected allocation failure; no real memory exhaustion.".into(),
         ));
         e.set_test_photo_settings(|photo| photo.exposure += 0.125);
@@ -241,13 +243,14 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     h.run_steps(3);
     let accepted = h.read(|e| {
         assert!(matches!(
-            e.document.visit.working_view.error,
+            e.document.visit.preview.working.error(),
             Some(Error::GpuOutOfMemory(_))
         ));
         assert!(
             e.document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap()
@@ -279,9 +282,9 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
 
     edit_exposure(&mut h, "0.75");
     wait_for(&mut h, |e| {
-        e.document.visit.working_view.support_ready()
-            && e.document.visit.working_view.error.is_none()
-            && !e.document.visit.working_view.updating
+        e.document.visit.preview.working.support_ready()
+            && e.document.visit.preview.working.error().is_none()
+            && !e.document.visit.preview.working.updating
     });
     h.render().unwrap();
     assert!(h.query_by_label(STALE).is_none());
@@ -290,7 +293,8 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
         assert!(
             e.document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap()
@@ -302,9 +306,9 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
 
     // Failure without usable pixels also stays passive; an ordinary edit starts new work.
     h.update(|e| {
-        e.document.visit.working_view.clear();
-        e.active_canvas_mut().preview.clear();
-        e.document.visit.working_view.fail_next = Some(Error::GpuOutOfMemory(
+        e.document.visit.preview.working.clear();
+        e.document.visit.preview.fallback.clear();
+        e.document.visit.preview.working.fail_next = Some(Error::GpuOutOfMemory(
             "Injected first-preview allocation failure".into(),
         ));
     });
@@ -313,16 +317,16 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     snapshot(&mut h, &format!("preview-status-unavailable-{name}"));
     edit_exposure(&mut h, "0.875");
     wait_for(&mut h, |e| {
-        e.document.visit.working_view.support_ready()
-            && e.document.visit.working_view.error.is_none()
-            && !e.document.visit.working_view.updating
+        e.document.visit.preview.working.support_ready()
+            && e.document.visit.preview.working.error().is_none()
+            && !e.document.visit.preview.working.updating
     });
     h.render().unwrap();
     assert!(h.query_by_label(UNAVAILABLE).is_none());
     h.read(|e| assert_eq!(e.photo_settings().exposure, 0.875));
 
     h.update(|e| {
-        e.document.visit.working_view.fail_next = Some(Error::GpuOutOfMemory(
+        e.document.visit.preview.working.fail_next = Some(Error::GpuOutOfMemory(
             "Injected failure before navigation".into(),
         ));
         e.set_test_photo_settings(|photo| photo.exposure += 0.125);
@@ -339,9 +343,9 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     h.event(egui::Event::Zoom(1.25));
     h.step();
     wait_for(&mut h, |e| {
-        e.document.visit.working_view.support_ready()
-            && e.document.visit.working_view.error.is_none()
-            && !e.document.visit.working_view.updating
+        e.document.visit.preview.working.support_ready()
+            && e.document.visit.preview.working.error().is_none()
+            && !e.document.visit.preview.working.updating
     });
     h.render().unwrap();
     assert!(h.query_by_label(STALE).is_none());
@@ -365,7 +369,7 @@ fn preview_failure_stays_in_status_bar_and_recovers_on_an_ordinary_edit() {
 fn an_unrepresentable_mask_does_not_interrupt_preview_or_prevent_repair() {
     tools::calibrated_harness(|mut h| {
         wait_for(&mut h, |editor| {
-            editor.document.visit.working_view.idle() && editor.canvas_frame.displayed.is_some()
+            editor.document.visit.preview.working.idle() && editor.canvas_frame.displayed.is_some()
         });
         h.update(|editor| {
             editor
@@ -442,17 +446,17 @@ fn preview_failure_screenshots() {
         h.enter(|e, cx| e.add_raws(vec![path], cx));
         wait_opened_photo(&mut h);
         wait_for(&mut h, |e| {
-            e.document.visit.working_view.support_ready()
-                && e.document.visit.working_view.displayed.is_some()
+            e.document.visit.preview.working.support_ready()
+                && e.document.visit.preview.working.displayed.is_some()
         });
         h.render().unwrap();
-        wait_for(&mut h, |e| e.document.visit.working_view.idle());
+        wait_for(&mut h, |e| e.document.visit.preview.working.idle());
         for (size, name) in [
             (egui::vec2(1440., 900.), "photo-wide"),
             (egui::vec2(800., 600.), "photo-narrow"),
         ] {
             h.update(|e| {
-                e.document.visit.working_view.fail_next = Some(Error::GpuOutOfMemory(
+                e.document.visit.preview.working.fail_next = Some(Error::GpuOutOfMemory(
                     "Injected allocation failure; no real memory exhaustion.".into(),
                 ));
                 e.set_test_photo_settings(|photo| photo.exposure += 0.125);
@@ -463,9 +467,9 @@ fn preview_failure_screenshots() {
             snapshot(&mut h, &format!("preview-status-{name}"));
         }
         h.update(|e| {
-            e.document.visit.working_view.clear();
-            e.active_canvas_mut().preview.clear();
-            e.document.visit.working_view.fail_next = Some(Error::GpuOutOfMemory(
+            e.document.visit.preview.working.clear();
+            e.document.visit.preview.fallback.clear();
+            e.document.visit.preview.working.fail_next = Some(Error::GpuOutOfMemory(
                 "Injected first-preview allocation failure".into(),
             ));
         });

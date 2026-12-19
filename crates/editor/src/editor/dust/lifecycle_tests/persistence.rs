@@ -104,7 +104,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
             e.document.state.project = crate::project::Project::load(&path).unwrap().into();
 
             let capture = e.document.dust_preview().unwrap();
-            let demand = e.document.visit.canvas.original.wanted.clone();
+            let demand = e.document.visit.preview.revision();
             e.begin_dust_mask(Some(RepairId(1)));
             assert_eq!(
                 e.effective_dust_repair(source, RepairId(1)).unwrap(),
@@ -113,7 +113,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
             e.commit_dust_mask(cx);
 
             assert!(!e.document.dirty());
-            assert!(e.document.visit.canvas.original.wanted == demand);
+            assert!(e.document.visit.preview.revision() == demand);
             assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].mask, support);
             assert_eq!(e.document.dust_preview().unwrap(), capture);
         });
@@ -139,12 +139,19 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
         app.enter(|e, cx| {
             let context = egui::Context::default();
             frame(e, &context, vec![], cx);
-            assert!(!e.document.visit.working_view.idle());
-            assert!(e.document.visit.working_view.completed_capture().is_none());
+            assert!(!e.document.visit.preview.working.idle());
+            assert!(
+                e.document
+                    .visit
+                    .preview
+                    .working
+                    .completed_capture()
+                    .is_none()
+            );
             let captured = e.document.capture();
             drop(e.start_save(path.clone(), crate::project::Save::New, cx));
             assert!(e.interaction_blocked() && e.document.write.pending());
-            assert!(!e.document.visit.working_view.idle());
+            assert!(!e.document.visit.preview.working.idle());
             assert_eq!(
                 e.document.project.source(source).unwrap().repairs,
                 captured.project.source(source).unwrap().repairs
@@ -154,11 +161,16 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| {
             !e.document.write.pending()
-                && e.document.visit.working_view.completed_capture().is_some()
+                && e.document
+                    .visit
+                    .preview
+                    .working
+                    .completed_capture()
+                    .is_some()
         });
         app.update(|e| {
             assert_eq!(e.dust_render_state(), "Repairs");
-            assert!(e.document.visit.working_view.error.is_none());
+            assert!(e.document.visit.preview.working.error().is_none());
             assert!(!e.document.dirty());
             let saved = e
                 .document

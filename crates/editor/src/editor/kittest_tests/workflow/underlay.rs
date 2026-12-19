@@ -8,14 +8,15 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         harness.update(|editor| editor.document.visit.canvas.viewport.zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |editor| {
-            let working = &editor.document.visit.working_view;
+            let working = &editor.document.visit.preview.working;
             working.support_ready() && working.idle()
         });
         let detail = harness.read(|editor| {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .regional()
                 .unwrap()
                 .clone()
@@ -39,7 +40,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         harness.read(|editor| {
             assert_full_scope(editor, &first);
             let view = first.view();
-            let working = &editor.document.visit.working_view;
+            let working = &editor.document.visit.preview.working;
             assert_eq!(Some(view.frame()), working.current_frame());
             assert!(view.is_composite());
             assert!(!Arc::ptr_eq(view, &detail));
@@ -51,7 +52,8 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .hold_navigation_candidate(true)
         });
         let whole_image = |editor: &Editor, input: &crate::gpu_scopes::ScopeImage| {
@@ -59,7 +61,13 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
             let coarse = input.view().frame();
             assert_eq!(coarse.min.0, [0., 0.]);
             assert_eq!(coarse.max.0, coarse.composition.size().map(f64::from));
-            let wanted = editor.document.visit.working_view.current_frame().unwrap();
+            let wanted = editor
+                .document
+                .visit
+                .preview
+                .working
+                .current_frame()
+                .unwrap();
             for axis in 0..2 {
                 assert!(coarse.min.0[axis] <= wanted.min.0[axis]);
                 assert!(coarse.max.0[axis] >= wanted.max.0[axis]);
@@ -68,7 +76,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         pan(&mut harness, -240.);
         let second = painted_scope(&mut harness);
         let second_frame = harness.read(|editor| {
-            let working = &editor.document.visit.working_view;
+            let working = &editor.document.visit.preview.working;
             let current = working.current_frame().unwrap();
             assert!(current.max.0[0] > first.view().frame().max.0[0]);
             assert!(!working.support_ready());
@@ -79,7 +87,13 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         pan(&mut harness, -60.);
         let third = painted_scope(&mut harness);
         harness.read(|editor| {
-            let current = editor.document.visit.working_view.current_frame().unwrap();
+            let current = editor
+                .document
+                .visit
+                .preview
+                .working
+                .current_frame()
+                .unwrap();
             assert!(current.max.0[0] > second_frame.max.0[0]);
             whole_image(editor, &third);
         });
@@ -87,16 +101,17 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .hold_navigation_candidate(false)
         });
 
         drop(acquisition);
         wait_for(&mut harness, |editor| {
-            editor.document.visit.working_view.idle()
+            editor.document.visit.preview.working.idle()
         });
         harness.read(|editor| {
-            let working = &editor.document.visit.working_view;
+            let working = &editor.document.visit.preview.working;
             let painted = editor.canvas_frame.displayed.as_ref().unwrap().view();
             assert_eq!(Some(painted.frame()), working.current_frame());
             assert!(Arc::ptr_eq(painted, working.regional().unwrap()));
@@ -112,15 +127,16 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
         harness.update(|editor| editor.document.visit.canvas.viewport.zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |e| {
-            e.document.visit.working_view.support_ready()
+            e.document.visit.preview.working.support_ready()
         });
         harness.render().unwrap();
-        wait_for(&mut harness, |e| e.document.visit.working_view.idle());
+        wait_for(&mut harness, |e| e.document.visit.preview.working.idle());
         let retained = harness.read(|editor| {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .regional()
                 .unwrap()
                 .clone()
@@ -128,7 +144,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
         harness.read(|editor| {
             assert_eq!(
                 Some(retained.frame()),
-                editor.document.visit.working_view.current_frame(),
+                editor.document.visit.preview.working.current_frame(),
                 "retain the completed zoomed view before blocking acquisition"
             );
         });
@@ -140,7 +156,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
                 cpu_bytes: 0,
                 ..limits
             });
-            let renderer = editor.renderer.as_ref().unwrap();
+            let renderer = editor.display.renderer.as_ref().unwrap();
             assert_eq!(
                 renderer.evaluation().cache_policy().generated_bytes,
                 limits.gpu_bytes
@@ -182,18 +198,19 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             wait_for(&mut harness, |e| {
                 e.document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .is_some_and(|r| {
-                        r.matches_photograph(e.document.visit.working_view.capture().unwrap())
+                        r.matches_photograph(e.document.visit.preview.working.capture().unwrap())
                             && r.target() == e.document.target()
                     })
             });
             harness.render().unwrap();
-            harness.read(|editor| assert!(!editor.document.visit.working_view.support_ready()));
+            harness.read(|editor| assert!(!editor.document.visit.preview.working.support_ready()));
             harness.read(|editor| {
-                let shown = editor.document.visit.working_view.regional().unwrap();
+                let shown = editor.document.visit.preview.working.regional().unwrap();
                 assert!(same_detail(editor, shown, &retained));
             });
             harness.read(|editor| {
@@ -201,12 +218,19 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
                     editor
                         .document
                         .visit
-                        .working_view
+                        .preview
+                        .working
                         .displayed
                         .as_ref()
                         .unwrap()
                         .frame(),
-                    editor.document.visit.working_view.current_frame().unwrap()
+                    editor
+                        .document
+                        .visit
+                        .preview
+                        .working
+                        .current_frame()
+                        .unwrap()
                 )
             });
             harness.read(|editor| {
@@ -214,16 +238,17 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
                     editor
                         .document
                         .visit
-                        .working_view
+                        .preview
+                        .working
                         .displayed
                         .as_ref()
                         .unwrap(),
-                    editor.document.visit.working_view.regional().unwrap()
+                    editor.document.visit.preview.working.regional().unwrap()
                 ))
             });
             let input = painted_scope(&mut harness);
             harness.read(|editor| {
-                let working = &editor.document.visit.working_view;
+                let working = &editor.document.visit.preview.working;
                 assert!(Arc::ptr_eq(
                     input.view(),
                     working.displayed.as_ref().unwrap()
@@ -232,18 +257,19 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
                 assert_eq!(input.mapping(), crate::geometry::TextureMapping::IDENTITY);
                 assert_full_scope(editor, &input);
             });
-            harness.read(|editor| assert!(editor.document.visit.working_view.task.is_some()));
+            harness.read(|editor| assert!(editor.document.visit.preview.working.preparing()));
         }
         drop(hold);
         wait_for(&mut harness, |e| {
-            e.document.visit.working_view.support_ready()
+            e.document.visit.preview.working.support_ready()
         });
         harness.render().unwrap();
         harness.read(|editor| {
             let acquired = editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap();
@@ -254,7 +280,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             assert!(
                 Arc::ptr_eq(
                     acquired,
-                    editor.document.visit.working_view.regional().unwrap()
+                    editor.document.visit.preview.working.regional().unwrap()
                 ),
                 "matching detail returns to the no-composition path"
             );
@@ -269,18 +295,18 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
         harness.update(|editor| editor.document.visit.canvas.viewport.zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |editor| {
-            editor.document.visit.working_view.support_ready()
+            editor.document.visit.preview.working.support_ready()
         });
         harness.render().unwrap();
         wait_for(&mut harness, |editor| {
-            editor.document.visit.working_view.idle()
+            editor.document.visit.preview.working.idle()
         });
         harness.update(|editor| {
             editor.set_cache_limits(cache_limits::CacheLimits {
                 cpu_bytes: 0,
                 gpu_bytes: 0,
             });
-            let renderer = editor.renderer.as_ref().unwrap();
+            let renderer = editor.display.renderer.as_ref().unwrap();
             assert_eq!(renderer.evaluation().cache_policy().generated_bytes, 0);
             assert_eq!(renderer.evaluation().retained_bytes(), 0);
         });
@@ -298,9 +324,9 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
         enter_numeric(&mut harness, "Exposure", "1.25");
         harness.render().unwrap();
         harness.read(|editor| {
-            assert!(!editor.document.visit.working_view.support_ready());
-            assert!(editor.document.visit.working_view.task.is_some());
-            assert!(editor.document.visit.working_view.error.is_none());
+            assert!(!editor.document.visit.preview.working.support_ready());
+            assert!(editor.document.visit.preview.working.preparing());
+            assert!(editor.document.visit.preview.working.error().is_none());
             let displayed = editor
                 .canvas_frame
                 .displayed
@@ -311,20 +337,27 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
         });
         drop(hold);
         wait_for(&mut harness, |editor| {
-            editor.document.visit.working_view.support_ready()
+            editor.document.visit.preview.working.support_ready()
         });
         harness.render().unwrap();
         harness.read(|editor| {
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap().view();
             assert!(
-                displayed.matches_photograph(editor.document.visit.working_view.capture().unwrap())
+                displayed
+                    .matches_photograph(editor.document.visit.preview.working.capture().unwrap())
             );
             assert_eq!(displayed.target(), editor.document.target());
             assert_eq!(
                 displayed.frame(),
-                editor.document.visit.working_view.current_frame().unwrap()
+                editor
+                    .document
+                    .visit
+                    .preview
+                    .working
+                    .current_frame()
+                    .unwrap()
             );
-            assert!(editor.document.visit.working_view.error.is_none());
+            assert!(editor.document.visit.preview.working.error().is_none());
         });
     });
 }

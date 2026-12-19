@@ -783,7 +783,8 @@ fn scene_export_publishes_an_exr_without_canvas_demand() {
         editor
             .document
             .visit
-            .working_view
+            .preview
+            .working
             .completed_capture()
             .is_none()
     );

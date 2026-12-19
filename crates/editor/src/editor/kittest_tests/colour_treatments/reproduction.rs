@@ -90,7 +90,8 @@ fn rapid_process_and_parameter_edits_are_individually_undoable_before_preview() 
             let frame = editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap();
@@ -169,7 +170,7 @@ fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_me
                     .expect("displayed fallback must be explained");
                 assert_eq!(status.level, ui::StatusLevel::Warning);
                 assert!(error.to_string().contains("catalogue"));
-                let view = e.document.visit.working_view.displayed.as_ref().unwrap();
+                let view = e.document.visit.preview.working.displayed.as_ref().unwrap();
                 assert!(view.look_resources().is_empty());
             });
             assert!(

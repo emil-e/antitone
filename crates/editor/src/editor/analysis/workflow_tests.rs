@@ -32,7 +32,7 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
         evaluation: renderers.evaluation().clone(),
         queue: queue.clone(),
     });
-    editor.renderer = Some(renderers.renderer(&queue));
+    editor.display.renderer = Some(renderers.renderer(&queue));
     editor.document.thumbnails =
         (Thumbnails::default()).with_sources(editor.document.cache.clone());
     let root =

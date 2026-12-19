@@ -110,7 +110,12 @@ fn pending_stroke_has_no_donor_or_saved_instruction_then_accepts_only_the_search
             let region = &e.dust_donor_regions()[0];
             assert_eq!(region.donor.x as i32 - region.target.x as i32, 20);
             assert!(
-                e.document.visit.working_view.completed_capture().is_none(),
+                e.document
+                    .visit
+                    .preview
+                    .working
+                    .completed_capture()
+                    .is_none(),
                 "publication must not wait for a rendered frame"
             );
             assert_eq!(e.history_label(history::Direction::Undo), Some("Dust mask"));
@@ -132,11 +137,16 @@ fn failed_heal_keeps_the_completed_search_donor_draggable() {
         paint(app);
         app.run_until(Duration::from_secs(15), |e| {
             e.dust_render_state() == "Repair failed"
-                && e.document.visit.working_view.completed_capture().is_some()
+                && e.document
+                    .visit
+                    .preview
+                    .working
+                    .completed_capture()
+                    .is_some()
         });
         app.update(|e| {
             assert_eq!(e.dust_render_state(), "Repair failed");
-            assert!(e.document.visit.working_view.error.is_none());
+            assert!(e.document.visit.preview.working.error().is_none());
             let geometry = layout(e);
             let start =
                 screen_source_point(geometry, [origin[0] as f64 + 31., origin[1] as f64 + 1.]);
@@ -557,19 +567,32 @@ fn accepted_graph_work_survives_ending_dust_or_replacing_it_with_crop() {
                 }
                 assert!(!e.dusting());
                 assert_eq!(e.cropping(), replace);
-                assert!(e.document.visit.working_view.completed_capture().is_none());
+                assert!(
+                    e.document
+                        .visit
+                        .preview
+                        .working
+                        .completed_capture()
+                        .is_none()
+                );
                 assert_eq!(e.document.state.project, before);
             });
             drop(hold);
             app.run_until(Duration::from_secs(15), |e| {
-                e.document.visit.working_view.completed_capture().is_some()
+                e.document
+                    .visit
+                    .preview
+                    .working
+                    .completed_capture()
+                    .is_some()
             });
             app.update(|e| {
                 assert_eq!(e.dust_render_state(), "Repairs");
                 let completed = e
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .completed_capture()
                     .unwrap()
                     .recipe()
@@ -677,19 +700,25 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
         app.update(|e| super::super::super::tests::paused_reference_fixture(e, reference, None));
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.working_view.completed_capture().is_some()
+            e.document
+                .visit
+                .preview
+                .working
+                .completed_capture()
+                .is_some()
         });
         let completed = app.read(|e| {
             let completed = e
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .completed_capture()
                 .unwrap()
                 .recipe()
                 .unwrap();
             assert_eq!(**completed, recipe);
-            assert!(e.document.visit.canvas.original.task.is_none());
+
             assert!(
                 e.document
                     .flat_edit()
@@ -856,11 +885,16 @@ fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfa
         paint(app);
         app.run_until(Duration::from_secs(10), |e| {
             e.dust_render_state() == "Repair failed"
-                && e.document.visit.working_view.completed_capture().is_some()
+                && e.document
+                    .visit
+                    .preview
+                    .working
+                    .completed_capture()
+                    .is_some()
         });
         app.read(|e| {
             assert_eq!(e.dust_render_state(), "Repair failed");
-            assert!(e.document.visit.working_view.error.is_none());
+            assert!(e.document.visit.preview.working.error().is_none());
         });
         app.read(|e| assert!(!e.dust_donor_regions().is_empty()));
     });
@@ -920,13 +954,14 @@ fn rapid_stroke_batches_publish_every_accepted_repair_with_the_latest_grade_afte
         });
         paint(app);
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.working_view.support_ready()
+            e.document.visit.preview.working.support_ready()
         });
         app.read(|e| {
             let completed = e
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .completed_capture()
                 .unwrap()
                 .recipe()

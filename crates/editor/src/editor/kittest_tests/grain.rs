@@ -10,7 +10,8 @@ pub(super) fn painted(harness: &mut Harness<'_, Editor>) {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .is_some_and(|view| {

@@ -230,7 +230,7 @@ fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
     let loader = crate::source::SourceLoader::new();
     loader.close();
     editor.source_backend = Some(loader.provider(None));
-    editor.renderer =
+    editor.display.renderer =
         Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
     let expected = editor.document.project.clone();
     let directory = tempfile::tempdir().unwrap();
