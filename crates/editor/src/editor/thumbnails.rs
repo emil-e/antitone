@@ -208,7 +208,7 @@ impl Thumbnails {
     pub(super) fn seed_proxy(&mut self, key: NativeKey, proxy: Arc<Proxy>) {
         self.selected_key = Some(key.clone());
         self.protect_cpu();
-        // Readmit a live candidate/selected native by-product after the accepted budget is bound.
+        // Readmit the selected development after the document budget is bound.
         let _ = self.sources.get(&key);
         if let Err(error) = self.sources.publish_proxy(key, proxy) {
             log::warn!(error = error.to_string().as_str(); "selected_proxy_admission_rejected");

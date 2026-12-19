@@ -1,13 +1,9 @@
 //! Decode and render work with visible-before-eager GPU submission.
-use super::{ImageKey, Product, Proxy, SourceKey, Version, disk};
+use super::{ImageKey, Product, Proxy, Version, disk};
 use crate::{
-    Error, image_recipe::ImageRecipe, photo_acquisition::Photos,
-    rendering::preview::PreviewRenderer, source as source_loading,
+    Error, photo_acquisition::Photos, rendering::preview::PreviewRenderer, source as source_loading,
 };
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::PathBuf, sync::Arc};
 
 pub(crate) struct Job {
     pub(crate) cancelled: crate::cancellation::Cancellation,
@@ -29,6 +25,7 @@ pub(crate) struct Outcome {
 
 #[derive(Default, Debug)]
 pub(crate) struct ThumbnailMetrics {
+    source_hit: bool,
     pub(crate) disk_hit: bool,
     pub(crate) camera_reused: bool,
     pub(crate) calculation_seconds: f64,
@@ -37,49 +34,20 @@ pub(crate) struct ThumbnailMetrics {
     pub(crate) image_seconds: f64,
 }
 
-// Camera-only work supplies the raw proxy and viewing facts; a graded request can also
-// complete its captured Digital recipe without consulting the live project.
+#[cfg(test)]
 pub(crate) async fn prepare_proxy(
-    key: &SourceKey,
-    locator: &Path,
+    key: &super::SourceKey,
+    locator: &std::path::Path,
     photos: &Photos,
     priority: source_loading::Priority,
     cached: Option<Arc<Proxy>>,
-    recipe: Option<&mut Arc<ImageRecipe>>,
+    recipe: Option<&mut Arc<crate::image_recipe::ImageRecipe>>,
 ) -> Result<Arc<Proxy>, Error> {
-    let previously_bound = key.development().is_ok();
-    let native = photos.source_key(locator, &key.facts, key.mode).await?;
-    if let Some(recipe) = &recipe {
-        let binding = &recipe.neutral.binding;
-        if !binding.matches_file(native.file().path())
-            || binding.development() != native.development()
-        {
-            return Err(Error::Raw(
-                "proxy request differs from the photographic recipe".into(),
-            ));
-        }
-    }
-
-    let proxy = match cached {
-        Some(proxy) => proxy,
-        None => photos.sources.load_proxy(native.clone(), priority).await?,
-    };
-    if let Some(recipe) = recipe {
-        if !native.matches_proxy(&proxy)
-            || !proxy.matches_provenance(native.file(), native.development())
-        {
-            return Err(Error::Raw("proxy differs from requested source".into()));
-        }
-        if !recipe.neutral.input.is_negative() && recipe.neutral.starting_exposure().is_none() {
-            let (value, _) = photos
-                .starting_exposure(&native, key.facts.clone(), Some(proxy.clone()), priority)
-                .await?;
-            Arc::make_mut(recipe).neutral.reference = Some(value);
-        }
-    } else if previously_bound && photos.sources.known_viewing(&native).is_none() {
-        photos.inspect(locator, &key.facts, key.mode).await?;
-    }
-    Ok(proxy)
+    photos
+        .proxy(locator, key.facts.clone(), key.mode, priority)
+        .await?
+        .acquire(cached, recipe)
+        .await
 }
 
 fn make_image(
@@ -140,7 +108,6 @@ impl Services {
 
 enum Input {
     Proxy(Arc<Proxy>),
-    Missing,
     Retained,
     Graded {
         proxy: Option<Arc<Proxy>>,
@@ -153,7 +120,6 @@ struct Work {
     job: Job,
     input: Result<Input, Error>,
     started: std::time::Instant,
-    cache_hit: bool,
     metrics: ThumbnailMetrics,
 }
 
@@ -170,67 +136,54 @@ impl Worker {
         !job.ticket.retired() && !job.cancelled.is_cancelled()
     }
 
-    fn begin(&self, mut job: Job, cached: Option<Arc<Proxy>>) -> Work {
-        let started = std::time::Instant::now();
-        let cache_hit = cached.is_some();
-        let mut metrics = ThumbnailMetrics::default();
-        let input = (|| {
-            if job.cancelled.is_cancelled() {
-                return Ok(Input::Retired);
+    async fn acquire(
+        &self,
+        job: &mut Job,
+        photos: &Photos,
+        metrics: &mut ThumbnailMetrics,
+    ) -> Result<Input, Error> {
+        let source = &job.key.source;
+        // Both pixel caches need the inspected development, including on reopen.
+        let request = photos
+            .proxy(
+                &job.locator,
+                source.facts.clone(),
+                source.mode,
+                job.priority,
+            )
+            .await?;
+        let recipe = match &mut job.key.version {
+            _ if !job.render => None,
+            Version::Unavailable(reason) => return Err(Error::Gpu(reason.clone())),
+            Version::Graded(recipe) if job.camera.is_some() => {
+                request.reuse(recipe).await?;
+                return Ok(Input::Retained);
             }
-            if job.render {
-                match &mut job.key.version {
-                    Version::Unavailable(reason) => return Err(Error::Gpu(reason.clone())),
-                    Version::Graded(recipe) if job.camera.is_some() => {
-                        if recipe.neutral.input.is_negative()
-                            || recipe.neutral.starting_exposure().is_some()
-                        {
-                            return Ok(Input::Retained);
-                        }
-                        // Exposure belongs to this registration, never to the reused pixels.
-                        if let Some(reference) = job.key.source.facts.reference.get() {
-                            Arc::make_mut(recipe).neutral.reference = Some(reference.clone());
-                            return Ok(Input::Retained);
-                        }
-                    }
-                    _ => {}
+            Version::Graded(recipe) => Some(recipe),
+            Version::Camera => None,
+        };
+        let mut cached = request.available();
+        metrics.source_hit = cached.is_some();
+        if cached.is_none()
+            && let Some(disk) = self.disk.clone()
+        {
+            let key = source.clone();
+            let tick = std::time::Instant::now();
+            let result = crate::background::run(move |_| disk.load(&key))
+                .await
+                .map_err(|_| Error::UnusableSample("thumbnail cache worker panicked"))?;
+            metrics.disk_seconds = tick.elapsed().as_secs_f64();
+            match result {
+                Ok(proxy) => {
+                    metrics.disk_hit = proxy.is_some();
+                    cached = proxy;
+                }
+                Err(error) => {
+                    log::debug!(source_id = source.id.0, error = error.to_string().as_str(); "thumbnail_disk_cache_miss")
                 }
             }
-            let cached = cached.or_else(|| {
-                let disk = self.disk.as_ref()?;
-                let tick = std::time::Instant::now();
-                let result = disk.load(&job.key.source);
-                metrics.disk_seconds = tick.elapsed().as_secs_f64();
-                match result {
-                    Ok(proxy) => {
-                        metrics.disk_hit = proxy.is_some();
-                        proxy
-                    }
-                    Err(error) => {
-                        log::debug!(
-                            source_id = job.key.source.id.0,
-                            error = error.to_string().as_str();
-                            "thumbnail_disk_cache_miss"
-                        );
-                        None
-                    }
-                }
-            });
-            if let Some(proxy) = cached {
-                return Ok(Input::Proxy(proxy));
-            }
-            if job.cancelled.is_cancelled() {
-                return Ok(Input::Retired);
-            }
-            Ok(Input::Missing)
-        })();
-        Work {
-            job,
-            input,
-            started,
-            cache_hit,
-            metrics,
         }
+        request.acquire(cached, recipe).await.map(Input::Proxy)
     }
 
     async fn compose(&self, work: &mut Work) {
@@ -294,7 +247,6 @@ impl Worker {
                     None
                 }
                 Input::Retained | Input::Retired => return Ok(None),
-                Input::Missing => unreachable!("source acquisition precedes proxy work"),
             };
             // Proper CPU/disk completion is document demand, not the disposable GPU ticket.
 
@@ -333,7 +285,7 @@ impl Worker {
         log::debug!(
             source_id = job.key.source.id.0,
             target:? = job.key.target,
-            source_cache_hit = work.cache_hit,
+            source_cache_hit = work.metrics.source_hit,
             disk_cache_hit = work.metrics.disk_hit,
             proper,
             render = job.render,
@@ -385,54 +337,30 @@ impl Worker {
 
     pub(crate) async fn process(
         self: Arc<Self>,
-        job: Job,
+        mut job: Job,
         sources: Arc<dyn crate::source::SourceProvider>,
     ) -> Result<Outcome, Stopped> {
+        #[cfg(test)]
+        crate::background::await_dispatch().await;
+        let photos = Photos { sources };
         let cancelled = job.cancelled.clone();
-        let cached = job
-            .key
-            .source
-            .store_key_at(&job.locator)
-            .and_then(|key| sources.available_proxy(&key));
-        let worker = self.clone();
-        let mut work = crate::background::run(move |_| worker.begin(job, cached))
-            .await
-            .map_err(|_| Stopped)?;
-        let job = &mut work.job;
-        let recipe = if job.render {
-            job.key.version.recipe_mut()
-        } else {
-            None
+        let started = std::time::Instant::now();
+        let mut metrics = ThumbnailMetrics::default();
+        let input = futures_lite::future::or(
+            async {
+                cancelled.wait().await;
+                Ok(Input::Retired)
+            },
+            self.acquire(&mut job, &photos, &mut metrics),
+        )
+        .await;
+        metrics.development_seconds = started.elapsed().as_secs_f64() - metrics.disk_seconds;
+        let mut work = Work {
+            job,
+            input,
+            started,
+            metrics,
         };
-        if matches!(&work.input, Ok(Input::Missing))
-            || (recipe.is_some() && matches!(&work.input, Ok(Input::Proxy(_))))
-        {
-            let cached = match &work.input {
-                Ok(Input::Proxy(proxy)) => Some(proxy.clone()),
-                _ => None,
-            };
-            work.input = futures_lite::future::or(
-                async {
-                    job.cancelled.wait().await;
-                    Ok(Input::Retired)
-                },
-                async {
-                    prepare_proxy(
-                        &job.key.source,
-                        &job.locator,
-                        &Photos { sources },
-                        job.priority,
-                        cached,
-                        recipe,
-                    )
-                    .await
-                    .map(Input::Proxy)
-                },
-            )
-            .await;
-        }
-        work.metrics.development_seconds =
-            work.started.elapsed().as_secs_f64() - work.metrics.disk_seconds;
         self.compose(&mut work).await;
         let (reply, result) = futures_channel::oneshot::channel();
         let start = {

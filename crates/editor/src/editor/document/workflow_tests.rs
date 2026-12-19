@@ -284,7 +284,10 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             );
             let proxy = cold
                 .renderer(preview.queue())
-                .developed_proxy(&uncorrected.developed, crate::editor::canvas::PROXY_EDGE)
+                .camera_proxy(
+                    &uncorrected.developed.camera_proxy().unwrap(),
+                    uncorrected.key.development().layout.active_area,
+                )
                 .unwrap();
             (
                 e.document.project.input.clone(),

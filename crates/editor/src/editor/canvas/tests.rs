@@ -384,7 +384,12 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
     let queue = preview.queue().clone();
     let canvas = &mut editor.document.visit.canvas;
     let photo = canvas.ready.as_ref().unwrap();
-    let proxy = preview.developed_proxy(&photo.developed, 128).unwrap();
+    let proxy = preview
+        .camera_proxy(
+            &photo.developed.camera_proxy().unwrap(),
+            photo.key.development().layout.active_area,
+        )
+        .unwrap();
 
     let layout = canvas.viewport.layout(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),

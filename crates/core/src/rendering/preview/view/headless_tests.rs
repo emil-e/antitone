@@ -87,7 +87,7 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
     let restored = CameraPixels::from_verified_cache(
         FileKey::new(other.path()),
         sampled.dimensions(),
-        sampled.pixels().to_vec(),
+        sampled.encoded().to_vec(),
         different.camera_to_ap1(),
     )
     .unwrap();

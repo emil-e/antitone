@@ -41,17 +41,14 @@ fn photographic_reference_initialization() {
         let develop_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
         let memo = OnceLock::new();
-        let mut proxy = None;
-        let reference = meter(&memo, Ok(preview.clone()), || {
-            let pixels = Arc::new(CameraPixels::from_source(&source)?);
-            proxy = Some(pixels.clone());
-            Ok(pixels)
+        let reference = meter(&memo, Ok(preview.clone()), |preview| {
+            measure(&source, preview)
         });
         let prepare_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
         for _ in 0..10 {
             assert_eq!(
-                meter(&memo, Ok(None), || panic!("already metered")),
+                meter(&memo, Ok(None), |_| panic!("already metered")),
                 reference
             );
         }
@@ -61,12 +58,13 @@ fn photographic_reference_initialization() {
             path.display(),
             preview.as_ref().map(|p| p.rgb.dimensions())
         );
-        let (Some(output), Some(preview), Some(proxy)) = (&output, preview, proxy) else {
+        let (Some(output), Some(preview)) = (&output, preview) else {
             continue;
         };
+        let proxy = CameraPixels::from_source(&source).unwrap();
         let renderer = CpuRenderer::new(OutputTarget::Srgb).unwrap();
         let camera = proxy
-            .pixels()
+            .expand()
             .iter()
             .map(|p| glam::DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])) / 65535.)
             .collect::<Vec<_>>();

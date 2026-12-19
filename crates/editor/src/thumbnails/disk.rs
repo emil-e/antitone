@@ -8,9 +8,8 @@ use std::{
     sync::Arc,
 };
 
-const MAGIC: &[u8; 8] = b"ANTTHM06";
-// Keep the existing key encoding for compatible .camera32 files.
-const FORMAT_REVISION: u32 = 1;
+const MAGIC: &[u8; 8] = b"ANTTHM07";
+const FORMAT_REVISION: u32 = 2;
 const LIMIT: u64 = 128 << 20;
 
 #[derive(Serialize, Deserialize)]
@@ -51,6 +50,7 @@ impl From<&Development> for CachedDevelopment {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct DiskCache {
     root: PathBuf,
     budget: u64,
@@ -88,7 +88,7 @@ impl DiskCache {
         ))?;
         Ok(self
             .root
-            .join(format!("{}.camera32", blake3::hash(&identity).to_hex())))
+            .join(format!("{}.camera16", blake3::hash(&identity).to_hex())))
     }
 
     pub fn load(&self, key: &SourceKey) -> io::Result<Option<Arc<Proxy>>> {
@@ -119,7 +119,7 @@ impl DiskCache {
         {
             return Err(invalid("thumbnail cache identity/dimensions"));
         }
-        let mut pixels = vec![[0f32; 4]; header.width as usize * header.height as usize];
+        let mut pixels = vec![[0u16; 3]; header.width as usize * header.height as usize];
         let bytes = bytemuck::cast_slice_mut(&mut pixels);
         file.read_exact(bytes)?;
         let mut tail = [0; 1];
@@ -147,7 +147,7 @@ impl DiskCache {
 
     pub fn store(&self, key: &SourceKey, proxy: &Proxy) -> io::Result<()> {
         fs::create_dir_all(&self.root)?;
-        let bytes = bytemuck::cast_slice(proxy.pixels());
+        let bytes = bytemuck::cast_slice(proxy.encoded());
         let [width, height] = proxy.dimensions();
 
         let header = serde_json::to_vec(&Header {
@@ -171,7 +171,12 @@ impl DiskCache {
         let mut total = 0;
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
-            if entry.path().extension().is_some_and(|e| e == "camera32") {
+            // Count older float32 rasters until ordinary pruning retires them.
+            if entry
+                .path()
+                .extension()
+                .is_some_and(|e| e == "camera16" || e == "camera32")
+            {
                 let metadata = entry.metadata()?;
                 total += metadata.len();
                 entries.push((metadata.modified()?, metadata.len(), entry.path()));
@@ -277,7 +282,10 @@ mod tests {
             root: directory.path().into(),
             budget: LIMIT,
         };
-        assert_eq!(cache.load(&key).unwrap().unwrap().pixels(), proxy.pixels());
+        assert_eq!(
+            cache.load(&key).unwrap().unwrap().encoded(),
+            proxy.encoded()
+        );
         let mut development = key.development().unwrap().clone();
         development.white_balance = [2., 1., 1., 1.];
         key.set_test_development(development);
@@ -290,7 +298,10 @@ mod tests {
         let cache = DiskCache::at(directory.path().into());
         let (key, proxy) = fixture();
         cache.store(&key, &proxy).unwrap();
-        assert_eq!(cache.load(&key).unwrap().unwrap().pixels(), proxy.pixels());
+        assert_eq!(
+            cache.load(&key).unwrap().unwrap().encoded(),
+            proxy.encoded()
+        );
 
         let old_path = cache
             .path_at_revision(&key, DEVELOPMENT_REVISION - 1)
@@ -331,14 +342,18 @@ mod tests {
         development.white_balance[0] *= 2.;
         changed.set_test_development(development);
         assert!(cache.load(&changed).unwrap().is_none());
-        assert_eq!(cache.load(&key).unwrap().unwrap().pixels(), proxy.pixels());
+        assert_eq!(
+            cache.load(&key).unwrap().unwrap().encoded(),
+            proxy.encoded()
+        );
     }
 
     #[test]
     fn valid_checksums_do_not_admit_nonfinite_negative_or_excessive_camera_values() {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache::at(directory.path().into());
-        for value in [f32::NAN, -1., crate::source::MAX_CAMERA_SOURCE_CODE + 1.] {
+        // Binary16 NaN, -1, and the next representable value above 256.
+        for value in [0x7e00u16, 0xbc00, 0x5c01] {
             let (key, proxy) = fixture();
             cache.store(&key, &proxy).unwrap();
             let path = cache.path(&key).unwrap();
@@ -346,7 +361,7 @@ mod tests {
             let header_len = u32::from_le_bytes(stored[8..12].try_into().unwrap()) as usize;
             let mut header: Header = serde_json::from_slice(&stored[12..12 + header_len]).unwrap();
             let pixels = &mut stored[12 + header_len..];
-            pixels[..4].copy_from_slice(&value.to_ne_bytes());
+            pixels[..2].copy_from_slice(&value.to_ne_bytes());
             header.checksum = checksum(pixels).unwrap();
             let header = serde_json::to_vec(&header).unwrap();
             assert_eq!(header.len(), header_len);

@@ -77,7 +77,7 @@ pub use key::SourceKey;
 #[cfg(feature = "native")]
 pub use loader::{Priority, SourceLoader};
 #[cfg(feature = "native")]
-pub use pixels::{CameraIdentity, CameraPixels, DevelopedSource, ProxyStorageIdentity};
+pub use pixels::{CameraGrid, CameraIdentity, CameraPixels, DevelopedSource, ProxyStorageIdentity};
 #[cfg(feature = "native")]
 use preview::PreviewLoader;
 #[cfg(feature = "native")]
@@ -91,6 +91,14 @@ mod preview_fixture;
 use futures_util::future::BoxFuture;
 #[cfg(feature = "native")]
 pub type PreviewResult = Result<Option<std::sync::Arc<embedded_preview::Preview>>, String>;
+
+/// Keep an already acquired development available to the caller without requiring
+/// another decode when optional retention is disabled. A cache hit needs no lease.
+#[cfg(feature = "native")]
+pub struct ProxyLoad {
+    pub pixels: std::sync::Arc<CameraPixels>,
+    pub developed: Option<std::sync::Arc<DevelopedSource>>,
+}
 
 /// Acquires an owning source lease. Dropping the future retires that request;
 /// a native call already in progress keeps its inputs until it finishes.
@@ -117,7 +125,7 @@ pub trait SourceProvider: Send + Sync {
         &self,
         key: SourceKey,
         priority: Priority,
-    ) -> BoxFuture<'_, Result<std::sync::Arc<crate::CameraPixels>, crate::Error>> {
+    ) -> BoxFuture<'_, Result<ProxyLoad, crate::Error>> {
         Box::pin(provider::proxy(self, None, key, priority))
     }
 

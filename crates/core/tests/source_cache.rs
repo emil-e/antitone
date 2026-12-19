@@ -233,7 +233,7 @@ fn cache_destruction_drops_protected_proxy_ownership_not_active_leases() {
             .is_none()
     );
     assert!(
-        !proxy.pixels().is_empty(),
+        !proxy.encoded().is_empty(),
         "the active camera samples survive cache retirement"
     );
     assert!(

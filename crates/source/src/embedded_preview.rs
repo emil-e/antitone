@@ -2,6 +2,8 @@
 use image::{ImageDecoder, metadata::Orientation};
 use std::borrow::Cow;
 
+pub(crate) const MAX_EDGE: u32 = 256;
+
 #[cfg(test)]
 mod tests;
 
@@ -211,7 +213,7 @@ pub fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<Preview
         return Ok(None);
     };
     image.apply_orientation(orientation);
-    let edge = crate::CameraPixels::MAX_EDGE;
+    let edge = MAX_EDGE;
     if image.width() > edge || image.height() > edge {
         image = image.thumbnail(edge, edge);
     }

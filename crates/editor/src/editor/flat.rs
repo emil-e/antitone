@@ -449,6 +449,7 @@ async fn preview(
         .inspect(request)
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
+    let area = header.key().development().layout.active_area;
     let source = sources
         .load_source(header.into_key(), Priority::Foreground)
         .await
@@ -462,7 +463,8 @@ async fn preview(
         if stop.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let proxy = display.developed_proxy(&source, super::canvas::PROXY_EDGE)?;
+        let pixels = source.camera_proxy()?;
+        let proxy = display.camera_proxy(&pixels, area)?;
         Ok((
             canvas::ReferenceImage {
                 path,

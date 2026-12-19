@@ -9,6 +9,124 @@ use std::{
 };
 
 #[test]
+fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
+    use crate::{
+        exposure_reference::ReferenceExposure,
+        source::{self, SourceProvider},
+    };
+    struct Camera {
+        backend: Arc<dyn SourceProvider>,
+        developments: AtomicUsize,
+        previews: AtomicUsize,
+    }
+    impl SourceProvider for Camera {
+        fn load_source(
+            &self,
+            key: source::SourceKey,
+            priority: source::Priority,
+        ) -> source::SourceFuture<'_> {
+            self.developments.fetch_add(1, Ordering::Relaxed);
+            self.backend.load_source(key, priority)
+        }
+        fn load_preview(&self, key: source::SourceKey) -> source::PreviewFuture<'_> {
+            self.previews.fetch_add(1, Ordering::Relaxed);
+            let [_, _, w, h] = key.development().layout.active_area;
+            let rgb = image::RgbImage::from_pixel(w, h, image::Rgb([89; 3]));
+            Box::pin(async move {
+                Ok(Some(Arc::new(
+                    source::embedded_preview::Preview::from_srgb(rgb, 0),
+                )))
+            })
+        }
+    }
+    let file = crate::raw_fixture::bayer_dng();
+    let disk = tempfile::tempdir().unwrap();
+    let (device, queue) = super::recipe_tests::gpu();
+    let display = crate::editor::display::DisplayFixture::for_device(&device);
+    let loader = source_loading::SourceLoader::for_tests();
+    let camera = Arc::new(Camera {
+        backend: loader.provider(None),
+        developments: 0.into(),
+        previews: 0.into(),
+    });
+    let visit = |recorded: Option<f64>, grade: bool| {
+        let mut document = Document::default();
+        document.project.input = crate::processing::InputSettings::Digital {};
+        let mut source = crate::project::Source::new(file.path().into());
+        source.starting_ev = recorded;
+        let id = document.register(source).unwrap();
+        let thumbnails = Thumbnails::with_provider(
+            &device,
+            &queue,
+            &display,
+            Some(disk::DiskCache::at(disk.path().into())),
+            camera.clone(),
+        );
+        let render = |key| {
+            let job = super::tests::service_job(&thumbnails, key, file.path().into(), true);
+            let outcome = super::tests::run_service_request(&thumbnails, job).unwrap();
+            outcome.image.unwrap().unwrap();
+            outcome.key
+        };
+        let mut key = super::tests::key(&document, id);
+        assert!(key.source.store_key().is_none());
+        key.version = Version::Camera;
+        render(key);
+        assert_eq!(
+            document.exposure_slot(id).get().cloned(),
+            recorded.map(ReferenceExposure::Recorded)
+        );
+        grade.then(|| {
+            let request = super::tests::key(&document, id);
+            let graded = render(request.clone());
+            let reference = graded
+                .version
+                .recipe()
+                .unwrap()
+                .neutral
+                .reference
+                .clone()
+                .unwrap();
+            assert_eq!(document.exposure_slot(id).get(), Some(&reference));
+            // A second consumer may have captured its recipe before the first finished.
+            let repeated = render(request);
+            assert_eq!(
+                repeated
+                    .version
+                    .recipe()
+                    .unwrap()
+                    .neutral
+                    .reference
+                    .as_ref(),
+                Some(&reference)
+            );
+            reference
+        })
+    };
+    visit(None, false);
+    assert_eq!(camera.developments.load(Ordering::Relaxed), 1);
+    assert_eq!(camera.previews.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        visit(Some(1.75), true),
+        Some(ReferenceExposure::Recorded(1.75))
+    );
+    assert_eq!(camera.developments.load(Ordering::Relaxed), 1);
+    assert_eq!(camera.previews.load(Ordering::Relaxed), 0);
+    for registrations in 1..=2 {
+        assert!(matches!(
+            visit(None, true),
+            Some(ReferenceExposure::Matched(_))
+        ));
+        assert_eq!(
+            camera.developments.load(Ordering::Relaxed),
+            1 + registrations
+        );
+        assert_eq!(camera.previews.load(Ordering::Relaxed), registrations);
+    }
+    loader.close();
+}
+
+#[test]
 fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph() {
     let file = crate::raw_fixture::bayer_dng();
     let mut document = Document::default();

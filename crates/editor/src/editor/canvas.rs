@@ -15,7 +15,6 @@ pub(super) mod state;
 #[cfg(test)]
 mod tests;
 
-pub(super) const PROXY_EDGE: u32 = 1024;
 const CROP_WORKING_EDGE: u32 = 1024;
 
 #[derive(Default)]
@@ -162,13 +161,24 @@ fn preview_mapping(image: egui::Rect, draw: egui::Rect) -> crate::geometry::Text
 }
 
 impl Editor {
-    pub(super) fn prepare_selected_proxy(&mut self, cx: &UiContext<'_, Self>) {
-        let canvas = &mut self.document.visit.canvas;
+    pub(super) fn prepare_selected_proxy(
+        &mut self,
+        cached: Option<Arc<crate::scan::CameraPixels>>,
+        cx: &UiContext<'_, Self>,
+    ) {
+        self.validate_pending_preview();
+        let visit = &mut self.document.visit;
+        let canvas = &mut visit.canvas;
         let Some(ready) = &canvas.ready else { return };
+        if let Some(preview) = &visit.pending_preview {
+            canvas.developed_proxy = Some(preview.proxy.clone());
+            return;
+        }
         let Some(display) = self.renderer.clone() else {
             return;
         };
         let source = ready.developed.clone();
+        let key = ready.key.clone();
         #[cfg(test)]
         let gate = canvas.proxy_gate.take();
         canvas.proxy_task = cx.spawn(move |cx| async move {
@@ -181,7 +191,13 @@ impl Editor {
                     if stop.is_cancelled() {
                         return Err(Error::Cancelled);
                     }
-                    display.developed_proxy(&source, PROXY_EDGE)
+                    let pixels = match cached {
+                        Some(pixels) => pixels,
+                        None => source.camera_proxy()?,
+                    };
+                    let proxy =
+                        display.camera_proxy(&pixels, key.development().layout.active_area)?;
+                    Ok((key, pixels, proxy))
                 })
                 .await
                 .map_err(|_| Error::Gpu("Canvas proxy worker panicked".into()))?
@@ -191,7 +207,10 @@ impl Editor {
                 let canvas = &mut editor.document.visit.canvas;
                 canvas.proxy_task = None;
                 match result {
-                    Ok(proxy) => canvas.developed_proxy = Some(proxy),
+                    Ok((key, pixels, proxy)) => {
+                        canvas.developed_proxy = Some(proxy);
+                        editor.document.thumbnails.seed_proxy(key, pixels);
+                    }
                     Err(error) => canvas.proxy_error = Some(error),
                 }
             });

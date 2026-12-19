@@ -2,7 +2,7 @@ use super::{
     InspectedHeader, InspectionRequest, PreviewFuture, PreviewLoader, PreviewResult, Priority,
     SourceCache, SourceFuture, SourceKey, SourceProvider,
 };
-use crate::{CameraPixels, Error};
+use crate::{CameraPixels, Error, ProxyLoad};
 use futures_util::future::BoxFuture;
 use std::sync::Arc;
 
@@ -88,7 +88,7 @@ impl SourceProvider for CachedProvider {
         &self,
         key: SourceKey,
         priority: Priority,
-    ) -> BoxFuture<'_, Result<Arc<CameraPixels>, Error>> {
+    ) -> BoxFuture<'_, Result<ProxyLoad, Error>> {
         match &self.pixels {
             Some(pixels) => Box::pin(proxy(self, Some(pixels), key, priority)),
             None => self.backend.load_proxy(key, priority),
@@ -132,9 +132,12 @@ pub(super) async fn proxy<P: SourceProvider + ?Sized>(
     cache: Option<&SourceCache>,
     key: SourceKey,
     priority: Priority,
-) -> Result<Arc<CameraPixels>, Error> {
-    if let Some(proxy) = cache.and_then(|cache| cache.get_proxy(&key)) {
-        return Ok(proxy);
+) -> Result<ProxyLoad, Error> {
+    if let Some(pixels) = cache.and_then(|cache| cache.get_proxy(&key)) {
+        return Ok(ProxyLoad {
+            pixels,
+            developed: None,
+        });
     }
     let source = provider.load_source(key.clone(), priority).await?;
     if !key.matches(&source) {
@@ -142,13 +145,17 @@ pub(super) async fn proxy<P: SourceProvider + ?Sized>(
             "proxy source differs from requested development".into(),
         ));
     }
-    let proxy = crate::run_blocking(move || CameraPixels::from_source(&source).map(Arc::new))
+    let developed = Some(source.clone());
+    let proxy = crate::run_blocking(move || source.camera_proxy())
         .await
         .map_err(|_| Error::Unavailable("proxy preparation panicked"))??;
     if let Some(cache) = cache {
         cache.publish_proxy(key, proxy.clone())?;
     }
-    Ok(proxy)
+    Ok(ProxyLoad {
+        pixels: proxy,
+        developed,
+    })
 }
 
 #[cfg(test)]
@@ -203,7 +210,10 @@ mod tests {
         let reused_proxy =
             futures_lite::future::block_on(scoped.load_proxy(key.clone(), Priority::Foreground))
                 .unwrap();
-        assert!(Arc::ptr_eq(&proxy, &reused_proxy));
+        assert!(Arc::ptr_eq(proxy.developed.as_ref().unwrap(), &first));
+        assert!(reused_proxy.developed.is_none());
+        let proxy = proxy.pixels;
+        assert!(Arc::ptr_eq(&proxy, &reused_proxy.pixels));
         assert_eq!(
             backend.calls.load(Ordering::SeqCst),
             1,
@@ -216,7 +226,7 @@ mod tests {
             owner.upgrade().is_none(),
             "pixel leases do not retain the cache"
         );
-        assert!(!proxy.pixels().is_empty());
+        assert!(!proxy.encoded().is_empty());
         drop(proxy);
         assert!(
             pixels.upgrade().is_none(),

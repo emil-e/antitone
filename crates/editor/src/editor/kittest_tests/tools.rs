@@ -175,11 +175,18 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                     angle,
                 });
 
-                // Four coarse cells cannot resolve the authored native patch interiors.
+                // A uniform placeholder cannot supply the authored native patch colours.
                 let preview = e.renderer.as_ref().unwrap();
                 let ready = e.document.visit.canvas.ready.as_ref().unwrap();
-                let proxy = preview.developed_proxy(&ready.developed, 2).unwrap();
-                assert!(proxy.size().into_iter().all(|edge| edge <= 2));
+                let pixels = crate::scan::CameraPixels::from_cached(
+                    [2, 2],
+                    vec![[8192., 8192., 8192., 0.]; 4],
+                    ready.developed.camera_to_ap1(),
+                )
+                .unwrap();
+                let proxy = preview
+                    .camera_proxy(&pixels, ready.key.development().layout.active_area)
+                    .unwrap();
                 e.document.visit.canvas.developed_proxy = Some(proxy);
             });
             let (tab, label, kind) = if angle == 0. {

@@ -53,7 +53,7 @@ fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
         let proxy = cache.get_proxy(&key).unwrap();
         assert!(Arc::ptr_eq(&photo, &original));
         assert!(Arc::ptr_eq(&proxy, &pixels));
-        let exposure = meter(reference, Ok(None), || {
+        let exposure = meter(reference, Ok(None), |_| {
             panic!("recorded exposure needs no sampling")
         });
         assert_eq!(matrix(&photo, &exposure), scan.camera_to_ap1() * gain);
@@ -82,7 +82,7 @@ fn recorded_exposure_outlives_its_cache_without_retaining_optional_pixels() {
     drop(owner);
     assert!(weak.upgrade().is_none());
 
-    let exposure = meter(&reference, Ok(None), || panic!("no samples needed"));
+    let exposure = meter(&reference, Ok(None), |_| panic!("no samples needed"));
     assert_eq!(
         matrix(&scan, &exposure),
         scan.camera_to_ap1() * 1.75_f64.exp2()

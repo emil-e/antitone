@@ -294,7 +294,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
                 assert!(completed.image.unwrap().is_none());
                 let actual = disk.load(&key.source).unwrap().unwrap();
                 assert_eq!(actual.dimensions(), expected_proxy.dimensions());
-                assert_eq!(actual.pixels(), expected_proxy.pixels());
+                assert_eq!(actual.encoded(), expected_proxy.encoded());
                 assert_eq!(document.cache.charges().retained, 0);
             });
         });

@@ -353,6 +353,7 @@ impl Version {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn recipe_mut(&mut self) -> Option<&mut Arc<crate::image_recipe::ImageRecipe>> {
         match self {
             Self::Graded(recipe) => Some(recipe),

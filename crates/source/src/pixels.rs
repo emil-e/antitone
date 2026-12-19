@@ -5,7 +5,7 @@ use crate::{
 use glam::{DMat3, DVec3};
 use std::{
     path::Path,
-    sync::{Arc, Weak},
+    sync::{Arc, Mutex, Weak},
 };
 
 #[path = "camera_identity.rs"]
@@ -36,6 +36,7 @@ type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone)]
 pub struct DevelopedSource {
     raw: Arc<FrozenRaw>,
+    proxy: Arc<Mutex<Weak<CameraPixels>>>,
     file: crate::FileKey,
     camera_to_ap1: DMat3,
     camera_model: String,
@@ -91,6 +92,7 @@ impl DevelopedSource {
         Ok(Self {
             file: raw.file.clone(),
             raw: Arc::new(raw.freeze()?),
+            proxy: Default::default(),
             camera_to_ap1: matrix,
             camera_model,
             area,
@@ -111,6 +113,18 @@ impl DevelopedSource {
             .checked_add(self.camera_model.capacity() as u64)?;
         let bytes = bytes.checked_add(self.file.path.capacity() as u64)?;
         Some(bytes)
+    }
+
+    /// Join concurrent sampling of this development without retaining the result.
+    /// Call on a worker: the first caller samples while others wait for its pixels.
+    pub fn camera_proxy(&self) -> Result<Arc<CameraPixels>> {
+        let mut current = self.proxy.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pixels) = current.upgrade() {
+            return Ok(pixels);
+        }
+        let pixels = Arc::new(CameraPixels::from_source(self)?);
+        *current = Arc::downgrade(&pixels);
+        Ok(pixels)
     }
 
     pub fn path(&self) -> &std::path::Path {
@@ -192,16 +206,70 @@ impl DevelopedSource {
     }
 }
 
-/// Developed camera-RGB thumbnail data before measured illumination correction or rendering.
-/// The production proxy has a 256-pixel maximum edge, without upscaling.
+/// Sparse access to a regular grid of averages without constructing the raster.
+pub struct CameraGrid<'a> {
+    image: Developed<'a>,
+    raster: SampleGrid,
+    samples: [u32; 2],
+}
+
+impl DevelopedSource {
+    pub fn camera_grid(&self, size: [u32; 2], max_samples_per_axis: u32) -> Result<CameraGrid<'_>> {
+        let area = self.area();
+        let [width, height] = size;
+        if width == 0
+            || height == 0
+            || max_samples_per_axis == 0
+            || width > area.width
+            || height > area.height
+        {
+            return Err(Error::InvalidParameter("invalid camera sampling grid"));
+        }
+        let samples = [
+            (area.width / width).min(max_samples_per_axis),
+            (area.height / height).min(max_samples_per_axis),
+        ];
+        Ok(CameraGrid {
+            image: self.camera_image()?,
+            raster: SampleGrid::new(area, [width * samples[0], height * samples[1]])?,
+            samples,
+        })
+    }
+}
+
+impl CameraGrid<'_> {
+    pub fn sample(&self, [x, y]: [u32; 2]) -> Result<[f32; 4]> {
+        let [nx, ny] = self.samples;
+        let [width, height] = self.raster.size();
+        if x >= width / nx || y >= height / ny {
+            return Err(Error::InvalidParameter("sample outside camera grid"));
+        }
+        let mut sum = [0f64; 3];
+        for sy in 0..ny {
+            for sx in 0..nx {
+                let [px, py] = self.raster.source_pixel([x * nx + sx, y * ny + sy])?;
+                let sample = self.image.pixel_samples(px, py)?;
+                for c in 0..3 {
+                    sum[c] += f64::from(sample[c]);
+                }
+            }
+        }
+        let count = f64::from(nx) * f64::from(ny);
+        let [r, g, b] = sum.map(|v| (v / count) as f32);
+        Ok([r, g, b, 0.])
+    }
+}
+
+/// Camera RGB shared by cards and the provisional canvas before correction or rendering.
+/// Store binary16 bits relative to 2¹⁶ camera codes: a power-of-two scale keeps
+/// nominal white near one and leaves room for highlight and shading gains.
 #[derive(Clone)]
 pub struct CameraPixels {
     identity: Option<CameraIdentity>,
     cached_file: Option<crate::FileKey>,
     width: u32,
     height: u32,
-    pixels: Arc<Vec<[f32; 4]>>,
-    // Physical colour basis retained for estimator sampling and source inspection.
+    pixels: Arc<Vec<[u16; 3]>>,
     matrix: DMat3,
 }
 
@@ -209,7 +277,7 @@ pub struct CameraPixels {
 /// restored proxies get independent storage even when they describe one file.
 #[derive(Clone)]
 pub struct ProxyStorageIdentity {
-    pixels: Weak<Vec<[f32; 4]>>,
+    pixels: Weak<Vec<[u16; 3]>>,
     file: Option<crate::FileKey>,
 }
 
@@ -226,36 +294,53 @@ impl ProxyStorageIdentity {
 }
 
 impl CameraPixels {
-    pub const MAX_EDGE: u32 = 256;
+    pub const MAX_EDGE: u32 = 512;
+    const SCALE: f32 = 65536.;
+
+    fn encode([r, g, b, _]: [f32; 4]) -> [u16; 3] {
+        [r, g, b].map(|v| half::f16::from_f32(v / Self::SCALE).to_bits())
+    }
 
     pub fn camera_to_ap1(&self) -> DMat3 {
         self.matrix
     }
 
     /// Increment when the sampling grid or filter changes.
-    pub const SAMPLING_VERSION: u32 = 1;
+    pub const SAMPLING_VERSION: u32 = 2;
 
     /// The raster produced by `from_source`, without loading the RAW.
     pub fn dimensions_for(area: Rect) -> Result<[u32; 2]> {
         preview_dimensions(area, Self::MAX_EDGE).map(Into::into)
     }
 
-    /// Restore camera samples from a disposable cache that already verified the capture identity.
+    /// Construct a display proxy from continuous camera codes.
     pub fn from_cached(
         [width, height]: [u32; 2],
         pixels: Vec<[f32; 4]>,
         matrix: DMat3,
     ) -> Result<Self> {
+        Self::from_encoded(
+            [width, height],
+            pixels.into_iter().map(Self::encode).collect(),
+            matrix,
+        )
+    }
+
+    fn from_encoded(
+        [width, height]: [u32; 2],
+        pixels: Vec<[u16; 3]>,
+        matrix: DMat3,
+    ) -> Result<Self> {
+        // Nonnegative binary16 bit patterns sort in numeric order, with infinities,
+        // NaNs and negative encodings above the largest supported camera value.
+        let maximum = half::f16::from_f32(crate::MAX_CAMERA_SOURCE_CODE / Self::SCALE).to_bits();
         if width == 0
             || height == 0
             || width > Self::MAX_EDGE
             || height > Self::MAX_EDGE
             || pixels.len() != (width * height) as usize
             || !matrix.is_finite()
-            || pixels
-                .iter()
-                .flatten()
-                .any(|value| !(0. ..=crate::MAX_CAMERA_SOURCE_CODE).contains(value))
+            || pixels.iter().flatten().any(|&bits| bits > maximum)
         {
             return Err(Error::InvalidParameter("invalid cached camera proxy"));
         }
@@ -273,16 +358,28 @@ impl CameraPixels {
     pub fn from_verified_cache(
         file: crate::FileKey,
         size: [u32; 2],
-        pixels: Vec<[f32; 4]>,
+        pixels: Vec<[u16; 3]>,
         matrix: DMat3,
     ) -> Result<Self> {
-        let mut proxy = Self::from_cached(size, pixels, matrix)?;
+        let mut proxy = Self::from_encoded(size, pixels, matrix)?;
         proxy.cached_file = Some(file);
         Ok(proxy)
     }
 
-    pub fn pixels(&self) -> &[[f32; 4]] {
+    /// Packed RGB16F in the same representation as the disposable disk cache.
+    pub fn encoded(&self) -> &[[u16; 3]] {
         &self.pixels
+    }
+
+    /// Expand to the continuous camera-code layout used for processing.
+    pub fn expand(&self) -> Vec<[f32; 4]> {
+        self.pixels
+            .iter()
+            .map(|pixel| {
+                let [r, g, b] = pixel.map(|bits| half::f16::from_bits(bits).to_f32() * Self::SCALE);
+                [r, g, b, 0.]
+            })
+            .collect()
     }
 
     pub fn from_source(source: &DevelopedSource) -> Result<Self> {
@@ -292,35 +389,11 @@ impl CameraPixels {
     fn sample(source: &DevelopedSource, maximum: u32) -> Result<Self> {
         let area = source.area();
         let (width, height) = preview_dimensions(area, maximum)?;
-        let image = source.camera_image()?;
-        // A bounded stratified grid reduces grain/aliasing without reading every
-        // original in each proxy footprint. Measurements use their own source sampling.
-        let samples = [
-            (area.width / width).clamp(1, 4),
-            (area.height / height).clamp(1, 4),
-        ];
-        let raster = SampleGrid::new(area, [width * samples[0], height * samples[1]])?;
-        let count = f64::from(samples[0] * samples[1]);
+        let grid = source.camera_grid([width, height], 2)?;
         let mut pixels = Vec::with_capacity(width as usize * height as usize);
         for y in 0..height {
             for x in 0..width {
-                let mut sum = [0f64; 3];
-                for sy in 0..samples[1] {
-                    for sx in 0..samples[0] {
-                        let [px, py] =
-                            raster.source_pixel([x * samples[0] + sx, y * samples[1] + sy])?;
-                        let sample = image.pixel_samples(px, py)?;
-                        for c in 0..3 {
-                            sum[c] += f64::from(sample[c]);
-                        }
-                    }
-                }
-                pixels.push([
-                    (sum[0] / count) as f32,
-                    (sum[1] / count) as f32,
-                    (sum[2] / count) as f32,
-                    0.,
-                ]);
+                pixels.push(Self::encode(grid.sample([x, y])?));
             }
         }
         Ok(Self {
@@ -364,9 +437,9 @@ impl CameraPixels {
     }
 
     pub fn retained_bytes(&self) -> u64 {
-        (self.pixels.capacity() * size_of::<[f32; 4]>()
+        (self.pixels.capacity() * size_of::<[u16; 3]>()
             + size_of::<Self>()
-            + size_of::<Vec<[f32; 4]>>()) as u64
+            + size_of::<Vec<[u16; 3]>>()) as u64
             + self.identity.as_ref().map_or(0, CameraIdentity::heap_bytes)
     }
 }

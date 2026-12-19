@@ -603,60 +603,68 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
             .image_recipe_for_native(id, &scan, Some(reference))
             .unwrap(),
     );
-    let proxy = renderer.developed_proxy(&scan, 1024).unwrap();
-    let frame = FrameRaster {
-        output: [320; 2],
-        ..FrameRaster::full(recipe.composition).unwrap()
-    };
-    assert!(proxy.size()[0] >= 2 * frame.output[0]);
+    let area = scan.area();
+    let proxy = renderer
+        .camera_proxy(
+            &scan.camera_proxy().unwrap(),
+            [area.x, area.y, area.width, area.height],
+        )
+        .unwrap();
+    let full = FrameRaster::full(recipe.composition).unwrap();
     let capture = PhotographRequest::Recipe(recipe);
     let target = OutputTarget::Srgb;
-    // Force natural work units so the test cannot pass via inline recording.
-    let mut request = Box::pin(renderer.request_frame(&proxy, frame, capture.clone(), target));
-    let first = with_suffix(
-        |image| {
-            let domain = image.domain();
-            if domain.bounds.is_some_and(|bounds| bounds.width > 256) {
-                crate::reconstruction::reconstruct_tiled(image, domain)
-            } else {
-                Ok(image)
-            }
-        },
-        || futures_util::FutureExt::now_or_never(request.as_mut()),
-    );
-    assert!(first.is_none(), "must exercise worker production");
-    let view = pollster::block_on(request).unwrap().unwrap();
-    assert!(view.matches_photograph(&capture));
-    assert_eq!(view.frame(), frame);
-    assert_eq!(view.target(), target);
-    let definition = &view.product().unwrap().definition;
-    let on_view_grid = crate::evaluation::Grid {
-        coverage: 8,
-        ..frame.into()
-    };
-    assert!(
-        definition
-            .ancestors()
-            .any(|node| node.domain().bounds.is_none())
-    );
-    assert!(
-        definition
-            .ancestors()
-            .filter(|node| node.domain().bounds.is_none())
-            .all(|node| node.domain().grid == on_view_grid),
-        "there must be no finer working grid even when the proxy could supply one"
-    );
-    view.ensure_submitted(&device, &queue, &|| {});
-    let pixels = image_pixels(&device, &queue, view.texture());
-    assert_eq!(pixels.len(), (frame.output[0] * frame.output[1]) as usize);
-    assert!(
-        pixels
-            .iter()
-            .all(|pixel| pixel.iter().all(|sample| sample.is_finite()) && pixel[3] == 1.)
-    );
-    assert!(
-        pixels
-            .iter()
-            .any(|pixel| pixel[..3].iter().any(|&component| component > 0.))
-    );
+    // Exercise both a multi-unit output and a view with room for a 2× finer grid.
+    // The latter can fit in one unit, depending on the camera proxy resolution.
+    for (output, force_worker) in [([320; 2], true), (proxy.size().map(|edge| edge / 2), false)] {
+        let frame = FrameRaster { output, ..full };
+        let mut request = Box::pin(renderer.request_frame(&proxy, frame, capture.clone(), target));
+        if force_worker {
+            let first = with_suffix(
+                |image| {
+                    let domain = image.domain();
+                    if domain.bounds.is_some_and(|bounds| bounds.width > 256) {
+                        crate::reconstruction::reconstruct_tiled(image, domain)
+                    } else {
+                        Ok(image)
+                    }
+                },
+                || futures_util::FutureExt::now_or_never(request.as_mut()),
+            );
+            assert!(first.is_none(), "must exercise worker production");
+        }
+        let view = pollster::block_on(request).unwrap().unwrap();
+        assert!(view.matches_photograph(&capture));
+        assert_eq!(view.frame(), frame);
+        assert_eq!(view.target(), target);
+        let definition = &view.product().unwrap().definition;
+        let on_view_grid = crate::evaluation::Grid {
+            coverage: 8,
+            ..frame.into()
+        };
+        assert!(
+            definition
+                .ancestors()
+                .any(|node| node.domain().bounds.is_none())
+        );
+        assert!(
+            definition
+                .ancestors()
+                .filter(|node| node.domain().bounds.is_none())
+                .all(|node| node.domain().grid == on_view_grid),
+            "there must be no finer working grid even when the proxy could supply one"
+        );
+        view.ensure_submitted(&device, &queue, &|| {});
+        let pixels = image_pixels(&device, &queue, view.texture());
+        assert_eq!(pixels.len(), (frame.output[0] * frame.output[1]) as usize);
+        assert!(
+            pixels
+                .iter()
+                .all(|pixel| pixel.iter().all(|sample| sample.is_finite()) && pixel[3] == 1.)
+        );
+        assert!(
+            pixels
+                .iter()
+                .any(|pixel| pixel[..3].iter().any(|&component| component > 0.))
+        );
+    }
 }

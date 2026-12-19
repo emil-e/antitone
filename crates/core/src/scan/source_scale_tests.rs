@@ -29,9 +29,10 @@ fn digital_neutral_reference_reaches_ap1_middle_gray_at_zero_user_exposure() {
         "{ap1:?}"
     );
     let proxy = CameraPixels::from_source(&scan).unwrap();
-    let proxy = proxy.pixels()[(32 + 32 * proxy.dimensions()[0]) as usize];
+    let proxy = proxy.expand()[(32 + 32 * proxy.dimensions()[0]) as usize];
     for value in &proxy[..3] {
-        assert!((f64::from(*value) / 65535. - 0.18).abs() < 2e-5);
+        // Binary16 spacing around 11796 is eight camera codes.
+        assert_eq!(*value, 11792.);
     }
 }
 

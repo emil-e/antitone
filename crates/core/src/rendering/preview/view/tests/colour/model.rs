@@ -413,7 +413,7 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
             let proxy = crate::scan::CameraPixels::from_source(&scan).unwrap();
             let camera = crate::photographic::camera::ProcessingSource::new_continuous(
                 &device,
-                proxy.pixels(),
+                &proxy.expand(),
                 proxy.camera_to_ap1(),
                 Some(
                     crate::photographic::camera::SourceGeometry::new(
@@ -441,10 +441,17 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
                     .unwrap()
                     .is_some()
             );
+            // 11796 is halfway between binary16 codes 11792 and 11800;
+            // ties round to 11792. The highlight fixture is exactly representable.
+            let proxy_expected = if rgb[0] == 2949 {
+                scan.camera_to_ap1() * gain * DVec3::splat(11792.) / 65535.
+            } else {
+                expected
+            };
             for (image, expected) in [
                 (original, expected),
-                (baseline, expected),
-                (processed, expected * 2.),
+                (baseline, proxy_expected),
+                (processed, proxy_expected * 2.),
             ] {
                 let domain = image.domain();
                 let region = domain

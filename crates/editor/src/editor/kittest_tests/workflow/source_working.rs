@@ -276,8 +276,14 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
 fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
     editor_harness_with_thumbnails(true, |mut harness, _| {
         let (fail_proxy, gate) = futures_channel::oneshot::channel();
+        // Larger than the camera proxy, but small enough for a native Crop grid.
+        let second = crate::dng_fixture::Fixture {
+            side: 768,
+            ..Default::default()
+        }
+        .write();
         harness.enter(|editor, cx| {
-            editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx);
+            editor.add_raws(vec![fixture("roll-0.dng"), second.path().to_owned()], cx);
         });
         wait_opened_photo(&mut harness);
         let selected = harness.enter(|editor, cx| {

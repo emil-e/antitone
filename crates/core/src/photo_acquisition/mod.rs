@@ -42,6 +42,8 @@ pub(crate) fn require_compatible_white_balance(
 mod facts;
 #[cfg(all(feature = "gpu", feature = "raw"))]
 mod native;
+#[cfg(all(feature = "gpu", feature = "raw"))]
+mod proxy;
 #[cfg(all(feature = "raw", any(feature = "gpu", test)))]
 mod starting_exposure;
 
@@ -49,6 +51,8 @@ mod starting_exposure;
 pub use facts::PhotoFacts;
 #[cfg(all(feature = "gpu", feature = "raw"))]
 pub use native::NativePhoto;
+#[cfg(all(feature = "gpu", feature = "raw"))]
+pub use proxy::ProxyRequest;
 #[cfg(all(
     test,
     feature = "raw",
