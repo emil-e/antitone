@@ -127,18 +127,12 @@ pub(super) trait Tool: Any {
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
-            let mut canvas = surface.selected()?;
-            let composition = tool.composition(canvas.composition);
-            let rect = canvas.response.rect;
-            let ppp = canvas.ui.ctx().pixels_per_point();
-            let relayout =
-                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-            let viewport = tool.viewport(editor);
-            let layout = canvas.layout(viewport, relayout);
-            let (layout, _) =
-                navigation::navigate_view(viewport, canvas.ui, canvas.response, layout, relayout);
-            canvas.paint_image(editor, layout, false, cx);
+        viewer.show(editor, |canvas, selected, editor| {
+            let composition = self.composition(selected?);
+            let viewport = self.viewport(editor);
+            let layout = canvas.layout(viewport, composition);
+            let (layout, _) = canvas.navigate(viewport, layout);
+            editor.paint_canvas(canvas, layout, canvas::ImageMode::Photograph, cx);
             Some(layout)
         })
     }

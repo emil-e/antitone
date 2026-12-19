@@ -317,29 +317,28 @@ impl tool::Tool for AnalyzeTool {
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
         if self.review.is_none() {
-            return viewer.show(self, editor, cx, |_, surface, editor, cx| {
-                surface.photograph(editor, cx)
+            return viewer.show(editor, |canvas, selected, editor| {
+                Some(editor.show_photograph(canvas, selected?, cx))
             });
         }
-        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
-            let mut canvas = surface.selected()?;
-            let composition = tool.composition(canvas.composition);
+        viewer.show(editor, |canvas, selected, editor| {
+            let composition = self.composition(selected?);
             let blocked = editor.interaction_blocked();
-            let view = AreaView::new(&canvas, tool.viewport(editor), composition, blocked);
+            let view = AreaView::new(canvas, self.viewport(editor), composition, blocked);
             let layout = view.layout;
             let source = editor.document.visit.current_source;
             let drag = &mut editor.document.visit.analysis_view.drag;
-            let region = source.and_then(|id| tool.selected_region(id));
+            let region = source.and_then(|id| self.selected_region(id));
             if let Some(AreaChange::Area(region)) = view.select(drag, region, Selection::CanvasArea)
                 && let Some(id) = source
-                && let Err(error) = tool.edit_region(id, region)
+                && let Err(error) = self.edit_region(id, region)
             {
                 editor.status = format!("Cannot set picture area: {error}");
             }
-            view.show_cursor(drag, source.and_then(|id| tool.selected_region(id)));
+            view.show_cursor(drag, source.and_then(|id| self.selected_region(id)));
 
-            canvas.paint_source_sample(editor, layout, cx);
-            tool.paint_review_areas(editor, canvas.ui, layout, layout.canvas);
+            editor.paint_canvas(canvas, layout, canvas::ImageMode::SourceSample, cx);
+            self.paint_review_areas(editor, canvas.ui, layout, layout.canvas);
             Some(layout)
         })
     }

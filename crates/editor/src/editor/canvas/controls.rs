@@ -1,5 +1,5 @@
+use crate::canvas::Zoom;
 use crate::editor::{
-    canvas::Zoom,
     fullscreen::{EXIT_FULLSCREEN, TOGGLE_FULLSCREEN},
     roll_selection::{RANGE_CLICK, SELECT_ACTIVE, TOGGLE_CLICK},
     *,
@@ -26,7 +26,6 @@ pub(in crate::editor) enum Inspection {
 #[derive(Default)]
 struct PhotoBar {
     zoom: Option<Zoom>,
-    fit: bool,
     action: Option<tool::Action>,
 }
 
@@ -200,9 +199,6 @@ impl Editor {
             (view_controls, action)
         })?;
 
-        if bar.fit {
-            self.with_tool_viewport(Viewport::fit);
-        }
         if toggle_fullscreen {
             self.toggle_fullscreen(ui.ctx());
         }
@@ -245,7 +241,6 @@ impl Editor {
         use ui::{TextAction, ToolBar};
 
         let mut zoom_action = None;
-        let mut fit = false;
         let fit_label = hosted.map_or("Fit", |tool| tool.fit_label);
 
         let mut cancel = false;
@@ -304,7 +299,7 @@ impl Editor {
         )
         .clicked()
         {
-            fit = true;
+            zoom_action = Some(Zoom::Fit);
         }
         if !compact && zoom_button.show(ui).clicked() {
             zoom_action = Some(Zoom::ActualSize);
@@ -361,7 +356,6 @@ impl Editor {
             toggle_fullscreen,
             PhotoBar {
                 zoom: zoom_action,
-                fit,
                 action,
             },
         )

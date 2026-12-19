@@ -180,14 +180,13 @@ impl tool::Tool for PickTool {
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
         let mut patch = None;
-        let layout = viewer.show(self, editor, cx, |tool, surface, editor, cx| {
-            let mut canvas = surface.selected()?;
-            let composition = tool.composition(canvas.composition);
+        let layout = viewer.show(editor, |canvas, selected, editor| {
+            let composition = self.composition(selected?);
             let blocked = editor.interaction_blocked();
-            let view = AreaView::new(&canvas, tool.viewport(editor), composition, blocked);
+            let view = AreaView::new(canvas, self.viewport(editor), composition, blocked);
             let layout = view.layout;
             {
-                let mut state = tool.state.borrow_mut();
+                let mut state = self.state.borrow_mut();
                 let region = state.region;
                 match view.select(&mut state.drag, region, Selection::ImageSample) {
                     Some(AreaChange::Patch(region)) => patch = Some(region),
@@ -199,9 +198,9 @@ impl tool::Tool for PickTool {
                 }
             }
 
-            canvas.paint_image(editor, layout, false, cx);
+            editor.paint_canvas(canvas, layout, canvas::ImageMode::Photograph, cx);
             if patch.is_none()
-                && let Some(region) = tool.state.borrow().region
+                && let Some(region) = self.state.borrow().region
             {
                 paint_selection(canvas.ui, layout, region);
             }

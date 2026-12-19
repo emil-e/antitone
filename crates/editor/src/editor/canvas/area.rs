@@ -1,4 +1,4 @@
-use super::{Canvas, navigation};
+use crate::canvas::Canvas;
 use crate::{
     coverage::Coverage,
     geometry::Composition,
@@ -30,21 +30,13 @@ pub(in crate::editor) struct AreaView<'a> {
 
 impl<'a> AreaView<'a> {
     pub fn new(
-        canvas: &Canvas<'a>,
+        canvas: &mut Canvas<'a>,
         viewport: &mut Viewport,
         composition: Composition,
         blocked: bool,
     ) -> Self {
-        let rect = canvas.response.rect;
-        let ppp = canvas.ui.ctx().pixels_per_point();
-        let relayout =
-            |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-        let layout = canvas.layout(viewport, relayout);
-
-        let mut delegated = canvas.response.clone();
-        navigation::consume_primary(&mut delegated);
-        let (layout, panning) =
-            navigation::navigate_view(viewport, canvas.ui, &delegated, layout, relayout);
+        let layout = canvas.layout(viewport, composition);
+        let (layout, panning) = canvas.navigate_explicit(viewport, layout);
         let selecting = canvas.ui.is_enabled()
             && !blocked
             && !panning
@@ -207,13 +199,8 @@ mod tests {
                     }
                     let (_, response) =
                         ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-                    let canvas = Canvas {
-                        ui,
-                        response: &response,
-                        composition,
-                        zoom_action: None,
-                    };
-                    let view = AreaView::new(&canvas, &mut self.viewport, composition, blocked);
+                    let mut canvas = Canvas::new(ui, &response, None);
+                    let view = AreaView::new(&mut canvas, &mut self.viewport, composition, blocked);
                     result = Some((
                         view.layout,
                         view.select(&mut self.drag, None, self.selection),
@@ -235,6 +222,48 @@ mod tests {
                 modifiers: egui::Modifiers::NONE,
             },
         ]
+    }
+
+    #[test]
+    fn picker_cursors_share_rectangle_hit_testing_and_consumed_click_does_not_change_view() {
+        let mut h = Harness::new(Selection::ImageSample);
+        h.viewport.zoom = Some(2.);
+        let geometry = h.frame(vec![], false).0;
+        let region = crate::raw::Rect {
+            x: 160,
+            y: 48,
+            width: 80,
+            height: 64,
+        };
+        let screen = geometry.screen_region(region);
+        let region = Coverage::rectangle(region);
+        assert_eq!(
+            picker_cursor(geometry, screen.min, Some(region), None, false),
+            egui::CursorIcon::ResizeNwSe
+        );
+        assert_eq!(
+            picker_cursor(geometry, screen.right_top(), Some(region), None, false),
+            egui::CursorIcon::ResizeNeSw
+        );
+        assert_eq!(
+            picker_cursor(geometry, screen.center(), Some(region), None, false),
+            egui::CursorIcon::Grab
+        );
+        assert_eq!(
+            picker_cursor(
+                geometry,
+                screen.center(),
+                Some(region),
+                Some(PickDrag::begin(geometry, screen.center(), Some(region))),
+                true
+            ),
+            egui::CursorIcon::Grabbing
+        );
+        let zoom = h.viewport.zoom;
+        h.frame(button(geometry.canvas.center(), true), false);
+        let click = h.frame(button(geometry.canvas.center(), false), false).1;
+        assert!(matches!(click, Some(AreaChange::Patch(_))));
+        assert_eq!(h.viewport.zoom, zoom);
     }
 
     #[test]

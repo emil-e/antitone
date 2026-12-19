@@ -740,33 +740,20 @@ impl tool::Tool for DustTool {
         cx: &UiContext<'_, Editor>,
     ) -> Option<crate::viewport::CanvasLayout> {
         self.update_feedback(editor, cx);
-        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
-            let mut canvas = surface.selected()?;
-            let rect = canvas.response.rect;
-            let composition = canvas.composition;
-            let ppp = canvas.ui.ctx().pixels_per_point();
-            let relayout =
-                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-            let layout = canvas.layout(&mut editor.active_canvas_mut().viewport, relayout);
+        viewer.show(editor, |canvas, selected, editor| {
+            let layout = canvas.layout(&mut editor.active_canvas_mut().viewport, selected?);
             if canvas.ui.is_enabled() {
-                tool.adjust_dust_brush_from_scroll(editor, canvas.ui, layout);
+                self.adjust_dust_brush_from_scroll(editor, canvas.ui, layout);
             }
-            let mut response = canvas.response.clone();
-            navigation::consume_primary(&mut response);
-            let (layout, panning) = navigation::navigate_view(
-                &mut editor.active_canvas_mut().viewport,
-                canvas.ui,
-                &response,
-                layout,
-                relayout,
-            );
+            let (layout, panning) =
+                canvas.navigate_explicit(&mut editor.active_canvas_mut().viewport, layout);
             let canvas_pointer =
                 canvas.response.hovered() || canvas.response.is_pointer_button_down_on();
             canvas.ui.add_enabled_ui(!panning, |ui| {
-                tool.dust_interaction(editor, ui, canvas.response, layout, cx);
+                self.dust_interaction(editor, ui, canvas.response, layout, cx);
             });
-            let ready = canvas.paint_image(editor, layout, false, cx);
-            tool.paint_dust(editor, canvas.ui, layout, canvas_pointer);
+            let ready = editor.paint_canvas(canvas, layout, canvas::ImageMode::Photograph, cx);
+            self.paint_dust(editor, canvas.ui, layout, canvas_pointer);
             if canvas_pointer
                 && canvas.ui.is_enabled()
                 && ready
@@ -784,7 +771,7 @@ impl tool::Tool for DustTool {
                     canvas
                         .ui
                         .ctx()
-                        .set_cursor_icon(tool.dust_canvas_cursor(editor, layout, point, modifying));
+                        .set_cursor_icon(self.dust_canvas_cursor(editor, layout, point, modifying));
                 }
             }
             Some(layout)

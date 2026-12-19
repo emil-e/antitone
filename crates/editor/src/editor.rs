@@ -79,7 +79,7 @@ mod treatments;
 use adjustment_layers::AdjustmentLayerEditor;
 mod white_balance;
 use canvas::{
-    controls as viewer_ui, interactive as working_view, navigation, original as original_view,
+    controls as viewer_ui, interactive as working_view, original as original_view,
     state as canvas_view,
 };
 use working_view::WorkingView;

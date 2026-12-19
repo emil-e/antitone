@@ -143,12 +143,12 @@ impl tool::Tool for MaskTool {
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
         let current = self.refresh(editor);
-        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
+        viewer.show(editor, |canvas, selected, editor| {
             if !current {
-                tool.edit.borrow_mut().cancel_gesture();
-                return surface.photograph(editor, cx);
+                self.edit.borrow_mut().cancel_gesture();
+                return Some(editor.show_photograph(canvas, selected?, cx));
             }
-            let mut canvas = surface.selected()?;
+            let composition = selected?;
             let (pressed, released, down, space, origin, point) = canvas.ui.input(|input| {
                 (
                     input.pointer.button_pressed(egui::PointerButton::Primary),
@@ -161,20 +161,15 @@ impl tool::Tool for MaskTool {
             });
             let active = editing_blocker(editor).is_none();
             let allowed = active && canvas.ui.is_enabled() && !editor.interaction_blocked();
-            let captured = tool.edit.borrow().dragging();
+            let captured = self.edit.borrow().dragging();
             if captured && (!allowed || !down && !released) {
-                tool.edit.borrow_mut().cancel_gesture();
+                self.edit.borrow_mut().cancel_gesture();
                 editor.status = "Mask gesture cancelled".into();
             }
-            let captured = tool.edit.borrow().dragging();
-            let rect = canvas.response.rect;
-            let composition = canvas.composition;
-            let ppp = canvas.ui.ctx().pixels_per_point();
-            let relayout =
-                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-            let layout = canvas.layout(&mut editor.active_canvas_mut().viewport, relayout);
+            let captured = self.edit.borrow().dragging();
+            let layout = canvas.layout(&mut editor.active_canvas_mut().viewport, composition);
             let interested = allowed && {
-                let edit = tool.edit.borrow();
+                let edit = self.edit.borrow();
                 captured
                     || edit.creating()
                     || origin.filter(|_| down).or(point).is_some_and(|point| {
@@ -183,18 +178,11 @@ impl tool::Tool for MaskTool {
                             .is_some_and(|layer| hits(layer.mask, layout, point))
                     })
             };
-            let (layout, panning) = {
-                let mut response = canvas.response.clone();
-                if interested {
-                    navigation::consume_primary(&mut response);
-                }
-                navigation::navigate_view(
-                    &mut editor.active_canvas_mut().viewport,
-                    canvas.ui,
-                    &response,
-                    layout,
-                    relayout,
-                )
+            let viewport = &mut editor.active_canvas_mut().viewport;
+            let (layout, panning) = if interested {
+                canvas.navigate_explicit(viewport, layout)
+            } else {
+                canvas.navigate(viewport, layout)
             };
             if allowed && !panning {
                 if pressed
@@ -203,7 +191,7 @@ impl tool::Tool for MaskTool {
                     && canvas.response.is_pointer_button_down_on()
                     && let Some(origin) = origin.filter(|point| layout.canvas.contains(*point))
                 {
-                    let mut edit = tool.edit.borrow_mut();
+                    let mut edit = self.edit.borrow_mut();
                     edit.begin_drag(
                         layout,
                         origin,
@@ -212,19 +200,19 @@ impl tool::Tool for MaskTool {
                     edit.error = None;
                 }
                 if let Some(point) = point {
-                    let mut edit = tool.edit.borrow_mut();
+                    let mut edit = self.edit.borrow_mut();
                     if edit.dragging() {
                         edit.update(layout, point);
                         canvas.ui.ctx().request_repaint();
                     }
                 }
-                if released && tool.edit.borrow().dragging() {
-                    tool.finish(editor);
+                if released && self.edit.borrow().dragging() {
+                    self.finish(editor);
                 }
             }
-            canvas.paint_image(editor, layout, false, cx);
+            editor.paint_canvas(canvas, layout, canvas::ImageMode::Photograph, cx);
             if active {
-                tool.edit.borrow().paint(
+                self.edit.borrow().paint(
                     canvas.ui,
                     layout,
                     editor.selected_mask(),

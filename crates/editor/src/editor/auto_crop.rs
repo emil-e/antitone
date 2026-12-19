@@ -216,43 +216,29 @@ impl tool::Tool for AutoCropTool {
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
-            let mut canvas = surface.selected()?;
-            let composition = tool.composition(canvas.composition);
-            let reviewing = tool.review.borrow().is_some();
-            let rect = canvas.response.rect;
-            let ppp = canvas.ui.ctx().pixels_per_point();
-            let relayout =
-                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-            let layout = canvas.layout(tool.viewport(editor), relayout);
-            let (claimed, cursor) = tool
+        viewer.show(editor, |canvas, selected, editor| {
+            let composition = self.composition(selected?);
+            let reviewing = self.review.borrow().is_some();
+            let layout = canvas.layout(self.viewport(editor), composition);
+            let (claimed, cursor) = self
                 .review
                 .borrow_mut()
                 .as_mut()
                 .map_or((false, None), |draft| {
                     draft.margin_interaction(editor, canvas.ui, canvas.response, layout)
                 });
-            let mut response = canvas.response.clone();
-            if reviewing {
-                navigation::consume_primary(&mut response);
-            }
             let layout = if claimed {
                 layout
+            } else if reviewing {
+                canvas.navigate_explicit(self.viewport(editor), layout).0
             } else {
-                navigation::navigate_view(
-                    tool.viewport(editor),
-                    canvas.ui,
-                    &response,
-                    layout,
-                    relayout,
-                )
-                .0
+                canvas.navigate(self.viewport(editor), layout).0
             };
             if let Some(cursor) = cursor {
                 canvas.ui.ctx().set_cursor_icon(cursor);
             }
-            canvas.paint_image(editor, layout, false, cx);
-            if let Some(draft) = tool.review.borrow().as_ref() {
+            editor.paint_canvas(canvas, layout, canvas::ImageMode::Photograph, cx);
+            if let Some(draft) = self.review.borrow().as_ref() {
                 let inputs = review_inputs(editor);
                 if draft.artwork_visible(canvas.ui)
                     && let Some(outline) = draft.outline(&inputs, layout)

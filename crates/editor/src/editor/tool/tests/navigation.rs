@@ -34,29 +34,16 @@ impl Tool for AroundCanvas {
         &mut self,
         viewer: &mut canvas::Viewer<'_>,
         editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
+        _cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        viewer.show(self, editor, cx, |tool, surface, editor, _cx| {
-            let canvas = surface.selected()?;
-            let trace = tool.trace.clone();
-            let call_shared = tool.call_shared;
-            let rect = canvas.response.rect;
-            let composition = canvas.composition;
-            let ppp = canvas.ui.ctx().pixels_per_point();
-            let relayout =
-                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-            let viewport = tool.viewport(editor);
-            let mut layout = canvas.layout(viewport, relayout);
+        viewer.show(editor, |canvas, selected, editor| {
+            let trace = self.trace.clone();
+            let call_shared = self.call_shared;
+            let viewport = self.viewport(editor);
+            let mut layout = canvas.layout(viewport, selected?);
             trace.borrow_mut().push(("before", layout.scale));
             if call_shared {
-                layout = crate::editor::navigation::navigate_view(
-                    viewport,
-                    canvas.ui,
-                    canvas.response,
-                    layout,
-                    relayout,
-                )
-                .0;
+                layout = canvas.navigate(viewport, layout).0;
             }
             trace.borrow_mut().push(("after", layout.scale));
             Some(layout)
