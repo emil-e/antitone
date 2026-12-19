@@ -1,10 +1,13 @@
 use super::*;
-use crate::{rendering::preview::PhotographRequest, viewport::CanvasLayout};
+use crate::{
+    canvas::{Canvas, Zoom},
+    rendering::preview::PhotographRequest,
+    viewport::CanvasLayout,
+};
 
 pub(super) mod area;
 pub(super) mod controls;
 pub(super) mod interactive;
-pub(super) mod navigation;
 pub(super) mod original;
 pub(super) mod outline;
 pub(super) mod state;
@@ -21,14 +24,7 @@ pub(super) struct Frame {
     pub layout: Option<(CanvasLayout, f32)>,
     pub displayed: Option<crate::rendering::preview::PaintedFrame>,
     original_requested: bool,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Zoom {
-    ActualSize,
-    StepIn,
-    StepOut,
-    ToggleFit,
+    pub preserve_anchor: bool,
 }
 
 pub(super) struct Viewer<'a> {
@@ -37,17 +33,10 @@ pub(super) struct Viewer<'a> {
 }
 
 impl Viewer<'_> {
-    pub fn show<T: tool::Tool + ?Sized>(
+    pub fn show(
         &mut self,
-        tool: &mut T,
         editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
-        paint: impl FnOnce(
-            &mut T,
-            &mut Surface<'_>,
-            &mut Editor,
-            &UiContext<'_, Editor>,
-        ) -> Option<CanvasLayout>,
+        paint: impl FnOnce(&mut Canvas<'_>, Option<Composition>, &mut Editor) -> Option<CanvasLayout>,
     ) -> Option<CanvasLayout> {
         let zoom = self.zoom;
         let fullscreen = editor.fullscreen.is_some();
@@ -68,17 +57,7 @@ impl Viewer<'_> {
             editor.canvas_frame.input_id = enabled.then_some(response.id);
             let layout = ui
                 .add_enabled_ui(enabled, |ui| {
-                    paint(
-                        tool,
-                        &mut Surface {
-                            ui,
-                            response: &response,
-                            zoom_action: zoom,
-                            selected,
-                        },
-                        editor,
-                        cx,
-                    )
+                    paint(&mut Canvas::new(ui, &response, zoom), selected, editor)
                 })
                 .inner;
             if let Some(layout) = layout {
@@ -90,48 +69,6 @@ impl Viewer<'_> {
             }
             layout
         })
-    }
-}
-
-/// A canvas surface; its owner chooses which image to compose on it.
-pub(super) struct Surface<'a> {
-    pub ui: &'a mut egui::Ui,
-    pub response: &'a egui::Response,
-    zoom_action: Option<Zoom>,
-    selected: Option<Composition>,
-}
-
-impl Surface<'_> {
-    pub fn selected(&mut self) -> Option<Canvas<'_>> {
-        let composition = self.selected?;
-        Some(self.image(composition))
-    }
-
-    pub fn image(&mut self, composition: Composition) -> Canvas<'_> {
-        Canvas {
-            ui: self.ui,
-            response: self.response,
-            composition,
-            zoom_action: self.zoom_action,
-        }
-    }
-
-    pub fn photograph(
-        &mut self,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
-    ) -> Option<CanvasLayout> {
-        let mut image = self.selected()?;
-        let ppp = image.ui.ctx().pixels_per_point();
-        let layout = editor.canvas_layout(
-            image.response.rect,
-            image.composition,
-            ppp,
-            image.zoom_action,
-        );
-        let (layout, _) = editor.canvas_navigation(image.ui, image.response, layout, true);
-        image.paint_image(editor, layout, false, cx);
-        Some(layout)
     }
 }
 
@@ -153,115 +90,6 @@ impl ImageMode {
             Self::SourceSample => true,
         }
     }
-}
-
-/// The selected image and native canvas interaction for one immediate-mode pass.
-pub(super) struct Canvas<'a> {
-    pub ui: &'a mut egui::Ui,
-    pub response: &'a egui::Response,
-    pub composition: Composition,
-    zoom_action: Option<Zoom>,
-}
-
-impl Canvas<'_> {
-    pub fn layout(
-        &self,
-        viewport: &mut Viewport,
-        relayout: impl FnMut(&mut Viewport) -> CanvasLayout,
-    ) -> CanvasLayout {
-        layout_with_zoom(
-            viewport,
-            self.ui.ctx().pixels_per_point(),
-            self.zoom_action,
-            relayout,
-        )
-    }
-
-    pub fn paint_image(
-        &mut self,
-        editor: &mut Editor,
-        layout: CanvasLayout,
-        source_outside_frame: bool,
-        cx: &UiContext<'_, Editor>,
-    ) -> bool {
-        let image = if source_outside_frame {
-            ImageMode::Crop
-        } else {
-            ImageMode::Photograph
-        };
-        self.paint(editor, layout, image, cx)
-    }
-
-    pub fn paint_source_sample(
-        &mut self,
-        editor: &mut Editor,
-        layout: CanvasLayout,
-        cx: &UiContext<'_, Editor>,
-    ) -> bool {
-        self.paint(editor, layout, ImageMode::SourceSample, cx)
-    }
-
-    fn paint(
-        &mut self,
-        editor: &mut Editor,
-        layout: CanvasLayout,
-        image: ImageMode,
-        cx: &UiContext<'_, Editor>,
-    ) -> bool {
-        editor.document.visit.canvas.last_layout = Some((layout, self.ui.ctx().pixels_per_point()));
-        if let Some((draw, paint)) = editor.canvas_image(self.ui, layout, image, cx) {
-            self.ui
-                .painter()
-                .with_clip_rect(self.response.rect)
-                .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
-            true
-        } else {
-            false
-        }
-    }
-}
-
-fn layout_with_zoom(
-    viewport: &mut Viewport,
-    pixels_per_point: f32,
-    action: Option<Zoom>,
-    mut relayout: impl FnMut(&mut Viewport) -> CanvasLayout,
-) -> CanvasLayout {
-    const ZOOM_STEP: f32 = 1.25;
-
-    let mut layout = relayout(viewport);
-    let magnification = match action {
-        None => return layout,
-        Some(Zoom::ActualSize) => 1.,
-        Some(Zoom::StepIn) => layout.scale * pixels_per_point * ZOOM_STEP,
-        Some(Zoom::StepOut) => layout.scale * pixels_per_point * (1. / ZOOM_STEP),
-        Some(Zoom::ToggleFit) => {
-            let mut fit = Viewport::default();
-            let fitted = relayout(&mut fit);
-            // Check both size and position: a crop can pan at the fitted scale.
-            let edge_deltas = [
-                layout.image.min - fitted.image.min,
-                layout.image.max - fitted.image.max,
-            ];
-            if edge_deltas
-                .into_iter()
-                .any(|delta| delta.abs().max_elem() * pixels_per_point > 0.5)
-            {
-                *viewport = fit;
-                return fitted;
-            }
-            layout = fitted;
-            1.
-        }
-    };
-
-    viewport.zoom_at(
-        layout,
-        pixels_per_point,
-        magnification,
-        layout.canvas.center(),
-    );
-    relayout(viewport)
 }
 
 // The working Crop view covers the native-axis source at a bounded pitch.
@@ -395,7 +223,11 @@ impl Editor {
             Mode::Photo | Mode::Lightbox => {
                 let zoom = bar_zoom
                     .or(menu_zoom)
-                    .or_else(|| self.photo_zoom_shortcut(ui));
+                    .or_else(|| self.photo_zoom_shortcut(ui))
+                    .or(self
+                        .canvas_frame
+                        .preserve_anchor
+                        .then_some(Zoom::PreserveAnchor));
                 if self.has_hosted_tool() {
                     let mut viewer = Viewer { ui, zoom };
                     self.with_current_tool(|tool, editor| tool.canvas(&mut viewer, editor, cx));
@@ -486,34 +318,34 @@ impl Editor {
         }
     }
 
-    fn canvas_layout(
+    pub(super) fn show_photograph(
         &mut self,
-        canvas: egui::Rect,
+        canvas: &mut Canvas<'_>,
         composition: Composition,
-        pixels_per_point: f32,
-        zoom_action: Option<Zoom>,
+        cx: &UiContext<'_, Self>,
     ) -> CanvasLayout {
         let viewport = &mut self.active_canvas_mut().viewport;
-        layout_with_zoom(viewport, pixels_per_point, zoom_action, |viewport| {
-            viewport.layout_composition(canvas, composition, pixels_per_point)
-        })
+        let layout = canvas.layout(viewport, composition);
+        let (layout, _) = canvas.navigate(viewport, layout);
+        self.paint_canvas(canvas, layout, ImageMode::Photograph, cx);
+        layout
     }
 
-    fn canvas_navigation(
+    pub(super) fn paint_canvas(
         &mut self,
-        ui: &mut egui::Ui,
-        response: &egui::Response,
-        geometry: CanvasLayout,
-        canvas_input: bool,
-    ) -> (CanvasLayout, bool) {
-        let pixels_per_point = ui.ctx().pixels_per_point();
-        let (geometry, panning) = if !canvas_input {
-            (geometry, false)
-        } else {
-            self.navigate(ui, response, geometry, pixels_per_point)
+        canvas: &mut Canvas<'_>,
+        layout: CanvasLayout,
+        image: ImageMode,
+        cx: &UiContext<'_, Self>,
+    ) -> bool {
+        self.active_canvas_mut().last_layout = Some((layout, canvas.ui.ctx().pixels_per_point()));
+        let Some((draw, paint)) = self.canvas_image(canvas.ui, layout, image, cx) else {
+            return false;
         };
-        self.active_canvas_mut().last_layout = Some((geometry, pixels_per_point));
-        (geometry, panning)
+        canvas
+            .painter()
+            .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
+        true
     }
 
     fn canvas_calculation(&mut self, image: ImageMode) -> Result<PhotographRequest, Error> {
@@ -845,14 +677,16 @@ impl Editor {
                 return;
             }
         };
-        let geometry = self.canvas_layout(canvas, composition, pixels_per_point, zoom_action);
-        let (geometry, _) = self.canvas_navigation(ui, &response, geometry, canvas_input);
-        self.canvas_frame.layout = Some((geometry, pixels_per_point));
-        if let Some((draw, paint)) = self.canvas_image(ui, geometry, ImageMode::Photograph, cx) {
-            ui.painter()
-                .with_clip_rect(canvas)
-                .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
-        }
+        let mut canvas = Canvas::new(ui, &response, zoom_action);
+        let viewport = &mut self.active_canvas_mut().viewport;
+        let layout = canvas.layout(viewport, composition);
+        let layout = if canvas_input {
+            canvas.navigate(viewport, layout).0
+        } else {
+            layout
+        };
+        self.canvas_frame.layout = Some((layout, pixels_per_point));
+        self.paint_canvas(&mut canvas, layout, ImageMode::Photograph, cx);
     }
 
     fn empty_viewer(&mut self, ui: &mut egui::Ui, canvas: egui::Rect, cx: &UiContext<'_, Self>) {
@@ -1024,9 +858,7 @@ impl SourceView {
         #[cfg(test)]
         let paint = SelectionPaint::new(paint, self.paint_observer.clone(), false);
         canvas
-            .ui
             .painter()
-            .with_clip_rect(layout.canvas)
             .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
         true
     }

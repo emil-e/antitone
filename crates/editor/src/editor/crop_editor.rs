@@ -744,50 +744,38 @@ impl tool::Tool for CropTool {
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<crate::viewport::CanvasLayout> {
-        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
-            let mut canvas = surface.selected()?;
-            tool.edit.borrow_mut().base = canvas.composition;
-            let composition = tool::Tool::composition(tool, canvas.composition);
+        viewer.show(editor, |canvas, selected, editor| {
+            let base = selected?;
+            self.edit.borrow_mut().base = base;
+            let composition = tool::Tool::composition(self, base);
             let (dragging, refit) = {
-                let mut edit = tool.edit.borrow_mut();
+                let mut edit = self.edit.borrow_mut();
                 (edit.drag.is_some(), std::mem::take(&mut edit.refit))
             };
             if refit {
-                tool.viewport.fit();
+                self.viewport.fit();
             }
-            let rect = canvas.response.rect;
-            let ppp = canvas.ui.ctx().pixels_per_point();
-            let relayout = |viewport: &mut Viewport| {
+            canvas.set_layout(|viewport, rect, composition, ppp| {
                 let mut layout = viewport.layout_crop(crop_canvas(rect), composition, ppp);
                 layout.canvas = rect;
                 layout
-            };
-            let mut layout = canvas.layout(&mut tool.viewport, relayout);
-            let mut response = canvas.response.clone();
-            navigation::consume_primary(&mut response);
-            let panning = if dragging {
-                false
+            });
+            let layout = canvas.layout(&mut self.viewport, composition);
+            let (layout, panning) = if dragging {
+                (layout, false)
             } else {
-                let result = navigation::navigate_view(
-                    &mut tool.viewport,
-                    canvas.ui,
-                    &response,
-                    layout,
-                    relayout,
-                );
-                layout = result.0;
-                result.1
+                canvas.navigate_explicit(&mut self.viewport, layout)
             };
-            let ready = canvas.paint_image(editor, layout, true, cx);
+            let ready = editor.paint_canvas(canvas, layout, canvas::ImageMode::Crop, cx);
             let interactive = ready
                 && !panning
                 && (dragging || !canvas.ui.input(|input| input.key_down(egui::Key::Space)));
             canvas.ui.add_enabled_ui(interactive, |ui| {
-                let layout = tool.interact(ui, canvas.response, layout, &mut editor.status);
-                tool.rotation_cursor(ui, canvas.response, layout);
+                let layout = self.interact(ui, canvas.response, layout, &mut editor.status);
+                self.rotation_cursor(ui, canvas.response, layout);
             });
             // Geometry edits stage the next pass; this contour matches the painted image.
-            tool.paint(canvas.ui, layout);
+            self.paint(canvas.ui, layout);
             Some(layout)
         })
     }

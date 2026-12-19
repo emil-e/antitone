@@ -1,5 +1,5 @@
 use super::*;
-use crate::{editor::canvas::area::picker_cursor, viewport::PickDrag};
+use crate::raw::Rect;
 
 const AREA: Rect = Rect {
     x: 12,
@@ -9,24 +9,23 @@ const AREA: Rect = Rect {
 };
 
 struct Harness {
-    editor: Editor,
+    viewport: Viewport,
     context: egui::Context,
     time: f64,
     enabled: bool,
-    reserve_primary: bool,
+    explicit_only: bool,
 }
 
 impl Harness {
     fn new() -> Self {
-        let editor = Editor::state();
         let context = egui::Context::default();
         context.set_pixels_per_point(2.);
         let mut harness = Self {
-            editor,
+            viewport: Viewport::default(),
             context,
             time: 0.,
             enabled: true,
-            reserve_primary: false,
+            explicit_only: false,
         };
         harness.frame(vec![]);
         harness.frame(vec![]);
@@ -53,31 +52,18 @@ impl Harness {
                         if !self.enabled {
                             ui.disable();
                         }
-                        let (canvas, response) = ui.allocate_exact_size(
+                        let (_, response) = ui.allocate_exact_size(
                             ui.available_size(),
                             egui::Sense::click_and_drag(),
                         );
-                        let geometry = self
-                            .editor
-                            .document
-                            .visit
-                            .canvas
-                            .viewport
-                            .layout(canvas, AREA, 2.);
-                        result = Some(if self.reserve_primary {
-                            let mut delegated = response.clone();
-                            consume_primary(&mut delegated);
-                            let relayout =
-                                |viewport: &mut Viewport| viewport.layout(canvas, AREA, 2.);
-                            navigate_view(
-                                &mut self.editor.document.visit.canvas.viewport,
-                                ui,
-                                &delegated,
-                                geometry,
-                                relayout,
-                            )
+                        let mut canvas = Canvas::new(ui, &response, None);
+                        let composition =
+                            Composition::new(AREA, Default::default(), Default::default()).unwrap();
+                        let layout = canvas.layout(&mut self.viewport, composition);
+                        result = Some(if self.explicit_only {
+                            canvas.navigate_explicit(&mut self.viewport, layout)
                         } else {
-                            self.editor.navigate(ui, &response, geometry, 2.)
+                            canvas.navigate(&mut self.viewport, layout)
                         });
                     });
             },
@@ -107,12 +93,7 @@ impl Harness {
 
     fn native(&mut self) -> CanvasLayout {
         let (fit, _, _) = self.frame(vec![]);
-        self.editor
-            .document
-            .visit
-            .canvas
-            .viewport
-            .zoom_at(fit, 2., 1., fit.canvas.center());
+        self.viewport.zoom_at(fit, 2., 1., fit.canvas.center());
         self.frame(vec![]).0
     }
 }
@@ -124,6 +105,94 @@ fn wheel(delta: egui::Vec2, modifiers: egui::Modifiers) -> egui::Event {
         modifiers,
         phase: egui::TouchPhase::Move,
     }
+}
+
+#[test]
+fn custom_fit_survives_zoom_commands_and_navigation_without_expanding_the_paint_clip() {
+    let context = egui::Context::default();
+    let rect = egui::Rect::from_min_size(egui::pos2(40., 40.), egui::vec2(220., 120.));
+    let composition = Composition::new(
+        Rect {
+            x: 0,
+            y: 0,
+            width: 400,
+            height: 200,
+        },
+        Default::default(),
+        Default::default(),
+    )
+    .unwrap();
+    let mut viewport = Viewport::default();
+    let texture = egui::TextureId::User(42);
+    let mut frame = |zoom, events| {
+        let mut size = egui::Vec2::ZERO;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let response =
+                    ui.interact(rect, ui.id().with("image"), egui::Sense::click_and_drag());
+                let mut canvas = Canvas::new(ui, &response, zoom);
+                canvas.set_layout(|viewport, rect, composition, ppp| {
+                    viewport.layout_composition(rect.shrink(10.), composition, ppp)
+                });
+                let initial = canvas.layout(&mut viewport, composition);
+                let layout = canvas.layout(&mut viewport, composition);
+                assert_eq!(
+                    initial.image, layout.image,
+                    "apply the zoom command only once"
+                );
+                let (layout, _) = canvas.navigate(&mut viewport, layout);
+                size = layout.image.size();
+                canvas.painter().image(
+                    texture,
+                    layout.image,
+                    egui::Rect::ZERO,
+                    egui::Color32::WHITE,
+                );
+            },
+        );
+        let image = output
+            .shapes
+            .iter()
+            .find(|shape| {
+                matches!(
+                    &shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == texture
+                )
+            })
+            .unwrap();
+        assert_eq!(image.clip_rect, rect);
+        output.textures_delta.clear();
+        size
+    };
+    assert_eq!(frame(None, vec![]), egui::vec2(200., 100.));
+    let point = rect.center();
+    assert_eq!(
+        frame(Some(Zoom::StepIn), vec![egui::Event::PointerMoved(point)]),
+        egui::vec2(250., 125.)
+    );
+    assert_eq!(frame(Some(Zoom::Fit), vec![]), egui::vec2(200., 100.));
+    assert_eq!(
+        frame(Some(Zoom::Fit), vec![]),
+        egui::vec2(200., 100.),
+        "Fit must not toggle back to actual size"
+    );
+    assert_eq!(
+        frame(Some(Zoom::ActualSize), vec![]),
+        egui::vec2(400., 200.)
+    );
+    let click = |pressed| egui::Event::PointerButton {
+        pos: point,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    assert_eq!(
+        frame(None, vec![click(true), click(false)]),
+        egui::vec2(200., 100.)
+    );
 }
 
 #[test]
@@ -139,9 +208,9 @@ fn plain_scroll_pans_both_axes_without_changing_zoom_or_fit_mode() {
     let delta = h.context.input(|input| input.translation_delta());
     assert!(delta.x > 0. && delta.y < 0.);
     assert!((after.image.min - initial.image.min - delta).length() < 0.001);
-    h.editor.document.visit.canvas.viewport.fit();
+    h.viewport.fit();
     h.frame(vec![wheel(egui::vec2(30., -20.), egui::Modifiers::NONE)]);
-    assert!(h.editor.document.visit.canvas.viewport.zoom.is_none());
+    assert!(h.viewport.zoom.is_none());
 }
 
 #[test]
@@ -209,7 +278,7 @@ fn multi_touch_preserves_previous_center_at_translated_center_and_ignores_synthe
 }
 
 #[test]
-fn ordinary_click_toggles_fit_and_native_but_a_reserved_primary_does_not_pan() {
+fn ordinary_click_toggles_fit_and_native_but_explicit_navigation_ignores_plain_drags() {
     let mut h = Harness::new();
     let (fit, _, _) = h.frame(vec![]);
     let point = egui::pos2(430., 280.);
@@ -219,7 +288,7 @@ fn ordinary_click_toggles_fit_and_native_but_a_reserved_primary_does_not_pan() {
     );
     h.press(point, true, egui::PointerButton::Primary);
     let (native, _, cursor) = h.press(point, false, egui::PointerButton::Primary);
-    assert_eq!(h.editor.document.visit.canvas.viewport.zoom, Some(1.));
+    assert_eq!(h.viewport.zoom, Some(1.));
     assert_eq!(cursor, egui::CursorIcon::Grab);
     assert!((native.source_point(point) - fit.source_point(point)).length() < 0.001);
     h.press(point, true, egui::PointerButton::Primary);
@@ -231,9 +300,9 @@ fn ordinary_click_toggles_fit_and_native_but_a_reserved_primary_does_not_pan() {
     h.press(point + delta, false, egui::PointerButton::Primary);
     h.press(point, true, egui::PointerButton::Primary);
     h.press(point, false, egui::PointerButton::Primary);
-    assert!(h.editor.document.visit.canvas.viewport.zoom.is_none());
+    assert!(h.viewport.zoom.is_none());
     h.native();
-    h.reserve_primary = true;
+    h.explicit_only = true;
     h.press(point, true, egui::PointerButton::Primary);
     let (before, _, _) = h.frame(vec![]);
     let (after, panning, _) = h.frame(vec![egui::Event::PointerMoved(point + delta)]);
@@ -250,14 +319,9 @@ fn ordinary_pan_hover_preserves_fit_small_zoom_and_disabled_cursors() {
         h.frame(vec![egui::Event::PointerMoved(point)]).2,
         egui::CursorIcon::ZoomIn
     );
-    h.editor
-        .document
-        .visit
-        .canvas
-        .viewport
-        .zoom_at(fit, 2., 0.1, point);
+    h.viewport.zoom_at(fit, 2., 0.1, point);
     let (small, _, cursor) = h.frame(vec![egui::Event::PointerMoved(point)]);
-    assert!(!h.editor.document.visit.canvas.viewport.can_pan(small));
+    assert!(!h.viewport.can_pan(small));
     assert_eq!(cursor, egui::CursorIcon::ZoomOut);
     h.native();
     assert_eq!(
@@ -273,56 +337,11 @@ fn ordinary_pan_hover_preserves_fit_small_zoom_and_disabled_cursors() {
 }
 
 #[test]
-fn picker_cursors_share_rectangle_hit_testing_and_consumed_click_does_not_change_view() {
-    let mut h = Harness::new();
-    let geometry = h.native();
-    let region = Rect {
-        x: 4000,
-        y: 2600,
-        width: 256,
-        height: 256,
-    };
-    let screen = geometry.screen_region(region);
-    let region = Coverage::rectangle(region);
-    assert_eq!(
-        picker_cursor(geometry, screen.min, Some(region), None, false),
-        egui::CursorIcon::ResizeNwSe
-    );
-    assert_eq!(
-        picker_cursor(geometry, screen.right_top(), Some(region), None, false),
-        egui::CursorIcon::ResizeNeSw
-    );
-    assert_eq!(
-        picker_cursor(geometry, screen.center(), Some(region), None, false),
-        egui::CursorIcon::Grab
-    );
-    assert_eq!(
-        picker_cursor(
-            geometry,
-            screen.center(),
-            Some(region),
-            Some(PickDrag::begin(geometry, screen.center(), Some(region))),
-            true
-        ),
-        egui::CursorIcon::Grabbing
-    );
-    h.reserve_primary = true;
-    let zoom = h.editor.document.visit.canvas.viewport.zoom;
-    h.press(geometry.canvas.center(), true, egui::PointerButton::Primary);
-    h.press(
-        geometry.canvas.center(),
-        false,
-        egui::PointerButton::Primary,
-    );
-    assert_eq!(h.editor.document.visit.canvas.viewport.zoom, zoom);
-}
-
-#[test]
-fn middle_and_space_primary_drag_pan_with_a_reserved_primary() {
+fn explicit_navigation_pans_on_middle_and_space_primary_drag() {
     for button in [egui::PointerButton::Middle, egui::PointerButton::Primary] {
         let mut h = Harness::new();
         let initial = h.native();
-        h.reserve_primary = true;
+        h.explicit_only = true;
         let point = initial.canvas.center();
         h.press(point, true, button);
         let mut events = vec![egui::Event::PointerMoved(point + egui::vec2(20., 10.))];
@@ -341,43 +360,6 @@ fn middle_and_space_primary_drag_pan_with_a_reserved_primary() {
     }
 }
 
-#[test]
-fn z_fits_without_text_focus_but_does_not_intercept_numeric_text() {
-    use crate::editor::tests::{add_ready_fixture, app_frame, fixture, paint_controller};
-
-    let mut editor = fixture();
-    add_ready_fixture(&mut editor);
-    let context = egui::Context::default();
-    editor.document.visit.canvas.viewport.zoom = Some(1.);
-    app_frame(&mut editor, &context, vec![]);
-    let key = |pressed| egui::Event::Key {
-        key: egui::Key::Z,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    };
-    app_frame(&mut editor, &context, vec![key(true), key(false)]);
-    assert!(editor.document.visit.canvas.viewport.zoom.is_none());
-
-    let focus = egui::Id::new("numeric");
-    context.memory_mut(|memory| memory.request_focus(focus));
-    let mut text = String::new();
-    let mut output = context.run_ui(
-        egui::RawInput {
-            events: vec![key(true), egui::Event::Text("z".into()), key(false)],
-            ..Default::default()
-        },
-        |ui| {
-            ui.add(egui::TextEdit::singleline(&mut text).id(focus));
-            paint_controller(&mut editor, ui);
-        },
-    );
-    output.textures_delta.clear();
-    assert!(editor.document.visit.canvas.viewport.zoom.is_none());
-    assert_eq!(text, "z");
-}
-
 #[derive(Clone, Copy, Debug)]
 enum Gesture {
     Click,
@@ -387,8 +369,15 @@ enum Gesture {
     Zoom,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Delegate {
+    Primary,
+    Explicit,
+    Both,
+}
+
 #[test]
-fn consumed_primary_does_not_navigate_but_explicit_pan_zoom_and_owner_release_survive() {
+fn independent_navigation_paths_handle_only_their_own_gestures_and_leave_release_intact() {
     for gesture in [
         Gesture::Click,
         Gesture::Drag,
@@ -396,7 +385,9 @@ fn consumed_primary_does_not_navigate_but_explicit_pan_zoom_and_owner_release_su
         Gesture::MiddleDrag,
         Gesture::Zoom,
     ] {
-        for consumed in [false, true] {
+        for delegate in [Delegate::Primary, Delegate::Explicit, Delegate::Both] {
+            let primary = !matches!(delegate, Delegate::Explicit);
+            let explicit = !matches!(delegate, Delegate::Primary);
             let context = egui::Context::default();
             let rect = egui::Rect::from_min_size(egui::pos2(10., 10.), egui::vec2(200., 150.));
             let composition = Composition::new(
@@ -433,17 +424,16 @@ fn consumed_primary_does_not_navigate_but_explicit_pan_zoom_and_owner_release_su
                             ui.id().with("gesture"),
                             egui::Sense::click_and_drag(),
                         );
-                        let mut delegated = original.clone();
-                        if consumed {
-                            consume_primary(&mut delegated);
-                        }
+                        let mut canvas = Canvas::new(ui, &original, None);
+                        let layout = canvas.layout(&mut viewport, composition);
+                        match delegate {
+                            Delegate::Primary => canvas.navigate_primary(&mut viewport, layout),
+                            Delegate::Explicit => canvas.navigate_explicit(&mut viewport, layout),
+                            Delegate::Both => canvas.navigate(&mut viewport, layout),
+                        };
                         owner_click |= original.clicked_by(egui::PointerButton::Primary);
                         owner_drag |= original.dragged_by(egui::PointerButton::Primary);
                         owner_release |= original.drag_stopped_by(egui::PointerButton::Primary);
-                        let relayout =
-                            |v: &mut Viewport| v.layout_composition(rect, composition, 1.);
-                        let layout = relayout(&mut viewport);
-                        navigate_view(&mut viewport, ui, &delegated, layout, relayout);
                     },
                 );
                 output.textures_delta.clear();
@@ -494,17 +484,18 @@ fn consumed_primary_does_not_navigate_but_explicit_pan_zoom_and_owner_release_su
             }
             match gesture {
                 Gesture::Click => {
-                    assert!(
-                        owner_click,
-                        "native click positive control: consumed={consumed}"
-                    );
-                    assert_eq!(viewport.zoom, if consumed { None } else { Some(1.) });
+                    assert!(owner_click, "native click positive control: {delegate:?}");
+                    assert_eq!(viewport.zoom, primary.then_some(1.));
                 }
-                Gesture::Zoom => assert_eq!(viewport.zoom, Some(2.)),
+                Gesture::Zoom => assert_eq!(viewport.zoom, Some(if explicit { 2. } else { 1. })),
                 _ => {
                     let layout = viewport.layout_composition(rect, composition, 1.);
                     let center = layout.source_point(rect.center());
-                    let moved = !matches!(gesture, Gesture::Drag) || !consumed;
+                    let moved = if matches!(gesture, Gesture::Drag) {
+                        primary
+                    } else {
+                        explicit
+                    };
                     assert_eq!(
                         center,
                         if moved {
@@ -512,11 +503,11 @@ fn consumed_primary_does_not_navigate_but_explicit_pan_zoom_and_owner_release_su
                         } else {
                             egui::pos2(400., 300.)
                         },
-                        "{gesture:?}, consumed={consumed}"
+                        "{gesture:?}, {delegate:?}"
                     );
                     if !middle {
                         assert!(owner_drag, "owner must still see its native gesture");
-                        assert!(owner_release, "consumption must not erase owner release");
+                        assert!(owner_release, "navigation must not erase owner release");
                     }
                 }
             }

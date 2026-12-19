@@ -49,21 +49,17 @@ impl tool::Tool for Review {
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<crate::viewport::CanvasLayout> {
-        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
-            let mut canvas = surface.selected()?;
-            let composition = canvas.composition;
+        viewer.show(editor, |canvas, selected, editor| {
+            let composition = selected?;
             let rect = canvas.response.rect;
-            let ppp = canvas.ui.ctx().pixels_per_point();
-            let layout_at =
-                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
             let viewport = &mut editor.active_canvas_mut().viewport;
-            tool.inspect(viewport, composition);
-            let layout = canvas.layout(viewport, layout_at);
-            let mut phase = tool.phase.borrow_mut();
+            self.inspect(viewport, composition);
+            let layout = canvas.layout(viewport, composition);
+            let mut phase = self.phase.borrow_mut();
             let mut choice = match &mut *phase {
                 Phase::Choosing(choice)
-                    if tool.outlines
-                        && tool.composition == composition
+                    if self.outlines
+                        && self.composition == composition
                         && !canvas.ui.input(|i| i.key_down(egui::Key::H)) =>
                 {
                     Some(choice)
@@ -71,7 +67,7 @@ impl tool::Tool for Review {
                 _ => None,
             };
             let project = |choice: &Choosing, layout: crate::viewport::CanvasLayout| {
-                locations::project(&choice.candidates, tool.sensitivity, layout)
+                locations::project(&choice.candidates, self.sensitivity, layout)
             };
             let pointer = canvas.response.hover_pos().filter(|_| {
                 canvas.ui.is_enabled() && !canvas.ui.input(|i| i.key_down(egui::Key::Space))
@@ -80,29 +76,28 @@ impl tool::Tool for Review {
                 .as_deref()
                 .map(|c| project(c, layout))
                 .unwrap_or_default();
-            let mut nav = canvas.response.clone();
             let hit = |markers: &[locations::Location], layout: crate::viewport::CanvasLayout| {
                 pointer
                     .filter(|&p| layout.image.intersect(rect).contains(p))
                     .and_then(|p| locations::pick(markers, p))
             };
             let mut hovered = hit(&markers, layout);
-            if nav.clicked_by(egui::PointerButton::Primary)
+            let previous_image = layout.image;
+            let (layout, panning) = if canvas.response.clicked_by(egui::PointerButton::Primary)
                 && let (Some(i), Some(choice)) = (hovered, choice.as_deref_mut())
             {
                 let item = &mut choice.candidates[i];
-                tool.selected = Some(item.suggestion.point);
-                tool.reveal_selected = true;
+                self.selected = Some(item.suggestion.point);
+                self.reveal_selected = true;
                 if canvas.ui.input(|i| i.modifiers.alt) {
                     item.checked = false;
                     markers.retain(|loc| loc.index != i);
                 }
-                navigation::consume_primary(&mut nav);
-            }
-            let previous_image = layout.image;
-            let (layout, panning) =
-                navigation::navigate_view(viewport, canvas.ui, &nav, layout, layout_at);
-            canvas.paint_image(editor, layout, false, cx);
+                canvas.navigate_explicit(viewport, layout)
+            } else {
+                canvas.navigate(viewport, layout)
+            };
+            editor.paint_canvas(canvas, layout, canvas::ImageMode::Photograph, cx);
             if let Some(choice) = choice {
                 if layout.image != previous_image {
                     markers = project(choice, layout);
@@ -126,7 +121,7 @@ impl tool::Tool for Review {
                 }
                 for loc in markers {
                     let selected =
-                        tool.selected == Some(choice.candidates[loc.index].suggestion.point);
+                        self.selected == Some(choice.candidates[loc.index].suggestion.point);
                     let over = hovered == Some(loc.index);
                     let color = if selected || over {
                         canvas.ui.visuals().selection.stroke.color

@@ -4,6 +4,7 @@
 use antitone::*;
 
 pub mod application;
+mod canvas;
 pub mod editor;
 mod inference;
 pub mod paint;

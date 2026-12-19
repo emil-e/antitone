@@ -287,8 +287,8 @@ impl tool::Tool for FlatTool {
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
-            let area = tool
+        viewer.show(editor, |canvas, _, editor| {
+            let area = self
                 .state
                 .borrow()
                 .view
@@ -297,18 +297,17 @@ impl tool::Tool for FlatTool {
                 .map(|ready| ready.source.area())?;
             let composition = Composition::new(area, Default::default(), Default::default())
                 .expect("prepared source area");
-            let mut canvas = surface.image(composition);
             let blocked = editor.interaction_blocked();
-            let view = AreaView::new(&canvas, &mut tool.viewport, composition, blocked);
+            let view = AreaView::new(canvas, &mut self.viewport, composition, blocked);
             let layout = view.layout;
-            let mut state = tool.state.borrow_mut();
-            state.view.paint(&mut canvas, layout, editor, cx);
+            let mut state = self.state.borrow_mut();
+            state.view.paint(canvas, layout, editor, cx);
             if let Some(AreaChange::Patch(region) | AreaChange::Area(region)) =
-                view.select(&mut tool.drag, state.region, Selection::ImageSample)
+                view.select(&mut self.drag, state.region, Selection::ImageSample)
             {
                 state.region = Some(region);
             }
-            view.show_cursor(&tool.drag, state.region);
+            view.show_cursor(&self.drag, state.region);
             if let Some(region) = state.region {
                 picking::paint_selection(canvas.ui, layout, region);
             }

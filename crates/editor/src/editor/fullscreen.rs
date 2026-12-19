@@ -51,13 +51,7 @@ impl Editor {
     }
 
     fn preserve_fullscreen_anchor(&mut self) {
-        if let Some((layout, density)) = self.canvas_frame.layout {
-            self.with_tool_viewport(|viewport| {
-                if viewport.zoom.is_some() {
-                    viewport.reframe(layout, layout.composition, density);
-                }
-            });
-        }
+        self.canvas_frame.preserve_anchor = self.canvas_frame.layout.is_some();
     }
 
     pub(super) fn fullscreen_requested(&self) -> bool {

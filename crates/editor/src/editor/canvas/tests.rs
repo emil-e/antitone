@@ -8,6 +8,43 @@ use crate::{
     scan_regions::PictureGeometry,
 };
 
+#[test]
+fn z_fits_without_text_focus_but_does_not_intercept_numeric_text() {
+    use crate::editor::tests::{add_ready_fixture, app_frame, fixture, paint_controller};
+
+    let mut editor = fixture();
+    add_ready_fixture(&mut editor);
+    let context = egui::Context::default();
+    editor.document.visit.canvas.viewport.zoom = Some(1.);
+    app_frame(&mut editor, &context, vec![]);
+    let key = |pressed| egui::Event::Key {
+        key: egui::Key::Z,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    app_frame(&mut editor, &context, vec![key(true), key(false)]);
+    assert!(editor.document.visit.canvas.viewport.zoom.is_none());
+
+    let focus = egui::Id::new("numeric");
+    context.memory_mut(|memory| memory.request_focus(focus));
+    let mut text = String::new();
+    let mut output = context.run_ui(
+        egui::RawInput {
+            events: vec![key(true), egui::Event::Text("z".into()), key(false)],
+            ..Default::default()
+        },
+        |ui| {
+            ui.add(egui::TextEdit::singleline(&mut text).id(focus));
+            paint_controller(&mut editor, ui);
+        },
+    );
+    output.textures_delta.clear();
+    assert!(editor.document.visit.canvas.viewport.zoom.is_none());
+    assert_eq!(text, "z");
+}
+
 pub(super) fn pending_correction(
     editor: &mut Editor,
     pixels: &Arc<DevelopedSource>,
@@ -97,7 +134,11 @@ fn source_sampling_demand_uses_acquired_pixels_while_the_cached_proxy_is_still_s
                     assert_eq!(composition.area(), area);
                     let canvas =
                         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.));
-                    let layout = editor.canvas_layout(canvas, composition, 1., None);
+                    let layout = editor.active_canvas_mut().viewport.layout_composition(
+                        canvas,
+                        composition,
+                        1.,
+                    );
                     editor.canvas_image(ui, layout, ImageMode::SourceSample, cx);
                 });
             });
