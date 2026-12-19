@@ -410,6 +410,7 @@ fn working_pixel(cell: vec2i, position: vec2f, p: vec4f) -> vec4f {{
                 data.allowed.store(false, Ordering::Relaxed);
                 checkpoint
             });
+            let input = if separated { input.for_reuse() } else { input };
             let root = renderer.drt.get(OutputTarget::Srgb).apply(input).unwrap();
             let pixels = read(&context, &queue, root, tile);
             drop(checkpoint);

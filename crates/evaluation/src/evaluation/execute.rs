@@ -803,10 +803,13 @@ impl Executor {
         // A recorded unit can span several dispatches through scratch buffers.
         // Charge those phases together, independently of initializer skipping.
         let mut enclosing = Cost::default();
-        let mut outputs = HashMap::<&wgpu::Buffer, Cost>::new();
+        let mut outputs = HashMap::<*const ImageValue, Cost>::new();
         let mut charge = |target: Option<Resource>, work| {
             if let Some(Allocation::Retained(value)) = target.map(get) {
-                outputs.entry(&value.pixels).or_default().add(work);
+                outputs
+                    .entry(Arc::as_ptr(value.image()))
+                    .or_default()
+                    .add(work);
             } else {
                 enclosing.add(work);
             }
@@ -997,7 +1000,9 @@ impl Executor {
         // All new images contribute storage, including writes without a
         // separate initializer. Reused allocations contribute neither.
         for value in self.retained.iter().filter(|value| !value.ready()) {
-            let mut cost = outputs.remove(&value.pixels).unwrap_or_default();
+            let mut cost = outputs
+                .remove(&Arc::as_ptr(value.image()))
+                .unwrap_or_default();
             cost.materialize(value.image());
             stats.cost.include(cost);
         }
