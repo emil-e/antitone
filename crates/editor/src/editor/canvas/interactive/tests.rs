@@ -147,9 +147,9 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
             let mut working = WorkingView::new(display.clone());
             let mailbox = working.mailbox.clone();
             working.request(first.clone());
-            let complete = prepare_images(&mailbox, &display).await.unwrap();
-            working.complete_preparation(complete);
-            let acquired = Arc::downgrade(mailbox.0.lock().unwrap().completed.as_ref().unwrap());
+            let complete = prepare_images(&mailbox, &display, || {}).await;
+            working.task = Some(crate::application::Task::completed(complete));
+            let acquired = Arc::downgrade(working.prepared().unwrap());
             assert!(working.support_ready());
             let initial_detail = working.source().unwrap().clone();
             assert!(working.underlay().is_some());
@@ -159,8 +159,13 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
             let mut moved = first.clone();
             moved.frame.min.0[0] += 10.;
             moved.frame.max.0[0] += 10.;
+            // A resident pan can replace the prepared pair immediately. Hold the
+            // new grid pending to test retention while the old pair is needed.
+            drop(moved.rendering(std::future::pending));
             working.request(moved);
+            assert!(!working.support_ready());
             assert!(acquired.upgrade().is_some());
+            assert!(working.source().unwrap().same_product(&initial_detail));
             assert!(underlay.upgrade().is_some());
 
             if let Some(replacement) = replacement {
@@ -187,7 +192,7 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
                 drop(working);
             }
 
-            assert!(mailbox.0.lock().unwrap().completed.is_none());
+            assert!(mailbox.0.lock().unwrap().progress.is_none());
             assert!(
                 acquired.upgrade().is_none(),
                 "{retirement}: the mailbox cannot retain retired support"
@@ -245,26 +250,14 @@ fn demand_coalesces_navigation_and_rejects_stale_products() {
             == Some(last.frame)
     );
 
-    working.complete_preparation(Completion {
-        owner: Arc::downgrade(&working.mailbox),
-        demand: Arc::new(first),
-        result: Err(Error::Gpu("obsolete failure".into())),
-    });
-    working.request(last.clone());
-    assert!(working.error.is_none());
-    assert!(working.failed.is_none());
-    working.complete_preparation(Completion {
-        owner: Arc::downgrade(&working.mailbox),
-        demand: Arc::new(last.clone()),
-        result: Err(Error::Gpu("current failure".into())),
-    });
+    assert!(working.error().is_none());
+    working.task = Some(crate::application::Task::completed(Err(Error::Gpu(
+        "current failure".into(),
+    ))));
     for _ in 0..5 {
         working.request(last.clone());
     }
-    assert_eq!(
-        working.error.as_ref(),
-        Some(&Error::Gpu("current failure".into()))
-    );
+    assert_eq!(working.error(), Some(&Error::Gpu("current failure".into())));
     assert!(
         !working.needs_preparation(),
         "unchanged failure does not spin retries"
@@ -272,7 +265,7 @@ fn demand_coalesces_navigation_and_rejects_stale_products() {
 
     working.clear();
     assert!(working.mailbox.0.lock().unwrap().demand.is_none());
-    assert!(working.error.is_none());
+    assert!(working.error().is_none());
 }
 
 #[test]
@@ -281,26 +274,15 @@ fn the_same_captured_demand_does_not_give_a_departed_owner_continuation_rights()
     let captured = demand(spec(0.), pixels, inspection(0.));
     let mut former = WorkingView::default();
     former.request(captured.clone());
-    let departed = Arc::downgrade(&former.mailbox);
+    former.task = Some(crate::application::Task::completed(Err(Error::Gpu(
+        "departed failure".into(),
+    ))));
     let mut current = former.for_visit();
-    current.request(captured.clone());
+    current.request(captured);
+    assert!(former.error().is_some());
     drop(former);
-    current.complete_preparation(Completion {
-        owner: departed,
-        demand: Arc::new(captured.clone()),
-        result: Err(Error::Gpu("departed failure".into())),
-    });
-    assert!(current.error.is_none());
-    assert!(current.failed.is_none());
-    current.complete_preparation(Completion {
-        owner: Arc::downgrade(&current.mailbox),
-        demand: Arc::new(captured),
-        result: Err(Error::Gpu("live failure".into())),
-    });
-    assert_eq!(
-        current.error.as_ref(),
-        Some(&Error::Gpu("live failure".into()))
-    );
+    assert!(current.error().is_none());
+    assert!(current.needs_preparation());
 }
 
 #[test]
@@ -323,11 +305,9 @@ fn a_departed_downstream_capture_cannot_latch_failure_for_the_same_native_reques
     );
     let mut working = WorkingView::default();
     working.request(first.clone());
-    let departed = Completion {
-        owner: Arc::downgrade(&working.mailbox),
-        demand: working.mailbox.0.lock().unwrap().demand.clone().unwrap(),
-        result: Err(Error::Gpu("old downstream failure".into())),
-    };
+    working.task = Some(crate::application::Task::completed(Err(Error::Gpu(
+        "old downstream failure".into(),
+    ))));
     let mut latest = first;
     latest.capture = PhotographRequest::Recipe(Arc::new(crate::image_recipe::ImageRecipe {
         baseline: FilmBaseline {
@@ -337,19 +317,11 @@ fn a_departed_downstream_capture_cannot_latch_failure_for_the_same_native_reques
         ..original
     }));
     working.request(latest.clone());
-    working.complete_preparation(departed);
-    assert!(working.error.is_none());
-    assert!(working.failed.is_none());
-    let current = Completion {
-        owner: Arc::downgrade(&working.mailbox),
-        demand: working.mailbox.0.lock().unwrap().demand.clone().unwrap(),
-        result: Err(Error::Gpu("current downstream failure".into())),
-    };
-    working.complete_preparation(current);
-    assert_eq!(
-        working.error.as_ref(),
-        Some(&Error::Gpu("current downstream failure".into()))
-    );
+    assert!(working.error().is_none());
+    assert!(working.needs_preparation());
+    working.task = Some(crate::application::Task::completed(Err(Error::Gpu(
+        "current downstream failure".into(),
+    ))));
     working.request(latest);
     assert!(
         !working.needs_preparation(),
@@ -392,7 +364,7 @@ fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
     assert!(!working.needs_preparation());
 
     working.request((*wanted).clone());
-    assert_eq!(working.error, Some(error.clone()));
+    assert_eq!(working.error(), Some(&error));
     assert!(Arc::ptr_eq(working.wanted.as_ref().unwrap(), &wanted));
     assert!(
         !working.needs_preparation(),
@@ -400,7 +372,7 @@ fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
     );
 
     working.request(demand(spec(8.), pixels, inspection(0.)));
-    assert!(working.error.is_none());
+    assert!(working.error().is_none());
     assert!(working.needs_preparation());
     let changed = working.wanted.as_ref().unwrap();
     assert!(!wanted.same_calculation(changed));
@@ -408,17 +380,6 @@ fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
         changed.rendering.get().is_none(),
         "the new request must not inherit a cached error"
     );
-
-    working.complete_preparation(Completion {
-        owner: Arc::downgrade(&working.mailbox),
-        demand: wanted,
-        result: Err(error),
-    });
-    assert!(
-        working.error.is_none(),
-        "a superseded failure cannot fail the new request"
-    );
-    assert!(working.needs_preparation());
 
     working.preparation_failed(Error::Gpu("injected calculation failure".into()));
     let mut revisit = working.for_visit();

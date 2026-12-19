@@ -255,7 +255,7 @@ fn workload(
                 let mut per_ui = Vec::new();
                 let mut per_frame = Vec::new();
                 while app.read(|e| {
-                    e.document.visit.source.pending() || !e.document.visit.working_view.idle()
+                    e.document.visit.source.pending() || !e.document.visit.preview.working.idle()
                 }) {
                     monitor.check()?;
                     if start.elapsed() > Duration::from_secs(90) {
@@ -331,11 +331,8 @@ fn workload(
                             app.read(|e| format!("source preparation failed: {}", e.status))
                         );
                     }
-                    if app.read(|e| {
-                        e.document.visit.canvas.original.failed()
-                            || e.document.visit.working_view.error.is_some()
-                    }) {
-                        return Err(app.read(|e| format!("refinement failed: {}", e.status)));
+                    if app.read(|e| e.document.visit.preview.working.error().is_some()) {
+                        return Err(app.read(|e| format!("preview failed: {}", e.status)));
                     }
                     std::thread::sleep(Duration::from_millis(8));
                 }
@@ -406,7 +403,7 @@ fn workload(
             Ok(())
         })();
         app.update(|editor| {
-            editor.document.visit.working_view.clear();
+            editor.document.visit.preview.working.clear();
             editor.document = super::document::Document::default().into();
             editor.document.thumbnails.processed.cancel();
             editor.document.thumbnails.processed.services.take();

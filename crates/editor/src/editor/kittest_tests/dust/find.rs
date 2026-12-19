@@ -375,7 +375,7 @@ fn private_find_dust_review_and_repaired_canvas() {
         press(&mut h, &format!("Inspect candidate {rank}"));
         h.step();
         wait_for(&mut h, |e| {
-            e.active_canvas().viewport.zoom == Some(1.) && e.document.visit.working_view.idle()
+            e.active_canvas().viewport.zoom == Some(1.) && e.document.visit.preview.working.idle()
         });
         h.read(|e| assert_eq!(before, e.document.state.project));
         save_capture(&h.render().unwrap(), "find-inspection");

@@ -61,7 +61,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
         h.enter(|editor, cx| editor.add_raws(vec![file.path().to_owned()], cx));
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked()
-                && editor.document.visit.working_view.support_ready()
+                && editor.document.visit.preview.working.support_ready()
                 && editor
                     .document
                     .thumbnails
@@ -165,7 +165,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
     editor_harness(|mut h, _| {
         h.enter(|editor, cx| editor.add_raws(vec![first.path().to_owned()], cx));
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.working_view.support_ready()
+            !editor.interaction_blocked() && editor.document.visit.preview.working.support_ready()
         });
         let (selected, native, development) = h.read(|editor| {
             assert!(editor.document.project.input.is_negative());
@@ -179,7 +179,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
         });
         h.enter(|editor, cx| editor.add_raws(vec![second], cx));
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.working_view.support_ready()
+            !editor.interaction_blocked() && editor.document.visit.preview.working.support_ready()
         });
         h.read(|editor| {
             assert!(editor.document.project.input.is_negative());
@@ -203,7 +203,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
         h.step();
         wait_for(&mut h, |editor| {
             !editor.document.visit.source.pending()
-                && editor.document.visit.working_view.support_ready()
+                && editor.document.visit.preview.working.support_ready()
         });
         h.render().unwrap();
         h.read(|editor| {
@@ -289,7 +289,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
             }
             wait_for(&mut h, |editor| {
                 !editor.interaction_blocked()
-                    && editor.document.visit.working_view.support_ready()
+                    && editor.document.visit.preview.working.support_ready()
                     && editor
                         .document
                         .thumbnails

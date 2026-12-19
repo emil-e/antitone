@@ -256,7 +256,7 @@ fn app_harness<'scope>(
 
 fn prepare_positive(editor: &Editor) -> Result<(), Error> {
     let recipe = editor.document.photograph()?;
-    let device = editor.document.visit.working_view.device().unwrap();
+    let device = editor.document.visit.preview.working.device().unwrap();
     super::processing::recipe_stages(&recipe, &device.limits()).map(|_| ())
 }
 
@@ -321,6 +321,13 @@ impl FloatRenderer {
             ),
         }
     }
+}
+
+pub(super) fn offscreen_renderer(
+    device: &wgpu::Device,
+    queue: &crate::gpu::submission::Queue,
+) -> impl TestRenderer {
+    FloatRenderer::new(device, queue, Default::default())
 }
 
 impl TestRenderer for FloatRenderer {
@@ -758,12 +765,12 @@ fn wait_for_with_timeout(
         harness.read(|editor| {
             assert!(
                 Instant::now() < deadline,
-                "Editor wait timed out at {caller}: {}; working updating={} error={:?}, evaluations={:?}, original pending={:?}, active photo={:?}, crop layout={}, compositor={}, preview={}, source view={}",
-                editor.status, editor.document.visit.working_view.updating, editor.document.visit.working_view.error,
-                editor.dust_signature().map(|_| editor.dust_images().len()), editor.document.visit.canvas.original.refining(),
+                "Editor wait timed out at {caller}: {}; working updating={} error={:?}, evaluations={:?}, working pending={:?}, active photo={:?}, crop layout={}, compositor={}, preview={}, source view={}",
+                editor.status, editor.document.visit.preview.working.updating, editor.document.visit.preview.working.error(),
+                editor.dust_signature().map(|_| editor.dust_images().len()), editor.document.visit.preview.working.preparing(),
                 editor.document.visit.current_source,
                 editor.document.crop_edit().is_some_and(|edit| edit.layout.is_some()),
-                editor.document.visit.working_view.compositor.is_some(), editor.active_canvas().preview.rendered().is_some(), editor.document.source
+                editor.document.visit.preview.working.compositor.is_some(), editor.document.visit.preview.fallback.rendered().is_some(), editor.document.source
             )
         });
         if harness.read(&done) {
@@ -936,8 +943,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
             harness.read(|editor| editor.document.visit.current_source),
             Instant::now(),
         ));
-        harness
-            .update(|editor| editor.document.visit.canvas.selection_timing = Some(timing.clone()));
+        harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
         // Kittest paints its cursor over the swatch we are about to read back.
         harness.event(egui::Event::PointerGone);
         harness.step();

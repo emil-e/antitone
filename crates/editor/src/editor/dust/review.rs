@@ -169,7 +169,7 @@ impl Review {
             },
         }
 
-        let (area, native) = if let Some(ready) = &editor.active_canvas().input.ready {
+        let (area, native) = if let Some(ready) = &editor.active_canvas().ready {
             (
                 ready.area(),
                 NativeSource::Acquired(ready.developed.clone()),

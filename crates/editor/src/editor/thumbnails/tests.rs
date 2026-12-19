@@ -1047,7 +1047,7 @@ fn critical_pressure_retires_gpu_ticket_once_and_drops_optional_images() {
 }
 
 #[test]
-fn visible_then_eager_rendering_does_not_wait_for_refinement_or_grading_idle() {
+fn visible_then_eager_rendering_does_not_wait_for_working_view_preparation() {
     let mut editor = Editor::state();
     *editor.document = fixture();
     editor.memory_pressure = memory::Pressure::Normal;
@@ -1081,9 +1081,8 @@ fn visible_then_eager_rendering_does_not_wait_for_refinement_or_grading_idle() {
     let budgets = memory::CacheBudgets::for_memory(48 << 30, memory::Pressure::Normal);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| {
-            // Only original-policy state is involved here, not an original producer.
-            e.document.visit.canvas.original.task = cx.spawn(|_| std::future::pending());
-            assert!(e.document.visit.canvas.original.refining());
+            e.document.visit.preview.working.task = cx.spawn(|_| std::future::pending());
+            assert!(e.document.visit.preview.working.preparing());
             filmstrip_frame(e, &context, budgets, cx);
         });
         let visible = take_submission(app, &requests);
@@ -1100,7 +1099,7 @@ fn visible_then_eager_rendering_does_not_wait_for_refinement_or_grading_idle() {
         assert_eq!(eager.job.key.source.id, last);
         assert!(
             eager.job.render,
-            "offscreen rendering does not wait for unrelated original refinement"
+            "offscreen rendering does not wait for working view preparation"
         );
         assert_eq!(eager.job.priority, source_loading::Priority::Eager);
     });
@@ -1451,7 +1450,6 @@ fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
             !e.document.thumbnails.work.pending()
         });
         app.enter(|e, cx| {
-            e.document.visit.canvas.original.last_edit = std::time::Instant::now();
             e.document.thumbnails.card_limit = 64 << 20;
             filmstrip_frame(e, &context, e.cache_budgets(), cx);
         });
@@ -1483,7 +1481,6 @@ fn view_activity_preserves_offscreen_work_but_a_visible_miss_takes_priority() {
         assert!(offscreen.job.render);
         let ticket = offscreen.job.ticket.clone();
         app.enter(|e, cx| {
-            e.document.visit.canvas.original.last_edit = std::time::Instant::now();
             filmstrip_frame(e, &context, budgets, cx);
         });
         app.pump();
@@ -1840,7 +1837,6 @@ fn crop_draft_preserves_offscreen_rendering_and_its_completion() {
         app.enter(|e, cx| {
             e.begin_crop();
             assert!(e.document.crop_edit().is_some());
-            e.document.visit.canvas.original.last_edit = std::time::Instant::now();
             filmstrip_frame(e, &context, e.cache_budgets(), cx);
             assert_eq!(
                 e.document
@@ -1913,7 +1909,7 @@ fn warm_normal_roll_survives_rapid_forward_and_reverse_scrolling() {
             .await
             .unwrap();
         let mut editor = Editor::state();
-        editor.presentation = Ok(Presentation::new(&device).await.unwrap());
+        editor.display.presentation = Ok(Presentation::new(&device).await.unwrap());
         *editor.document = fixture();
         editor.document.thumbnails.processed.gpu = Some(thumbnail_renderer(
             &device,
@@ -2152,7 +2148,14 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
         let id = editor.document.visit.current_source.unwrap();
         let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
         let pixels = Proxy::from_source(&ready.developed).unwrap();
-        let renderer = editor.document.visit.working_view.renderer.clone().unwrap();
+        let renderer = editor
+            .document
+            .visit
+            .preview
+            .working
+            .renderer
+            .clone()
+            .unwrap();
         let image = renderer
             .resident_proxy(
                 &pixels,
@@ -2205,7 +2208,8 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .renderer
                 .as_ref()
                 .unwrap()

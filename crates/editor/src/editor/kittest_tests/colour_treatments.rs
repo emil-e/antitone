@@ -36,7 +36,7 @@ fn paint_until(harness: &mut Harness<'_, Editor>, done: impl Fn(&Editor) -> bool
                 Instant::now() < deadline,
                 "look paint timed out: {} {:?}",
                 editor.status,
-                editor.document.visit.working_view.error
+                editor.document.visit.preview.working.error()
             )
         });
         std::thread::sleep(Duration::from_millis(5));
@@ -49,7 +49,8 @@ fn positive_ready(editor: &Editor) -> bool {
         && editor
             .document
             .visit
-            .working_view
+            .preview
+            .working
             .displayed
             .as_ref()
             .is_some_and(|view| {
@@ -76,7 +77,8 @@ fn applied_reproduction(editor: &Editor) -> crate::colour_treatments::LutId {
     let view = editor
         .document
         .visit
-        .working_view
+        .preview
+        .working
         .displayed
         .as_ref()
         .unwrap();
@@ -523,7 +525,8 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap()
@@ -570,7 +573,8 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                 let view = editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .unwrap();
@@ -614,7 +618,8 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                 && editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .is_some_and(|view| {
@@ -739,7 +744,8 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap()
@@ -772,7 +778,8 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
             let view = editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap();
@@ -1269,7 +1276,7 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                     },
                 );
                 paint_until(&mut h, |editor| {
-                    let working = &editor.document.visit.working_view;
+                    let working = &editor.document.visit.preview.working;
                     working.idle()
                         && positive_ready(editor)
                         && editor
@@ -1294,7 +1301,7 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                             .clone(),
                         editor.active_canvas().last_layout.unwrap().0.composition,
                         editor.document.visit.canvas.viewport,
-                        editor.document.visit.working_view.revision(),
+                        editor.document.visit.preview.working.revision(),
                     )
                 });
                 picking::open(&mut h, kind);
@@ -1307,7 +1314,7 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                         editor.canvas_frame.displayed.as_ref().unwrap().view(),
                         &view
                     ));
-                    assert_eq!(editor.document.visit.working_view.revision(), revision);
+                    assert_eq!(editor.document.visit.preview.working.revision(), revision);
                     assert_eq!(
                         editor.active_canvas().last_layout.unwrap().0.composition,
                         composition

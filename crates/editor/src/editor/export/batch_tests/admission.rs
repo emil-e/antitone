@@ -48,8 +48,8 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
         .reconcile(&editor.document.state.project, Some(selected));
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
     editor.source_backend = Some(loader);
-    editor.renderer = Some(renderers.renderer(&queue));
-    editor.document.visit.working_view = WorkingView::new(renderers.renderer(&queue));
+    editor.display.renderer = Some(renderers.renderer(&queue));
+    editor.document.visit.preview.working = WorkingView::new(renderers.renderer(&queue));
     (editor, reads)
 }
 
@@ -98,7 +98,7 @@ fn failed_bayer_acquisition_preserves_the_destination_and_allows_cold_retry() {
     std::fs::write(&destination, b"original").unwrap();
 
     let mut constrained = editor.output_services().unwrap();
-    let renderer = editor.renderer.as_ref().unwrap();
+    let renderer = editor.display.renderer.as_ref().unwrap();
     constrained.sources =
         source_loading::SourceLoader::with_gpu(renderer.evaluation().device(), renderer.queue(), 0)
             .provider(None);
@@ -424,7 +424,7 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
     });
     let directory = tempfile::tempdir().unwrap();
     let large = look(81);
-    let preview = editor.renderer.as_ref().unwrap();
+    let preview = editor.display.renderer.as_ref().unwrap();
     assert!(
         crate::photographic::stages::look::Lut::new(preview.evaluation().device(), large.lut())
             .is_err(),

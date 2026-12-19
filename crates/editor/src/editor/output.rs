@@ -56,7 +56,7 @@ pub(super) struct Services {
 impl Editor {
     pub(super) fn output_services(&self) -> Option<Services> {
         Some(Services {
-            display: self.renderer.clone()?,
+            display: self.display.renderer.clone()?,
             sources: self.source_backend.clone()?,
             #[cfg(test)]
             before_write: self.document.export.before_write.clone(),

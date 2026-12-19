@@ -1,7 +1,7 @@
-use crate::editor::{Editor, NativePhoto, Viewport, original_view::OriginalView};
+use crate::editor::{Editor, NativePhoto, Viewport};
 use crate::{
     Error,
-    application::{Task, UiContext},
+    application::{Executor, Task},
     frame_raster::FrameRaster,
     rendering::OutputTarget,
     rendering::preview::{DisplayFrame, GpuProxy, PhotographRequest, PreviewRenderer},
@@ -116,7 +116,7 @@ impl Preview {
         &mut self,
         demand: PreviewDemand,
         renderer: Option<Arc<PreviewRenderer>>,
-        cx: &UiContext<'_, Editor>,
+        cx: &Executor<'_>,
     ) -> Option<Arc<DisplayFrame>> {
         if !self
             .current
@@ -144,7 +144,7 @@ impl Preview {
     fn start(
         demand: &PreviewDemand,
         renderer: Arc<PreviewRenderer>,
-        cx: &UiContext<'_, Editor>,
+        cx: &Executor<'_>,
         #[cfg(test)] hold_delivery: Option<HeldDeliveryWait>,
     ) -> Task<FrameOutcome> {
         let demand = demand.clone();
@@ -178,11 +178,12 @@ impl Preview {
             }
             return Task::completed(result);
         }
-        let task = cx.spawn(move |cx| async move {
+        let repaint = cx.clone();
+        let task = cx.spawn(async move {
             let result = prepare.await;
             report_failure(&result);
             // The host paints on a later turn, after the task has stored its result.
-            cx.request_repaint();
+            repaint.request_repaint();
             result
         });
         task.unwrap_or_else(|| Task::completed(Ok(None)))
@@ -195,37 +196,12 @@ fn report_failure(outcome: &FrameOutcome) {
     }
 }
 
-/// Image and interaction state selected by the shared canvas and viewer controls.
+/// The selected source and ordinary navigation are independent of preview production.
 #[derive(Default)]
 pub(in crate::editor) struct CanvasView {
     pub viewport: Viewport,
-    pub(in crate::editor) input: CanvasInput,
-}
-
-#[derive(Default)]
-pub(in crate::editor) struct CanvasInput {
     pub ready: Option<NativePhoto>,
-    pub developed_proxy: Option<GpuProxy>,
-    pub proxy_task: Option<Task<()>>,
-    pub proxy_error: Option<Error>,
-    #[cfg(test)]
-    pub proxy_gate: Option<futures_channel::oneshot::Receiver<Result<(), Error>>>,
     pub last_layout: Option<(crate::viewport::CanvasLayout, f32)>,
-    pub preview: Preview,
-    pub selection_timing: Option<Arc<crate::editor::SelectionTiming>>,
-    pub original: OriginalView,
-}
-
-impl std::ops::Deref for CanvasView {
-    type Target = CanvasInput;
-    fn deref(&self) -> &Self::Target {
-        &self.input
-    }
-}
-impl std::ops::DerefMut for CanvasView {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.input
-    }
 }
 
 impl Editor {

@@ -139,14 +139,8 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
             (
                 Review::start(e, cx).unwrap(),
                 e.document.photograph().unwrap(),
-                e.active_canvas()
-                    .input
-                    .ready
-                    .as_ref()
-                    .unwrap()
-                    .developed
-                    .clone(),
-                e.renderer.clone().unwrap(),
+                e.active_canvas().ready.as_ref().unwrap().developed.clone(),
+                e.display.renderer.clone().unwrap(),
             )
         });
         app.run_until(Duration::from_secs(30), |_| {
@@ -226,7 +220,7 @@ fn nominations_do_not_wait_for_correction_or_display() {
 
     let correction = crate::editor::correction::Resources::unavailable(settings.map);
     editor.document.correction = correction.clone().into();
-    editor.renderer = None;
+    editor.display.renderer = None;
     editor.gpu = None;
 
     with_application(editor, |app| {
@@ -235,7 +229,7 @@ fn nominations_do_not_wait_for_correction_or_display() {
                 assert!(pollster::block_on(correction.clone().acquire()).is_err());
                 // Cold native acquisition can use the development loader without a display.
                 app.enter(|e, _| {
-                    e.active_canvas_mut().input.ready = None;
+                    e.active_canvas_mut().ready = None;
                 });
             }
             let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
@@ -287,7 +281,7 @@ fn nominations_do_not_wait_for_correction_or_display() {
 fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
     let mut editor = crate::editor::tests::authored_fixture(&["dust-pair.dng"]);
     let source = editor.document.visit.current_source.unwrap();
-    editor.active_canvas_mut().input.ready = None;
+    editor.active_canvas_mut().ready = None;
     editor
         .document
         .state
@@ -372,15 +366,15 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
             assert_eq!(before, e.document.state.project);
 
             e.gpu = Some(gpu);
-            let display = e.renderer.take().unwrap();
-            let ready = e.active_canvas_mut().input.ready.take().unwrap();
+            let display = e.display.renderer.take().unwrap();
+            let ready = e.active_canvas_mut().ready.take().unwrap();
             review.approve(e, cx);
             (display, ready)
         });
         app.run_until(Duration::from_secs(30), |_| review.task.is_finished());
         app.enter(|e, cx| {
-            e.renderer = Some(display);
-            e.active_canvas_mut().input.ready = Some(ready);
+            e.display.renderer = Some(display);
+            e.active_canvas_mut().ready = Some(ready);
             let repairs = e.dust_repairs(source).unwrap().repairs();
             assert_eq!(repairs.len(), 2, "{}", e.status);
             for point in [[96, 96], [224, 128]] {

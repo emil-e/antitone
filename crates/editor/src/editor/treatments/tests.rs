@@ -43,7 +43,7 @@ pub(super) fn editor_with_limits(limits: wgpu::Limits) -> (Editor, source_loadin
         evaluation: renderers.evaluation().clone(),
         queue: queue.clone(),
     });
-    e.renderer = Some(renderers.renderer(&queue));
+    e.display.renderer = Some(renderers.renderer(&queue));
     (e, scheduler)
 }
 

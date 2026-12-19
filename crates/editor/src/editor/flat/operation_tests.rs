@@ -31,9 +31,10 @@ fn editor_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
     });
 
     e.source_backend = Some(provider);
-    e.renderer = Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
-    e.document.visit.working_view =
-        crate::editor::working_view::WorkingView::new(e.renderer.clone().unwrap());
+    e.display.renderer =
+        Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
+    e.document.visit.preview.working =
+        crate::editor::working_view::WorkingView::new(e.display.renderer.clone().unwrap());
     e
 }
 
@@ -209,11 +210,11 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
     with_application(editor_with_provider(provider), |app| {
         import(app);
         app.run_until(Duration::from_secs(20), |e| {
-            e.document.visit.canvas.proxy_task.is_none()
+            !e.document.visit.preview.preparing_proxy()
         });
         let (before, visit, camera) = app.update(|e| {
             let camera = e.document.visit.canvas.ready.as_ref().unwrap().clone();
-            let proxy = e.document.visit.canvas.developed_proxy.clone().unwrap();
+            let proxy = e.document.visit.preview.developed_proxy().cloned().unwrap();
             e.document.visit.canvas.viewport.zoom = Some(1.375);
             (e.history_snapshot(), e.visit_lifetime(), (camera, proxy))
         });
@@ -247,7 +248,7 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
             assert!(
                 camera
                     .1
-                    .same_source(e.document.visit.canvas.developed_proxy.as_ref().unwrap()),
+                    .same_source(e.document.visit.preview.developed_proxy().unwrap()),
                 "correction must retain the uploaded camera input"
             );
             assert_eq!(

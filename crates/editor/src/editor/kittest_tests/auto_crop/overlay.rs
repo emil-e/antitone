@@ -7,17 +7,18 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
         }
         assert!(e.auto_crop_context());
         assert!(
-            e.document.visit.working_view.error.is_none(),
+            e.document.visit.preview.working.error().is_none(),
             "{:?}",
-            e.document.visit.working_view.error
+            e.document.visit.preview.working.error()
         );
         let Some(ready) = &e.document.visit.canvas.ready else {
             return false;
         };
-        !e.document.visit.working_view.updating
+        !e.document.visit.preview.working.updating
             && e.document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .is_some_and(|v| {
@@ -31,7 +32,7 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
             Instant::now(),
         ))
     });
-    h.update(|editor| editor.document.visit.canvas.selection_timing = Some(timing.clone()));
+    h.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
     h.step();
     h.render().unwrap();
     assert!(timing.ready_was_painted());
@@ -46,7 +47,7 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
         let frame = scope_binding.frame();
         assert!(Arc::ptr_eq(
             &view,
-            e.document.visit.working_view.displayed.as_ref().unwrap()
+            e.document.visit.preview.working.displayed.as_ref().unwrap()
         ));
         assert_eq!(frame.composition, layout.composition);
     });
@@ -105,12 +106,13 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .clone()
                     .unwrap()
             });
-            let demand = h.read(|editor| editor.document.visit.canvas.original.wanted.clone());
+            let demand = h.read(|editor| editor.document.visit.preview.revision());
             workflow::enter_numeric(&mut h, "Margin", "1.25");
             wait_context(&mut h);
             h.read(|editor| assert_ne!(editor.auto_crop_outline(layout).unwrap(), outline));
@@ -135,7 +137,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 )
             });
             h.read(|editor| {
-                assert!(editor.document.visit.canvas.original.wanted == demand);
+                assert!(editor.document.visit.preview.revision() == demand);
             });
             h.read(|editor| {
                 assert!(Arc::ptr_eq(
@@ -143,7 +145,8 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                     editor
                         .document
                         .visit
-                        .working_view
+                        .preview
+                        .working
                         .displayed
                         .as_ref()
                         .unwrap()
@@ -389,7 +392,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
         reply.send(Ok([(shown, proposed)].into())).unwrap();
         wait_for(&mut h, |editor| {
             editor.document.auto_orient.is_none()
-                && !editor.document.visit.working_view.updating
+                && !editor.document.visit.preview.working.updating
                 && editor
                     .canvas_frame
                     .displayed

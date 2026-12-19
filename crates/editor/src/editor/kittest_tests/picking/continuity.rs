@@ -49,14 +49,16 @@ fn metadata_replay(completed: bool) {
                 );
             });
             h.step();
-            wait_for(&mut h, |editor| editor.document.visit.working_view.updating);
+            wait_for(&mut h, |editor| {
+                editor.document.visit.preview.working.updating
+            });
         } else {
             workflow::wait_settled(&mut h);
         }
         let (revision, image) = h.read(|editor| {
             (
-                editor.document.visit.working_view.revision(),
-                editor.document.visit.working_view.displayed.clone(),
+                editor.document.visit.preview.working.revision(),
+                editor.document.visit.preview.working.displayed.clone(),
             )
         });
         for (direction, expected) in [(Direction::Undo, &before), (Direction::Redo, &after)] {
@@ -64,20 +66,21 @@ fn metadata_replay(completed: bool) {
             h.step();
             h.read(|editor| {
                 assert_eq!(&editor.document.project, expected);
-                assert_eq!(editor.document.visit.working_view.revision(), revision);
+                assert_eq!(editor.document.visit.preview.working.revision(), revision);
                 if completed {
                     assert!(Arc::ptr_eq(
                         editor
                             .document
                             .visit
-                            .working_view
+                            .preview
+                            .working
                             .displayed
                             .as_ref()
                             .unwrap(),
                         image.as_ref().unwrap()
                     ));
                 } else {
-                    assert!(editor.document.visit.working_view.updating);
+                    assert!(editor.document.visit.preview.working.updating);
                 }
                 assert_eq!(editor.test_pick(), Some(PickerCase::Wb.display()));
             });
@@ -91,7 +94,8 @@ fn metadata_replay(completed: bool) {
                 editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .unwrap(),
@@ -199,7 +203,7 @@ fn changed_inputs(edit: impl FnOnce(&mut Editor)) {
         h.render().unwrap();
         let (revision, image) = h.read(|editor| {
             (
-                editor.document.visit.working_view.revision(),
+                editor.document.visit.preview.working.revision(),
                 editor
                     .canvas_frame
                     .displayed
@@ -212,7 +216,7 @@ fn changed_inputs(edit: impl FnOnce(&mut Editor)) {
         let hold = crate::background::testing::pause();
         h.update(edit);
         h.step();
-        h.read(|editor| assert_ne!(editor.document.visit.working_view.revision(), revision));
+        h.read(|editor| assert_ne!(editor.document.visit.preview.working.revision(), revision));
         drop(hold);
         workflow::wait_settled(&mut h);
         h.render().unwrap();
@@ -224,12 +228,13 @@ fn changed_inputs(edit: impl FnOnce(&mut Editor)) {
                     == editor
                         .document
                         .visit
-                        .working_view
+                        .preview
+                        .working
                         .completed_capture()
                         .unwrap()
             );
             assert_eq!(editor.test_pick(), Some(PickerCase::Wb.display()));
-            assert!(editor.document.visit.working_view.error.is_none());
+            assert!(editor.document.visit.preview.working.error().is_none());
         });
     });
 }
@@ -310,7 +315,8 @@ fn photographic_history_replaces_the_working_image_without_ending_the_picker() {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .clone()
                 .unwrap()

@@ -388,12 +388,12 @@ impl Editor {
             trace.min.y += 4.;
             trace.max.y -= 4.;
         }
-        let Some(queue) = self.document.visit.working_view.queue() else {
+        let Some(renderer) = &self.display.renderer else {
             return;
         };
         let paint = ScopePaint::for_request(
             gpu.clone(),
-            input.request(slot.settings, queue.clone()),
+            input.request(slot.settings, renderer.queue().clone()),
             slot.painter.ctx().clone(),
         );
         slot.painter

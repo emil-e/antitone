@@ -96,18 +96,18 @@ fn retiring_the_visit_drops_its_pending_canvas_proxy() {
     let (release, gate) = futures_channel::oneshot::channel();
     with_application(editor, |app| {
         start(app);
-        app.update(|editor| editor.document.visit.canvas.proxy_gate = Some(gate));
+        app.update(|editor| editor.document.visit.preview.proxy_gate = Some(gate));
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.visit.source.pending()
         });
         app.read(|editor| {
             assert!(editor.source_context().is_some());
-            assert!(editor.document.visit.canvas.proxy_task.is_some());
+            assert!(editor.document.visit.preview.preparing_proxy());
         });
         app.enter(|editor, cx| editor.browse_photo(other, cx));
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.visit.source.pending()
-                && editor.document.visit.canvas.proxy_task.is_none()
+                && !editor.document.visit.preview.preparing_proxy()
         });
         assert!(
             release.send(Ok(())).is_err(),
@@ -117,8 +117,8 @@ fn retiring_the_visit_drops_its_pending_canvas_proxy() {
             let canvas = &editor.document.visit.canvas;
             let ready = canvas.ready.as_ref().unwrap();
             assert_eq!(ready.key.path(), other_path);
-            assert!(canvas.developed_proxy.is_some());
-            assert!(canvas.proxy_error.is_none());
+            assert!(editor.document.visit.preview.developed_proxy().is_some());
+            assert!(editor.document.visit.preview.proxy_error().is_none());
         });
     });
 }
@@ -253,14 +253,14 @@ fn editor(provider: Arc<dyn SourceProvider>) -> Editor {
             .unwrap()
     });
     let renderers = crate::editor::display::DisplayFixture::for_device(&device);
-    editor.document.visit.working_view =
+    editor.document.visit.preview.working =
         crate::editor::working_view::WorkingView::new(renderers.renderer(&queue));
     editor.gpu = Some(crate::editor::GpuHandles {
         evaluation: renderers.evaluation().clone(),
         queue: queue.clone(),
     });
     editor.source_backend = Some(provider);
-    editor.renderer = Some(renderers.renderer(&queue));
+    editor.display.renderer = Some(renderers.renderer(&queue));
     editor
 }
 
@@ -326,8 +326,8 @@ fn selected_native_pixels_need_only_the_source_loader() {
                 .as_ref()
                 .unwrap_or_else(|| panic!("{}", e.status));
             assert!(e.document.source_key(id).unwrap().matches(&ready.developed));
-            assert!(canvas.developed_proxy.is_none());
-            assert!(canvas.proxy_task.is_none());
+            assert!(e.document.visit.preview.developed_proxy().is_none());
+            assert!(!e.document.visit.preview.preparing_proxy());
         });
     });
 }

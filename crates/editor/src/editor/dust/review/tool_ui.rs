@@ -97,7 +97,7 @@ impl tool::Tool for Review {
             } else {
                 canvas.navigate(viewport, layout)
             };
-            editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx);
+            editor.paint_canvas(canvas, layout.view(), cx);
             if let Some(choice) = choice {
                 if layout.image != previous_image {
                     markers = project(choice, layout);

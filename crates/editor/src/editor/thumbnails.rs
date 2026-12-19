@@ -451,7 +451,7 @@ impl Thumbnails {
 impl Editor {
     #[cfg(test)]
     pub(super) fn thumbnails_without_disk(&self) -> Thumbnails {
-        let renderer = self.renderer.as_ref().unwrap();
+        let renderer = self.display.renderer.as_ref().unwrap();
         let backend = self.source_backend.clone().unwrap();
         let mut state = Thumbnails::with_gpu(
             renderer.clone(),
@@ -840,7 +840,7 @@ impl ThumbnailProvider {
                 Ok(Some(ThumbnailDraw {
                     pixels,
                     composition: composition.map_err(|error| error.to_string())?,
-                    presentation: &editor.presentation,
+                    presentation: &editor.display.presentation,
                 }))
             })();
             result.transpose()

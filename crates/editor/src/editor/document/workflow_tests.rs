@@ -30,10 +30,10 @@ fn editor(scheduler: source_loading::SourceLoader) -> Editor {
     });
 
     editor.source_backend = Some(scheduler.provider(None));
-    editor.renderer =
+    editor.display.renderer =
         Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
-    editor.document.visit.working_view =
-        crate::editor::working_view::WorkingView::new(editor.renderer.clone().unwrap());
+    editor.document.visit.preview.working =
+        crate::editor::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
     editor
 }
 
@@ -269,11 +269,11 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 && !e.correction().pending()
         });
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.canvas.proxy_task.is_none()
+            !e.document.visit.preview.preparing_proxy()
         });
         let (negative, correction, expected_pixels) = app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
-            let preview = e.renderer.as_ref().unwrap();
+            let preview = e.display.renderer.as_ref().unwrap();
             let cold =
                 crate::editor::display::DisplayFixture::for_device(preview.evaluation().device());
             let uncorrected = crate::editor::prepare_source(
@@ -300,7 +300,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             digital_proxy_pixels(
                 e,
                 e.document.visit.canvas.ready.as_ref().unwrap(),
-                e.document.visit.canvas.developed_proxy.as_ref().unwrap(),
+                e.document.visit.preview.developed_proxy().unwrap(),
                 e.correction().prepared().cloned(),
             )
         });
@@ -326,7 +326,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             !e.interaction_blocked()
                 && !e.document.visit.source.pending()
                 && !e.correction().pending()
-                && e.document.visit.canvas.proxy_task.is_none()
+                && !e.document.visit.preview.preparing_proxy()
         });
         app.read(|e| {
             assert_eq!(
@@ -345,7 +345,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             let actual = digital_proxy_pixels(
                 e,
                 e.document.visit.canvas.ready.as_ref().unwrap(),
-                e.document.visit.canvas.developed_proxy.as_ref().unwrap(),
+                e.document.visit.preview.developed_proxy().unwrap(),
                 e.correction().prepared().cloned(),
             );
             assert_eq!(actual.len(), expected_pixels.len());
@@ -414,7 +414,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
     ) -> Vec<[f32; 4]> {
         use crate::rendering::preview::PhotographRequest;
 
-        let preview = e.renderer.as_ref().unwrap();
+        let preview = e.display.renderer.as_ref().unwrap();
         let (device, queue) = (preview.evaluation().device(), preview.queue());
         let composition =
             crate::geometry::Composition::new(ready.area(), Default::default(), Default::default())

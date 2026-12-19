@@ -46,7 +46,7 @@ impl Editor {
         &self,
     ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {
         let correction = self.correction();
-        let photo = match &self.active_canvas().input.ready {
+        let photo = match &self.active_canvas().ready {
             Some(ready) => {
                 futures_util::future::Either::Left(std::future::ready(Ok((ready.clone(), None))))
             }
@@ -171,7 +171,6 @@ impl Editor {
         }
         let Some(selected) = selected else {
             self.set_view_mode(super::viewer_ui::Mode::Photo);
-            self.document.visit.working_view.clear();
             self.replace_photo_scope(None);
             self.document
                 .roll_selection
@@ -210,7 +209,7 @@ impl Editor {
 
         self.document.visit.return_notice = None;
         self.document.visit.canvas.ready = None;
-        self.document.visit.canvas.selection_timing =
+        self.document.visit.selection_timing =
             Some(Arc::new(SelectionTiming::new(Some(selected), started)));
         self.status = self
             .document
@@ -284,7 +283,7 @@ impl Editor {
         if result.is_err() {
             self.document.visit.pending_preview = None;
         }
-        if let Some(timing) = &self.document.visit.canvas.selection_timing {
+        if let Some(timing) = &self.document.visit.selection_timing {
             log::debug!(
                 source_id = source,
                 success = result.is_ok(),
@@ -326,7 +325,7 @@ impl Editor {
                     "source_load_failed"
                 );
 
-                self.document.visit.canvas.selection_timing = None;
+                self.document.visit.selection_timing = None;
                 self.status = error;
             }
         }

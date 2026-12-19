@@ -62,7 +62,7 @@ pub(super) fn recipe_stages(
 impl Editor {
     pub(super) fn project_display_issue(&self) -> Option<crate::rendering::preview::DisplayIssue> {
         crate::rendering::preview::PreviewRenderer::display_issue(
-            self.renderer.as_deref(),
+            self.display.renderer.as_deref(),
             &self.document.project.rendering.luts(),
         )
     }
@@ -90,7 +90,8 @@ impl Editor {
         let limits = self
             .document
             .visit
-            .working_view
+            .preview
+            .working
             .device()
             .map(wgpu::Device::limits)
             .unwrap_or_default();

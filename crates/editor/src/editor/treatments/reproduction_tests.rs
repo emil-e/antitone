@@ -74,7 +74,7 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
         glam::DMat3::IDENTITY,
     )
     .unwrap();
-    let display = editor.renderer.clone().unwrap();
+    let display = editor.display.renderer.clone().unwrap();
     let camera = display
         .camera_proxy(
             &Arc::new(proxy),

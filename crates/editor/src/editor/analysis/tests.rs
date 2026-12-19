@@ -385,32 +385,11 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     editor
         .document
         .visit
-        .working_view
+        .preview
+        .working
         .observe(frame, inspection, target);
-    assert!(editor.document.visit.working_view.revision().is_some());
-    let view = ViewRequest {
-        area,
-        output: [32, 24],
-        frame: None,
-    };
-    let original_demand = super::super::original_view::Demand {
-        capture: crate::rendering::preview::PhotographRequest::Recipe(Arc::new(
-            editor.document.photograph().unwrap(),
-        )),
-        target,
-        view,
-        composition,
-        source: super::super::tests::developed_fixture(),
-    };
-    editor
-        .document
-        .visit
-        .canvas
-        .original
-        .observe(original_demand.clone());
-    editor.document.visit.canvas.original.task = Some(crate::application::Task::completed(Err(
-        "fixture outcome".into(),
-    )));
+    assert!(editor.document.visit.preview.working.revision().is_some());
+
     let request = capture_request(&editor);
     let result = outcome(&request.document);
     let expected = result.project(&request.document.project);
@@ -493,24 +472,9 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
 
     assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.7));
     assert!(!editor.document.source);
-    assert!(editor.document.visit.working_view.revision().is_none());
-    assert!(editor.document.visit.working_view.displayed.is_none());
-    assert!(editor.document.visit.canvas.original.failed());
-    let original_demand = super::super::original_view::Demand {
-        capture: crate::rendering::preview::PhotographRequest::Recipe(Arc::new(
-            editor.document.photograph().unwrap(),
-        )),
-        ..original_demand
-    };
-    editor
-        .document
-        .visit
-        .canvas
-        .original
-        .observe(original_demand);
-    assert!(editor.document.visit.canvas.original.wanted.is_some());
-    assert!(editor.document.visit.canvas.original.settled().is_none());
-    assert!(editor.document.visit.canvas.original.task.is_none());
+    assert!(editor.document.visit.preview.working.revision().is_none());
+    assert!(editor.document.visit.preview.working.displayed.is_none());
+
     assert!(editor.document.dirty());
     editor
         .document
@@ -568,7 +532,7 @@ fn failure_and_cancel_preserve_all_processing_state() {
 }
 
 #[test]
-fn failed_or_cancelled_analysis_preserves_grading_without_requesting_original_view_work() {
+fn failed_or_cancelled_analysis_preserves_grading_and_the_prepared_view() {
     for cancel in [false, true] {
         let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
         editor.document.project.input = super::super::tests::fixture()
@@ -595,11 +559,10 @@ fn failed_or_cancelled_analysis_preserves_grading_without_requesting_original_vi
                 }
             });
             app.run_until(Duration::from_secs(15), |editor| {
-                editor.document.visit.working_view.support_ready()
+                editor.document.visit.preview.working.support_ready()
             });
             let (reply, before) = app.enter(|editor, cx| {
                 let before = editor.document.state.project.clone();
-                assert!(editor.document.visit.canvas.original.wanted.is_none());
                 let reply = analysis::testing::fitting(editor);
                 editor.begin_analysis(cx);
                 if cancel {
@@ -622,9 +585,7 @@ fn failed_or_cancelled_analysis_preserves_grading_without_requesting_original_vi
             });
             app.read(|editor| {
                 assert_eq!(editor.document.state.project, before);
-                assert!(editor.document.visit.canvas.original.wanted.is_none());
-                assert!(!editor.document.visit.canvas.original.refining());
-                assert!(editor.document.visit.canvas.original.task.is_none());
+                assert!(editor.document.visit.preview.working.support_ready());
             });
         });
     }
@@ -1048,7 +1009,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
 }
 
 #[test]
-fn escape_cancels_preparation_without_changing_grade_or_requesting_original_work() {
+fn escape_cancels_preparation_without_changing_grade_or_entering_review() {
     let mut editor = ready_state();
     editor.set_test_photo_settings(|photo| photo.tone.contrast = 1.2);
     editor.document.source = false;
@@ -1090,8 +1051,7 @@ fn escape_cancels_preparation_without_changing_grade_or_requesting_original_work
                 "Region preparation cancelled; accepted edits unchanged"
             );
             assert_eq!(editor.document.state.project, before);
-            assert!(editor.document.visit.canvas.original.wanted.is_none());
-            assert!(!editor.document.visit.canvas.original.refining());
+            assert!(editor.document.analysis_review().is_none());
             assert!(editor.activities.view().is_none());
         });
     });

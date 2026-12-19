@@ -705,7 +705,14 @@ fn input_keeps_repair_instructions_and_new_retires_them() {
             app.update(|e| {
                 e.new_project();
                 assert!(e.dust_repairs(source).is_none());
-                assert!(e.document.visit.working_view.completed_capture().is_none());
+                assert!(
+                    e.document
+                        .visit
+                        .preview
+                        .working
+                        .completed_capture()
+                        .is_none()
+                );
             });
         });
     }

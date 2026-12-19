@@ -174,11 +174,11 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
         wait_settled(&mut harness);
         harness.read(|editor| {
             assert!(editor.preview_bypasses_flat_field());
-            let working = &editor.document.visit.working_view;
+            let working = &editor.document.visit.preview.working;
             assert!(
-                working.error.is_none(),
+                working.error().is_none(),
                 "bypassed correction: {:?}",
-                working.error
+                working.error()
             );
             assert!(
                 working.support_ready(),
@@ -233,7 +233,7 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
             !editor.document.files.opening()
                 && !editor.correction().pending()
                 && !editor.document.visit.source.pending()
-                && editor.document.visit.working_view.error.is_some()
+                && editor.document.visit.preview.working.error().is_some()
         });
         harness.read(|editor| {
             assert_eq!(
@@ -249,9 +249,9 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
                 editor
                     .document
                     .visit
-                    .working_view
-                    .error
-                    .as_ref()
+                    .preview
+                    .working
+                    .error()
                     .unwrap()
                     .to_string()
                     .contains("corrected camera values exceed the f32 range")
@@ -265,8 +265,8 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
             !editor.editing()
                 && !editor.interaction_blocked()
                 && editor.preview_bypasses_flat_field()
-                && editor.document.visit.working_view.error.is_none()
-                && editor.document.visit.working_view.displayed.is_some()
+                && editor.document.visit.preview.working.error().is_none()
+                && editor.document.visit.preview.working.displayed.is_some()
         });
         harness.read(|editor| {
             assert_eq!(
@@ -417,7 +417,8 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                 e.document.source,
                 e.document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .unwrap()
@@ -443,14 +444,13 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                 &displayed,
                 e.document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .unwrap()
                     .texture()
             ));
-            assert!(canvas.original.wanted.is_none() && canvas.original.settled().is_none());
-            assert!(canvas.original.task.is_none());
         };
         harness.update(|e| {
             normal_unchanged(e);
@@ -1102,9 +1102,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                     Instant::now(),
                 ))
             });
-            harness.update(|editor| {
-                editor.document.visit.canvas.selection_timing = Some(timing.clone())
-            });
+            harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
             harness.step();
             let png = harness.render().unwrap();
             assert!(timing.ready_was_painted());
@@ -1173,7 +1171,8 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             let rendered = editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap();

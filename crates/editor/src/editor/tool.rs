@@ -132,7 +132,7 @@ pub(super) trait Tool: Any {
             let viewport = self.viewport(editor);
             let layout = canvas.layout(viewport, composition);
             let (layout, _) = canvas.navigate(viewport, layout);
-            editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx);
+            editor.paint_canvas(canvas, layout.view(), cx);
             Some(layout)
         })
     }

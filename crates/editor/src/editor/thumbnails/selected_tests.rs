@@ -13,8 +13,8 @@ fn preview_image(editor: &Editor, input: &PhotographRequest) -> Arc<DisplayTextu
     let view = editor
         .document
         .visit
-        .canvas
         .preview
+        .fallback
         .rendered()
         .expect("shared provisional renderer");
     assert!(
@@ -294,8 +294,14 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                                     && pixel[3] > 0.)
                         );
                         assert!(
-                            !editor.document.visit.canvas.original.refining()
-                                && editor.document.visit.canvas.original.task.is_none()
+                            !editor.document.visit.preview.working.preparing()
+                                && editor
+                                    .document
+                                    .visit
+                                    .preview
+                                    .working
+                                    .requested_source()
+                                    .is_none()
                                 && !editor.measurement_pending()
                                 && editor.document.export.operation.is_none(),
                             "pending preview scheduled authoritative work"
@@ -427,7 +433,7 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
                 crate::editor::source::testing::complete(editor, Err("current load failed".into()));
                 assert!(!editor.interaction_blocked());
                 assert!(editor.document.visit.pending_preview.is_none());
-                assert!(editor.document.visit.canvas.selection_timing.is_none());
+                assert!(editor.document.visit.selection_timing.is_none());
                 assert_eq!(editor.status, "current load failed");
 
                 let failed = editor.visit_lifetime();
@@ -444,7 +450,7 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
                 editor.new_project();
                 assert!(
                     editor.document.visit.pending_preview.is_none()
-                        && editor.document.visit.canvas.selection_timing.is_none()
+                        && editor.document.visit.selection_timing.is_none()
                 );
                 assert!(!editor.interaction_blocked());
                 assert!(editor.document.project.sources.is_empty());
@@ -635,15 +641,9 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         app.update(|editor| {
             let visit = &editor.document.visit;
             let cached = &visit.pending_preview.as_ref().unwrap().proxy;
-            assert!(visit.canvas.proxy_task.is_none());
-            assert!(
-                visit
-                    .canvas
-                    .developed_proxy
-                    .as_ref()
-                    .unwrap()
-                    .same_source(cached)
-            );
+            assert!(!visit.preview.preparing_proxy());
+            assert!(visit.preview.developed_proxy().unwrap().same_source(cached));
+
             assert!(!editor.interaction_blocked());
             editor.document.source = false;
             let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
@@ -673,18 +673,18 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         };
         paint(app);
         app.run_until(Duration::from_secs(15), |editor| {
-            editor.document.visit.working_view.support_ready()
+            editor.document.visit.preview.working.support_ready()
         });
 
         let presentation = app.update(|editor| {
             std::mem::replace(
-                &mut editor.presentation,
+                &mut editor.display.presentation,
                 Err(Error::Gpu("test presentation unavailable".into())),
             )
         });
         paint(app);
         app.read(|editor| {
-            assert!(editor.document.visit.working_view.displayed.is_some());
+            assert!(editor.document.visit.preview.working.displayed.is_some());
             assert!(editor.canvas_frame.displayed.is_none());
             assert!(editor.document.visit.pending_preview.is_some());
         });
@@ -694,14 +694,14 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         app.update(|editor| {
             assert!(editor.canvas_frame.displayed.is_none());
             assert!(editor.document.visit.pending_preview.is_some());
-            editor.presentation = presentation;
-            editor.document.visit.working_view.clear();
+            editor.display.presentation = presentation;
+            editor.document.visit.preview.working.clear();
         });
 
         let deadline = std::time::Instant::now() + Duration::from_secs(15);
         loop {
             paint(app);
-            if app.read(|editor| editor.document.visit.working_view.displayed.is_some()) {
+            if app.read(|editor| editor.document.visit.preview.working.displayed.is_some()) {
                 break;
             }
             assert!(
@@ -718,14 +718,15 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             let working = editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap();
             assert!(Arc::ptr_eq(scope.view(), working));
             assert!(editor.document.visit.pending_preview.is_none());
-            assert!(editor.active_canvas().preview.demand().is_none());
-            let timing = editor.active_canvas().selection_timing.as_ref().unwrap();
+            assert!(editor.document.visit.preview.fallback.demand().is_none());
+            let timing = editor.document.visit.selection_timing.as_ref().unwrap();
             assert!(
                 timing.ready_was_painted(),
                 "the first preferred paint must count as ready"
@@ -816,8 +817,8 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                         let frame = editor
                             .document
                             .visit
-                            .canvas
                             .preview
+                            .fallback
                             .rendered()
                             .unwrap()
                             .frame();
@@ -860,8 +861,14 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                             positive_pixels = Some(actual);
                         }
                         assert!(
-                            !editor.document.visit.canvas.original.refining()
-                                && editor.document.visit.canvas.original.task.is_none(),
+                            !editor.document.visit.preview.working.preparing()
+                                && editor
+                                    .document
+                                    .visit
+                                    .preview
+                                    .working
+                                    .requested_source()
+                                    .is_none(),
                             "cached preview must not schedule full-source work"
                         );
                     }

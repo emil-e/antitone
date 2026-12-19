@@ -76,7 +76,8 @@ impl State {
 
 impl Editor {
     pub(super) fn correction_cache(&self) -> Option<Arc<Cache>> {
-        self.renderer
+        self.display
+            .renderer
             .as_ref()
             .map(|renderer| renderer.corrections().clone())
     }

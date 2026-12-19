@@ -766,7 +766,7 @@ impl tool::Tool for DustTool {
                 self.dust_interaction(editor, ui, canvas.response, layout, cx);
             });
             let ready = if editor.canvas_inspection() {
-                editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx)
+                editor.paint_canvas(canvas, layout.view(), cx)
             } else {
                 let photograph = self.interaction.photograph(&editor.document);
                 editor.paint_photograph(canvas, layout.view(), photograph, cx)

@@ -769,12 +769,7 @@ impl tool::Tool for CropTool {
             } else {
                 canvas.navigate_explicit(&mut self.viewport, layout)
             };
-            let ready = editor.paint_canvas(
-                canvas,
-                layout.uncropped_view(),
-                canvas::ImageMode::Photograph,
-                cx,
-            );
+            let ready = editor.paint_canvas(canvas, layout.uncropped_view(), cx);
             let interactive = ready
                 && !panning
                 && (dragging || !canvas.ui.input(|input| input.key_down(egui::Key::Space)));

@@ -187,7 +187,9 @@ impl FlatTool {
         let tool = Self::new(context);
 
         let owner = Rc::downgrade(&tool.state);
-        let inputs = editor.source_provider().zip(editor.renderer.clone());
+        let inputs = editor
+            .source_provider()
+            .zip(editor.display.renderer.clone());
         let task = cx.spawn(move |cx| async move {
             let result = match inputs {
                 Some((sources, display)) => preview(path, sources.as_ref(), display).await,
@@ -301,7 +303,16 @@ impl tool::Tool for FlatTool {
             let view = AreaView::new(canvas, &mut self.viewport, composition, blocked);
             let layout = view.layout;
             let mut state = self.state.borrow_mut();
-            state.view.paint(canvas, layout, editor, cx);
+            editor.canvas_frame.displayed = state.view.paint(
+                canvas,
+                layout,
+                editor.source_exposure,
+                editor.source_white_balance,
+                editor
+                    .display
+                    .output(editor.document.target(), editor.allow_close, cx.executor()),
+                (&mut editor.status, canvas::report_status(cx)),
+            );
             if let Some(AreaChange::Patch(region) | AreaChange::Area(region)) =
                 view.select(&mut self.drag, state.region, Selection::ImageSample)
             {

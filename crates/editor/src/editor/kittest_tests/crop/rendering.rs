@@ -30,7 +30,9 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
             editor.active_canvas_mut().viewport.zoom = Some(12.);
         });
         h.step();
-        wait_for(&mut h, |editor| editor.document.visit.working_view.idle());
+        wait_for(&mut h, |editor| {
+            editor.document.visit.preview.working.idle()
+        });
         let cropped = h.read(|editor| {
             let frame = editor
                 .canvas_frame
@@ -53,20 +55,23 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
                     editor
                         .document
                         .visit
-                        .working_view
+                        .preview
+                        .working
                         .preparation_failed(Error::Gpu("fixture".into()))
                 });
             }
             let input = painted_scope(&mut h);
             h.read(|editor| {
                 assert!(editor.cropping());
-                assert!(!editor.document.visit.working_view.support_ready());
+                assert!(!editor.document.visit.preview.working.support_ready());
                 assert_eq!(input.view().frame().composition, cropped.uncropped());
                 assert_full_scope(editor, &input);
                 assert!(
                     editor
-                        .active_canvas()
+                        .document
+                        .visit
                         .preview
+                        .fallback
                         .rendered()
                         .is_some_and(|proxy| Arc::ptr_eq(proxy, input.view()))
                 );
@@ -76,7 +81,9 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
 
         h.update(|editor| editor.document.crop_viewport_mut().unwrap().zoom = Some(12.));
         h.step();
-        wait_for(&mut h, |editor| editor.document.visit.working_view.idle());
+        wait_for(&mut h, |editor| {
+            editor.document.visit.preview.working.idle()
+        });
         let zoomed = painted_scope(&mut h);
         h.read(|editor| {
             assert_full_scope(editor, &zoomed);
@@ -100,7 +107,7 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
         });
         let panned = painted_scope(&mut h);
         h.read(|editor| {
-            assert!(!editor.document.visit.working_view.support_ready());
+            assert!(!editor.document.visit.preview.working.support_ready());
             assert!(panned.view().is_composite());
             assert!(panned.view().frame().min.0[0] > zoomed.view().frame().min.0[0]);
             assert_full_scope(editor, &panned);
@@ -114,7 +121,7 @@ fn proxy_then_rendering(repaired: bool) {
         h.update(|editor| editor.document.project.input = InputSettings::Digital {});
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.working_view.idle()
+            !editor.interaction_blocked() && editor.document.visit.preview.working.idle()
         });
         stage(&mut h, "Photo");
         let button = h.get_by_role_and_label(egui::accesskit::Role::Button, "Crop & straighten");
@@ -138,7 +145,7 @@ fn proxy_then_rendering(repaired: bool) {
                     )
                     .unwrap();
             }
-            editor.document.visit.working_view.clear();
+            editor.document.visit.preview.working.clear();
         });
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Crop & straighten")
             .click();
@@ -156,13 +163,13 @@ fn proxy_then_rendering(repaired: bool) {
                 "paint temporary feedback"
             );
             assert!(
-                editor.active_canvas().preview.rendered().is_some(),
+                editor.document.visit.preview.fallback.rendered().is_some(),
                 "use the available camera proxy even with repairs"
             );
-            let working = &editor.document.visit.working_view;
+            let working = &editor.document.visit.preview.working;
             assert!(working.displayed.is_none());
             assert!(
-                working.task.is_some(),
+                working.preparing(),
                 "Crop requests rendering without a repair-specific exception"
             );
             assert!(!working.support_ready());
@@ -177,8 +184,8 @@ fn proxy_then_rendering(repaired: bool) {
         );
         drop(acquisition);
         wait_for(&mut h, |editor| {
-            editor.document.visit.working_view.idle()
-                && editor.active_canvas().preview.demand().is_none()
+            editor.document.visit.preview.working.idle()
+                && editor.document.visit.preview.fallback.demand().is_none()
                 && editor
                     .canvas_frame
                     .displayed
@@ -187,7 +194,8 @@ fn proxy_then_rendering(repaired: bool) {
                         editor
                             .document
                             .visit
-                            .working_view
+                            .preview
+                            .working
                             .displayed
                             .as_ref()
                             .is_some_and(|view| Arc::ptr_eq(view, painted.view()))
@@ -218,7 +226,8 @@ fn proxy_then_rendering(repaired: bool) {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .preparation_failed(Error::Gpu("Fixture rendering failure".into()))
         });
         h.run_steps(2);
@@ -227,8 +236,8 @@ fn proxy_then_rendering(repaired: bool) {
         h.read(|editor| {
             assert!(error.rect().top() >= editor.canvas_frame.layout.unwrap().0.canvas.bottom());
             assert_eq!(
-                editor.document.visit.working_view.error,
-                Some(Error::Gpu("Fixture rendering failure".into()))
+                editor.document.visit.preview.working.error(),
+                Some(&Error::Gpu("Fixture rendering failure".into()))
             );
         });
         save_capture(

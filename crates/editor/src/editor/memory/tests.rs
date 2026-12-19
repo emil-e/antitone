@@ -31,7 +31,7 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
         gpu_bytes: 1 << 20,
     };
     editor.set_cache_limits(limits);
-    let renderer = editor.renderer.clone().unwrap();
+    let renderer = editor.display.renderer.clone().unwrap();
     let device = renderer.evaluation().device().clone();
     let store = renderer.evaluation().materializations();
     let produce = |id, buffer_bytes| {

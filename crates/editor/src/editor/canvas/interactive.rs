@@ -94,6 +94,16 @@ impl Frame {
         }
     }
 
+    fn validate(&self, wanted: &Demand) -> Result<(), Error> {
+        if self.satisfies(wanted) {
+            Ok(())
+        } else {
+            Err(Error::InvalidParameter(
+                "acquired view does not satisfy requested source/layout",
+            ))
+        }
+    }
+
     pub(in crate::editor) fn satisfies(&self, wanted: &Demand) -> bool {
         self.request.same_calculation(wanted) && self.source.frame() == wanted.frame
     }
@@ -103,7 +113,8 @@ impl Frame {
 struct MailboxState {
     sequence: u64,
     demand: Option<Arc<Demand>>,
-    completed: Option<Arc<Frame>>,
+    // At most one superseded, coherent pair while the task follows newer demand.
+    progress: Option<Arc<Frame>>,
     #[cfg(test)]
     production_gate: Option<(
         futures_channel::oneshot::Sender<()>,
@@ -113,15 +124,11 @@ struct MailboxState {
 #[derive(Default)]
 pub(in crate::editor) struct Mailbox(Mutex<MailboxState>, pub event_listener::Event);
 
-pub(in crate::editor) struct Completion {
-    owner: std::sync::Weak<Mailbox>,
-    demand: Arc<Demand>,
-    result: Result<Arc<Frame>, Error>,
-}
+type Prepared = Result<Option<Arc<Frame>>, Error>;
 
 #[derive(Default)]
 pub(in crate::editor) struct WorkingView {
-    pub(in crate::editor) task: Option<crate::application::Task<()>>,
+    pub(in crate::editor) task: Option<crate::application::Task<Prepared>>,
     pub(in crate::editor) renderer: Option<Arc<PreviewRenderer>>,
     intent: Option<(FrameRaster, PhotographRequest, OutputTarget)>,
     revision: u64,
@@ -132,12 +139,11 @@ pub(in crate::editor) struct WorkingView {
     frame: Option<Arc<Frame>>,
     underlay_rendered: Option<Arc<DisplayFrame>>,
     wanted: Option<Arc<Demand>>,
-    failed: Option<Arc<Demand>>,
     rendered: Option<Arc<DisplayFrame>>,
     navigation: Navigation,
     pub displayed: Option<Arc<DisplayFrame>>,
     pub updating: bool,
-    pub error: Option<Error>,
+    error: Option<Error>,
     #[cfg(test)]
     pub(in crate::editor) proxy_only: bool,
     #[cfg(test)]
@@ -145,27 +151,24 @@ pub(in crate::editor) struct WorkingView {
 }
 
 impl WorkingView {
+    #[cfg(test)]
     pub(in crate::editor) fn new(renderer: Arc<PreviewRenderer>) -> Self {
+        let compositor = super::preview::compositor(&renderer);
+        Self::with_resources(Some(renderer), compositor)
+    }
+
+    pub(super) fn with_resources(
+        renderer: Option<Arc<PreviewRenderer>>,
+        compositor: Option<Arc<ViewCompositor>>,
+    ) -> Self {
         let mut state = Self::default();
-        // Keep navigation shader compilation out of the first paint.
-        state.compositor = match pollster::block_on(ViewCompositor::new(
-            renderer.evaluation().device(),
-        )) {
-            Ok(compositor) => Some(compositor),
-            Err(error) => {
-                // Navigation can still show the covering image without blending in detail.
-                log::warn!(error = error.to_string().as_str(); "navigation_compositor_unavailable");
-                None
-            }
-        };
-        state.renderer = Some(renderer);
+        state.renderer = renderer;
+        state.compositor = compositor;
         state
     }
 
     pub(in crate::editor) fn for_visit(&self) -> Self {
-        let mut next = Self::default();
-        next.renderer = self.renderer.clone();
-        next.compositor = self.compositor.clone();
+        let mut next = Self::with_resources(self.renderer.clone(), self.compositor.clone());
         next.revision = self.revision;
         #[cfg(test)]
         {
@@ -266,12 +269,11 @@ impl WorkingView {
         self.task = None;
         let mut mailbox = self.mailbox.0.lock().unwrap();
         let retired = mailbox.demand.take();
-        mailbox.completed = None;
+        mailbox.progress = None;
 
         self.frame = None;
         self.underlay_rendered = None;
         self.wanted = None;
-        self.failed = None;
         self.rendered = None;
         self.navigation = Navigation::default();
         self.displayed = None;
@@ -292,20 +294,42 @@ impl WorkingView {
         self.rendered.as_ref()
     }
 
+    pub(in crate::editor) fn preparing(&self) -> bool {
+        self.task.as_ref().is_some_and(|task| task.get().is_none())
+    }
+
+    fn result(&self) -> Option<&Prepared> {
+        self.task.as_ref()?.get()
+    }
+
+    fn prepared(&self) -> Option<&Arc<Frame>> {
+        self.result()
+            .and_then(|result| result.as_ref().ok()?.as_ref())
+            .or(self.frame.as_ref())
+    }
+
+    pub(in crate::editor) fn error(&self) -> Option<&Error> {
+        self.error
+            .as_ref()
+            .or_else(|| self.result()?.as_ref().err())
+    }
+
     #[cfg(test)]
     pub(in crate::editor) fn completed_capture(&self) -> Option<&PhotographRequest> {
-        self.frame
-            .as_ref()
+        self.prepared()
             .filter(|_| self.support_ready())
             .map(|frame| &frame.request.capture)
     }
 
-    #[cfg(test)]
     pub(in crate::editor) fn support_ready(&self) -> bool {
-        self.frame
-            .as_ref()
+        self.prepared()
             .zip(self.wanted.as_ref())
             .is_some_and(|(frame, wanted)| frame.satisfies(wanted))
+    }
+
+    #[cfg(test)]
+    pub(in crate::editor) fn requested_source(&self) -> Option<&Arc<DevelopedSource>> {
+        self.wanted.as_ref().map(|wanted| &wanted.pixels)
     }
 
     #[cfg(test)]
@@ -321,24 +345,34 @@ impl WorkingView {
         {
             self.retire_support();
         }
+        // Once the owner observes completion, keep just the latest pair. While
+        // preparing, the previous pair remains available for immediate navigation.
+        if let Some(result) = self.result() {
+            match result {
+                Ok(Some(frame)) => self.frame = Some(frame.clone()),
+                Ok(None) => {}
+                Err(error) => self.error = Some(error.clone()),
+            }
+            self.task = None;
+        }
         let mut state = self.mailbox.0.lock().unwrap();
-        if state
-            .demand
-            .as_ref()
-            .is_some_and(|current| current.same_calculation(&demand))
+        if let Some(frame) = state.progress.take()
+            && self
+                .frame
+                .as_ref()
+                .is_none_or(|current| current.sequence < frame.sequence)
         {
-            return;
+            self.frame = Some(frame);
         }
-        self.failed = None;
+        if let Some(current) = &state.demand {
+            if current.same_calculation(&demand) {
+                return;
+            }
+            if !current.same_source(&demand) {
+                self.frame = None;
+            }
+        }
         self.error = None;
-        if state
-            .demand
-            .as_ref()
-            .is_some_and(|old| !old.same_source(&demand))
-        {
-            state.completed = None;
-            self.frame = None;
-        }
         let demand = Arc::new(demand);
         log::debug!(
             width = demand.frame.output[0],
@@ -353,9 +387,10 @@ impl WorkingView {
             .demand
             .as_ref()
             .is_some_and(|old| old.capture != demand.capture || old.target != demand.target);
-        state.demand = Some(demand);
+        state.demand = Some(demand.clone());
+        let sequence = state.sequence;
         drop(state);
-        self.refresh_support(regrade);
+        self.refresh_support(demand, sequence, regrade);
         self.mailbox.1.notify(usize::MAX);
         #[cfg(test)]
         if let Some(error) = self.fail_next.take() {
@@ -364,90 +399,19 @@ impl WorkingView {
     }
 
     pub(in crate::editor) fn presentation_failed(&mut self, error: Error) {
-        if self.error.as_ref() != Some(&error) {
+        if self.error() != Some(&error) {
             self.log_failure("presentation", "current", None, &error);
             if matches!(error, Error::GpuOutOfMemory(_))
-                && let Some(frame) = &self.frame
+                && let Some(frame) = self.prepared()
             {
                 frame.source.evict_optional();
             }
         }
-        self.failed = self.wanted.clone();
         self.error = Some(error);
     }
 
     fn needs_preparation(&self) -> bool {
-        let state = self.mailbox.0.lock().unwrap();
-        let Some(wanted) = state.demand.as_ref() else {
-            return false;
-        };
-        let missing_detail = self
-            .frame
-            .as_ref()
-            .is_none_or(|frame| !frame.satisfies(wanted));
-        missing_detail
-            && self
-                .failed
-                .as_ref()
-                .is_none_or(|failed| !failed.same_calculation(wanted))
-    }
-
-    pub(in crate::editor) fn owns(&self, owner: &std::sync::Weak<Mailbox>) -> bool {
-        owner.ptr_eq(&Arc::downgrade(&self.mailbox))
-    }
-
-    pub(in crate::editor) fn complete_preparation(&mut self, completion: Completion) {
-        let Completion {
-            owner,
-            demand,
-            result,
-        } = completion;
-        if !self.owns(&owner) {
-            if let Err(error) = &result {
-                self.log_failure("acquisition", "retired_owner", Some(&demand), error);
-            }
-            return;
-        }
-        if self
-            .mailbox
-            .0
-            .lock()
-            .unwrap()
-            .demand
-            .as_ref()
-            .is_none_or(|wanted| !wanted.same_calculation(&demand))
-        {
-            if let Err(error) = &result {
-                self.log_failure("acquisition", "superseded_request", Some(&demand), error);
-            }
-            return;
-        }
-        log::debug!(succeeded = result.is_ok(); "working_view_acquired");
-        match result {
-            Ok(frame) if frame.satisfies(&demand) => {
-                self.frame = Some(frame);
-                self.failed = None;
-                self.error = None;
-            }
-            Ok(_) => {
-                self.log_failure(
-                    "publication",
-                    "current",
-                    Some(&demand),
-                    "acquired view does not satisfy requested source/layout",
-                );
-                self.failed = Some(demand);
-                self.error = Some(Error::InvalidParameter(
-                    "acquired view does not satisfy requested source/layout",
-                ));
-            }
-            Err(error) => {
-                self.log_failure("acquisition", "current", Some(&demand), &error);
-                self.failed = Some(demand);
-                self.error = Some(error);
-            }
-        }
-        self.refresh_support(false);
+        self.wanted.is_some() && self.error().is_none() && !self.support_ready()
     }
 
     pub(in crate::editor) fn log_failure(
@@ -470,25 +434,14 @@ impl WorkingView {
     }
 
     pub(in crate::editor) fn preparation_failed(&mut self, error: Error) {
-        self.failed = self.mailbox.0.lock().unwrap().demand.clone();
-        self.log_failure("preparation", "current", self.failed.as_deref(), &error);
+        self.log_failure("preparation", "current", self.wanted.as_deref(), &error);
         self.error = Some(error);
     }
 
-    fn refresh_support(&mut self, regrade: bool) {
-        let (frame, wanted, sequence) = {
-            let state = self.mailbox.0.lock().unwrap();
-            let (Some(frame), Some(wanted)) = (&state.completed, &state.demand) else {
-                return;
-            };
-            let frame = self
-                .frame
-                .as_ref()
-                .filter(|current| current.sequence > frame.sequence)
-                .unwrap_or(frame);
-            (frame.clone(), wanted.clone(), state.sequence)
+    fn refresh_support(&mut self, wanted: Arc<Demand>, sequence: u64, regrade: bool) {
+        let Some(frame) = &self.frame else {
+            return;
         };
-
         let renderer = self
             .renderer
             .as_ref()
@@ -520,14 +473,12 @@ impl WorkingView {
                     }
                     describe(previous).now_or_never()?.ok()?.ready()
                 });
-                self.frame = Some(match images {
-                    Some(images) => Arc::new(Frame::from_images(wanted, sequence, images)),
-                    None => frame,
-                });
+                if let Some(images) = images {
+                    self.frame = Some(Arc::new(Frame::from_images(wanted, sequence, images)));
+                }
             }
             Err(error) => {
                 self.log_failure("rendering", "current", Some(&wanted), &error);
-                self.failed = Some(wanted);
                 self.error = Some(error);
             }
         }
@@ -535,13 +486,11 @@ impl WorkingView {
 
     #[cfg(test)]
     fn source(&self) -> Option<&PreparedView> {
-        self.frame.as_ref().map(|frame| &frame.source)
+        self.prepared().map(|frame| &frame.source)
     }
     #[cfg(test)]
     fn underlay(&self) -> Option<&PreparedView> {
-        self.frame
-            .as_ref()
-            .and_then(|frame| frame.underlay.as_ref())
+        self.prepared().and_then(|frame| frame.underlay.as_ref())
     }
 
     fn render(&mut self, context: &egui::Context) -> Result<(), Error> {
@@ -559,15 +508,10 @@ impl WorkingView {
             .as_ref()
             .expect("requested physical view")
             .clone();
-        if self
-            .failed
-            .as_ref()
-            .is_some_and(|failed| failed.same_calculation(&wanted))
-            && let Some(error) = &self.error
-        {
+        if let Some(error) = self.error() {
             return Err(error.clone());
         }
-        let Some(frame) = self.frame.clone() else {
+        let Some(frame) = self.prepared().cloned() else {
             self.updating = true;
             return Ok(());
         };
@@ -618,9 +562,6 @@ impl WorkingView {
             self.underlay_rendered = underlay;
         }
         self.updating = !frame.satisfies(&wanted);
-        if self.failed.is_none() {
-            self.error = None;
-        }
         Ok(())
     }
 
@@ -664,7 +605,7 @@ impl Drop for WorkingView {
     fn drop(&mut self) {
         let mut mailbox = self.mailbox.0.lock().unwrap();
         let retired = mailbox.demand.take();
-        mailbox.completed = None;
+        mailbox.progress = None;
 
         drop(mailbox);
         drop(retired);
@@ -673,15 +614,19 @@ impl Drop for WorkingView {
 }
 
 // Physical acquisition follows the latest captured demand while retaining one admission.
-pub(in crate::editor) async fn prepare_images(
+async fn prepare_images(
     mailbox: &Arc<Mailbox>,
     renderer: &Arc<PreviewRenderer>,
-) -> Option<Completion> {
+    repaint: impl Fn(),
+) -> Prepared {
     let context = renderer.evaluation();
     loop {
         let (demand, sequence) = {
             let state = mailbox.0.lock().unwrap();
-            (state.demand.clone()?, state.sequence)
+            let Some(demand) = &state.demand else {
+                return Ok(None);
+            };
+            (demand.clone(), state.sequence)
         };
         let frame = demand.frame;
         let started = std::time::Instant::now();
@@ -706,12 +651,9 @@ pub(in crate::editor) async fn prepare_images(
                 .as_ref()
                 .is_none_or(|latest| !demand.same_source(latest) || !demand.same_layout(latest))
         };
-        if cancelled() {
-            return None;
-        }
         let changed = mailbox.1.listen();
         if cancelled() {
-            return None;
+            continue;
         }
         // A superseded graph need not finish acquiring inputs. Once production starts,
         // same-layout captures can still complete while newer controls coalesce.
@@ -750,49 +692,34 @@ pub(in crate::editor) async fn prepare_images(
                 return Ok(None);
             };
             trace("processed_ready");
-            Ok(Some(Arc::new(Frame::from_images(
-                demand.clone(),
-                sequence,
-                images,
-            ))))
+            let frame = Frame::from_images(demand.clone(), sequence, images);
+            frame.validate(&demand)?;
+            Ok(Some(Arc::new(frame)))
         }
         .await;
         trace("acquisition_finished");
         if cancelled() {
-            return None;
+            continue;
         }
         if matches!(&result, Err(Error::GpuOutOfMemory(_))) {
             context.evict_optional();
         }
         let mut state = mailbox.0.lock().unwrap();
-        if let Ok(Some(frame)) = &result
-            && state
-                .completed
-                .as_ref()
-                .is_none_or(|current| current.sequence <= sequence)
-        {
-            state.completed = Some(frame.clone());
+        let Some(latest) = state.demand.as_ref() else {
+            return Ok(None);
+        };
+        if demand.same_calculation(latest) {
+            log::debug!(succeeded = result.is_ok(); "working_view_acquired");
+            if let Err(error) = &result {
+                log::warn!(error = error.to_string(), request_frame:? = frame; "working_view_failed");
+            }
+            return result;
         }
-        let latest = state.demand.as_ref()?;
-        if demand.same_layout(latest) {
+        if let Ok(Some(frame)) = result {
+            state.progress = Some(frame);
             drop(state);
-            return match result {
-                Ok(Some(frame)) => Some(Completion {
-                    owner: Arc::downgrade(mailbox),
-                    demand: demand.clone(),
-                    result: Ok(frame),
-                }),
-                Ok(None) => None,
-                Err(error) => Some(Completion {
-                    owner: Arc::downgrade(mailbox),
-                    demand: demand.clone(),
-                    result: Err(error),
-                }),
-            };
+            repaint();
         }
-        drop(state);
-        mailbox.1.notify(usize::MAX);
-        // Same-layout captures can publish useful progress; obsolete sampling layouts retire.
     }
 }
 
@@ -802,7 +729,7 @@ impl Editor {
             return Some((status, error.clone()));
         }
         let issue = match &self.canvas_frame.displayed {
-            Some(frame) => self.renderer.as_ref()?.preview_issue(frame.view()),
+            Some(frame) => self.display.renderer.as_ref()?.preview_issue(frame.view()),
             None => self.project_display_issue(),
         }?;
         let message = format!("{} — preview omits it", issue.summary());
@@ -815,23 +742,9 @@ impl Editor {
     pub(in crate::editor) fn preview_failure_status(
         &self,
     ) -> Option<(ui::ContextualStatus, &Error)> {
-        let working = &self.document.visit.working_view;
-        let error = working.error.as_ref().or_else(|| {
-            // An optional fallback failure does not fail the primary view still being produced.
-            if working.updating {
-                None
-            } else {
-                let canvas = self.active_canvas();
-                canvas.preview.error().or_else(|| {
-                    if self.canvas_frame.displayed.is_some() {
-                        None
-                    } else {
-                        canvas.proxy_error.as_ref()
-                    }
-                })
-            }
-        })?;
-        let preview = if self.canvas_frame.displayed.is_some() {
+        let displayed = self.canvas_frame.displayed.is_some();
+        let error = self.document.visit.preview.failure(displayed)?;
+        let preview = if displayed {
             "Preview not updated — showing previous image"
         } else {
             "Preview unavailable"
@@ -846,127 +759,92 @@ impl Editor {
         ))
     }
 
-    pub(in crate::editor) fn working_view(
+    #[cfg(test)]
+    fn request_working(&mut self, demand: Demand, cx: &UiContext<'_, Self>) {
+        self.document.visit.preview.working.request(demand);
+        self.start_working_preview(cx);
+    }
+
+    pub(in crate::editor) fn start_working_preview(&mut self, cx: &UiContext<'_, Self>) {
+        if !self.allow_close {
+            self.document.visit.preview.working.start(&cx.executor());
+        }
+    }
+}
+
+impl WorkingView {
+    pub(in crate::editor) fn show(
         &mut self,
+        pixels: Option<&Arc<DevelopedSource>>,
         frame: FrameRaster,
         fit_output: [u32; 2],
         capture: &PhotographRequest,
         context: &egui::Context,
-        cx: &UiContext<'_, Self>,
+        output: &super::preview::Output<'_, '_>,
     ) -> Result<Option<Arc<DisplayFrame>>, Error> {
-        let target = self.preview_target();
-        if !self.document.visit.working_view.enabled() {
+        if !self.enabled() {
             return Ok(None);
         }
-        let Some(photo) = self.document.visit.canvas.ready.as_ref() else {
-            self.document.visit.working_view.clear();
+        let Some(pixels) = pixels else {
+            self.clear();
             return Ok(None);
         };
-        self.document
-            .visit
-            .working_view
-            .observe(frame, capture.clone(), target);
-
-        self.request_working(
-            Demand {
-                frame,
-                fit_output,
-                pixels: photo.developed.clone(),
-                capture: capture.clone(),
-                target,
-                rendering: OnceLock::new(),
-            },
-            cx,
-        );
-        let working = &mut self.document.visit.working_view;
-        working.render(context)?;
-        working.displayed = working
+        let target = output.target;
+        self.observe(frame, capture.clone(), target);
+        self.request(Demand {
+            frame,
+            fit_output,
+            pixels: pixels.clone(),
+            capture: capture.clone(),
+            target,
+            rendering: OnceLock::new(),
+        });
+        if !output.closing {
+            self.start(&output.executor);
+        }
+        self.render(context)?;
+        self.displayed = self
             .present(frame)?
             .filter(|rendered| rendered.target() == target);
-        working.updating |= working.displayed.as_ref().is_none_or(|rendered| {
-            working.wanted.as_ref().is_none_or(|wanted| {
+        self.updating |= self.displayed.as_ref().is_none_or(|rendered| {
+            self.wanted.as_ref().is_none_or(|wanted| {
                 !(rendered.frame() == wanted.frame
                     && rendered.matches_photograph(capture)
                     && rendered.target() == target)
             })
         });
-        if working.displayed.is_none() && working.error.is_none() {
+        if self.displayed.is_none() && self.error().is_none() {
             context.request_repaint_after(Duration::from_millis(16));
         }
 
-        Ok(working.displayed.clone())
-    }
-}
-
-impl Editor {
-    pub(in crate::editor) fn request_working(
-        &mut self,
-        demand: Demand,
-        cx: &crate::application::UiContext<'_, Self>,
-    ) {
-        self.document.visit.working_view.request(demand);
-        self.start_working_preview(cx);
+        Ok(self.displayed.clone())
     }
 
-    pub(in crate::editor) fn start_working_preview(
-        &mut self,
-        cx: &crate::application::UiContext<'_, Self>,
-    ) {
-        if self.allow_close {
-            return;
-        }
-        let working = &mut self.document.visit.working_view;
-        if working.task.is_some() || !working.needs_preparation() {
+    fn start(&mut self, cx: &crate::application::Executor<'_>) {
+        if self.preparing() || !self.needs_preparation() {
             return;
         }
         #[cfg(test)]
-        if working.proxy_only {
+        if self.proxy_only {
             return;
         }
-        let Some(renderer) = working.renderer.clone() else {
-            working.preparation_failed(Error::Gpu("Working-source services unavailable".into()));
+        let Some(renderer) = self.renderer.clone() else {
+            self.preparation_failed(Error::Gpu("Working-source services unavailable".into()));
             return;
         };
 
-        let owner = Arc::downgrade(&working.mailbox);
-        let mailbox = working.mailbox.clone();
-        let Some(task) = cx.spawn(move |cx| async move {
-            let support = async {
-                loop {
-                    let changed = mailbox.1.listen();
-                    cx.update(|editor| {
-                        if editor.document.visit.working_view.owns(&owner) {
-                            editor.document.visit.working_view.refresh_support(false);
-                        }
-                    });
-                    changed.await;
-                }
-            };
+        let mailbox = self.mailbox.clone();
+        let repaint = cx.clone();
+        let Some(task) = cx.spawn(async move {
             #[cfg(test)]
             crate::background::await_dispatch().await;
-            let completion =
-                futures_lite::future::or(prepare_images(&mailbox, &renderer), support).await;
-            cx.update(|editor| {
-                if !editor.document.visit.working_view.owns(&owner) {
-                    return;
-                }
-                editor.document.visit.working_view.task = None;
-                if let Some(completion) = completion {
-                    editor
-                        .document
-                        .visit
-                        .working_view
-                        .complete_preparation(completion);
-                }
-                editor.start_working_preview(&cx);
-            });
+            let result = prepare_images(&mailbox, &renderer, || repaint.request_repaint()).await;
+            repaint.request_repaint();
+            result
         }) else {
-            self.document
-                .visit
-                .working_view
-                .preparation_failed(Error::Gpu("Application stopped".into()));
+            self.preparation_failed(Error::Gpu("Application stopped".into()));
             return;
         };
-        self.document.visit.working_view.task = Some(task);
+        self.task = Some(task);
     }
 }

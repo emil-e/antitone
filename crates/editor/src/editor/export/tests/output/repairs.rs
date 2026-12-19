@@ -245,7 +245,8 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
                 editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .completed_capture()
                     .is_none(),
                 "export must not require a completed viewer request"

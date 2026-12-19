@@ -21,7 +21,7 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
         let first = pane(&base, [16., 16.], [112., 88.]);
         let latest = pane(&base, [24., 20.], [120., 92.]);
         assert!(first.same_source(&latest) && first.frame != latest.frame);
-        let preview = editor.renderer.clone().unwrap();
+        let preview = editor.display.renderer.clone().unwrap();
         let budget = 8 << 20;
         preview.evaluation().set_retention_limit(budget);
         let gate = (!warm).then(|| park_production(&editor));
@@ -29,17 +29,10 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
             if warm {
                 app.enter(|editor, cx| editor.request_working(base.clone(), cx));
                 app.run_until(Duration::from_secs(15), |e| {
-                    e.document.visit.working_view.support_ready()
+                    e.document.visit.preview.working.support_ready()
                 });
-                let base_frame = app.read(|e| {
-                    e.document
-                        .visit
-                        .working_view
-                        .frame
-                        .as_ref()
-                        .unwrap()
-                        .clone()
-                });
+                let base_frame =
+                    app.read(|e| e.document.visit.preview.working.prepared().unwrap().clone());
                 complete_frame(&base_frame, &preview);
                 assert!(preview.evaluation().retained_bytes() > 0);
             }
@@ -53,13 +46,13 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
                 Some(release)
             } else {
                 app.run_until(Duration::from_secs(15), |e| {
-                    e.document.visit.working_view.support_ready()
+                    e.document.visit.preview.working.support_ready()
                 });
                 None
             };
             app.read(|editor| {
                 assert_eq!(
-                    editor.document.visit.working_view.current_frame(),
+                    editor.document.visit.preview.working.current_frame(),
                     Some(first.frame)
                 )
             });
@@ -68,12 +61,11 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
                 release.send(()).unwrap();
             }
             app.run_until(Duration::from_secs(15), |editor| {
-                let working = &editor.document.visit.working_view;
+                let working = &editor.document.visit.preview.working;
                 if !warm {
                     assert!(
                         working
-                            .frame
-                            .as_ref()
+                            .prepared()
                             .is_none_or(|frame| frame.source.frame() != first.frame),
                         "a superseded layout cannot publish even temporarily"
                     );

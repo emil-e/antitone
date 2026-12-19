@@ -19,7 +19,7 @@ fn pending_stroke_shows_no_donor_and_accepts_one_result_after_real_search() {
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Dust repair")
             .click();
         h.step();
-        wait_for(&mut h, |e| e.document.visit.working_view.idle());
+        wait_for(&mut h, |e| e.document.visit.preview.working.idle());
         let before = h.read(|e| e.document.state.project.clone());
         let dirty = h.read(|e| e.document.dirty());
         let admission = crate::background::testing::pause();
@@ -94,7 +94,9 @@ fn leaving_the_photo_discards_pending_artwork_and_returning_can_apply_a_fresh_st
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Dust repair")
             .click();
         h.step();
-        wait_for(&mut h, |editor| editor.document.visit.working_view.idle());
+        wait_for(&mut h, |editor| {
+            editor.document.visit.preview.working.idle()
+        });
         let source = h.read(|editor| editor.document.visit.current_source.unwrap());
         let undo = h.read(|editor| editor.history_label(crate::editor::history::Direction::Undo));
         let admission = crate::background::testing::pause();
@@ -114,12 +116,12 @@ fn leaving_the_photo_discards_pending_artwork_and_returning_can_apply_a_fresh_st
         });
         drop(admission);
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.working_view.idle()
+            !editor.interaction_blocked() && editor.document.visit.preview.working.idle()
         });
         h.get_by_label("patches.dng").click();
         h.step();
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.working_view.idle()
+            !editor.interaction_blocked() && editor.document.visit.preview.working.idle()
         });
         h.read(|editor| {
             assert_eq!(editor.document.visit.current_source, Some(source));
@@ -222,7 +224,7 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
         h.update(|e| e.document.visit.dust.brush_size = 12);
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         ready(&mut h, 1);
-        wait_for(&mut h, |e| e.document.visit.working_view.idle());
+        wait_for(&mut h, |e| e.document.visit.preview.working.idle());
         // Recreate the source-ready / detailed-acquisition-pending boundary,
         // keeping accepted repair instructions. Hold physical admission so the
         // placeholder must paint rather than winning a worker timing race.
@@ -236,28 +238,35 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
                     .unwrap()
                     .expect("selected camera preview is cached"),
             );
-            e.document.visit.working_view.clear();
-            e.document.visit.canvas.preview.clear();
+            e.document.visit.preview.working.clear();
+            e.document.visit.preview.fallback.clear();
             let timing = Arc::new(SelectionTiming::new(
                 e.document.visit.current_source,
                 Instant::now(),
             ));
-            e.document.visit.canvas.selection_timing = Some(timing.clone());
+            e.document.visit.selection_timing = Some(timing.clone());
             timing
         });
         h.step();
         h.read(|e| {
             assert!(e.document.visit.pending_preview.is_some());
-            assert!(e.document.visit.working_view.displayed.is_none());
+            assert!(e.document.visit.preview.working.displayed.is_none());
             let preview = e
                 .document
                 .visit
-                .canvas
                 .preview
+                .fallback
                 .rendered()
                 .expect("usable placeholder");
             assert_eq!(preview.capture().recipe().unwrap().repairs.len(), 1);
-            assert!(e.document.visit.working_view.completed_capture().is_none());
+            assert!(
+                e.document
+                    .visit
+                    .preview
+                    .working
+                    .completed_capture()
+                    .is_none()
+            );
             assert_eq!(
                 e.dust_render_state(),
                 "Repairs",
@@ -271,7 +280,8 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
         wait_for(&mut h, |e| {
             e.document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .is_some_and(|view| {
@@ -289,7 +299,8 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
             assert_eq!(
                 e.document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .unwrap()
@@ -339,20 +350,25 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_dust() {
         });
         h.step();
         assert_navigation_preview(&h);
-        wait_for(&mut h, |editor| editor.document.visit.working_view.idle());
+        wait_for(&mut h, |editor| {
+            editor.document.visit.preview.working.idle()
+        });
         assert!(!failed_repair_outline(&h));
         for size in [egui::vec2(1100., 800.), egui::vec2(800., 600.)] {
             h.set_size(size);
             h.step();
             assert_navigation_preview(&h);
-            wait_for(&mut h, |editor| editor.document.visit.working_view.idle());
+            wait_for(&mut h, |editor| {
+                editor.document.visit.preview.working.idle()
+            });
             h.read(|editor| {
-                assert!(editor.document.visit.working_view.error.is_none());
+                assert!(editor.document.visit.preview.working.error().is_none());
                 assert!(
                     editor
                         .document
                         .visit
-                        .working_view
+                        .preview
+                        .working
                         .completed_capture()
                         .is_some()
                 );
@@ -379,7 +395,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_dust() {
             failed_repair_outline(&h),
             "the failed repair has an error-role outline"
         );
-        h.read(|editor| assert!(editor.document.visit.working_view.error.is_none()));
+        h.read(|editor| assert!(editor.document.visit.preview.working.error().is_none()));
         save_capture(&h.render().unwrap(), "failed-repair-dust-outline");
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Done")
             .click();
@@ -587,7 +603,8 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap()
@@ -662,7 +679,8 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .as_ref()
                 .unwrap()
@@ -684,7 +702,8 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
                     editor
                         .document
                         .visit
-                        .working_view
+                        .preview
+                        .working
                         .displayed
                         .as_ref()
                         .unwrap()
@@ -703,7 +722,8 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
                 editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .unwrap()

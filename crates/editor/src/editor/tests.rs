@@ -178,7 +178,7 @@ pub(super) fn fixture() -> Editor {
     editor
 }
 
-fn fixture_gpu() -> &'static (wgpu::Device, crate::gpu::submission::Queue) {
+pub(super) fn fixture_gpu() -> &'static (wgpu::Device, crate::gpu::submission::Queue) {
     static GPU: std::sync::OnceLock<(wgpu::Device, crate::gpu::submission::Queue)> =
         std::sync::OnceLock::new();
     GPU.get_or_init(|| {
@@ -252,7 +252,7 @@ pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {
 }
 
 pub(super) fn with_document_services(mut editor: Editor) -> Editor {
-    let renderer = editor.renderer.get_or_insert_with(|| {
+    let renderer = editor.display.renderer.get_or_insert_with(|| {
         let (device, queue) = fixture_gpu();
         display::DisplayFixture::for_device(device).renderer(queue)
     });
@@ -287,7 +287,7 @@ pub(super) fn complete_document_operation(
                 && !editor.editing()
                 && !editor.document.files.opening()
                 && !editor.document.visit.source.pending()
-                && editor.document.visit.canvas.proxy_task.is_none()
+                && !editor.document.visit.preview.preparing_proxy()
         });
         app.close_execution();
     }
@@ -425,25 +425,19 @@ fn original_view_worker_renders_the_captured_source() {
         let source = editor.source_context().unwrap().source;
         let composition =
             Composition::new(view.area, Default::default(), Default::default()).unwrap();
-        editor
-            .document
-            .visit
-            .canvas
-            .original
-            .observe(original_view::Demand {
-                capture: capture.clone(),
-                target: OutputTarget::Srgb,
-                view,
-                composition,
-                source,
-            });
-        editor.document.visit.canvas.original.last_edit =
-            std::time::Instant::now() - Duration::from_secs(1);
-        let request = editor.document.visit.canvas.original.request().unwrap();
-        let frame = original_view::OriginalView::prepare(request, editor.renderer.clone().unwrap())
-            .await
-            .unwrap()
-            .expect("completed reconstruction");
+        let request = Arc::new(original_view::Demand {
+            capture: capture.clone(),
+            target: OutputTarget::Srgb,
+            view,
+            composition,
+            source,
+        });
+
+        let frame =
+            original_view::OriginalView::prepare(request, editor.display.renderer.clone().unwrap())
+                .await
+                .unwrap()
+                .expect("completed reconstruction");
         assert!(frame.matches_photograph(&capture));
         assert_eq!(frame.frame().output, view.output);
         let pixels = crate::preview_readback::frame_pixels(&device, &queue, &frame);
@@ -628,9 +622,9 @@ pub(super) fn paused_reference_fixture(
         proxy: editor
             .document
             .visit
-            .canvas
-            .developed_proxy
-            .clone()
+            .preview
+            .developed_proxy()
+            .cloned()
             .expect("drawable reference fixture"),
     });
     editor.document.set_flat_edit(Some(FlatEdit {
@@ -641,9 +635,9 @@ pub(super) fn paused_reference_fixture(
 }
 
 pub(super) fn add_ready_fixture(editor: &mut Editor) {
-    let proxy_only = editor.renderer.is_none();
-    if !editor.document.visit.working_view.enabled() {
-        let renderer = editor.renderer.clone().unwrap_or_else(|| {
+    let proxy_only = editor.display.renderer.is_none();
+    if !editor.document.visit.preview.working.enabled() {
+        let renderer = editor.display.renderer.clone().unwrap_or_else(|| {
             let instance = crate::gpu::instance();
             let adapter =
                 pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
@@ -657,7 +651,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         editor.initialize_viewer(renderer);
     }
     // Controller tests supply a synthetic proxy, not a matching native RAW.
-    let working = &mut editor.document.visit.working_view;
+    let working = &mut editor.document.visit.preview.working;
     working.proxy_only = proxy_only;
     let renderer = working.renderer.as_ref().unwrap();
     let pixels = Arc::new(
@@ -701,7 +695,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         developed: developed_fixture(),
         key: editor.document.source_key(id).unwrap(),
     });
-    editor.document.visit.canvas.developed_proxy = Some(proxy);
+    editor.document.visit.preview.set_proxy(proxy);
 }
 
 #[test]
@@ -907,7 +901,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
             editor.document.target(),
         );
         let viewport = editor.document.visit.canvas.viewport;
-        let signature = editor.document.visit.canvas.original.wanted.clone();
+        let signature = editor.document.visit.preview.working.capture().cloned();
         let draft = editor.document.crop_edit().map(|edit| edit.draft);
         let image = if editing {
             editor.document.crop_edit().unwrap().layout.unwrap().image
@@ -974,8 +968,8 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
             );
             assert_eq!(editor.document.visit.canvas.viewport, viewport);
             assert!(
-                editor.document.visit.canvas.original.wanted == signature,
-                "rejected publication preserves the actual original request"
+                editor.document.visit.preview.working.capture() == signature.as_ref(),
+                "switching tabs preserves photographic intent"
             );
             assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
             let next_image = if editing {
@@ -989,7 +983,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
 }
 
 #[test]
-fn crop_explicit_zoom_can_leave_the_frame_offscreen_without_requesting_refinement() {
+fn crop_explicit_zoom_can_leave_the_frame_offscreen_and_fit_restores_it() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
@@ -1026,8 +1020,6 @@ fn crop_explicit_zoom_can_leave_the_frame_offscreen_without_requesting_refinemen
         );
     }
     for _ in 0..3 {
-        editor.document.visit.canvas.original.last_edit =
-            std::time::Instant::now() - Duration::from_secs(1);
         app_frame(&mut editor, &context, vec![]);
     }
     let explicit = editor.document.crop_edit().unwrap().layout.unwrap();
@@ -1041,8 +1033,7 @@ fn crop_explicit_zoom_can_leave_the_frame_offscreen_without_requesting_refinemen
     app_frame(&mut editor, &context, vec![]);
     let offscreen = editor.document.crop_edit().unwrap().layout.unwrap();
     assert!(!offscreen.image.intersects(offscreen.canvas));
-    assert!(!editor.document.visit.canvas.original.refining());
-    assert!(editor.document.visit.canvas.original.task.is_none());
+    assert!(!editor.document.visit.preview.working.preparing());
     let text = app_frame(&mut editor, &context, vec![]);
     let fit = text
         .iter()

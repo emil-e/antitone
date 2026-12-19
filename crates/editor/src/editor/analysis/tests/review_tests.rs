@@ -504,7 +504,7 @@ fn roll_review_controls_restore_scope_visibility_and_context() {
     for scopes_visible in [false, true] {
         for exit in 0..5 {
             crate::application::test_support::with_application(ready_state(), |app| {
-                let reply = app.enter(|editor, cx| {
+                app.enter(|editor, cx| {
                     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
                     editor.scopes.visible = scopes_visible;
                     editor.preferences.scopes_visible = scopes_visible;
@@ -514,8 +514,10 @@ fn roll_review_controls_restore_scope_visibility_and_context() {
                         crate::editor::ui::InspectorTab::Conversion
                     );
                     assert_eq!(editor.scopes.visible, scopes_visible);
-                    let ctx = egui::Context::default();
-                    super::super::super::tests::app_frame(editor, &ctx, vec![]);
+                });
+                let ctx = egui::Context::default();
+                super::super::super::tests::app_frame(app, &ctx, vec![]);
+                let reply = app.enter(|editor, cx| {
                     assert_eq!(editor.preferences.scopes_visible, scopes_visible);
                     if exit == 0 {
                         editor.finish_pick(cx);
@@ -584,14 +586,14 @@ fn valid_sampling_exceptions_have_no_inspect_badge_or_extra_photo_warning() {
                     .iter()
                     .any(|(source, _)| *source == id)
             );
-            let context = egui::Context::default();
-            let labels = super::super::super::tests::app_frame(editor, &context, vec![]);
-            assert!(
-                !labels
-                    .iter()
-                    .any(|(label, _)| label == "Inspect" || label == "Need area")
-            );
         });
+        let context = egui::Context::default();
+        let labels = super::super::super::tests::app_frame(app, &context, vec![]);
+        assert!(
+            !labels
+                .iter()
+                .any(|(label, _)| label == "Inspect" || label == "Need area")
+        );
     });
 }
 

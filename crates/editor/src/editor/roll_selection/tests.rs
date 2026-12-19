@@ -171,8 +171,7 @@ fn pending_photo_navigation_and_removal_use_metadata_without_waiting_for_pixels(
             let obsolete = crate::editor::source::testing::pending(editor, cx);
             assert!(editor.document.visit.source.pending());
             assert!(
-                !editor.interaction_blocked()
-                    && editor.document.visit.canvas.selection_timing.is_some()
+                !editor.interaction_blocked() && editor.document.visit.selection_timing.is_some()
             );
             editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);
             assert_eq!(editor.document.roll_selection.ids, vec![ids[0], ids[4]]);
@@ -307,9 +306,15 @@ fn removing_every_photo_clears_working_images_and_stale_replies_but_keeps_roll_b
                     && editor.document.visit.pending_preview.is_none()
             );
             assert!(
-                editor.document.visit.canvas.original.settled().is_none()
-                    && !editor.document.visit.canvas.original.refining()
-                    && editor.document.visit.canvas.original.wanted.is_none()
+                editor
+                    .document
+                    .visit
+                    .preview
+                    .working
+                    .current_frame()
+                    .is_none()
+                    && !editor.document.visit.preview.working.preparing()
+                    && editor.document.visit.preview.fallback.rendered().is_none()
             );
             assert!(editor.document.roll_selection.ids.is_empty());
             assert!(!editor.document.visit.source.pending());
@@ -461,7 +466,7 @@ fn picker_departure_uses_normal_selection_and_source_acquisition() {
                 assert!(!editor.picking());
                 assert_eq!(editor.document.visit.current_source, Some(ids[4]));
                 assert!(editor.document.roll_selection.contains(ids[4]));
-                assert!(editor.document.visit.canvas.selection_timing.is_some());
+                assert!(editor.document.visit.selection_timing.is_some());
                 assert!(editor.document.visit.source.pending());
                 assert_eq!(editor.document.state.project, before);
             });

@@ -620,7 +620,7 @@ fn new_needs_neither_a_source_provider_nor_a_gpu_and_retires_unfinished_edits() 
     edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 2.);
     editor.new_project();
     assert!(editor.source_backend.is_none());
-    assert!(editor.document.visit.working_view.device().is_none());
+    assert!(editor.document.visit.preview.working.device().is_none());
     assert_eq!(*editor.document.project, crate::project::Project::default());
     assert!(!editor.document.dirty());
     assert!(!editor.editing() && !editor.interaction_blocked());

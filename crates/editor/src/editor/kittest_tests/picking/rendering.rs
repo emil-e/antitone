@@ -163,7 +163,8 @@ fn working_rendering_progresses_while_modal_input_is_reserved() {
             editor
                 .document
                 .visit
-                .working_view
+                .preview
+                .working
                 .displayed
                 .clone()
                 .unwrap()
@@ -184,7 +185,8 @@ fn working_rendering_progresses_while_modal_input_is_reserved() {
                 editor
                     .document
                     .visit
-                    .working_view
+                    .preview
+                    .working
                     .displayed
                     .as_ref()
                     .unwrap()

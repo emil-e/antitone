@@ -215,8 +215,8 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         editor.document.visit.current_source = Some(editor.document.project.sources[0].id);
 
         editor.source_backend = Some(loader.provider());
-        editor.document.visit.working_view =
-            crate::editor::working_view::WorkingView::new(editor.renderer.clone().unwrap());
+        editor.document.visit.preview.working =
+            crate::editor::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
         if warm {
             for id in editor.document.project.source_ids().collect::<Vec<_>>() {
                 assert!(
