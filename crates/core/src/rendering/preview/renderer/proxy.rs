@@ -13,7 +13,6 @@ use crate::{
     },
     rendering::OutputTarget,
 };
-use glam::DMat3;
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -29,52 +28,23 @@ pub struct GpuProxy {
 }
 
 impl PreviewRenderer {
-    pub fn developed_proxy(
-        &self,
-        source: &crate::scan::DevelopedSource,
-        maximum_edge: u32,
-    ) -> Result<GpuProxy, Error> {
-        let (width, height, samples) = source.preview_source(maximum_edge)?;
-        let area = source.area();
-        let size = [width, height];
-        self.upload_proxy(
-            size,
-            &samples,
-            source.camera_to_ap1(),
-            [area.x, area.y, area.width, area.height],
-            Identity::camera(source.identity()),
-        )
-    }
-
     pub fn camera_proxy(
         &self,
-        pixels: &Arc<crate::scan::CameraPixels>,
+        pixels: &crate::scan::CameraPixels,
         source_area: [u32; 4],
     ) -> Result<GpuProxy, Error> {
-        self.upload_proxy(
-            pixels.dimensions(),
-            pixels.pixels(),
+        let size = pixels.dimensions();
+        let geometry = SourceGeometry::new(source_area, size)?;
+        let source = ProcessingSource::new_continuous(
+            self.evaluation.device(),
+            &pixels.expand(),
             pixels.camera_to_ap1(),
-            source_area,
-            Identity::proxy(pixels),
-        )
-    }
-
-    fn upload_proxy(
-        &self,
-        size: [u32; 2],
-        pixels: &[[f32; 4]],
-        matrix: DMat3,
-        area: [u32; 4],
-        identity: Identity,
-    ) -> Result<GpuProxy, Error> {
-        let device = self.evaluation.device();
-        let geometry = SourceGeometry::new(area, size)?;
-        let source = ProcessingSource::new_continuous(device, pixels, matrix, Some(geometry))?;
+            Some(geometry),
+        )?;
         Ok(GpuProxy {
             device: self.queue.device_id(),
             source: Arc::new(source),
-            identity,
+            identity: Identity::proxy(pixels),
             size,
         })
     }

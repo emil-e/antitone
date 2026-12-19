@@ -1,4 +1,5 @@
 use super::*;
+use glam::DMat3;
 
 use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::view_source::SourceRequest;

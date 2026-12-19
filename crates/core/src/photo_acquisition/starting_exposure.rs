@@ -1,9 +1,6 @@
 //! Digital starting exposure from the embedded preview and matching camera samples.
-#[cfg(all(
-    test,
-    any(all(feature = "gpu", feature = "render"), feature = "ocio-reference")
-))]
-use crate::scan::DevelopedSource;
+#[cfg(all(test, any(feature = "gpu", feature = "ocio-reference")))]
+use crate::scan::CameraPixels;
 #[cfg(all(test, feature = "ocio-reference"))]
 use crate::source::FileKey;
 use crate::{
@@ -11,37 +8,51 @@ use crate::{
     embedded_preview::Preview,
     exposure_reference::{self, ReferenceExposure, UnavailableReference as Unavailable},
     processing::exposure_multiplier,
-    scan::CameraPixels,
+    scan::DevelopedSource,
     source::PreviewResult,
 };
 use std::sync::{Arc, OnceLock};
 
 #[cfg(feature = "gpu")]
 impl super::Photos {
-    /// Use the same Digital baseline for native and proxy consumers. Only a
-    /// usable preview needs camera samples; warm hits require no worker dispatch.
-    pub async fn starting_exposure(
+    /// A thumbnail hit may have no native lease. Only acquire one for a new
+    /// measurement with an embedded reference.
+    pub(super) async fn starting_exposure(
         &self,
         key: &crate::source::SourceKey,
         facts: Arc<super::PhotoFacts>,
-        mut proxy: Option<Arc<CameraPixels>>,
+        mut developed: Option<Arc<DevelopedSource>>,
         priority: crate::source::Priority,
-    ) -> Result<(ReferenceExposure, Option<Arc<CameraPixels>>), Error> {
+    ) -> Result<ReferenceExposure, Error> {
         if let Some(value) = facts.reference.get() {
-            return Ok((value.clone(), proxy));
+            return Ok(value.clone());
         }
         let preview = self.sources.load_preview(key.clone()).await;
         if let Some(value) = facts.reference.get() {
-            return Ok((value.clone(), proxy));
+            return Ok(value.clone());
         }
-        if proxy.is_none() && matches!(preview, Ok(Some(_))) {
-            proxy = Some(self.sources.load_proxy(key.clone(), priority).await?);
+        if matches!(preview, Ok(Some(_))) {
+            if developed.is_none() {
+                developed = Some(self.sources.load_source(key.clone(), priority).await?);
+            }
+            if developed
+                .as_ref()
+                .is_some_and(|source| !key.matches(source))
+            {
+                return Err(Error::Project(
+                    "metering source differs from requested development".into(),
+                ));
+            }
         }
         crate::background::run(move |_| {
-            let value = meter(&facts.reference, preview, || {
-                Ok(proxy.clone().expect("usable preview has camera samples"))
-            });
-            (value, proxy)
+            meter(&facts.reference, preview, |preview| {
+                measure(
+                    developed
+                        .as_deref()
+                        .expect("embedded preview has native samples"),
+                    preview,
+                )
+            })
         })
         .await
         .map_err(|_| Error::UnusableSample("source preparation panicked"))
@@ -51,14 +62,14 @@ impl super::Photos {
 fn meter(
     reference: &OnceLock<ReferenceExposure>,
     preview: PreviewResult,
-    sample: impl FnOnce() -> Result<Arc<CameraPixels>, Error>,
+    sample: impl FnOnce(&Preview) -> Result<ReferenceExposure, Error>,
 ) -> ReferenceExposure {
     reference.get_or_init(|| resolve(preview, sample)).clone()
 }
 
 fn resolve(
     preview: PreviewResult,
-    sample: impl FnOnce() -> Result<Arc<CameraPixels>, Error>,
+    sample: impl FnOnce(&Preview) -> Result<ReferenceExposure, Error>,
 ) -> ReferenceExposure {
     let preview = match preview {
         Ok(Some(preview)) => preview,
@@ -68,8 +79,8 @@ fn resolve(
             return ReferenceExposure::Unavailable(Unavailable::ReadFailed);
         }
     };
-    match sample() {
-        Ok(proxy) => estimate(&proxy, &preview),
+    match sample(&preview) {
+        Ok(value) => value,
         Err(reason) => {
             log::debug!(reason = reason.to_string().as_str(); "digital_reference_sampling_unavailable");
             ReferenceExposure::Unavailable(Unavailable::ReadFailed)
@@ -88,11 +99,7 @@ pub(crate) fn digital_reference(source: &DevelopedSource) -> ReferenceExposure {
     )
     .unwrap();
     let preview = crate::embedded_preview::read(source.path(), &development);
-    resolve(preview, || {
-        CameraPixels::from_source(source)
-            .map(Arc::new)
-            .map_err(Into::into)
-    })
+    resolve(preview, |preview| measure(source, preview))
 }
 
 #[cfg(test)]
@@ -103,12 +110,26 @@ mod tests;
 #[cfg(all(test, feature = "ocio-reference"))]
 mod photographic;
 
-fn estimate(proxy: &CameraPixels, preview: &Preview) -> ReferenceExposure {
-    let unavailable = |reason| ReferenceExposure::Unavailable(reason);
-    let [proxy_width, proxy_height] = proxy.dimensions();
+fn measure(source: &DevelopedSource, preview: &Preview) -> Result<ReferenceExposure, Error> {
+    // The metering lattice fixes the positions and averaging footprints independently
+    // of display resolution. Only read the cells used in the luminance comparison.
+    let size = source.preview_dimensions(256)?.into();
+    let grid = source.camera_grid(size, 4)?;
+    estimate_grid(size, source.camera_to_ap1(), preview, |cell| {
+        Ok(grid.sample(cell)?)
+    })
+}
+
+fn estimate_grid(
+    [width_cells, height_cells]: [u32; 2],
+    matrix: glam::DMat3,
+    preview: &Preview,
+    sample: impl Fn([u32; 2]) -> Result<[f32; 4], Error>,
+) -> Result<ReferenceExposure, Error> {
+    let unavailable = |reason| Ok(ReferenceExposure::Unavailable(reason));
     let native = match preview.capture_flip {
-        0 | 3 => [proxy_width, proxy_height],
-        5 | 6 => [proxy_height, proxy_width],
+        0 | 3 => [width_cells, height_cells],
+        5 | 6 => [height_cells, width_cells],
         _ => return unavailable(Unavailable::UnsupportedOrientation),
     };
     let aspect = f64::from(native[0]) / f64::from(native[1]);
@@ -130,15 +151,16 @@ fn estimate(proxy: &CameraPixels, preview: &Preview) -> ReferenceExposure {
                 6 => (v, 1. - u),
                 _ => unreachable!(),
             };
-            let pixel = proxy.pixels()[(sy * f64::from(proxy_height)) as usize
-                * proxy_width as usize
-                + (sx * f64::from(proxy_width)) as usize];
+            let pixel = sample([
+                (sx * f64::from(width_cells)) as u32,
+                (sy * f64::from(height_cells)) as u32,
+            ])?;
             let camera = glam::DVec3::new(
                 f64::from(pixel[0]),
                 f64::from(pixel[1]),
                 f64::from(pixel[2]),
             ) / 65535.;
-            let raw_y = weights.dot(proxy.camera_to_ap1() * camera);
+            let raw_y = weights.dot(matrix * camera);
             let rgb = preview
                 .rgb
                 .get_pixel(
@@ -147,10 +169,13 @@ fn estimate(proxy: &CameraPixels, preview: &Preview) -> ReferenceExposure {
                 )
                 .0;
             let target_y = preview.luminance(rgb);
-            (raw_y, target_y)
-        });
+            Ok((raw_y, target_y))
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
     match exposure_reference::estimate(samples) {
-        Some(value) if exposure_multiplier(value.ev).is_ok() => ReferenceExposure::Matched(value),
+        Some(value) if exposure_multiplier(value.ev).is_ok() => {
+            Ok(ReferenceExposure::Matched(value))
+        }
         Some(_) => unavailable(Unavailable::UnsupportedExposure),
         None => unavailable(Unavailable::InsufficientSamples),
     }

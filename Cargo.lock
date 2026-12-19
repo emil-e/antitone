@@ -447,6 +447,7 @@ dependencies = [
  "futures-lite",
  "futures-util",
  "glam",
+ "half",
  "image",
  "lcms2",
  "log",

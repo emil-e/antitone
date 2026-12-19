@@ -237,7 +237,7 @@ impl tool::Tool for AutoCropTool {
             if let Some(cursor) = cursor {
                 canvas.ui.ctx().set_cursor_icon(cursor);
             }
-            editor.paint_canvas(canvas, layout, canvas::ImageMode::Photograph, cx);
+            editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx);
             if let Some(draft) = self.review.borrow().as_ref() {
                 let inputs = review_inputs(editor);
                 if draft.artwork_visible(canvas.ui)

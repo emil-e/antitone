@@ -22,6 +22,14 @@ pub struct CanvasLayout {
     pub scale: f32,
 }
 
+/// The photograph beneath the interaction layout. A framing tool can expose
+/// the uncropped image while keeping its handles in the draft's coordinates.
+#[derive(Clone, Copy)]
+pub(crate) struct ImageView {
+    pub layout: CanvasLayout,
+    pub composition: Composition,
+}
+
 impl Viewport {
     pub fn can_pan(&self, layout: CanvasLayout) -> bool {
         self.preserve_anchor
@@ -242,8 +250,25 @@ impl CanvasLayout {
         FrameRaster::new(self.composition, min, max, output).expect("visible frame is constrained")
     }
 
+    pub(crate) fn view(self) -> ImageView {
+        ImageView {
+            layout: self,
+            composition: self.composition,
+        }
+    }
+
+    pub(crate) fn uncropped_view(self) -> ImageView {
+        ImageView {
+            layout: self,
+            composition: self.composition.uncropped(),
+        }
+    }
+
     pub fn physical_draw(self, pixels_per_point: f32) -> egui::Rect {
-        let visible = self.canvas.intersect(self.image);
+        Self::align_draw(self.canvas.intersect(self.image), pixels_per_point)
+    }
+
+    fn align_draw(visible: egui::Rect, pixels_per_point: f32) -> egui::Rect {
         let aligned = egui::Rect::from_min_max(
             (visible.min * pixels_per_point).ceil() / pixels_per_point,
             (visible.max * pixels_per_point).floor() / pixels_per_point,
@@ -263,23 +288,6 @@ impl CanvasLayout {
             [draw.width(), draw.height()].map(|v| (v * pixels_per_point).round().max(1.) as u32);
         FrameRaster::new(self.composition, min, max, output)
             .expect("visible physical frame is constrained")
-    }
-
-    /// Use the same whole-image grid for Fit and for coverage while navigating.
-    /// Rounding the draw rectangle inward determines the number of pixels, not
-    /// which fraction of the photograph they cover at Fit.
-    pub(crate) fn working_rasters(self, pixels_per_point: f32) -> (FrameRaster, [u32; 2]) {
-        let fit =
-            Viewport::default().layout_composition(self.canvas, self.composition, pixels_per_point);
-        let output = fit.physical_frame_raster(pixels_per_point).output;
-        let frame = if self.image == fit.image {
-            let mut whole = FrameRaster::full(self.composition).expect("valid canvas composition");
-            whole.output = output;
-            whole
-        } else {
-            self.physical_frame_raster(pixels_per_point)
-        };
-        (frame, output)
     }
 
     pub fn frame_bounds(self, coverage: Coverage) -> (FramePoint, FramePoint) {
@@ -395,6 +403,86 @@ impl CanvasLayout {
                 .min((self.area.y + self.area.height - height) as f32) as u32,
             width,
             height,
+        }
+    }
+}
+
+impl ImageView {
+    pub fn visible(self) -> egui::Rect {
+        let image = if self.composition == self.layout.composition {
+            self.layout.image
+        } else {
+            self.layout.screen_region(self.composition.area())
+        };
+        image.intersect(self.layout.canvas)
+    }
+
+    /// Fit covers the whole photograph. The visible detail uses physical display
+    /// pitch, even when the interaction frame is smaller than the photograph.
+    pub fn working_rasters(
+        self,
+        pixels_per_point: f32,
+    ) -> Option<(FrameRaster, [u32; 2], egui::Rect)> {
+        let layout = self.layout;
+        let draw = CanvasLayout::align_draw(self.visible(), pixels_per_point);
+        if !draw.is_positive() {
+            return None;
+        }
+        let fit = Viewport::default().layout_composition(
+            layout.canvas,
+            self.composition,
+            pixels_per_point,
+        );
+        let output = fit.physical_frame_raster(pixels_per_point).output;
+        let frame = if self.composition != layout.composition {
+            // Straightening turns the canvas into a quadrilateral in the photograph.
+            // Request its enclosing rectangle; the paint mapping selects the exact footprint.
+            let coverage = layout
+                .composition
+                .coverage(layout.frame_point(draw.min), layout.frame_point(draw.max))
+                .ok()?;
+            let (mut min, mut max) = fit.frame_bounds(coverage);
+            for (i, extent) in self.composition.size().into_iter().enumerate() {
+                min.0[i] = min.0[i].max(0.);
+                max.0[i] = max.0[i].min(f64::from(extent));
+            }
+            let pixels_per_source_pixel = f64::from(layout.scale * pixels_per_point);
+            let detail = std::array::from_fn(|i| {
+                let extent = (max.0[i] - min.0[i]) * pixels_per_source_pixel;
+                extent.round().max(1.) as u32
+            });
+            FrameRaster::new(self.composition, min, max, detail).ok()?
+        } else if layout.image == fit.image {
+            // Rounding inward determines the pixel count, not the coverage at Fit.
+            let mut whole = FrameRaster::full(self.composition).expect("valid canvas composition");
+            whole.output = output;
+            whole
+        } else {
+            layout.physical_frame_raster(pixels_per_point)
+        };
+        Some((frame, output, draw))
+    }
+
+    /// Map the draw rectangle into the actual displayed raster, which may be
+    /// either the visible detail or the whole photograph during navigation.
+    pub fn mapping(self, draw: egui::Rect, frame: FrameRaster) -> TextureMapping {
+        let uv = |p| {
+            let source = self
+                .layout
+                .composition
+                .frame_to_source(self.layout.frame_point(p));
+            let point = frame.composition.source_to_frame(source);
+            std::array::from_fn::<_, 2, _>(|i| {
+                (point.0[i] - frame.min.0[i]) / (frame.max.0[i] - frame.min.0[i])
+            })
+        };
+        let origin = uv(draw.min);
+        let right = uv(draw.right_top());
+        let bottom = uv(draw.left_bottom());
+        TextureMapping {
+            origin: origin.map(|x| x as f32),
+            x_axis: std::array::from_fn(|i| (right[i] - origin[i]) as f32),
+            y_axis: std::array::from_fn(|i| (bottom[i] - origin[i]) as f32),
         }
     }
 }
@@ -720,7 +808,7 @@ mod tests {
                 egui::Rect::from_min_size(egui::pos2(10.3, 10.1), egui::vec2(width, 523.75));
             let mut view = Viewport::default();
             let layout = view.layout(canvas, AREA, density);
-            let (fit, output) = layout.working_rasters(density);
+            let (fit, output, _) = layout.view().working_rasters(density).unwrap();
             let whole = FrameRaster::full(layout.composition).unwrap();
             assert_eq!((fit.min, fit.max), (whole.min, whole.max));
             assert_eq!(fit.output, layout.physical_frame_raster(density).output);
@@ -728,7 +816,7 @@ mod tests {
             assert_ne!(previous.replace(output), Some(output));
             view.zoom = Some(1.);
             let zoom = view.layout(canvas, AREA, density);
-            let (detail, coverage) = zoom.working_rasters(density);
+            let (detail, coverage, _) = zoom.view().working_rasters(density).unwrap();
             assert_eq!(detail, zoom.physical_frame_raster(density));
             assert_ne!(detail.min, whole.min);
             assert_eq!(coverage, fit.output);

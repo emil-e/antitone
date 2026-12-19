@@ -24,8 +24,7 @@ impl NativePhoto {
 }
 
 impl Photos {
-    /// Capture only the photographic choices that affect acquisition. A proxy already
-    /// available or needed for metering can be retained separately from the native lease.
+    /// Capture only the photographic choices that affect acquisition.
     pub fn acquire(
         &self,
         locator: PathBuf,
@@ -55,15 +54,21 @@ impl Photos {
             }
             super::require_compatible_white_balance(request, developed.white_balance())?;
 
-            let proxy = photos.sources.available_proxy(&key);
-            let (reference, proxy) = if meter {
-                let (value, proxy) = photos
-                    .starting_exposure(&key, facts, proxy, Priority::Foreground)
-                    .await?;
-                (Some(value), proxy)
+            let reference = if meter {
+                Some(
+                    photos
+                        .starting_exposure(
+                            &key,
+                            facts,
+                            Some(developed.clone()),
+                            Priority::Foreground,
+                        )
+                        .await?,
+                )
             } else {
-                (None, proxy)
+                None
             };
+            let proxy = photos.sources.available_proxy(&key);
             Ok((
                 NativePhoto {
                     key,

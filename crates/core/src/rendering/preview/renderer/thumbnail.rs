@@ -47,19 +47,10 @@ impl ThumbnailSource {
     pub(crate) fn upload(
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
-        proxy: &crate::scan::CameraPixels,
+        proxy: &CameraPixels,
         area: crate::geometry::SourceRegion,
     ) -> Result<Arc<Self>, Error> {
         let size = proxy.dimensions();
-        if size
-            .into_iter()
-            .any(|edge| edge > crate::scan::CameraPixels::MAX_EDGE)
-            || proxy.pixels().len() as u64 != u64::from(size[0]) * u64::from(size[1])
-        {
-            return Err(Error::Gpu(
-                "camera proxy does not match thumbnail source raster".into(),
-            ));
-        }
         let composition = Composition::new(area, Default::default(), Default::default())?;
         let frame = FrameRaster {
             output: size,
@@ -71,7 +62,7 @@ impl ThumbnailSource {
         let geometry = SourceGeometry::new([area.x, area.y, area.width, area.height], size)?;
         let source = ProcessingSource::new_continuous(
             device,
-            proxy.pixels(),
+            &proxy.expand(),
             proxy.camera_to_ap1(),
             Some(geometry),
         )?;
@@ -123,7 +114,7 @@ impl PreviewRenderer {
             self.looks.clone(),
             targets.get(target),
             size,
-            proxy.pixels(),
+            &proxy.expand(),
             proxy.camera_to_ap1(),
             Some(geometry),
         ))

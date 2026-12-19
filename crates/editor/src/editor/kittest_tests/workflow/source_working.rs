@@ -353,12 +353,6 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
             size
         });
         let area = native.area();
-        let expected = [area.width, area.height];
-        assert!(expected.into_iter().all(|edge| edge <= 1024));
-        assert_ne!(
-            cached_size, expected,
-            "a smaller placeholder must expose a proxy-derived grid"
-        );
 
         let admission = crate::background::testing::pause();
         harness.step();
@@ -390,16 +384,17 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
         });
         harness.render().unwrap();
         harness.read(|editor| {
-            let frame = editor
-                .canvas_frame
-                .displayed
-                .as_ref()
-                .unwrap()
-                .view()
-                .frame();
+            let painted = editor.canvas_frame.displayed.as_ref().unwrap();
+            let frame = painted.view().frame();
+            assert_ne!(
+                painted.size(),
+                cached_size,
+                "exercise distinct display and proxy grids"
+            );
             assert_eq!(
-                frame.output, expected,
-                "Crop samples the full source, not the cached proxy grid"
+                frame.output,
+                painted.size(),
+                "Crop resolves the physical view"
             );
             assert_eq!(
                 frame.composition,

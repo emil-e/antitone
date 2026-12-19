@@ -112,7 +112,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let proxy = crate::scan::CameraPixels::from_source(&scan).unwrap();
     let camera = ProcessingSource::new_continuous(
         &device,
-        proxy.pixels(),
+        &proxy.expand(),
         proxy.camera_to_ap1(),
         Some(
             SourceGeometry::new(

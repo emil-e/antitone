@@ -56,13 +56,7 @@ impl SourceKey {
     }
 
     pub fn matches_proxy(&self, proxy: &CameraPixels) -> bool {
-        let [width, height] = proxy.dimensions();
-        width > 0
-            && height > 0
-            && width <= CameraPixels::MAX_EDGE
-            && height <= CameraPixels::MAX_EDGE
-            && proxy.pixels().len() == width as usize * height as usize
-            && proxy.camera_to_ap1().to_cols_array_2d() == self.development.camera_to_ap1
+        proxy.camera_to_ap1().to_cols_array_2d() == self.development.camera_to_ap1
     }
 }
 

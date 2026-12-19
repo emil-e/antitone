@@ -85,10 +85,10 @@ impl RawFile {
     }
 
     pub(crate) fn embedded_thumbnail(&mut self) -> Result<Option<EmbeddedThumbnail>, Error> {
-        // Match the metering proxy rather than preferring tiny thumbnails with uncertain framing.
+        // Avoid tiny embedded thumbnails with uncertain framing.
         Ok(self
             .native
-            .embedded_thumbnail(crate::CameraPixels::MAX_EDGE)?)
+            .embedded_thumbnail(crate::embedded_preview::MAX_EDGE)?)
     }
 
     pub(crate) fn source_layout(&self) -> Result<([u32; 2], Rect), Error> {

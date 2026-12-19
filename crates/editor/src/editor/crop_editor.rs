@@ -256,6 +256,9 @@ impl CropTool {
             edit.drag = None;
         }
         if !ui.is_enabled() {
+            // Navigation can move the entire photograph offscreen. Keep the
+            // current camera even when there is no image to interact with.
+            edit.layout = Some(layout);
             return layout;
         }
         let hover = response.hover_pos();
@@ -766,7 +769,12 @@ impl tool::Tool for CropTool {
             } else {
                 canvas.navigate_explicit(&mut self.viewport, layout)
             };
-            let ready = editor.paint_canvas(canvas, layout, canvas::ImageMode::Crop, cx);
+            let ready = editor.paint_canvas(
+                canvas,
+                layout.uncropped_view(),
+                canvas::ImageMode::Photograph,
+                cx,
+            );
             let interactive = ready
                 && !panning
                 && (dragging || !canvas.ui.input(|input| input.key_down(egui::Key::Space)));

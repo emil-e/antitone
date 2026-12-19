@@ -4,13 +4,81 @@ use crate::processing::{InputInterpretation, InputSettings};
 #[cfg(feature = "ocio-reference")]
 use crate::source::SourceCache;
 
-fn flat(width: u32, height: u32) -> CameraPixels {
-    CameraPixels::from_cached(
-        [width, height],
-        vec![[0.18 * 65535., 0.18 * 65535., 0.18 * 65535., 0.]; (width * height) as usize],
-        glam::DMat3::IDENTITY,
-    )
+fn estimate(samples: &[[f32; 4]], preview: &Preview) -> ReferenceExposure {
+    estimate_grid([96, 64], glam::DMat3::IDENTITY, preview, |[x, y]| {
+        Ok(samples[(y * 96 + x) as usize])
+    })
     .unwrap()
+}
+
+#[cfg(feature = "gpu")]
+#[test]
+fn a_native_lease_and_embedded_reference_suffice_without_any_thumbnail_or_retention() {
+    use crate::{
+        photo_acquisition::{PhotoFacts, Photos},
+        source::{
+            Development, DevelopmentWhiteBalance, PreviewFuture, Priority, SourceFuture, SourceKey,
+            SourceProvider,
+        },
+    };
+    use futures_lite::future::block_on;
+
+    struct Embedded(PreviewResult);
+    impl SourceProvider for Embedded {
+        fn load_source(&self, _: SourceKey, _: Priority) -> SourceFuture<'_> {
+            panic!("a supplied lease, resolved value or absent reference needs no new development")
+        }
+        fn load_preview(&self, _: SourceKey) -> PreviewFuture<'_> {
+            Box::pin(async { self.0.clone() })
+        }
+        fn available_proxy(&self, _: &SourceKey) -> Option<Arc<CameraPixels>> {
+            panic!("metering must not consult display pixels")
+        }
+    }
+    let file = crate::raw::fixture::bayer_dng();
+    let source = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let development =
+        Development::from_developed(&source, DevelopmentWhiteBalance::AsShot).unwrap();
+    let key = SourceKey::new(file.path(), &development);
+    let facts = || Arc::new(PhotoFacts::new(key.file().clone(), None));
+    let (w, h) = source.preview_dimensions(256).unwrap();
+    let preview = Arc::new(Preview::from_srgb(
+        image::RgbImage::from_pixel(w, h, image::Rgb([89; 3])),
+        0,
+    ));
+    let run = |reference, facts, lease| {
+        block_on(async {
+            Photos {
+                sources: Arc::new(Embedded(reference)),
+            }
+            .starting_exposure(&key, facts, lease, Priority::Visible)
+            .await
+            .unwrap()
+        })
+    };
+    let registration = facts();
+    let matched = run(
+        Ok(Some(preview.clone())),
+        registration.clone(),
+        Some(source),
+    );
+    assert!(
+        matches!(matched, ReferenceExposure::Matched(_)),
+        "{matched:?}"
+    );
+    assert_eq!(run(Ok(Some(preview)), registration, None), matched);
+    assert_eq!(
+        run(Ok(None), facts(), None),
+        ReferenceExposure::Unavailable(Unavailable::NoUsablePreview)
+    );
+    assert_eq!(
+        run(Err("bad preview".into()), facts(), None),
+        ReferenceExposure::Unavailable(Unavailable::ReadFailed)
+    );
+}
+
+fn flat(width: u32, height: u32) -> Vec<[f32; 4]> {
+    vec![[0.18 * 65535., 0.18 * 65535., 0.18 * 65535., 0.]; (width * height) as usize]
 }
 
 #[test]
@@ -42,14 +110,13 @@ fn unsupported_geometry_and_tiny_or_dark_references_abstain_instead_of_inventing
 fn positive_low_signal_matches_the_same_preview_without_a_decoder_precision_threshold() {
     let reference = Preview::from_srgb(image::RgbImage::from_pixel(96, 64, image::Rgb([89; 3])), 0);
     let normal = flat(96, 64);
-    let mut dim_pixels = normal.pixels().to_vec();
-    for pixel in &mut dim_pixels {
+    let mut dim = normal.clone();
+    for pixel in &mut dim {
         for value in &mut pixel[..3] {
             *value *= 2_f32.powi(-16);
         }
     }
-    assert!(dim_pixels[0][0] < 1.);
-    let dim = CameraPixels::from_cached([96, 64], dim_pixels, glam::DMat3::IDENTITY).unwrap();
+    assert!(dim[0][0] < 1.);
     let ReferenceExposure::Matched(normal) = estimate(&normal, &reference) else {
         panic!("normal positive control must meter");
     };
@@ -57,8 +124,7 @@ fn positive_low_signal_matches_the_same_preview_without_a_decoder_precision_thre
         panic!("positive samples below one nominal decoder code remain usable");
     };
     assert!((dim.ev - normal.ev - 16.).abs() < 1e-9);
-    let zero =
-        CameraPixels::from_cached([96, 64], vec![[0.; 4]; 96 * 64], glam::DMat3::IDENTITY).unwrap();
+    let zero = vec![[0.; 4]; 96 * 64];
     assert_eq!(
         estimate(&zero, &reference),
         ReferenceExposure::Unavailable(Unavailable::InsufficientSamples)
@@ -123,7 +189,7 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
 }
 
 #[cfg(feature = "ocio-reference")]
-fn control(desired: f64, adobe: bool) -> (CameraPixels, Preview) {
+fn control(desired: f64, adobe: bool) -> (Vec<[f32; 4]>, Preview) {
     use crate::{ocio::CpuRenderer, rendering::OutputTarget};
     let mut pixels = Vec::with_capacity(96 * 64);
     for y in 0..64 {
@@ -143,9 +209,7 @@ fn control(desired: f64, adobe: bool) -> (CameraPixels, Preview) {
             ]);
         }
     }
-    let proxy = CameraPixels::from_cached([96, 64], pixels, glam::DMat3::IDENTITY).unwrap();
-    let source = proxy
-        .pixels()
+    let source = pixels
         .iter()
         .map(|p| glam::DVec3::splat(f64::from(p[0]) / 65535. * desired.exp2()))
         .collect::<Vec<_>>();
@@ -175,7 +239,7 @@ fn control(desired: f64, adobe: bool) -> (CameraPixels, Preview) {
     })
     .unwrap()
     .unwrap();
-    (proxy, preview)
+    (pixels, preview)
 }
 
 #[cfg(feature = "ocio-reference")]
@@ -228,7 +292,7 @@ fn a_recorded_unavailable_baseline_is_not_replaced_when_preview_support_improves
     ));
     let recorded = ReferenceExposure::Unavailable(Unavailable::NoUsablePreview);
     let memo = OnceLock::from(recorded.clone());
-    meter(&memo, Ok(Some(preview)), || panic!("already resolved"));
+    meter(&memo, Ok(Some(preview)), |_| panic!("already resolved"));
     assert_eq!(memo.get(), Some(&recorded));
 }
 
@@ -247,7 +311,9 @@ fn source_exposure_survives_pixel_eviction_and_does_not_re_meter_a_later_proxy()
         .unwrap();
     let data = Arc::new(data);
     let memo = OnceLock::new();
-    meter(&memo, Ok(store.get_preview(&file)), || Ok(data));
+    meter(&memo, Ok(store.get_preview(&file)), |preview| {
+        Ok(estimate(&data, preview))
+    });
     let initial = memo.get().unwrap().clone();
     assert!((initial.ev() - 0.7).abs() < 0.025);
     store.set_budget(0);
@@ -256,7 +322,7 @@ fn source_exposure_survives_pixel_eviction_and_does_not_re_meter_a_later_proxy()
     meter(
         &memo,
         Err("recorded exposure must not be recalculated".into()),
-        || Ok(changed),
+        |preview| Ok(estimate(&changed, preview)),
     );
     assert_eq!(memo.get(), Some(&initial));
     assert_eq!(

@@ -265,14 +265,8 @@ impl Editor {
             drop(activity);
             cx.update(|editor| match result {
                 Ok((ready, camera_proxy)) => {
-                    if let Some(proxy) = camera_proxy {
-                        editor
-                            .document
-                            .thumbnails
-                            .seed_proxy(ready.key.clone(), proxy);
-                    }
                     editor.source_result(Ok(ready));
-                    editor.prepare_selected_proxy(&cx);
+                    editor.prepare_selected_proxy(camera_proxy, &cx);
                 }
                 Err(error) => editor.source_result(Err(error)),
             });

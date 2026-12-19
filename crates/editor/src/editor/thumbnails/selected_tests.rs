@@ -637,7 +637,17 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             editor.document.visit.canvas.ready.is_some()
         });
         app.update(|editor| {
-            assert!(editor.document.visit.pending_preview.is_some());
+            let visit = &editor.document.visit;
+            let cached = &visit.pending_preview.as_ref().unwrap().proxy;
+            assert!(visit.canvas.proxy_task.is_none());
+            assert!(
+                visit
+                    .canvas
+                    .developed_proxy
+                    .as_ref()
+                    .unwrap()
+                    .same_source(cached)
+            );
             assert!(!editor.interaction_blocked());
             editor.document.source = false;
             let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
