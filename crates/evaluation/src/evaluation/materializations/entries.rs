@@ -13,6 +13,7 @@ pub(super) struct Entries {
     ordered: BTreeMap<EntryId, Entry>,
     buckets: HashMap<u64, BTreeSet<EntryId>>,
     next: u64,
+    pub(super) age: u64,
 }
 
 impl Entries {
@@ -75,7 +76,14 @@ impl Entries {
         Some(entry)
     }
 
-    pub fn push_back(&mut self, entry: Entry) -> EntryId {
+    pub fn push_back(&mut self, mut entry: Entry) -> EntryId {
+        // Completion ends competitive admission even when a recording held
+        // too much of the allowance for this result to obtain a lease.
+        if let super::EntryState::Complete(value) = &entry.value
+            && let Some(image) = value.upgrade()
+        {
+            entry.priority = Some(self.age.saturating_add(image.density()));
+        }
         let id = EntryId(self.next);
         self.next = self
             .next

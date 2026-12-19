@@ -3,6 +3,38 @@ use crate::evaluation::test_support::block_mean;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 #[test]
+fn large_source_admission_counts_bytes_in_the_lossless_upload_format() {
+    let region = CellRegion::new([0; 2], [11_648, 8_736]);
+    let grid = Grid::axis_aligned([0.; 2], [1.; 2]);
+    let demand = Region {
+        bounds: region,
+        grid,
+    };
+    let uint = ImageLayout {
+        domain: Domain {
+            bounds: Some(region),
+            grid,
+        },
+        region,
+        format: ImageFormat::Rgba16Uint,
+        backing: ImageBacking::Texture,
+    };
+    let float = ImageLayout {
+        format: ImageFormat::Rgba32Float,
+        ..uint
+    };
+
+    assert!(!admitted(
+        uint,
+        demand,
+        Context::DEFAULT_SOURCE_TEXTURE_LIMIT
+    ));
+    assert!(admitted(uint, demand, 1 << 30));
+    assert!(!admitted(float, demand, 1 << 30));
+    assert!(admitted(float, demand, 3 << 30));
+}
+
+#[test]
 fn upload_footprint_bounds_sheared_demand_and_preserves_edge_extension() {
     let source = CellRegion::new([3, 5], [12, 8]);
     let mut demand = Region {
@@ -158,7 +190,11 @@ fn independent_views_reuse_a_budgeted_source_upload_across_pixel_edits() {
 
     produce(1);
     assert_eq!(source.reads.load(Relaxed), cells);
-    assert!(context.retained_bytes() >= source_bytes);
+    assert_eq!(
+        context.retained_bytes(),
+        source_bytes,
+        "reading a resident texture must not retain duplicate expanded camera buffers"
+    );
     produce(2);
     assert_eq!(source.reads.load(Relaxed), cells);
 
@@ -199,19 +235,23 @@ fn a_cached_source_survives_eviction_between_acquisition_and_the_first_tile() {
 }
 
 #[test]
-fn traversal_admits_from_total_demand_and_falls_back_for_narrow_or_failed_uploads() {
+fn traversal_falls_back_to_tiles_for_narrow_demand_oversized_sources_or_failed_uploads() {
     let (device, queue) = crate::evaluation::test_device();
     let tile = [4, 4];
-    for (width, fail_strips, expect_resident) in
-        [(32, false, true), (8, false, false), (32, true, false)]
-    {
+    for (width, limit, fail_strips, expect_resident) in [
+        (32, 32 << 20, false, true),
+        (32, 31 << 20, false, false),
+        (8, 32 << 20, false, false),
+        (32, 32 << 20, true, false),
+    ] {
         let (source, root, _) = fixture(fail_strips);
         let context = Context::new(
             &device,
             CachePolicy {
                 generated_bytes: 64 << 20,
             },
-        );
+        )
+        .with_source_texture_limit(limit);
         let bounds = CellRegion::new([0; 2], [width, 16]);
         let mut traversal = context
             .traversal(&queue, evaluate(&context, &root, bounds, tile), || Ok(()))
@@ -240,7 +280,7 @@ fn traversal_admits_from_total_demand_and_falls_back_for_narrow_or_failed_upload
 }
 
 #[test]
-fn traversal_does_not_upload_through_an_already_stored_input() {
+fn traversal_does_not_upload_through_a_stored_reusable_input() {
     let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let (source, prefix, domain) = fixture(false);
@@ -260,7 +300,7 @@ fn traversal_does_not_upload_through_an_already_stored_input() {
     )
     .unwrap();
     let root = value::pointwise(
-        prefix,
+        prefix.for_reuse(),
         value::Operation::new(
             "subsequent grade",
             1u32,

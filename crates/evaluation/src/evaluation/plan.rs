@@ -3,9 +3,11 @@
 use super::CellRegion as Rect;
 use super::*;
 
+mod recording;
 mod required;
 mod sharing;
 mod values;
+use recording::Recording;
 use required::productions_are_required;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -114,18 +116,22 @@ impl Job {
     fn plan_region(
         &self,
         region: Rect,
-        lower: impl Fn(&mut Fragment, Planning<'_>) -> Result<Option<PlannedImage>, Error>,
+        lower: impl Fn(&mut Recording, Planning<'_>) -> Result<Option<PlannedImage>, Error>,
     ) -> Result<Option<Plan>, Error> {
         let planning = Planning {
             policy: self.policy,
-            scope: self.materializations.as_ref(),
+            programs: self
+                .materializations
+                .as_ref()
+                .map(Materializations::programs),
+            discover: self.materializations.is_some(),
             supplied: &self.supplied,
             tile: self.tiling.tile,
             limits: self.limits.as_ref(),
             shared: None,
         };
         if let Some(shared) = sharing::Reads::plan(&self.root, region, planning)? {
-            let mut fragment = shared.fragment.clone();
+            let mut fragment = shared.recording.clone();
             let result = lower(
                 &mut fragment,
                 Planning {
@@ -134,14 +140,14 @@ impl Job {
                 },
             )?;
             if let Some(result) = result
-                && shared.consumed_by(&fragment)
+                && shared.consumed_by(&fragment.gpu)
             {
-                return Plan::from_work(fragment, result).map(Some);
+                return fragment.finish(result, self).map(Some);
             }
         }
-        let mut fragment = planning.fragment();
+        let mut fragment = Recording::new(planning.fragment());
         lower(&mut fragment, planning)?
-            .map(|result| Plan::from_work(fragment, result))
+            .map(|result| fragment.finish(result, self))
             .transpose()
     }
 
@@ -172,19 +178,26 @@ impl Job {
                     sample_region(&self.root, self.region, &mut fragment, planning)
                 } else {
                     evaluate_region(&self.root, self.region, &mut fragment, planning)
-                        .map(|image| Sampled::raster(&mut fragment, image))
+                        .map(|image| Sampled::raster(&mut fragment.gpu, image))
                 };
                 if let Ok(sample) = sample
-                    && productions_are_required(&self.root, self.region, &fragment.work, planning)
-                        .unwrap_or(false)
+                    && productions_are_required(
+                        &self.root,
+                        self.region,
+                        &fragment.gpu.work,
+                        planning,
+                    )
+                    .unwrap_or(false)
                 {
                     let output = PlannedImage {
                         domain: self.root.domain(),
                         region: self.region,
-                        resource: fragment.resource(Storage::RenderTarget(texture.clone())),
+                        resource: fragment
+                            .gpu
+                            .resource(Storage::RenderTarget(texture.clone())),
                     };
-                    sample.render(&mut fragment, output, write)?;
-                    if planning.fits(&fragment, output)? {
+                    sample.render(&mut fragment.gpu, output, write)?;
+                    if planning.fits(&fragment.gpu, output)? {
                         *prefix = fragment;
                         return Ok(Some(output));
                     }
@@ -293,7 +306,8 @@ impl Plan {
 #[derive(Clone, Copy)]
 pub(super) struct Planning<'a> {
     pub policy: Policy,
-    pub scope: Option<&'a Materializations>,
+    programs: Option<&'a Arc<Programs>>,
+    discover: bool,
     pub supplied: &'a [SuppliedImage],
     pub tile: [u32; 2],
     pub limits: Option<&'a wgpu::Limits>,
@@ -302,15 +316,15 @@ pub(super) struct Planning<'a> {
 
 impl Planning<'_> {
     fn fragment(self) -> Fragment {
-        Fragment::with_programs(self.scope.map(|scope| scope.programs().clone()))
+        Fragment::with_programs(self.programs.cloned())
     }
 
-    fn operand(self) -> Fragment {
+    fn operand(self) -> Recording {
         let fragment = self.fragment();
-        match self.shared {
+        Recording::new(match self.shared {
             Some(shared) => shared.arguments(fragment),
             None => fragment,
-        }
+        })
     }
 
     fn fits(self, fragment: &Fragment, result: PlannedImage) -> Result<bool, Error> {
@@ -401,15 +415,13 @@ fn check_raster_addressing(region: Rect) -> Result<(), Error> {
     Ok(())
 }
 
-pub(super) fn evaluate_region(
+fn evaluate_region(
     node: &value::Value,
     region: Rect,
-    fragment: &mut Fragment,
+    fragment: &mut Recording,
     planning: Planning<'_>,
 ) -> Result<PlannedImage, Error> {
-    let Planning { policy, scope, .. } = planning;
     check_raster_addressing(region)?;
-    let checkpoint = (fragment.resources.len(), fragment.work.len());
     if !node.domain().contains_region(region) {
         return Err(Error::InvalidParameter(
             "evaluation dependency outside declared domain",
@@ -420,33 +432,55 @@ pub(super) fn evaluate_region(
         if image.region == region {
             return Ok(image);
         }
-        let output = fragment.image(node.domain(), region);
-        Sampled::raster(fragment, image).materialize(fragment, output)?;
+        let output = fragment.gpu.image(node.domain(), region);
+        Sampled::raster(&mut fragment.gpu, image).materialize(&mut fragment.gpu, output)?;
         return Ok(output);
     }
-    if let Some(stored) = Stored::find(scope, planning.supplied, node, region)? {
+    if !planning.supplied.is_empty()
+        && let Some(stored) = Stored::find(None, planning.supplied, node, region)?
+    {
         let output = node.output(region)?;
-        if let Some(image) = stored.raster(fragment, node.domain(), region, output.identity()) {
-            return Ok(image);
+        if let Some(storage) = stored.buffer_storage(region, output.identity()) {
+            return Ok(PlannedImage {
+                domain: node.domain(),
+                region,
+                resource: fragment.gpu.resource(storage),
+            });
         }
         let output = value::image_resource(
-            fragment,
+            &mut fragment.gpu,
             node,
             region,
-            planning.scope.is_some() && node.source().is_none(),
+            planning.discover && node.source().is_none(),
         );
-        stored.sample(fragment).materialize(fragment, output)?;
+        stored
+            .sample(&mut fragment.gpu)
+            .materialize(&mut fragment.gpu, output)?;
         return Ok(output);
     }
 
+    let start = fragment.gpu.work.len();
+    let result = lower_region(node, region, fragment, planning)?;
+    fragment.boundary(node, start, result);
+    Ok(result)
+}
+
+fn lower_region(
+    node: &Value,
+    region: Rect,
+    fragment: &mut Recording,
+    planning: Planning<'_>,
+) -> Result<PlannedImage, Error> {
+    let policy = planning.policy;
+    let checkpoint = fragment.checkpoint();
     let original = node.request(region)?;
-    let reuse = scope.is_some() && original.reuse;
+    let reuse = planning.discover && original.reuse;
     let tiling = Tiling {
         tile: planning.tile,
     };
     if !unit::single_unit(node, region, tiling)? {
-        let output = value::image_resource(fragment, &original, region, reuse);
-        fragment.work.push(Work::Produce {
+        let output = value::image_resource(&mut fragment.gpu, &original, region, reuse);
+        fragment.gpu.work.push(Work::Produce {
             image: original,
             output,
         });
@@ -455,8 +489,8 @@ pub(super) fn evaluate_region(
     let calculation = match unit::calculation_with_limits(node, region, tiling, planning.limits) {
         Ok(calculation) => calculation,
         Err(Error::EvaluationLimit(_)) => {
-            let output = value::image_resource(fragment, &original, region, reuse);
-            fragment.work.push(Work::Produce {
+            let output = value::image_resource(&mut fragment.gpu, &original, region, reuse);
+            fragment.gpu.work.push(Work::Produce {
                 image: original,
                 output,
             });
@@ -465,42 +499,42 @@ pub(super) fn evaluate_region(
         Err(error) => return Err(error),
     };
     let node = calculation.clone();
-    let discover = reuse || (scope.is_some() && value::pixel_materialization(&node));
+    let discover = reuse || (planning.discover && value::pixel_materialization(&node));
 
     if policy == Policy::Composed
         && let Some(graph) = value::FunctionGraph::new(&node)?
         && graph.may_fuse(planning.limits)
     {
-        let sample = graph.emit(fragment, |source, demand, fragment| {
-            if policy == Policy::Composed {
-                sample_region(source, demand, fragment, planning)
-            } else {
-                evaluate_region(source, demand, fragment, planning)
-                    .map(|image| Sampled::raster(fragment, image))
-            }
-        })?;
-        if productions_are_required(&original, region, &fragment.work[checkpoint.1..], planning)? {
-            let output = value::image_resource(fragment, &original, region, discover);
-            sample.materialize(fragment, output)?;
-            if planning.fits(fragment, output)? {
+        let sample = emit_graph(graph, fragment, planning)?;
+        if productions_are_required(
+            &original,
+            region,
+            &fragment.gpu.work[checkpoint.work..],
+            planning,
+        )? {
+            let output = value::image_resource(&mut fragment.gpu, &original, region, discover);
+            sample.materialize(&mut fragment.gpu, output)?;
+            if planning.fits(&fragment.gpu, output)? {
                 return Ok(output);
             }
         }
-        fragment.resources.truncate(checkpoint.0);
-        fragment.work.truncate(checkpoint.1);
+        fragment.rollback(checkpoint);
     }
 
     let recorded = values::record(&original, &node, region, fragment, planning)?;
     if let Some(output) = recorded {
-        if productions_are_required(&original, region, &fragment.work[checkpoint.1..], planning)?
-            && planning.fits(fragment, output)?
+        if productions_are_required(
+            &original,
+            region,
+            &fragment.gpu.work[checkpoint.work..],
+            planning,
+        )? && planning.fits(&fragment.gpu, output)?
         {
             return Ok(output);
         }
-        fragment.resources.truncate(checkpoint.0);
-        fragment.work.truncate(checkpoint.1);
-        let output = value::image_resource(fragment, &original, region, reuse);
-        fragment.work.push(Work::Produce {
+        fragment.rollback(checkpoint);
+        let output = value::image_resource(&mut fragment.gpu, &original, region, reuse);
+        fragment.gpu.work.push(Work::Produce {
             image: original,
             output,
         });
@@ -509,16 +543,16 @@ pub(super) fn evaluate_region(
 
     let lowering = super::unit::lowered(calculation, region, tiling, planning.limits)?;
     if matches!(lowering, super::unit::Lowering::Deferred) {
-        let output = value::image_resource(fragment, &original, region, discover);
-        fragment.work.push(Work::Produce {
+        let output = value::image_resource(&mut fragment.gpu, &original, region, discover);
+        fragment.gpu.work.push(Work::Produce {
             image: original,
             output,
         });
         return Ok(output);
     }
     if let super::unit::Lowering::Source(source) = lowering {
-        let output = value::image_resource(fragment, &original, region, discover);
-        fragment.work.push(Work::Upload { source, output });
+        let output = value::image_resource(&mut fragment.gpu, &original, region, discover);
+        fragment.gpu.work.push(Work::Upload { source, output });
         return Ok(output);
     }
 
@@ -530,15 +564,18 @@ pub(super) fn evaluate_region(
         // This call is already materializing the result; only its own inputs
         // need to consider whether to stop fusion at a reusable boundary.
         let sample = sample_unstored_region(&original, region, fragment, planning)?;
-        let output = value::image_resource(fragment, &original, region, discover);
-        sample.materialize(fragment, output)?;
-        if productions_are_required(&original, region, &fragment.work[checkpoint.1..], planning)?
-            && planning.fits(fragment, output)?
+        let output = value::image_resource(&mut fragment.gpu, &original, region, discover);
+        sample.materialize(&mut fragment.gpu, output)?;
+        if productions_are_required(
+            &original,
+            region,
+            &fragment.gpu.work[checkpoint.work..],
+            planning,
+        )? && planning.fits(&fragment.gpu, output)?
         {
             return Ok(output);
         }
-        fragment.resources.truncate(checkpoint.0);
-        fragment.work.truncate(checkpoint.1);
+        fragment.rollback(checkpoint);
     }
 
     let super::unit::Lowering::Gpu {
@@ -558,7 +595,7 @@ pub(super) fn evaluate_region(
             evaluate_region(upstream, read.region, fragment, planning)
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    let output = value::image_resource(fragment, &original, region, discover);
+    let output = value::image_resource(&mut fragment.gpu, &original, region, discover);
     let slots = phase
         .inputs
         .iter()
@@ -571,19 +608,22 @@ pub(super) fn evaluate_region(
             UnitValue::State(_) => Err(Error::InvalidParameter("unit state was not deferred")),
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    let result = phase.kernel.lower(fragment, &slots)?;
+    let result = phase.kernel.lower(&mut fragment.gpu, &slots)?;
     if result != output {
         return Err(Error::InvalidParameter(
             "GPU phase changed its result layout",
         ));
     }
-    if !productions_are_required(&original, region, &fragment.work[checkpoint.1..], planning)?
-        || !planning.fits(fragment, output)?
+    if !productions_are_required(
+        &original,
+        region,
+        &fragment.gpu.work[checkpoint.work..],
+        planning,
+    )? || !planning.fits(&fragment.gpu, output)?
     {
-        fragment.resources.truncate(checkpoint.0);
-        fragment.work.truncate(checkpoint.1);
-        let output = value::image_resource(fragment, &original, region, discover);
-        fragment.work.push(Work::Produce {
+        fragment.rollback(checkpoint);
+        let output = value::image_resource(&mut fragment.gpu, &original, region, discover);
+        fragment.gpu.work.push(Work::Produce {
             image: original,
             output,
         });
@@ -592,10 +632,23 @@ pub(super) fn evaluate_region(
     Ok(output)
 }
 
-pub(super) fn sample_region(
+fn emit_graph(
+    graph: value::FunctionGraph,
+    fragment: &mut Recording,
+    planning: Planning<'_>,
+) -> Result<Sampled, Error> {
+    let input = graph
+        .input
+        .as_ref()
+        .map(|(value, region)| sample_region(value, *region, fragment, planning))
+        .transpose()?;
+    graph.emit(&mut fragment.gpu, input)
+}
+
+fn sample_region(
     node: &value::Value,
     region: Rect,
-    fragment: &mut Fragment,
+    fragment: &mut Recording,
     planning: Planning<'_>,
 ) -> Result<Sampled, Error> {
     if !node.domain().contains_region(region) {
@@ -604,14 +657,18 @@ pub(super) fn sample_region(
         ));
     }
     if let Some(image) = planning.shared.and_then(|shared| shared.get(node, region)) {
-        return Ok(Sampled::raster(fragment, image));
+        return Ok(Sampled::raster(&mut fragment.gpu, image));
     }
-    if let Some(stored) = Stored::find(planning.scope, planning.supplied, node, region)? {
-        return Ok(stored.sample(fragment));
+    if !planning.supplied.is_empty()
+        && let Some(stored) = Stored::find(None, planning.supplied, node, region)?
+    {
+        return Ok(stored.sample(&mut fragment.gpu));
     }
-    if node.reuse && planning.scope.is_some() {
+    // Even partial explicit arguments establish a raster boundary. The
+    // store may complete their coverage, but cannot create that boundary.
+    if node.reuse || planning.supplied.iter().any(|image| image.supplies(node)) {
         let image = evaluate_region(node, region, fragment, planning)?;
-        return Ok(Sampled::raster(fragment, image));
+        return Ok(Sampled::raster(&mut fragment.gpu, image));
     }
     sample_unstored_region(node, region, fragment, planning)
 }
@@ -619,10 +676,10 @@ pub(super) fn sample_region(
 fn sample_unstored_region(
     node: &value::Value,
     region: Rect,
-    fragment: &mut Fragment,
+    fragment: &mut Recording,
     planning: Planning<'_>,
 ) -> Result<Sampled, Error> {
-    let Planning { policy, scope, .. } = planning;
+    let policy = planning.policy;
     let tiling = Tiling {
         tile: planning.tile,
     };
@@ -631,17 +688,18 @@ fn sample_unstored_region(
         let image = node.request(region)?;
         // The worker assembles the exact read. Retain it as an ordinary image
         // in composed evaluation, so warm readers needn't assemble it again.
-        let discover = policy == Policy::Composed && scope.is_some() && node.source().is_none();
-        let output = value::image_resource(fragment, &image, region, discover);
-        fragment.work.push(Work::Produce { image, output });
-        return Ok(Sampled::raster(fragment, output));
+        let discover = policy == Policy::Composed && planning.discover && node.source().is_none();
+        let output = value::image_resource(&mut fragment.gpu, &image, region, discover);
+        fragment.gpu.work.push(Work::Produce { image, output });
+        fragment.boundary(node, fragment.gpu.work.len() - 1, output);
+        return Ok(Sampled::raster(&mut fragment.gpu, output));
     }
     let original = node;
     let calculation = match unit::calculation_with_limits(node, region, tiling, planning.limits) {
         Ok(calculation) => calculation,
         Err(Error::EvaluationLimit(_)) => {
             let input = evaluate_region(original, region, fragment, planning)?;
-            return Ok(Sampled::raster(fragment, input));
+            return Ok(Sampled::raster(&mut fragment.gpu, input));
         }
         Err(error) => return Err(error),
     };
@@ -655,14 +713,7 @@ fn sample_unstored_region(
         && let Some(graph) = value::FunctionGraph::new(node)?
         && graph.may_fuse(planning.limits)
     {
-        return graph.emit(fragment, |source, demand, fragment| {
-            if policy == Policy::Composed {
-                sample_region(source, demand, fragment, planning)
-            } else {
-                evaluate_region(source, demand, fragment, planning)
-                    .map(|image| Sampled::raster(fragment, image))
-            }
-        });
+        return emit_graph(graph, fragment, planning);
     }
     if let Some(producer) = value::sampler(node) {
         let inputs = producer
@@ -682,15 +733,15 @@ fn sample_unstored_region(
                     }
                     Access::Callable => {
                         let image = evaluate_region(upstream, demand, fragment, planning)?;
-                        SampleInput::Callable(Sampled::raster(fragment, image))
+                        SampleInput::Callable(Sampled::raster(&mut fragment.gpu, image))
                     }
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        producer.emit(fragment, inputs, node.domain(), region)
+        producer.emit(&mut fragment.gpu, inputs, node.domain(), region)
     } else {
         let input = evaluate_region(original, region, fragment, planning)?;
-        Ok(Sampled::raster(fragment, input))
+        Ok(Sampled::raster(&mut fragment.gpu, input))
     }
 }
 

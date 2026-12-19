@@ -82,6 +82,7 @@ pub(crate) fn present_sized(
         ],
         groups: [size[0].div_ceil(8), size[1].div_ceil(8), 1],
         initialize: None,
+        unit_output: None,
     });
     context
         .encode_work(fragment, image, encoder, &[pixels])

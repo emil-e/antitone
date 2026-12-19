@@ -31,7 +31,7 @@ impl Context {
             |layout| {
                 evaluations.any(|evaluation| {
                     let demand = evaluation.region();
-                    admitted(layout, demand)
+                    admitted(layout, demand, self.source_texture_limit)
                         && needs_source(&scope, evaluation.image(), demand.bounds, layout)
                 })
             },
@@ -49,10 +49,10 @@ impl Context {
     }
 }
 
-fn admitted(source: ImageLayout, demand: Region) -> bool {
+fn admitted(source: ImageLayout, demand: Region, limit: u64) -> bool {
     // The projected demand is an upload heuristic, not a bound on declared reads.
     if source.domain.grid != Grid::axis_aligned([0.; 2], [1.; 2])
-        || !(32 << 20..=768 << 20).contains(&source.bytes())
+        || !(32 << 20..=limit).contains(&source.bytes())
     {
         return false;
     }
@@ -117,22 +117,23 @@ fn needs_source(
     region: CellRegion,
     layout: ImageLayout,
 ) -> bool {
-    // Follow declared reads only as far as the first stored input.
+    // A cached value inside a fused expression does not supply that expression.
+    // Stop only at the requested output, a reusable raster or a source.
     // Unavailable descriptions or a large probe can keep the ordinary plan.
     let mut pending = vec![(root, region)];
     for _ in 0..value::MAX_UNIT_VALUES {
         let Some((node, region)) = pending.pop() else {
             break;
         };
-        match super::super::materialized::Stored::find(Some(scope), &[], node, region) {
-            // Claim a matching texture for this run even on a hit: reserving output
-            // buffers can evict it before the first source tile is evaluated.
-            Ok(Some(stored)) if node.source().is_some() && stored.is_single_image(layout) => {
-                return true;
+        let source = node.source().is_some();
+        if source || node.same_capture(root) || node.reuse {
+            match super::super::materialized::Stored::find(Some(scope), &[], node, region) {
+                // Lease a matching texture before output reservations can evict it.
+                Ok(Some(stored)) if source && stored.is_single_image(layout) => return true,
+                Ok(Some(_)) | Err(_) => continue,
+                Ok(None) if source => return true,
+                Ok(None) => {}
             }
-            Ok(Some(_)) | Err(_) => continue,
-            Ok(None) if node.source().is_some() => return true,
-            Ok(None) => {}
         }
         if let Ok(reads) = node.operation().reads(region) {
             pending.extend(reads.into_iter().rev().filter_map(|read| {

@@ -5,7 +5,7 @@ pub(super) fn record(
     original: &value::Value,
     calculation: &value::Calculation,
     region: Rect,
-    fragment: &mut Fragment,
+    recording: &mut Recording,
     planning: Planning<'_>,
 ) -> Result<Option<PlannedImage>, Error> {
     if calculation.materialized_region().is_none() && value::constituents(calculation)?.is_none() {
@@ -31,11 +31,12 @@ pub(super) fn record(
     let UnitWork::Gpu(work) = unit.work else {
         return Ok(None);
     };
+    let fragment = &mut recording.gpu;
     let output = value::image_resource(
         fragment,
         &original.request(region)?,
         region,
-        planning.scope.is_some() && (original.reuse || value::pixel_materialization(calculation)),
+        planning.discover && (original.reuse || value::pixel_materialization(calculation)),
     );
     let state = work
         .state
@@ -73,9 +74,9 @@ pub(super) fn record(
                 // Its own admission must not inspect those unfinished resources.
                 let shared = planning
                     .shared
-                    .map_or(0, |shared| shared.fragment.resources.len());
+                    .map_or(0, |shared| shared.recording.gpu.resources.len());
                 resources.extend((0..shared).map(Resource));
-                for storage in &source.resources[shared..] {
+                for storage in &source.gpu.resources[shared..] {
                     resources.push(fragment.resource(storage.clone()));
                 }
                 let result = match sample {
@@ -90,7 +91,10 @@ pub(super) fn record(
                         SampleInput::Callable(sample)
                     }
                 };
-                append_mapped(fragment, source.work, resources)?;
+                recording
+                    .boundaries
+                    .append(source.boundaries, fragment.work.len(), &resources);
+                append_mapped(fragment, source.gpu.work, resources)?;
                 Ok(result)
             })
             .collect::<Result<Vec<_>, Error>>()?;
@@ -139,8 +143,7 @@ pub(super) fn record(
             .collect::<Result<Vec<_>, _>>()?;
         // Isolated linkage keeps shader code independent of preceding phase count.
         // Only resource references change when the recorded steps are composed.
-        let mut step =
-            Fragment::with_programs(planning.scope.map(|scope| scope.programs().clone()));
+        let mut step = planning.fragment();
         let slots = bindings
             .iter()
             .enumerate()
@@ -161,7 +164,7 @@ pub(super) fn record(
                 "GPU phase changed its result layout",
             ));
         }
-        append(fragment, step, &bindings)?;
+        append(fragment, step, &bindings, output.resource)?;
     }
     Ok(Some(output))
 }
@@ -175,7 +178,7 @@ fn lower_callable_step(
     output: PlannedImage,
     planning: Planning<'_>,
 ) -> Result<(), Error> {
-    let mut step = Fragment::with_programs(planning.scope.map(|scope| scope.programs().clone()));
+    let mut step = planning.fragment();
     let mut aliases = Vec::new();
     let mut alias = |step: &mut Fragment, resource: Resource, writable| {
         let storage = &fragment.resources[resource.0];
@@ -258,7 +261,7 @@ fn lower_callable_step(
             "composed phase exceeds device bindings",
         ));
     }
-    append(fragment, step, &aliases)
+    append(fragment, step, &aliases, output.resource)
 }
 
 fn remap_binding(binding: &mut Binding, resources: &[Resource]) {
@@ -271,7 +274,12 @@ fn remap_binding(binding: &mut Binding, resources: &[Resource]) {
     }
 }
 
-fn append(target: &mut Fragment, step: Fragment, aliases: &[Resource]) -> Result<(), Error> {
+fn append(
+    target: &mut Fragment,
+    step: Fragment,
+    aliases: &[Resource],
+    output: Resource,
+) -> Result<(), Error> {
     let mut resources = aliases.to_vec();
     for (index, storage) in step.resources.into_iter().enumerate() {
         if index < aliases.len() {
@@ -287,10 +295,19 @@ fn append(target: &mut Fragment, step: Fragment, aliases: &[Resource]) -> Result
             resources.push(target.resource(storage));
         }
     }
-    append_mapped(target, step.work, resources)
+    let start = target.work.len();
+    append_mapped(target, step.work, resources)?;
+    if matches!(target.resources[output.0], Storage::Image { .. }) {
+        for work in &mut target.work[start..] {
+            if let Work::Compute { unit_output, .. } = work {
+                *unit_output = Some(output);
+            }
+        }
+    }
+    Ok(())
 }
 
-fn append_mapped(
+pub(super) fn append_mapped(
     target: &mut Fragment,
     work: Vec<Work>,
     resources: Vec<Resource>,
@@ -308,12 +325,13 @@ fn append_mapped(
             Work::Compute {
                 bindings,
                 initialize,
+                unit_output,
                 ..
             } => {
                 for (_, binding) in bindings {
                     remap(binding);
                 }
-                if let Some(resource) = initialize {
+                for resource in initialize.iter_mut().chain(unit_output) {
                     *resource = resources[resource.0];
                 }
             }

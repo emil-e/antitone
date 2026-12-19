@@ -429,6 +429,79 @@ fn shifted(source: Value, delta: f32) -> Value {
 }
 
 #[test]
+fn compiled_consumers_share_one_upload_only_while_the_batch_needs_it() {
+    let (device, queue) = crate::evaluation::test_device();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let reads = Arc::new(AtomicUsize::new(0));
+    let input = source(Arc::new(Pixels(reads.clone())));
+    let other_reads = Arc::new(AtomicUsize::new(0));
+    let other = source(Arc::new(SeparatePixels {
+        reads: other_reads.clone(),
+        identity: 1,
+    }));
+    let _resident = context
+        .produce_image_on_worker(request(&context, other.clone()), &queue)
+        .unwrap();
+    let requests = vec![
+        request(&context, shifted(input.clone(), 3.)),
+        request(&context, shifted(other, 5.)),
+        request(&context, shifted(input.clone(), 7.)),
+    ];
+    let ImageDelivery::Pending(batch) = context.request_images(requests).unwrap() else {
+        panic!("cold inputs need a worker");
+    };
+    assert_eq!(reads.load(Ordering::SeqCst), 0);
+    let images = pollster::block_on(batch.finish(&queue, || false)).unwrap();
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    assert_eq!(other_reads.load(Ordering::SeqCst), 1);
+    assert_eq!(images.len(), 3);
+    for (image, shift) in images.iter().zip([3., 5., 7.]) {
+        let pixels = super::super::super::execute::read(&device, &queue, &image.pixels);
+        assert_eq!(pixels[0], [shift, 0., -2., 8.]);
+        assert_eq!(pixels[31], [7. + shift, 3., -2., 8.]);
+    }
+    assert!(
+        context
+            .materializations()
+            .ready::<ImageLayout>(input.identity().unwrap())
+            .is_empty()
+    );
+}
+
+#[test]
+fn sharing_a_requested_root_respects_its_reservation_in_either_order() {
+    let (device, queue) = crate::evaluation::test_device();
+    for reverse in [false, true] {
+        let context = Context::new(
+            &device,
+            CachePolicy {
+                generated_bytes: 4096,
+            },
+        );
+        let reads = Arc::new(AtomicUsize::new(0));
+        let input = source(Arc::new(Pixels(reads.clone())));
+        let mut requests = vec![
+            request(&context, input.clone()),
+            request(&context, shifted(input.clone(), 3.)),
+        ];
+        if reverse {
+            requests.reverse();
+        }
+        let ImageDelivery::Pending(batch) = context.request_images(requests).unwrap() else {
+            panic!("cold inputs need a worker");
+        };
+        let images = pollster::block_on(batch.finish(&queue, || false)).unwrap();
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        drop(images);
+        assert_eq!(
+            context.retained_bytes(),
+            0,
+            "root requested without retention"
+        );
+    }
+}
+
+#[test]
 fn prepared_requests_share_production_without_pinning_finished_source_inputs() {
     let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });

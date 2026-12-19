@@ -256,8 +256,10 @@ impl Worker<'_> {
             layout,
             pixels: &pixels,
         };
-        counts.include(worker.produce(evaluation)?);
-        Ok(ImageValue::new(pixels))
+        let mut production = worker.produce(evaluation)?;
+        let image = production.produced(ImageValue::new(pixels));
+        counts.include(production);
+        Ok(image)
     }
 
     pub(super) fn direct_gpu_input(
@@ -407,7 +409,7 @@ impl Worker<'_> {
         let mut counts = WorkCounts::default();
         if let UnitWork::Cpu(work) = &unit.work {
             let pixels = self.cpu_pixels(&unit.inputs, work, unit.output, &mut counts)?;
-            return Ok((ImageValue::host(pixels), counts));
+            return Ok((counts.produced(ImageValue::host(pixels)), counts));
         }
         let bytes = rgba_bytes(unit.output)?;
         let limits = self.context.device().limits();
@@ -449,7 +451,7 @@ impl Worker<'_> {
                     }
                     .deliver(&mut self.executor(), plan)?,
                 );
-                return Ok((ImageValue::new(output), counts));
+                return Ok((counts.produced(ImageValue::new(output)), counts));
             }
         }
         match unit.work {
@@ -459,6 +461,7 @@ impl Worker<'_> {
             UnitWork::Source(source) => {
                 let values = source.read(unit.output)?;
                 counts.source_read(values.len() as u64);
+                counts.cost.add(Cost::upload(bytes));
                 if values.len() != cells(unit.output)? {
                     return Err(Error::InvalidParameter(
                         "source result differs from its unit layout",
@@ -480,7 +483,7 @@ impl Worker<'_> {
             }
             UnitWork::Cpu(_) => unreachable!(),
         }
-        Ok((ImageValue::new(output), counts))
+        Ok((counts.produced(ImageValue::new(output)), counts))
     }
 
     pub(super) fn gpu_unit(
@@ -533,10 +536,12 @@ impl Worker<'_> {
                 pixels: values,
             });
         }
+        let start = std::time::Instant::now();
         let values = work
             .kernel
             .run(&inputs, output, self.cancelled)?
             .ok_or(Error::Cancelled)?;
+        counts.cost.kernel(start.elapsed());
         if values.len() != cells(output)? {
             return Err(Error::InvalidParameter(
                 "CPU result differs from its declared layout",

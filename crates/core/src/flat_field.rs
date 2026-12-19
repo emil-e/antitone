@@ -44,6 +44,10 @@ pub struct FlatField {
     gains: Vec<DVec3>,
 }
 
+// Construction and deserialization reject nonfinite gains, so equality is
+// reflexive. This lets Arc skip the gain table for a shared correction.
+impl Eq for FlatField {}
+
 #[cfg(feature = "project")]
 impl<'de> serde::Deserialize<'de> for FlatField {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {

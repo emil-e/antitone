@@ -19,6 +19,8 @@ mod cell_region;
 pub use cell_region::CellRegion;
 
 mod context;
+mod cost;
+use cost::Cost;
 
 #[cfg(test)]
 mod context_tests;

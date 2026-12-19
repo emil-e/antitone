@@ -40,6 +40,14 @@ impl Hardware {
         }
     }
 
+    /// Allow one active source to use the hardware GPU share, independently of Settings.
+    /// Keep the evaluator's baseline on smaller devices and when capacity is unknown.
+    pub fn source_texture_bytes(self) -> u64 {
+        self.defaults()
+            .gpu_bytes
+            .max(crate::evaluation::Context::DEFAULT_SOURCE_TEXTURE_LIMIT)
+    }
+
     /// One eighth of the hardware GPU default, independent of user evaluation limits.
     /// The floor fits 36 square 256px inspection cards (three float4 rasters each).
     pub fn thumbnail_bytes(self) -> usize {
@@ -121,6 +129,24 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn source_texture_allowance_scales_with_gpu_memory_but_preserves_the_baseline() {
+        let allowance = |gib: u64, gpu| {
+            Hardware {
+                ram_bytes: Some(gib << 30),
+                gpu,
+            }
+            .source_texture_bytes()
+        };
+        assert_eq!(allowance(48, GpuMemory::Unified), 3 << 30);
+        let discrete = GpuMemory::Discrete {
+            dedicated_bytes: Some(8 << 30),
+        };
+        assert_eq!(allowance(48, discrete), 2 << 30);
+        assert_eq!(allowance(8, GpuMemory::Unified), 768 * MIB);
+        assert_eq!(allowance(48, GpuMemory::Unknown), 768 * MIB);
     }
 
     #[test]

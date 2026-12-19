@@ -180,24 +180,30 @@ impl Production<'_> {
             stats.submitted();
             Ok(stats)
         } else {
-            self.run_sink(executor, &plan, |encoder, part, input| {
-                for row in 0..part.region.height {
-                    let destination = ((u64::from((part.region.y - self.layout.region.y) as u32)
-                        + u64::from(row))
-                        * u64::from(self.layout.region.width)
-                        + u64::from((part.region.x - self.layout.region.x) as u32))
-                        * 16;
-                    encoder.copy_buffer_to_buffer(
-                        input,
-                        u64::from(row) * u64::from(part.region.width) * 16,
-                        self.pixels,
-                        destination,
-                        u64::from(part.region.width) * 16,
-                    );
-                }
-                Ok(())
-            })?
-            .ok_or(Error::Cancelled)
+            let mut copied = 0;
+            let mut stats = self
+                .run_sink(executor, &plan, |encoder, part, input| {
+                    copied += u64::from(part.cells()) * 16;
+                    for row in 0..part.region.height {
+                        let destination =
+                            ((u64::from((part.region.y - self.layout.region.y) as u32)
+                                + u64::from(row))
+                                * u64::from(self.layout.region.width)
+                                + u64::from((part.region.x - self.layout.region.x) as u32))
+                                * 16;
+                        encoder.copy_buffer_to_buffer(
+                            input,
+                            u64::from(row) * u64::from(part.region.width) * 16,
+                            self.pixels,
+                            destination,
+                            u64::from(part.region.width) * 16,
+                        );
+                    }
+                    Ok(())
+                })?
+                .ok_or(Error::Cancelled)?;
+            stats.cost.add(Cost::copy(copied));
+            Ok(stats)
         }
     }
 }
@@ -272,6 +278,9 @@ impl Worker<'_> {
                     bytemuck::cast_slice(&values[from..from + output.region.width as usize]),
                 );
             }
+            counts
+                .cost
+                .add(Cost::upload(u64::from(output.cells()) * 16));
             return Ok(counts);
         }
         Production {

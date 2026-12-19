@@ -13,15 +13,22 @@ pub struct WorkCounts {
     pub source_cells: u64,
     pub buffer_allocations: usize,
     pub texture_allocations: usize,
+    pub(super) cost: Cost,
 }
 
 impl WorkCounts {
     pub(super) fn include(&mut self, next: Self) {
+        self.cost.include(next.cost);
         self.submissions += next.submissions;
         self.initializations += next.initializations;
         self.source_cells += next.source_cells;
         self.buffer_allocations += next.buffer_allocations;
         self.texture_allocations += next.texture_allocations;
+    }
+
+    pub(super) fn produced(&mut self, image: Arc<ImageValue>) -> Arc<ImageValue> {
+        self.cost.materialize(&image);
+        image
     }
 
     pub(super) fn submitted(&mut self) {
@@ -703,11 +710,13 @@ impl Executor {
                     if cancelled() {
                         return Ok(None);
                     }
-                    let pixels = self.pool[tile.assignment[output.resource.0]]
+                    let target = self.pool[tile.assignment[output.resource.0]]
                         .as_ref()
-                        .unwrap()
-                        .buffer();
-                    let nested = produce(image, *output, pixels)?;
+                        .unwrap();
+                    let mut nested = produce(image, *output, target.buffer())?;
+                    if let Allocation::Retained(value) = target {
+                        nested.cost.materialize(value.image());
+                    }
                     stats.include(nested);
                 }
             }
@@ -791,6 +800,17 @@ impl Executor {
             }
         }
         let get = |resource: Resource| self.pool[tile.assignment[resource.0]].as_ref().unwrap();
+        // A recorded unit can span several dispatches through scratch buffers.
+        // Charge those phases together, independently of initializer skipping.
+        let mut enclosing = Cost::default();
+        let mut outputs = HashMap::<&wgpu::Buffer, Cost>::new();
+        let mut charge = |target: Option<Resource>, work| {
+            if let Some(Allocation::Retained(value)) = target.map(get) {
+                outputs.entry(&value.pixels).or_default().add(work);
+            } else {
+                enclosing.add(work);
+            }
+        };
         let bound = |resource: Resource| {
             get(resource).binding(tile.fragment.resources[resource.0].bytes(), inputs)
         };
@@ -821,6 +841,7 @@ impl Executor {
                         allocation => allocation.buffer(),
                     };
                     let source = buffer(*source);
+                    charge(Some(*target), Cost::copy(*bytes));
                     let target = buffer(*target);
                     if source == target
                         || !source.usage().contains(wgpu::BufferUsages::COPY_SRC)
@@ -850,6 +871,10 @@ impl Executor {
                     ))?;
                     if let Some(cover) = self.copied_uploads.get(&output.resource.0) {
                         cover.encode(encoder, get(output.resource).buffer())?;
+                        charge(
+                            Some(output.resource),
+                            Cost::copy(u64::from(output.cells()) * 16),
+                        );
                         continue;
                     }
                     let values = measure(Phase::SourceRead, || source.read(output.region))?;
@@ -861,6 +886,10 @@ impl Executor {
                             "source differs from admitted evaluation layout",
                         ));
                     }
+                    charge(
+                        Some(output.resource),
+                        Cost::upload(values.len() as u64 * 16),
+                    );
                     stats.source_read(values.len() as u64);
                     measure(Phase::SourceUpload, || {
                         queue.write_buffer(
@@ -876,6 +905,7 @@ impl Executor {
                     bindings,
                     groups,
                     initialize,
+                    unit_output,
                 } => {
                     if initialize.is_some_and(|r| {
                         matches!(
@@ -914,6 +944,8 @@ impl Executor {
                     pass.set_bind_group(0, &group, &[]);
                     pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
                     diagnostics::compute_encoded();
+
+                    charge(initialize.or(*unit_output), Cost::dispatch(*groups));
                 }
                 Work::Render {
                     program,
@@ -961,6 +993,14 @@ impl Executor {
             }
         }
 
+        stats.cost.include(enclosing);
+        // All new images contribute storage, including writes without a
+        // separate initializer. Reused allocations contribute neither.
+        for value in self.retained.iter().filter(|value| !value.ready()) {
+            let mut cost = outputs.remove(&value.pixels).unwrap_or_default();
+            cost.materialize(value.image());
+            stats.cost.include(cost);
+        }
         Ok(())
     }
 
@@ -1390,13 +1430,9 @@ impl Recorded {
                     "recorded result cannot be delivered",
                 ));
             }
-            encoder.copy_buffer_to_buffer(
-                output,
-                0,
-                destination,
-                0,
-                u64::from(tile.result.cells()) * 16,
-            );
+            let bytes = u64::from(tile.result.cells()) * 16;
+            encoder.copy_buffer_to_buffer(output, 0, destination, 0, bytes);
+            stats.cost.add(Cost::copy(bytes));
         }
         resources.extend(&execution.resources(&tile.fragment));
         for input in inputs {

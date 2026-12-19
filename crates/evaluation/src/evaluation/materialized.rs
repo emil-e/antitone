@@ -178,13 +178,11 @@ impl Stored {
         matches!(self.parts.as_slice(), [part] if part.layout == layout)
     }
 
-    pub(super) fn raster(
+    pub(super) fn buffer_storage(
         &self,
-        f: &mut Fragment,
-        domain: Domain,
         region: Rect,
         identity: Option<&RetainedKey>,
-    ) -> Option<PlannedImage> {
+    ) -> Option<Storage> {
         let [part] = self.parts.as_slice() else {
             return None;
         };
@@ -194,17 +192,13 @@ impl Stored {
         {
             return None;
         }
-        Some(PlannedImage {
-            domain,
-            region,
-            resource: f.resource(match identity {
-                Some(key) => Storage::Image {
-                    key: key.clone(),
-                    layout: part.layout,
-                    pixels: Some(part.image.clone()),
-                },
-                None => Storage::ResidentBuffer(part.image.clone()),
-            }),
+        Some(match identity {
+            Some(key) => Storage::Image {
+                key: key.clone(),
+                layout: part.layout,
+                pixels: Some(part.image.clone()),
+            },
+            None => Storage::ResidentBuffer(part.image.clone()),
         })
     }
 

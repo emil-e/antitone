@@ -80,6 +80,7 @@ fn computes(preparation: &Preparation) -> usize {
 #[test]
 fn overlapping_branch_demands_compute_one_shared_value_with_cold_or_available_inputs() {
     let (device, queue) = crate::evaluation::test_device();
+    let mut cold_shaders = Vec::new();
     for resident in [false, true] {
         let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
         let reads = Arc::new(AtomicUsize::new(0));
@@ -129,11 +130,27 @@ fn overlapping_branch_demands_compute_one_shared_value_with_cold_or_available_in
             .unwrap()
             .without_retention();
         let shared = context.prepare_image(evaluation).unwrap();
-        assert_eq!(
-            computes(&shared),
-            5,
-            "two separable stencils need four passes and a combination"
-        );
+        let (PreparedWork::Gpu(plan) | PreparedWork::Produce(plan)) = &shared.work else {
+            panic!("expected the region to have a recorded plan");
+        };
+        let shaders = plan.tiles[0]
+            .fragment
+            .work
+            .iter()
+            .filter_map(|work| match work {
+                Work::Compute { code, .. } => Some(code.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if resident {
+            // The resident plane is larger than the requested window. Only
+            // gathering that window may add work before the same five passes.
+            assert_eq!(shaders.len(), 6);
+            assert_eq!(shaders[1..], cold_shaders);
+        } else {
+            assert_eq!(shaders.len(), 5, "two separable stencils and a combination");
+            cold_shaders = shaders;
+        }
         assert_eq!(shared.can_record(), resident);
         let pixels = if resident {
             let recorded = shared.record(&context).unwrap();
@@ -492,6 +509,147 @@ fn scale_plane(input: Value, factor: f32) -> Value {
     )
     .with_uniform("Parameters", &[factor, 0., 0., 0.]);
     value::pointwise(input, gain).unwrap()
+}
+
+#[test]
+fn cached_inputs_do_not_change_the_consumer_shader() {
+    let (device, queue) = crate::evaluation::test_device();
+    let bounds = CellRegion::new([0; 2], [8; 2]);
+    let data = source(Arc::new(Plane(Arc::new(AtomicUsize::new(0)), [8; 2])));
+    let pointwise = scale_plane(data.clone(), 0.3);
+    let tiled = partitioned(pointwise.clone(), [4, 8]);
+    let long = (0..Plan::MAX_RECORDING_PASSES).fold(data, |v, _| scale_plane(v, 0.99).for_reuse());
+
+    // Exercise a callable chain, a multi-piece input at the binding
+    // limit, and a prefix that exhausts the recording pass budget.
+    for (prefix, regions) in [
+        (pointwise, vec![bounds]),
+        (
+            tiled,
+            vec![
+                CellRegion::new([0, 0], [4, 8]),
+                CellRegion::new([4, 0], [4, 8]),
+            ],
+        ),
+        (long, vec![bounds]),
+    ] {
+        let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+        let request = |root: Value, bounds| {
+            let grid = root.domain().grid;
+            context
+                .request(root, Region { bounds, grid }, Tiling { tile: [8; 2] })
+                .unwrap()
+        };
+        let root = scale_plane(scale_plane(prefix.clone(), 0.25), 0.7);
+        let mut limits = device.limits();
+        if regions.len() > 1 {
+            limits.max_storage_buffers_per_shader_stage = 2;
+        }
+        let job = request(root, bounds).job;
+        let consumer = |limits: &wgpu::Limits| {
+            let plan = job
+                .clone()
+                .with_limits(limits.clone())
+                .probe(bounds)
+                .unwrap();
+            Executor::admit(limits, &plan).unwrap();
+            let tile = &plan.tiles[0];
+            let Some(Work::Compute { code, entry, .. }) = tile.fragment.work.last() else {
+                panic!("expected a recorded consumer");
+            };
+            let deferred = tile
+                .fragment
+                .work
+                .iter()
+                .any(|work| matches!(work, Work::Produce { .. } | Work::Upload { .. }));
+            ((code.clone(), *entry), deferred)
+        };
+        let (cold, deferred) = consumer(&limits);
+        assert!(deferred);
+        let scope = context.materializations();
+        let held = regions
+            .into_iter()
+            .map(|region| {
+                pollster::block_on(
+                    context
+                        .materialize(
+                            &queue,
+                            &scope,
+                            request(prefix.clone(), region),
+                            ImageFormat::Rgba32Float,
+                            ImageBacking::Buffer,
+                        )
+                        .unwrap(),
+                )
+                .unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            Stored::find(Some(&scope), &[], &prefix, bounds)
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(consumer(&limits).0, cold);
+        if held.len() > 1 {
+            // With room to gather both pieces, skip production but keep
+            // exactly the same consumer as the two-binding fallback.
+            let (shader, deferred) = consumer(&device.limits());
+            assert!(!deferred);
+            assert_eq!(shader, cold);
+        }
+        drop(held);
+    }
+}
+
+#[test]
+fn a_recorded_reduction_retains_the_cost_of_its_constituent_phases() {
+    let (device, queue) = crate::evaluation::test_device();
+    let context = Context::new(&device, CachePolicy::default());
+    let scope = context.materializations();
+    let source = source(Arc::new(Plane(Arc::new(AtomicUsize::new(0)), [4; 2])));
+    let request = |image: Value| {
+        let domain = image.domain();
+        context
+            .request(
+                image,
+                Region {
+                    bounds: domain.finite().unwrap(),
+                    grid: domain.grid,
+                },
+                Tiling { tile: [4, 4] },
+            )
+            .unwrap()
+    };
+    let _source = pollster::block_on(
+        context
+            .materialize(
+                &queue,
+                &scope,
+                request(source.clone()).without_retention(),
+                ImageFormat::Rgba32Float,
+                ImageBacking::Buffer,
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let reduction = crate::evaluation::test_support::striped_mean(source, 1).for_reuse();
+    let output = reduction.output([0, 0, 1, 1].into()).unwrap();
+    let root = scale_plane(reduction, 2.);
+    let prepared = context.prepare_image(request(root)).unwrap();
+    assert!(prepared.can_record());
+    assert!(computes(&prepared) > 2);
+    let recorded = prepared.record(&context).unwrap();
+    recorded.submit(&queue, |_| Ok(()), || || {}).unwrap();
+    let images = scope.ready::<ImageLayout>(output.identity().unwrap());
+    assert_eq!(images.len(), 1);
+    let mut simple = Cost::default();
+    simple.add(Cost::dispatch([1; 3]));
+    let single = ImageValue::host(vec![[0.; 4]]);
+    simple.materialize(&single);
+    assert!(
+        images[0].image.density() > single.density(),
+        "a reduction with several phases costs more than one pointwise dispatch"
+    );
 }
 
 #[test]
