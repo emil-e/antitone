@@ -337,7 +337,7 @@ impl tool::Tool for AnalyzeTool {
             }
             view.show_cursor(drag, source.and_then(|id| self.selected_region(id)));
 
-            editor.paint_canvas(canvas, layout, canvas::ImageMode::SourceSample, cx);
+            editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::SourceSample, cx);
             self.paint_review_areas(editor, canvas.ui, layout, layout.canvas);
             Some(layout)
         })

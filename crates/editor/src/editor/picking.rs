@@ -198,7 +198,7 @@ impl tool::Tool for PickTool {
                 }
             }
 
-            editor.paint_canvas(canvas, layout, canvas::ImageMode::Photograph, cx);
+            editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx);
             if patch.is_none()
                 && let Some(region) = self.state.borrow().region
             {

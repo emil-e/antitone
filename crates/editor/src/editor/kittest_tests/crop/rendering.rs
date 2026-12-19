@@ -10,6 +10,105 @@ fn crop_with_repairs_keeps_proxy_visible_until_requested_rendering_arrives() {
     proxy_then_rendering(true);
 }
 
+#[test]
+fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_margins() {
+    use super::super::scope_binding::{assert_full_scope, painted_scope};
+
+    editor_harness(|mut h, _| {
+        h.update(|editor| editor.document.project.input = InputSettings::Digital {});
+        h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
+        wait_opened_photo(&mut h);
+        stage(&mut h, "Photo");
+        h.update(|editor| {
+            editor
+                .accept_crop(Crop {
+                    center: [128., 96.],
+                    size: [128, 96],
+                    angle: 0.,
+                })
+                .unwrap();
+            editor.active_canvas_mut().viewport.zoom = Some(12.);
+        });
+        h.step();
+        wait_for(&mut h, |editor| editor.document.visit.working_view.idle());
+        let cropped = h.read(|editor| {
+            let frame = editor
+                .canvas_frame
+                .displayed
+                .as_ref()
+                .unwrap()
+                .view()
+                .frame();
+            assert_eq!(frame.composition.size(), [128, 96]);
+            assert!(frame.max.0[0] - frame.min.0[0] < 128.);
+            frame.composition
+        });
+
+        let admission = crate::background::testing::pause();
+        h.get_by_label("Crop & straighten").click();
+        h.step();
+        for failed in [false, true] {
+            if failed {
+                h.update(|editor| {
+                    editor
+                        .document
+                        .visit
+                        .working_view
+                        .preparation_failed(Error::Gpu("fixture".into()))
+                });
+            }
+            let input = painted_scope(&mut h);
+            h.read(|editor| {
+                assert!(editor.cropping());
+                assert!(!editor.document.visit.working_view.support_ready());
+                assert_eq!(input.view().frame().composition, cropped.uncropped());
+                assert_full_scope(editor, &input);
+                assert!(
+                    editor
+                        .active_canvas()
+                        .preview
+                        .rendered()
+                        .is_some_and(|proxy| Arc::ptr_eq(proxy, input.view()))
+                );
+            });
+        }
+        drop(admission);
+
+        h.update(|editor| editor.document.crop_viewport_mut().unwrap().zoom = Some(12.));
+        h.step();
+        wait_for(&mut h, |editor| editor.document.visit.working_view.idle());
+        let zoomed = painted_scope(&mut h);
+        h.read(|editor| {
+            assert_full_scope(editor, &zoomed);
+            let frame = zoomed.view().frame();
+            assert_eq!(frame.composition, cropped.uncropped());
+            assert_eq!(
+                frame.output,
+                editor.canvas_frame.displayed.as_ref().unwrap().size()
+            );
+            assert!(frame.max.0[0] - frame.min.0[0] < 128.);
+        });
+
+        let admission = crate::background::testing::pause();
+        h.update(|editor| {
+            let (layout, density) = editor.canvas_frame.layout.unwrap();
+            editor.document.crop_viewport_mut().unwrap().pan(
+                layout,
+                density,
+                egui::vec2(-240., 0.),
+            );
+        });
+        let panned = painted_scope(&mut h);
+        h.read(|editor| {
+            assert!(!editor.document.visit.working_view.support_ready());
+            assert!(panned.view().is_composite());
+            assert!(panned.view().frame().min.0[0] > zoomed.view().frame().min.0[0]);
+            assert_full_scope(editor, &panned);
+        });
+        drop(admission);
+    });
+}
+
 fn proxy_then_rendering(repaired: bool) {
     editor_harness(|mut h, _| {
         h.update(|editor| editor.document.project.input = InputSettings::Digital {});
@@ -112,7 +211,7 @@ fn proxy_then_rendering(repaired: bool) {
             assert_eq!(
                 view.frame().composition,
                 Composition::new(ready.area(), Default::default(), Default::default()).unwrap(),
-                "render the full native-axis source beneath Crop's draft"
+                "render the uncropped photograph beneath the draft"
             );
         });
         h.update(|editor| {

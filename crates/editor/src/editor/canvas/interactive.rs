@@ -240,12 +240,14 @@ impl WorkingView {
     pub(in crate::editor) fn hold(&mut self, target: OutputTarget) -> Option<Arc<DisplayFrame>> {
         self.displayed = self.wanted.clone().and_then(|wanted| {
             self.present(wanted.frame)
-                .ok()
-                .flatten()
-                .or_else(|| self.rendered.clone())
-                .filter(|rendered| {
-                    rendered.matches_camera(&wanted.pixels) && rendered.target() == target
+                // Only a compositor error admits a direct fallback to its parents.
+                // No compatible input means there is nothing to hold.
+                .unwrap_or_else(|_| {
+                    self.underlay_rendered
+                        .clone()
+                        .or_else(|| self.rendered.clone())
                 })
+                .filter(|rendered| rendered.target() == target)
         });
         self.updating = true;
         self.displayed.clone()
@@ -630,10 +632,13 @@ impl WorkingView {
     }
 
     fn present(&mut self, frame: FrameRaster) -> Result<Option<Arc<DisplayFrame>>, Error> {
+        // Fit covers its own composition only. Reprojecting a cropped pair into
+        // an uncropped viewport would label the missing margins as covered.
         let is_current_source = |rendered: &DisplayFrame| {
             self.wanted.as_ref().is_some_and(|wanted| {
                 rendered.matches_camera(&wanted.pixels)
                     && rendered.is_inspection() == wanted.capture.is_inspection()
+                    && rendered.frame().composition == frame.composition
             })
         };
         let Some(detail) = self

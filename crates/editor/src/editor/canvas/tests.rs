@@ -86,7 +86,7 @@ fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, b
                     1.,
                 );
                 editor
-                    .canvas_image(ui, geometry, ImageMode::Photograph, cx)
+                    .canvas_image(ui, geometry.view(), ImageMode::Photograph, cx)
                     .unwrap();
                 let paint = editor
                     .canvas_frame
@@ -139,7 +139,7 @@ fn source_sampling_demand_uses_acquired_pixels_while_the_cached_proxy_is_still_s
                         composition,
                         1.,
                     );
-                    editor.canvas_image(ui, layout, ImageMode::SourceSample, cx);
+                    editor.canvas_image(ui, layout.view(), ImageMode::SourceSample, cx);
                 });
             });
             output.textures_delta.clear();
@@ -158,23 +158,54 @@ fn source_sampling_demand_uses_acquired_pixels_while_the_cached_proxy_is_still_s
 }
 
 #[test]
-fn crop_working_frame_bounds_the_full_native_axes_without_stretching() {
-    for (width, height, output) in [(2400, 900, [1024, 384]), (900, 2400, [384, 1024])] {
-        let area = crate::geometry::SourceRegion {
-            x: 7,
-            y: 11,
-            width,
-            height,
-        };
-        let mut turned = Orientation::default();
-        turned.turn_clockwise();
-        let composition = Composition::new(area, Default::default(), turned).unwrap();
-        let frame = crop_working_frame(composition).unwrap();
-        assert_eq!(frame.output, output);
-        assert_eq!(
-            frame.composition,
-            Composition::new(area, Default::default(), Default::default()).unwrap(),
-        );
+fn uncropped_view_uses_physical_detail_and_keeps_fit_aligned_under_a_turned_draft() {
+    let area = crate::geometry::SourceRegion {
+        x: 7,
+        y: 11,
+        width: 6000,
+        height: 4000,
+    };
+    let mut turned = Orientation::default();
+    turned.turn_clockwise();
+    turned.flip_horizontal = true;
+    let composition = Composition::new(area, Default::default(), turned).unwrap();
+    let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 1200.));
+    let crop = Crop {
+        center: [3107., 1911.],
+        size: [800, 600],
+        angle: 0.19,
+    };
+    let mut viewport = Viewport::default();
+    viewport.zoom = Some(1.);
+    let layout = viewport.layout_crop(canvas, composition.cropped(crop).unwrap(), 2.);
+    let view = layout.uncropped_view();
+    let (detail, fit, draw) = view.working_rasters(2.).unwrap();
+    assert_eq!(draw, canvas);
+    assert_eq!(fit, [1600, 2400]);
+    assert_eq!(detail.composition, composition);
+    let mut whole = FrameRaster::full(composition).unwrap();
+    whole.output = fit;
+    for axis in 0..2 {
+        let span = detail.max.0[axis] - detail.min.0[axis];
+        assert!((span - f64::from(detail.output[axis])).abs() <= 0.5);
+        assert!(span < whole.max.0[axis]);
+    }
+    let (s, c) = crop.angle.sin_cos();
+    for frame in [detail, whole] {
+        let uv = view.mapping(draw, frame);
+        for [u, v] in [[0., 0.], [1., 0.], [1., 1.], [0., 1.]] {
+            let xy = std::array::from_fn(|i| {
+                let t = uv.origin[i] + u * uv.x_axis[i] + v * uv.y_axis[i];
+                assert!((-1e-6..=1.000001).contains(&t));
+                f64::from(t) * f64::from(frame.output[i])
+            });
+            let actual = frame.source_point(xy).0;
+            // Clockwise quarter turn followed by horizontal reflection swaps axes.
+            let dx = f64::from(v - 0.5) * 2400.;
+            let dy = f64::from(u - 0.5) * 1800.;
+            assert!((actual[0] - (crop.center[0] + c * dx - s * dy)).abs() < 0.001);
+            assert!((actual[1] - (crop.center[1] + s * dx + c * dy)).abs() < 0.001);
+        }
     }
 }
 
@@ -293,12 +324,7 @@ fn hold_proxy(
 ) -> canvas_view::HeldDelivery {
     let canvas = editor.active_canvas();
     let proxy = canvas.developed_proxy.clone().unwrap();
-    let frame = preview_frame(
-        canvas.last_layout.unwrap().0.composition,
-        proxy.size(),
-        false,
-    )
-    .unwrap();
+    let frame = preview_frame(canvas.last_layout.unwrap().0.composition, proxy.size()).unwrap();
     let capture = PhotographRequest::Inspection(
         InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap(),
         None,
@@ -403,13 +429,14 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap(),
         None,
     );
+    let view = layout.view();
     editor
-        .preview_paint(&proxy, layout, &capture, false, &context, &cx)
+        .preview_paint(&proxy, view, view.visible(), &capture, &context, &cx)
         .unwrap();
     let original = editor.active_canvas().preview.rendered().unwrap().clone();
     let original_pixels = crate::preview_readback::frame_pixels(&device, &queue, &original);
     editor
-        .preview_paint(&proxy, layout, &capture, false, &context, &cx)
+        .preview_paint(&proxy, view, view.visible(), &capture, &context, &cx)
         .unwrap();
     assert!(
         Arc::ptr_eq(
@@ -444,7 +471,14 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         .clone()
         .with_inspection_correction(editor.correction().map().cloned());
     editor
-        .preview_paint(&proxy, layout, &corrected_capture, false, &context, &cx)
+        .preview_paint(
+            &proxy,
+            view,
+            view.visible(),
+            &corrected_capture,
+            &context,
+            &cx,
+        )
         .unwrap();
     let corrected = editor.active_canvas().preview.rendered().unwrap().clone();
     assert!(!Arc::ptr_eq(&original, &corrected));
@@ -463,7 +497,14 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         "the prior rendered value remains valid for its held consumer"
     );
     editor
-        .preview_paint(&proxy, layout, &corrected_capture, false, &context, &cx)
+        .preview_paint(
+            &proxy,
+            view,
+            view.visible(),
+            &corrected_capture,
+            &context,
+            &cx,
+        )
         .unwrap();
     assert!(Arc::ptr_eq(
         &corrected,
@@ -479,7 +520,7 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         .unwrap() = None;
     editor.document.correction = None.into();
     editor
-        .preview_paint(&proxy, layout, &capture, false, &context, &cx)
+        .preview_paint(&proxy, view, view.visible(), &capture, &context, &cx)
         .unwrap();
     let cleared = editor.active_canvas().preview.rendered().unwrap().clone();
     assert_eq!(

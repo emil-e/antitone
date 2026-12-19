@@ -752,7 +752,8 @@ impl tool::Tool for DustTool {
             canvas.ui.add_enabled_ui(!panning, |ui| {
                 self.dust_interaction(editor, ui, canvas.response, layout, cx);
             });
-            let ready = editor.paint_canvas(canvas, layout, canvas::ImageMode::Photograph, cx);
+            let ready =
+                editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx);
             self.paint_dust(editor, canvas.ui, layout, canvas_pointer);
             if canvas_pointer
                 && canvas.ui.is_enabled()

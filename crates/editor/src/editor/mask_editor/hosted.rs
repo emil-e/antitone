@@ -210,7 +210,7 @@ impl tool::Tool for MaskTool {
                     self.finish(editor);
                 }
             }
-            editor.paint_canvas(canvas, layout, canvas::ImageMode::Photograph, cx);
+            editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx);
             if active {
                 self.edit.borrow().paint(
                     canvas.ui,

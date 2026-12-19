@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     canvas::{Canvas, Zoom},
     rendering::preview::PhotographRequest,
-    viewport::CanvasLayout,
+    viewport::{CanvasLayout, ImageView},
 };
 
 pub(super) mod area;
@@ -14,8 +14,6 @@ pub(super) mod state;
 
 #[cfg(test)]
 mod tests;
-
-const CROP_WORKING_EDGE: u32 = 1024;
 
 #[derive(Default)]
 pub(super) struct Frame {
@@ -75,7 +73,6 @@ impl Viewer<'_> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ImageMode {
     Photograph,
-    Crop,
     SourceSample,
 }
 
@@ -85,37 +82,16 @@ impl ImageMode {
     }
     pub fn inspection(self, normal: bool) -> bool {
         match self {
-            Self::Photograph | Self::Crop => normal,
+            Self::Photograph => normal,
             Self::SourceSample => true,
         }
     }
 }
 
-// The working Crop view covers the native-axis source at a bounded pitch.
-fn crop_working_frame(composition: Composition) -> Result<crate::frame_raster::FrameRaster, Error> {
-    let area = composition.area();
-    let bounds = [
-        area.width.min(CROP_WORKING_EDGE),
-        area.height.min(CROP_WORKING_EDGE),
-    ];
-    preview_frame(composition, bounds, true)
-}
-
 fn preview_frame(
     composition: Composition,
     proxy_size: [u32; 2],
-    native_axes: bool,
 ) -> Result<crate::frame_raster::FrameRaster, Error> {
-    let composition = if native_axes {
-        // Crop artwork supplies the affine mapping; retain the source outside the draft frame.
-        Composition::new(
-            composition.area(),
-            Orientation::default(),
-            Orientation::default(),
-        )?
-    } else {
-        composition
-    };
     let area = composition.area();
     let scale = (f64::from(proxy_size[0]) / f64::from(area.width))
         .min(f64::from(proxy_size[1]) / f64::from(area.height));
@@ -346,19 +322,20 @@ impl Editor {
         let viewport = &mut self.active_canvas_mut().viewport;
         let layout = canvas.layout(viewport, composition);
         let (layout, _) = canvas.navigate(viewport, layout);
-        self.paint_canvas(canvas, layout, ImageMode::Photograph, cx);
+        self.paint_canvas(canvas, layout.view(), ImageMode::Photograph, cx);
         layout
     }
 
     pub(super) fn paint_canvas(
         &mut self,
         canvas: &mut Canvas<'_>,
-        layout: CanvasLayout,
+        view: ImageView,
         image: ImageMode,
         cx: &UiContext<'_, Self>,
     ) -> bool {
-        self.active_canvas_mut().last_layout = Some((layout, canvas.ui.ctx().pixels_per_point()));
-        let Some((draw, paint)) = self.canvas_image(canvas.ui, layout, image, cx) else {
+        self.active_canvas_mut().last_layout =
+            Some((view.layout, canvas.ui.ctx().pixels_per_point()));
+        let Some((draw, paint)) = self.canvas_image(canvas.ui, view, image, cx) else {
             return false;
         };
         canvas
@@ -396,26 +373,22 @@ impl Editor {
     fn canvas_image(
         &mut self,
         ui: &mut egui::Ui,
-        geometry: CanvasLayout,
+        view: ImageView,
         image: ImageMode,
         cx: &UiContext<'_, Self>,
     ) -> Option<(egui::Rect, SelectionPaint)> {
         let pixels_per_point = ui.ctx().pixels_per_point();
+        let geometry = view.layout;
         let canvas = geometry.canvas;
-        let source_outside_frame = image == ImageMode::Crop;
         let inspection = image.inspection(self.canvas_inspection());
-        let composition = geometry.composition;
-        // The camera proxy covers the full source, not the crop's bounding region.
-        let rect = geometry.image.intersect(canvas);
-        // An editing frame may be offscreen at explicit zoom; no refinement raster is requested.
-        let (physical_frame, fit_output) = if source_outside_frame {
-            let frame = crop_working_frame(composition).ok()?;
-            (frame, frame.output)
+        let composition = view.composition;
+        let (physical_frame, fit_output, physical_draw) = view.working_rasters(pixels_per_point)?;
+        let working = !image.is_sample() && self.document.visit.working_view.enabled();
+        let draw = if working {
+            physical_draw
         } else {
-            geometry.working_rasters(pixels_per_point)
+            view.visible()
         };
-        let normal = !source_outside_frame && !image.is_sample();
-        let working = normal && self.document.visit.working_view.enabled();
         let capture = match self.canvas_calculation(image) {
             Ok(capture) => capture,
             Err(error) => {
@@ -472,27 +445,9 @@ impl Editor {
         if precision {
             self.request_original(ui.ctx(), cx);
         }
-        let full_rect = geometry.screen_region(composition.area());
-        let display_rect = if source_outside_frame {
-            full_rect
-        } else {
-            geometry.image
-        };
-        let draw = if source_outside_frame {
-            display_rect.intersect(canvas)
-        } else if working {
-            geometry.physical_draw(pixels_per_point)
-        } else {
-            rect
-        };
         let rendered = rendered.filter(|rendered| {
             // Do not show the comparison frame behind a picker using the accepted map.
             rendered.capture().correction_map().is_some() == capture.correction_map().is_some()
-                && (!source_outside_frame
-                    || (rendered.frame().composition == physical_frame.composition
-                        && rendered.frame().min == physical_frame.min
-                        && rendered.frame().max == physical_frame.max
-                        && rendered.matches_photograph(&capture)))
         });
         let tool = if precision {
             self.active_canvas().original.rendered()
@@ -500,8 +455,8 @@ impl Editor {
             None
         };
         let preferred = tool.or(rendered).and_then(|rendered| {
-            let mapping = if source_outside_frame {
-                geometry.uv(draw, composition.area())
+            let mapping = if geometry.composition != composition {
+                view.mapping(draw, rendered.frame())
             } else {
                 rendered.mapping(if working {
                     physical_frame
@@ -521,7 +476,7 @@ impl Editor {
                 false,
             ))
         } else {
-            self.fallback_paint(geometry, &capture, source_outside_frame, ui.ctx(), cx)
+            self.fallback_paint(view, draw, &capture, ui.ctx(), cx)
         };
         let Some(paint) = paint else {
             let canvas = self.active_canvas();
@@ -546,9 +501,9 @@ impl Editor {
 
     fn fallback_paint(
         &mut self,
-        geometry: CanvasLayout,
+        view: ImageView,
+        draw: egui::Rect,
         capture: &PhotographRequest,
-        source_outside_frame: bool,
         context: &egui::Context,
         cx: &UiContext<'_, Self>,
     ) -> Option<SelectionPaint> {
@@ -559,8 +514,7 @@ impl Editor {
             .or(visit.canvas.developed_proxy.as_ref())?
             .clone();
         let cached_proxy = cached.is_some();
-        let paint =
-            self.preview_paint(&proxy, geometry, capture, source_outside_frame, context, cx)?;
+        let paint = self.preview_paint(&proxy, view, draw, capture, context, cx)?;
         let timing = self.active_canvas().selection_timing.clone();
         Some(SelectionPaint::new(paint, timing, cached_proxy))
     }
@@ -598,14 +552,12 @@ impl Editor {
         }
     }
 
-    /// Grade the camera proxy through the physical-view renderer. Crop editing retains the
-    /// whole source and maps it beneath the draft frame; other previews compose before grading.
     fn preview_paint(
         &mut self,
         proxy: &crate::rendering::preview::GpuProxy,
-        geometry: CanvasLayout,
+        view: ImageView,
+        draw: egui::Rect,
         capture: &PhotographRequest,
-        source_outside_frame: bool,
         context: &egui::Context,
         cx: &UiContext<'_, Self>,
     ) -> Option<ImagePaint> {
@@ -615,7 +567,7 @@ impl Editor {
             .as_ref()
             .filter(|_| !matches!(&working.error, Some(Error::GpuOutOfMemory(_))))
             .cloned();
-        let frame = preview_frame(geometry.composition, proxy.size(), source_outside_frame).ok()?;
+        let frame = preview_frame(view.composition, proxy.size()).ok()?;
         let demand = canvas_view::PreviewDemand {
             proxy: proxy.clone(),
             frame,
@@ -626,13 +578,7 @@ impl Editor {
             .active_canvas_mut()
             .preview
             .request_frame(demand, renderer, cx)?;
-        let mapping = if source_outside_frame {
-            let area = frame.composition.area();
-            let draw = geometry.screen_region(area).intersect(geometry.canvas);
-            geometry.uv(draw, area)
-        } else {
-            preview_mapping(geometry.image, geometry.image.intersect(geometry.canvas))
-        };
+        let mapping = view.mapping(draw, rendered.frame());
         self.rendered_paint(rendered, mapping, context.clone())
     }
 
@@ -705,7 +651,7 @@ impl Editor {
             layout
         };
         self.canvas_frame.layout = Some((layout, pixels_per_point));
-        self.paint_canvas(&mut canvas, layout, ImageMode::Photograph, cx);
+        self.paint_canvas(&mut canvas, layout.view(), ImageMode::Photograph, cx);
     }
 
     fn empty_viewer(&mut self, ui: &mut egui::Ui, canvas: egui::Rect, cx: &UiContext<'_, Self>) {
@@ -835,7 +781,7 @@ impl SourceView {
             let mapping = rendered.mapping(layout.frame_raster(ppp));
             Some((rendered, mapping))
         } else {
-            let frame = match preview_frame(composition, proxy.size(), false) {
+            let frame = match preview_frame(composition, proxy.size()) {
                 Ok(frame) => frame,
                 Err(error) => {
                     editor.status = error.to_string();

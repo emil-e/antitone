@@ -276,14 +276,8 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
 fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
     editor_harness_with_thumbnails(true, |mut harness, _| {
         let (fail_proxy, gate) = futures_channel::oneshot::channel();
-        // Larger than the camera proxy, but small enough for a native Crop grid.
-        let second = crate::dng_fixture::Fixture {
-            side: 768,
-            ..Default::default()
-        }
-        .write();
         harness.enter(|editor, cx| {
-            editor.add_raws(vec![fixture("roll-0.dng"), second.path().to_owned()], cx);
+            editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx);
         });
         wait_opened_photo(&mut harness);
         let selected = harness.enter(|editor, cx| {
@@ -359,12 +353,6 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
             size
         });
         let area = native.area();
-        let expected = [area.width, area.height];
-        assert!(expected.into_iter().all(|edge| edge <= 1024));
-        assert_ne!(
-            cached_size, expected,
-            "a smaller placeholder must expose a proxy-derived grid"
-        );
 
         let admission = crate::background::testing::pause();
         harness.step();
@@ -396,16 +384,17 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
         });
         harness.render().unwrap();
         harness.read(|editor| {
-            let frame = editor
-                .canvas_frame
-                .displayed
-                .as_ref()
-                .unwrap()
-                .view()
-                .frame();
+            let painted = editor.canvas_frame.displayed.as_ref().unwrap();
+            let frame = painted.view().frame();
+            assert_ne!(
+                painted.size(),
+                cached_size,
+                "exercise distinct display and proxy grids"
+            );
             assert_eq!(
-                frame.output, expected,
-                "Crop samples the full source, not the cached proxy grid"
+                frame.output,
+                painted.size(),
+                "Crop resolves the physical view"
             );
             assert_eq!(
                 frame.composition,
