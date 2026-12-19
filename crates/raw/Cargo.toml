@@ -9,6 +9,7 @@ links = "antitone_raw"
 
 [features]
 default = ["native"]
+test-fixtures = []
 native = ["dep:antitone-native-logging", "dep:blake3", "dep:cc", "dep:dunce", "dep:log"]
 dng-sdk = ["dep:antitone-dng-sdk"]
 gpu = ["dep:antitone-gpu", "dep:bytemuck", "dep:pollster", "dep:wgpu"]

@@ -31,7 +31,7 @@ fn matched(ev: f64) -> ReferenceExposure {
 fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
     let file = fixture::bayer_dng();
     let scan = Arc::new(
-        DevelopedSource::from_raw(
+        DevelopedSource::from_fixture(
             RawFile::open_uncorrected(file.path()).unwrap(),
             Some([1.; 4]),
         )
@@ -69,7 +69,7 @@ fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
 fn recorded_exposure_outlives_its_cache_without_retaining_optional_pixels() {
     let file = fixture::bayer_dng();
     let scan = Arc::new(
-        DevelopedSource::from_raw(
+        DevelopedSource::from_fixture(
             RawFile::open_uncorrected(file.path()).unwrap(),
             Some([1.; 4]),
         )
@@ -99,7 +99,7 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
     use futures_lite::future::block_on;
 
     let file = fixture::bayer_dng();
-    let loader = SourceLoader::new();
+    let loader = SourceLoader::for_tests();
     let provider = loader.provider(Some(Arc::new(SourceCache::new(0))));
     let request = InspectionRequest::new(
         file.path().to_owned(),

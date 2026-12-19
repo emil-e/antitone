@@ -87,8 +87,8 @@ mod tests {
         use crate::source::DevelopmentWhiteBalance::Unity;
 
         let raw = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
-        let loader = SourceLoader::new();
-        let pixels = DevelopedSource::open(raw.path(), None).unwrap();
+        let loader = SourceLoader::for_tests();
+        let pixels = DevelopedSource::open_fixture(raw.path(), None).unwrap();
         assert_eq!(pixels.white_balance(), [2., 1., 3., 1.]);
         let facts = Arc::new(PhotoFacts::new(FileKey::new(raw.path()), None));
         facts
@@ -130,7 +130,7 @@ mod tests {
         }
 
         let file = crate::raw::fixture::bayer_dng();
-        let source = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let source = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
         let mut development =
             Development::from_developed(&source, DevelopmentWhiteBalance::AsShot).unwrap();
         development.camera_to_ap1[0][0] *= 1.01;

@@ -32,7 +32,7 @@ use crate::{
 use std::{cell::Cell, path::Path};
 
 fn scan() -> Arc<DevelopedSource> {
-    DevelopedSource::open(
+    DevelopedSource::open_fixture(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,

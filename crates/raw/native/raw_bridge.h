@@ -33,7 +33,7 @@ struct AntitoneRawView {
 };
 
 // Borrowed only during development. Success replaces the complete prepared RGBG image;
-// failure must leave it unchanged so LibRaw can demosaic on the CPU.
+// failure aborts development without publishing an image.
 struct AntitoneRawDemosaicer {
     void *context;
     int (*run)(void *context, uint16_t *image, uint32_t width, uint32_t height,
@@ -64,10 +64,8 @@ int antitone_raw_unpack(void *handle, int threads, char *error, size_t error_siz
 const char *antitone_raw_unpack_backend(const void *handle);
 int antitone_raw_unpack_status(const void *handle);
 int antitone_raw_develop(void *handle, const double *wb, int output_color, int threads,
+                         const AntitoneRawDemosaicer *demosaicer, int libraw_reference,
                          AntitoneRawView *view, char *error, size_t error_size);
-int antitone_raw_develop_with_demosaic(void *handle, const double *wb, int output_color,
-                                       int threads, const AntitoneRawDemosaicer *demosaicer,
-                                       AntitoneRawView *view, char *error, size_t error_size);
 // Close the input stream and return retained allocation bytes; zero means unavailable.
 uint64_t antitone_raw_freeze(void *handle);
 // Release LibRaw's developed RGB after materializing corrected camera RGB.

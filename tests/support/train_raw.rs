@@ -6,7 +6,7 @@ pub fn load() -> (Arc<DevelopedSource>, Calibration) {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../samples")));
     // Calibration and scan samples use the Negative stage's unity-WB development basis.
-    let dmin = DevelopedSource::open(&root.join("DSC04397.ARW"), Some([1.; 4])).unwrap();
+    let dmin = DevelopedSource::open_fixture(&root.join("DSC04397.ARW"), Some([1.; 4])).unwrap();
     let wb = dmin.white_balance();
     let matrix = dmin.camera_to_ap1();
     let model = dmin.camera_model().to_owned();
@@ -22,7 +22,7 @@ pub fn load() -> (Arc<DevelopedSource>, Calibration) {
     )
     .unwrap();
     drop(dmin);
-    let train = DevelopedSource::open(&root.join("DSC04524.ARW"), Some(wb)).unwrap();
+    let train = DevelopedSource::open_fixture(&root.join("DSC04524.ARW"), Some(wb)).unwrap();
     assert_eq!(train.camera_to_ap1(), matrix);
     assert_eq!(train.camera_model(), model);
     assert_eq!(train.white_balance(), wb);

@@ -67,7 +67,7 @@ fn begin(
 }
 
 fn editor_with_held_delivery(document: Document, disk: &std::path::Path) -> (Editor, HeldSources) {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = source_loading::SourceLoader::for_tests();
     let (backend, control) =
         ProviderFixture::holding_after_acquisition(scheduler.provider(None), |_, _| true);
     let mut editor = editor(document, disk, scheduler);
@@ -80,7 +80,7 @@ fn visible_then_eager_demand_finishes_without_paint_at_zero_optional_limits() {
     let (document, _sources) = document(3);
     let first = document.project.sources[0].id;
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = source_loading::SourceLoader::for_tests();
     let editor = editor(document, disk.path(), scheduler.clone());
     with_application(editor, |app| {
         app.enter(|editor, access| begin(editor, access, vec![first]));
@@ -124,7 +124,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
         unreachable!();
     };
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = source_loading::SourceLoader::for_tests();
     let editor = editor(document, disk.path(), scheduler.clone());
     let context = egui::Context::default();
     let pass = |editor: &mut Editor, ids: [SourceId; 2]| {
@@ -196,7 +196,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let mut editor = Editor::state();
     editor.document = editor.document.replacement(document);
     let accepted = editor.thumbnail_key(&source);
-    let loader = source_loading::SourceLoader::new();
+    let loader = source_loading::SourceLoader::for_tests();
     let cache = Arc::new(crate::source::SourceCache::new(1 << 20));
     let photos = crate::photo_acquisition::Photos {
         sources: loader.provider(Some(cache.clone())),
@@ -271,7 +271,7 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
     document.project.set_dmin(Some([0.8; 3]));
     let visible = document.project.source_ids().collect::<Vec<_>>();
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = source_loading::SourceLoader::for_tests();
     let editor = editor(document, disk.path(), scheduler.clone());
     let context = egui::Context::default();
     with_application(editor, |app| {
@@ -336,7 +336,7 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
     for width in [1100., 800.] {
         let (document, _sources) = document(2);
         let disk = tempfile::tempdir().unwrap();
-        let scheduler = source_loading::SourceLoader::new();
+        let scheduler = source_loading::SourceLoader::for_tests();
         let editor = editor(document, disk.path(), scheduler.clone());
         let modal = editor
             .activities
@@ -434,7 +434,7 @@ fn a_closed_producer_retires_its_request_and_reports_failure_for_current_and_lat
     let (document, _sources) = document(3);
     let ids = document.project.source_ids().collect::<Vec<_>>();
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = source_loading::SourceLoader::for_tests();
     let mut editor = editor(document, disk.path(), scheduler.clone());
     let (commands, requests) = mpsc::channel();
     editor.document.thumbnails.processed.services = Some(Services::Controlled(commands));
@@ -498,7 +498,7 @@ fn a_closed_producer_retires_its_request_and_reports_failure_for_current_and_lat
 fn zero_retention_prepares_offscreen_cpu_disk_work_without_gpu_residency_or_paint() {
     let (document, _sources) = document(3);
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = source_loading::SourceLoader::for_tests();
     let editor = editor(document, disk.path(), scheduler.clone());
     with_application(editor, |app| {
         app.enter(|editor, access| begin(editor, access, Vec::new()));
@@ -667,7 +667,7 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
     let id = document.project.sources[0].id;
     let path = document.source_path(id).unwrap();
 
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = source_loading::SourceLoader::for_tests();
     let (backend, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
     let disk = tempfile::tempdir().unwrap();
     let load = crate::editor::source::acquire(&document, id, backend.clone()).unwrap();

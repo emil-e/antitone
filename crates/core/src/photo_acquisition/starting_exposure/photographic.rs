@@ -37,7 +37,7 @@ fn photographic_reference_initialization() {
         }
         let preview_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
-        let source = Arc::new(DevelopedSource::from_raw(raw, Some(wb)).unwrap());
+        let source = Arc::new(DevelopedSource::from_fixture(raw, Some(wb)).unwrap());
         let develop_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
         let memo = OnceLock::new();

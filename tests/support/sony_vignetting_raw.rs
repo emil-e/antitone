@@ -36,7 +36,7 @@ fn selected_ifd_shading_is_signed_bounded_independent_and_padding_is_not_data() 
         let file = source(order, vec![vignette(order, &padded)], false, true);
         let mut raw = RawFile::open(file.path()).unwrap();
         assert!(raw.metadata().lens_identity().unwrap().is_none());
-        assert!(!raw.develop_camera([1.; 4]).unwrap().is_continuous());
+        assert!(!raw.develop_fixture([1.; 4]).unwrap().is_continuous());
         for tags in [
             vec![(0x7032, 3, order.signed(&[2, 0, 8192]))],
             vec![vignette(order, &[2, 0])],
@@ -58,7 +58,7 @@ fn selected_ifd_shading_is_signed_bounded_independent_and_padding_is_not_data() 
                     .profile()
                     .is_err()
             );
-            baseline.develop_camera([1.; 4]).unwrap();
+            baseline.develop_fixture([1.; 4]).unwrap();
         }
         let file = source(order, vec![vignette(order, &[2, 8192, 8192])], true, false);
         let raw = RawFile::open(file.path()).unwrap();
@@ -80,8 +80,8 @@ fn shading_curve_provenance_differs_even_with_equal_geometry() {
         false,
         false,
     );
-    let a = antitone::scan::DevelopedSource::open(a.path(), Some([1.; 4])).unwrap();
-    let b = antitone::scan::DevelopedSource::open(b.path(), Some([1.; 4])).unwrap();
+    let a = antitone::scan::DevelopedSource::open_fixture(a.path(), Some([1.; 4])).unwrap();
+    let b = antitone::scan::DevelopedSource::open_fixture(b.path(), Some([1.; 4])).unwrap();
     let first = development(&a);
     let second = development(&b);
     assert_eq!(first.layout.dimensions, second.layout.dimensions);
@@ -101,8 +101,8 @@ fn gains_are_applied_at_original_sites_before_the_combined_channel_reconstructio
     let mut raw = RawFile::open(file.path()).unwrap();
     let geometry = raw.metadata().lens_geometry().unwrap().unwrap();
     let mut native = RawFile::open_uncorrected(file.path()).unwrap();
-    let native = native.develop_camera([1.; 4]).unwrap();
-    let image = raw.develop_camera([1.; 4]).unwrap();
+    let native = native.develop_fixture([1.; 4]).unwrap();
+    let image = raw.develop_fixture([1.; 4]).unwrap();
     let mut differs_from_gain_after_warp = false;
     for (x, y) in [(0, 0), (9, 7), (17, 23), (32, 32), (63, 63)] {
         let actual = image.pixel_samples(x, y).unwrap();
@@ -170,7 +170,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         false,
         false,
     );
-    let scan = antitone::scan::DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+    let scan = antitone::scan::DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
     let base = Calibration {
         dmin: DVec3::splat(0.7),
     };

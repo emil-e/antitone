@@ -9,7 +9,7 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
     let mut tags = profile_tags(order);
     tags.push((0x7032, 8, order.signed(&[2, 16384, 16384])));
     let file = source(order, tags, false, false);
-    let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
     assert!(scan.camera_image().unwrap().is_continuous());
     let a = scan.area();
     let codes = crate::scan::tile_region(&scan, a, 0, 0, a.width, a.height).unwrap();

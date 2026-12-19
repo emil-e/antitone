@@ -162,7 +162,7 @@ fn workload(
     }
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = source_loading::SourceLoader::with_gpu(device, queue, 3 << 30);
     let backend = ProviderFixture::observing(scheduler.provider(None), move |key, priority| {
         observed.fetch_add(1, Ordering::Relaxed);
         println!(

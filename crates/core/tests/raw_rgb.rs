@@ -87,7 +87,7 @@ fn supplied_accelerator_does_not_change_prebalanced_non_cfa_development() {
     for wb in [[1.; 4], sony_ycc::WB, [4096., 1024., 1536., 65536.]] {
         let expected = DevelopedSource::open(file.path(), Some(wb)).unwrap();
         let mut raw = RawFile::open(file.path()).unwrap();
-        raw.set_demosaicer(Some(accelerator.clone()));
+        raw.set_bayer(antitone::raw::demosaic::Bayer::Gpu(accelerator.clone()));
         let actual = DevelopedSource::from_raw(raw, Some(wb)).unwrap();
         assert_eq!(
             actual.demosaic_backend(),

@@ -1,6 +1,4 @@
 //! Application adapters for native source facts.
-#[cfg(feature = "gpu")]
-pub use antitone_raw::demosaic;
 pub use antitone_source::raw::*;
 #[cfg(feature = "project")]
 pub use antitone_source::{SourcePreview, SourceWhiteBalance};

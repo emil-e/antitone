@@ -45,7 +45,7 @@ impl CpuKernel for ObserveKernel {
 fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_preserves_the_destination()
  {
     let (device, queue, renderer) = super::super::super::tests::context();
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,

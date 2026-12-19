@@ -788,7 +788,8 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
         .project
         .source_ids()
         .collect::<Vec<_>>();
-    let sources = crate::source::SourceLoader::new().provider(Some(editor.document.cache.clone()));
+    let sources =
+        crate::source::SourceLoader::for_tests().provider(Some(editor.document.cache.clone()));
     for &id in &ids {
         editor.document.inspect_fixture(id, sources.clone());
     }
@@ -852,7 +853,7 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         assert_eq!(ready.developed.white_balance(), crate::source::UNITY_WB);
 
         // Use a separate as-shot development as the reference, not SourcePreview.
-        let balanced = DevelopedSource::open(path, None).unwrap();
+        let balanced = DevelopedSource::open_fixture(path, None).unwrap();
         assert_ne!(balanced.white_balance(), crate::source::UNITY_WB);
         let source_ap1 = ready.developed.camera_to_ap1() * ready.developed.pixel(32, 32).unwrap();
         let balanced_ap1 = balanced.camera_to_ap1() * balanced.pixel(32, 32).unwrap();
@@ -937,7 +938,7 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
             uses_sdk
         );
         assert_ne!(
-            DevelopedSource::open(&source.path, None)
+            DevelopedSource::open_fixture(&source.path, None)
                 .unwrap()
                 .white_balance(),
             crate::source::UNITY_WB

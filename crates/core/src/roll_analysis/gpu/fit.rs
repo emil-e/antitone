@@ -203,7 +203,7 @@ mod tests {
     fn review_fixture() -> (Arc<DevelopedSource>, SourceRegions, Areas) {
         let path =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/raw/roll-0.dng");
-        let scan = DevelopedSource::open(&path, Some(UNITY_WB)).unwrap();
+        let scan = DevelopedSource::open_fixture(&path, Some(UNITY_WB)).unwrap();
         let mut regions = SourceRegions {
             input: Input {
                 source: SourceId(1),

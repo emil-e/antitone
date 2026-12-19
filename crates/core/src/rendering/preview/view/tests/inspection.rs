@@ -15,7 +15,7 @@ fn sony_corrected_source_inspection_preserves_headroom_flat_field_and_rendered_p
         let mut tags = sony::profile_tags(order);
         tags.push((0x7032, 8, order.signed(&[2, 8192, 8192])));
         let file = sony::source(order, tags, false, false);
-        let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let scan = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
         let codes = crate::scan::tile_region(&scan, scan.area(), 0, 0, 64, 64).unwrap();
         assert!(codes.iter().any(|p| p[..3].iter().any(|v| *v > 65535.)));
         let (device, queue, renderer) = context().await;

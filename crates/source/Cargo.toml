@@ -8,6 +8,7 @@ license = "MIT"
 
 [features]
 metadata = ["dep:serde"]
+test-fixtures = ["antitone-raw/test-fixtures"]
 native = [
     "metadata", "antitone-raw/native", "dep:blocking", "dep:event-listener",
     "dep:futures-channel", "dep:futures-lite", "dep:futures-util", "dep:image", "dep:lcms2", "dep:log",
@@ -31,5 +32,6 @@ serde = { version = "=1.0.229", optional = true, features = ["derive"] }
 wgpu = { version = "=30.0.1", optional = true, default-features = false, features = ["std"] }
 
 [dev-dependencies]
+antitone-raw = { path = "../raw", default-features = false, features = ["test-fixtures"] }
 pollster = "=1.0.1"
 tempfile.workspace = true

@@ -19,7 +19,7 @@ fn acquisition_execution_resources() {
             ..Default::default()
         }
         .write();
-        let scan = DevelopedSource::open(file.path(), None).map_err(|e| e.to_string())?;
+        let scan = DevelopedSource::open_fixture(file.path(), None).map_err(|e| e.to_string())?;
         let area = scan.area();
         let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
         let frame = FrameRaster::new(
@@ -236,7 +236,7 @@ fn acquisition_execution_resources() {
 fn neutral_image_retention_resources() {
     crate::cache_observation::with_monitor(|monitor,device,queue|{
         let file=crate::dng_fixture::Fixture{side:1536,bits:16,ramp:true,..Default::default()}.write();
-        let scan=DevelopedSource::open(file.path(),None).map_err(|e|e.to_string())?;
+        let scan=DevelopedSource::open_fixture(file.path(),None).map_err(|e|e.to_string())?;
         let composition=Composition::new(scan.area(),Default::default(),Default::default()).unwrap();
         let frame=FrameRaster::new(composition,FramePoint([256.,256.]),FramePoint([1216.,976.]),[640,480]).unwrap();
         let policy=crate::evaluation::CachePolicy{generated_bytes:std::env::var("ANTITONE_GENERATED_CACHE_BYTES").ok().map(|v|v.parse::<u64>().unwrap()).unwrap_or(crate::evaluation::CachePolicy::default().generated_bytes)};

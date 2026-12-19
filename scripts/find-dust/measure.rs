@@ -1,5 +1,8 @@
 //! Export native training measurements or ranked suggestions in original source coordinates.
-use antitone::scan::DevelopedSource;
+use antitone::{
+    raw::{RawFile, demosaic::Bayer},
+    scan::DevelopedSource,
+};
 use antitone_dust_detection::{candidates, rank};
 use serde_json::json;
 use std::{
@@ -14,7 +17,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("usage: dust-measure features|rank RAW CORNERS_JSON".into());
     };
     let corners: [[f64; 2]; 4] = serde_json::from_slice(std::fs::read(crop)?.as_slice())?;
-    let src = DevelopedSource::open(Path::new(raw), Some([1.; 4]))?;
+    let wb = Some([1.; 4]);
+    let mut raw = RawFile::open_with_wb(Path::new(raw), wb)?;
+    raw.set_bayer(Bayer::Standalone);
+    let src = DevelopedSource::from_raw(raw, wb)?;
     let a = src.area();
     let rows = candidates(
         [a.width, a.height],

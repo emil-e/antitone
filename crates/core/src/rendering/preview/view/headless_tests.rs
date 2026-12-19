@@ -19,8 +19,8 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
 
     let original = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let other = crate::raw::fixture::bayer_dng_with_rgb([4000, 10000, 20000]);
-    let source = DevelopedSource::open(original.path(), None).unwrap();
-    let different = DevelopedSource::open(other.path(), None).unwrap();
+    let source = DevelopedSource::open_fixture(original.path(), None).unwrap();
+    let different = DevelopedSource::open_fixture(other.path(), None).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()
@@ -101,7 +101,7 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
 fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
     let (device, queue) = crate::gpu::test_device();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let developed = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
+    let developed = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()
@@ -221,7 +221,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     let looks = Arc::new(crate::photographic::stages::look::Looks::new(&device));
     let renderer = PreviewRenderer::new(evaluation.clone(), queue.clone(), looks.clone());
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let developed = DevelopedSource::open(file.path(), None).unwrap();
+    let developed = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let proxy = CameraPixels::from_source(&developed).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},

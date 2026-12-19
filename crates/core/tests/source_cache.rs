@@ -43,7 +43,7 @@ impl Input {
     }
 
     fn source(&self) -> Arc<DevelopedSource> {
-        DevelopedSource::open(self.file.path(), Some(WB)).unwrap()
+        DevelopedSource::open_fixture(self.file.path(), Some(WB)).unwrap()
     }
 }
 
@@ -95,7 +95,7 @@ fn allocation_snapshot_is_stable_across_consumers_and_charged_once() {
 #[test]
 fn native_and_proxy_ownership_compete_in_one_oldest_unprotected_byte_lru() {
     let input = Input::new();
-    let scan = DevelopedSource::open(input.file.path(), Some(WB)).unwrap();
+    let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
     let source = scan.clone();
     let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
     let n = source.retained_bytes().unwrap();
@@ -169,7 +169,7 @@ fn native_and_proxy_ownership_compete_in_one_oldest_unprotected_byte_lru() {
 #[test]
 fn zero_limits_preserve_protected_proxies_but_never_exempt_full_native_ownership() {
     let input = Input::new();
-    let scan = DevelopedSource::open(input.file.path(), Some(WB)).unwrap();
+    let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
     let source = scan.clone();
     let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
     let p = proxy.retained_bytes();
@@ -214,7 +214,7 @@ fn zero_limits_preserve_protected_proxies_but_never_exempt_full_native_ownership
 #[test]
 fn cache_destruction_drops_protected_proxy_ownership_not_active_leases() {
     let input = Input::new();
-    let scan = DevelopedSource::open(input.file.path(), Some(WB)).unwrap();
+    let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
     let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
     let store = Arc::new(SourceCache::new(proxy.retained_bytes()));
     store.protect_proxies(vec![input.key.clone()]);
@@ -251,7 +251,7 @@ fn cache_destruction_drops_protected_proxy_ownership_not_active_leases() {
 fn concurrent_mixed_publications_never_exceed_one_optional_limit() {
     use std::sync::Barrier;
     let input = Input::new();
-    let scan = DevelopedSource::open(input.file.path(), Some(WB)).unwrap();
+    let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
     let source = scan.clone();
     let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
     let budget = source.retained_bytes().unwrap() + proxy.retained_bytes() - 1;
@@ -300,7 +300,7 @@ fn concurrent_mixed_publications_never_exceed_one_optional_limit() {
 #[test]
 fn proxy_basis_rejection_does_not_replace_a_working_entry() {
     let input = Input::new();
-    let scan = DevelopedSource::open(input.file.path(), Some(WB)).unwrap();
+    let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
     let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
     let store = SourceCache::new(proxy.retained_bytes());
     store

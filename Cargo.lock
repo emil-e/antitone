@@ -302,6 +302,7 @@ version = "0.2.0"
 dependencies = [
  "antitone",
  "antitone-dinov2",
+ "antitone-source",
  "burn",
  "burn-onnx",
  "burn-store",
@@ -319,6 +320,7 @@ dependencies = [
  "antitone-dinov2",
  "antitone-dust-detection",
  "antitone-ocio-reference",
+ "antitone-source",
  "async-executor",
  "async-io",
  "base64 0.22.1",

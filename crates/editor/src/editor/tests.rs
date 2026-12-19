@@ -245,7 +245,14 @@ pub(super) fn with_document_services(mut editor: Editor) -> Editor {
         evaluation: renderer.evaluation().clone(),
         queue: renderer.queue().clone(),
     });
-    editor.source_backend = Some(crate::source::SourceLoader::new().provider(None));
+    editor.source_backend = Some(
+        crate::source::SourceLoader::with_gpu(
+            renderer.evaluation().device(),
+            renderer.queue(),
+            3 << 30,
+        )
+        .provider(None),
+    );
     editor
 }
 

@@ -78,7 +78,7 @@ fn pixels(
 fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changing_prefixes() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
+    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
     let mut project = Project {
         input: crate::processing::InputSettings::Digital {},
         ..Default::default()

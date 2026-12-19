@@ -84,6 +84,42 @@ fn export(
 }
 
 #[test]
+fn failed_bayer_acquisition_preserves_the_destination_and_allows_cold_retry() {
+    let source = crate::sony_fixture::source_with_pixels(|_, _| 1024);
+    let mut editor = crate::editor::tests::authored_fixture(&[]);
+    editor.document.import(&[source.path().to_owned()]).unwrap();
+    editor.document.project.set_dmin(Some([0.8; 3]));
+    let directory = tempfile::tempdir().unwrap();
+    let mut settings = draft(directory.path());
+    settings.collision = Collision::Replace;
+    let request = editor.capture_export(&settings).unwrap();
+    assert!(matches!(request.photos[0].input, Input::Acquire(_)));
+    let destination = request.photos[0].path.clone();
+    std::fs::write(&destination, b"original").unwrap();
+
+    let mut constrained = editor.output_services().unwrap();
+    let renderer = editor.renderer.as_ref().unwrap();
+    constrained.sources =
+        source_loading::SourceLoader::with_gpu(renderer.evaluation().device(), renderer.queue(), 0)
+            .provider(None);
+    let failed =
+        pollster::block_on(constrained.export_batch(request, Cancellation::default(), |_, _| {}));
+    assert!(matches!(&failed.outcomes[..],
+        [Outcome::Failed { path, error }] if path == &destination && error.contains("working-memory allowance")
+    ));
+    assert_eq!(std::fs::read(&destination).unwrap(), b"original");
+
+    let retry = editor.capture_export(&settings).unwrap();
+    let result = pollster::block_on(editor.output_services().unwrap().export_batch(
+        retry,
+        Cancellation::default(),
+        |_, _| {},
+    ));
+    assert_eq!(result.exported(), 1);
+    assert_eq!(exr_size(&destination), [64, 64]);
+}
+
+#[test]
 fn cold_export_renders_finite_out_of_range_roll_and_effect_amounts() {
     use crate::{
         color::Balance,

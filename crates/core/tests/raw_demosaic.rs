@@ -55,7 +55,7 @@ fn gpu_context() -> &'static (wgpu::Device, antitone::gpu::submission::Queue) {
                 &adapter,
                 &wgpu::DeviceDescriptor {
                     required_limits: wgpu::Limits {
-                        max_storage_buffers_per_shader_stage: 10,
+                        max_storage_buffers_per_shader_stage: 8,
                         max_storage_buffer_binding_size: limits.max_storage_buffer_binding_size,
                         max_buffer_size: limits.max_buffer_size,
                         ..Default::default()
@@ -74,18 +74,18 @@ fn open(file: &fixture_path::FixturePath) -> std::sync::Arc<DevelopedSource> {
     let scan = {
         let (device, queue) = gpu_context();
         let mut raw = antitone::raw::RawFile::open(file.path()).unwrap();
-        raw.set_demosaicer(Some(std::sync::Arc::new(
+        raw.set_bayer(antitone::raw::demosaic::Bayer::Gpu(std::sync::Arc::new(
             antitone::raw::demosaic::Demosaicer::new(device, queue, 4 << 30),
         )));
         std::sync::Arc::new(DevelopedSource::from_raw(raw, Some([1.; 4])).unwrap())
     };
     #[cfg(not(feature = "gpu"))]
-    let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
     #[cfg(feature = "gpu")]
     assert_eq!(
         scan.demosaic_backend(),
         antitone::raw::DemosaicBackend::GpuDht,
-        "photographic checks require consumed GPU output, not CPU fallback"
+        "photographic checks require consumed GPU output"
     );
     assert_eq!(scan.dimensions().unwrap(), (64, 64));
     assert_eq!(scan.white_balance(), [1.; 4]);

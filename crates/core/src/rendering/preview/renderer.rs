@@ -218,7 +218,8 @@ mod tests {
             Arc::new(Looks::new(&device)),
         );
         let file = crate::raw::fixture::bayer_dng();
-        let developed = Arc::new(crate::scan::DevelopedSource::open(file.path(), None).unwrap());
+        let developed =
+            Arc::new(crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap());
         let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
         let view = OriginalViewRequest {
             area: developed.area(),

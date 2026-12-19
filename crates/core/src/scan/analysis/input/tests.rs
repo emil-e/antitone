@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let native = Arc::downgrade(&scan);
     let (input, photo_grid) = AnalysisInput::capture_with_photo_grid(&scan, || false)
         .unwrap()
@@ -59,7 +59,7 @@ fn direct_grids_and_regional_selection_keep_original_source_positions() {
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let (input, photo_grid) = AnalysisInput::capture_with_photo_grid(&scan, || false)
         .unwrap()
         .unwrap();
@@ -116,7 +116,7 @@ fn direct_grids_and_regional_selection_keep_original_source_positions() {
 #[test]
 fn eligible_ranks_cover_thin_strips_without_locking_to_periodic_columns() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([2; 3]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let input = AnalysisInput::capture(&scan, || false).unwrap().unwrap();
     let area = input.area();
     assert_eq!(input.size(), [64, 64]);
@@ -174,7 +174,7 @@ fn eligible_ranks_cover_thin_strips_without_locking_to_periodic_columns() {
 #[test]
 fn selection_does_not_read_excluded_pixels() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([2; 3]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let mut input = AnalysisInput::capture(&scan, || false).unwrap().unwrap();
     input.rgb[0][0] = f32::NAN;
     let indices = input

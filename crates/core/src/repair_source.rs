@@ -48,7 +48,7 @@ mod tests {
     #[test]
     fn repair_sampling_sees_factory_normalized_ap1_but_negative_and_native_samples_do_not_change() {
         let file = crate::exposure_fixture::neutral_dng_with_defect(1.3);
-        let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let scan = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
         let repair = Repair {
             id: RepairId(1),
             origin: RepairOrigin::Manual,

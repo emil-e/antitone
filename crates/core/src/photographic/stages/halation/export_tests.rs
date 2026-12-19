@@ -18,7 +18,7 @@ use std::path::Path;
 #[test]
 fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade() {
     let (device, queue, renderer) = context();
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,

@@ -5,8 +5,7 @@ use std::path::Path;
 
 pub(crate) use antitone_raw::FrozenRaw;
 pub use antitone_raw::Rect;
-#[cfg(feature = "gpu")]
-pub(crate) use antitone_raw::demosaic;
+pub use antitone_raw::demosaic;
 pub use antitone_raw::{
     DEVELOPMENT_REVISION, DemosaicBackend, Developed, DevelopmentPriority, NativeMetadata,
     SonyLensData, SonyLensDataStatus, version,
@@ -116,9 +115,13 @@ impl RawFile {
         self.native.demosaic_backend()
     }
 
-    #[cfg(feature = "gpu")]
-    pub fn set_demosaicer(&mut self, demosaicer: Option<std::sync::Arc<demosaic::Demosaicer>>) {
-        self.native.set_demosaicer(demosaicer);
+    pub fn set_bayer(&mut self, bayer: demosaic::Bayer) {
+        self.native.set_bayer(bayer);
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn develop_fixture(&mut self, wb: [f64; 4]) -> Result<Developed<'_>, Error> {
+        Ok(self.native.develop_fixture(wb)?)
     }
 
     pub fn develop_camera(&mut self, white_balance: [f64; 4]) -> Result<Developed<'_>, Error> {

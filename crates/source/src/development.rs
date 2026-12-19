@@ -276,7 +276,7 @@ mod tests {
         assert!(raw.embedded_thumbnail().unwrap().is_none());
         assert!(raw.camera_image().is_err());
 
-        let scan = DevelopedSource::from_raw(raw, Some(UNITY_WB)).unwrap();
+        let scan = DevelopedSource::from_fixture(raw, Some(UNITY_WB)).unwrap();
         header.require_decoded(&scan).unwrap();
         assert_eq!(scan.demosaic_backend(), crate::raw::DemosaicBackend::DngSdk);
         assert_eq!(scan.pixel(20, 20).unwrap().to_array(), [0.25, 0.375, 0.5]);
@@ -312,7 +312,7 @@ mod tests {
         );
         assert_eq!(expected.layout.active_area, [0, 0, 82, 82]);
 
-        let developed = DevelopedSource::from_raw(raw, wb).unwrap();
+        let developed = DevelopedSource::from_fixture(raw, wb).unwrap();
         assert!(developed.camera_image().unwrap().is_continuous());
         let actual =
             Development::from_developed(&developed, DevelopmentWhiteBalance::Unity).unwrap();

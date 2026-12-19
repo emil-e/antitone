@@ -23,14 +23,14 @@ fn native_viewing_white_matches_an_independent_balanced_development() {
     let file = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [4, 2, 1]);
     let desired = [2., 1., 0.5, 1.];
     let unity = std::sync::Arc::new(
-        crate::DevelopedSource::from_raw(
+        crate::DevelopedSource::from_fixture(
             crate::raw::RawFile::open_uncorrected(file.path()).unwrap(),
             Some([1.; 4]),
         )
         .unwrap(),
     );
     let balanced = std::sync::Arc::new(
-        crate::DevelopedSource::from_raw(
+        crate::DevelopedSource::from_fixture(
             crate::raw::RawFile::open_uncorrected(file.path()).unwrap(),
             Some(desired),
         )
@@ -61,8 +61,8 @@ fn sdk_viewing_white_uses_profile_adaptation_without_repeating_development_gains
     bytes[offset + 4..offset + 8].copy_from_slice(&2u32.to_le_bytes());
     bytes[offset + 16..offset + 20].copy_from_slice(&2u32.to_le_bytes());
     std::fs::write(file.path(), &bytes).unwrap();
-    let unity = crate::DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
-    let balanced = crate::DevelopedSource::open(file.path(), None).unwrap();
+    let unity = crate::DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
+    let balanced = crate::DevelopedSource::open_fixture(file.path(), None).unwrap();
     assert_ne!(balanced.white_balance(), [1.; 4]);
     let preview = unity.metadata().source_preview(unity.white_balance());
     let codes = |scan: &crate::DevelopedSource| {

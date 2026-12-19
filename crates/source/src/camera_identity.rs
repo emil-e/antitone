@@ -95,21 +95,21 @@ mod tests {
     }
 
     fn check_reuse(file: &std::path::Path, other: &std::path::Path) {
-        let scan = DevelopedSource::open(file, Some([1.; 4])).unwrap();
+        let scan = DevelopedSource::open_fixture(file, Some([1.; 4])).unwrap();
         let identity = scan.identity();
         let native = Arc::downgrade(&scan.raw);
         let proxy = CameraPixels::from_source(&scan).unwrap();
         assert!(proxy.identity() == Some(&identity));
-        let reloaded = DevelopedSource::open(file, Some([1.; 4])).unwrap();
+        let reloaded = DevelopedSource::open_fixture(file, Some([1.; 4])).unwrap();
         let reloaded_identity = reloaded.identity();
         assert!(identity == reloaded_identity);
         assert_eq!(fingerprint(&identity), fingerprint(&reloaded_identity));
-        let rebalanced = DevelopedSource::open(file, Some([2., 1., 1., 1.])).unwrap();
+        let rebalanced = DevelopedSource::open_fixture(file, Some([2., 1., 1., 1.])).unwrap();
         assert!(
             identity != rebalanced.identity(),
             "different development choices cannot reuse the same camera pixels"
         );
-        let other = DevelopedSource::open(other, Some([1.; 4])).unwrap();
+        let other = DevelopedSource::open_fixture(other, Some([1.; 4])).unwrap();
         assert!(
             identity != other.identity(),
             "same development is not the same capture"

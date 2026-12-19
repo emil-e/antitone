@@ -66,7 +66,7 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
+    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
     let a = scan.area();
     let correction = Arc::new(
         crate::flat_field::FlatField::from_nodes(

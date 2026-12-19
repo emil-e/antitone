@@ -42,7 +42,7 @@ fn frozen_pixels_and_metadata_match_unique_development() {
         (fixture::SIDE, fixture::SIDE)
     );
     let metadata = raw.metadata();
-    let image = raw.develop_camera(WB).unwrap();
+    let image = raw.develop_fixture(WB).unwrap();
     let expected: Vec<_> = (0..image.height)
         .flat_map(|y| (0..image.width).map(move |x| (x, y)))
         .map(|(x, y)| image.pixel_samples(x, y).unwrap())
@@ -57,7 +57,7 @@ fn frozen_pixels_and_metadata_match_unique_development() {
     );
     drop(raw);
 
-    let source = DevelopedSource::open(file.path(), Some(WB)).unwrap();
+    let source = DevelopedSource::open_fixture(file.path(), Some(WB)).unwrap();
     assert_eq!(format!("{:?}", source.metadata()), format!("{metadata:?}"));
     assert_eq!(source.white_balance(), WB);
     assert_eq!(source.camera_model(), metadata.camera_model());
@@ -81,7 +81,7 @@ fn frozen_pixels_and_metadata_match_unique_development() {
 #[test]
 fn leases_keep_native_storage_alive_with_independent_correction_contexts() {
     let file = fixture::bayer_dng();
-    let source = DevelopedSource::open(file.path(), Some(WB)).unwrap();
+    let source = DevelopedSource::open_fixture(file.path(), Some(WB)).unwrap();
     let weak = Arc::downgrade(&source);
     let corrected_lease = source.clone();
     let original = source.pixel(16, 16).unwrap();
@@ -129,7 +129,7 @@ fn synchronized_handoff_concurrent_readers_and_receiver_final_release() {
     fn send_sync<T: Send + Sync>() {}
     send_sync::<DevelopedSource>();
     let file = fixture::bayer_dng();
-    let source = DevelopedSource::open(file.path(), Some(WB)).unwrap();
+    let source = DevelopedSource::open_fixture(file.path(), Some(WB)).unwrap();
     let expected = codes(&source);
     let weak = Arc::downgrade(&source);
     let barrier = Arc::new(Barrier::new(3));

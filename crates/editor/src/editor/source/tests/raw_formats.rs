@@ -156,7 +156,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 expected.orientation.unwrap_or_default(),
                 crate::raw::photo_orientation(&header).unwrap()
             );
-            let loader = source_loading::SourceLoader::new();
+            let loader = source_loading::SourceLoader::with_gpu(&device, &queue, 3 << 30);
             let load = |document: &DocumentScope, backend: Arc<dyn SourceProvider>| {
                 pollster::block_on(acquire(document, id, document.cache.provider(backend)).unwrap())
                     .unwrap()
@@ -255,7 +255,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             assert_eq!(reopened.project.input, document.project.input);
             let misses = Arc::new(AtomicUsize::new(0));
             let observed = misses.clone();
-            let reload = source_loading::SourceLoader::new();
+            let reload = source_loading::SourceLoader::with_gpu(&device, &queue, 3 << 30);
             let provider = ProviderFixture::observing(reload.provider(None), move |_, _| {
                 observed.fetch_add(1, Ordering::Relaxed);
             });

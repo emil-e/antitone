@@ -28,7 +28,7 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         [260, 1000, 600],
         glam::DMat3::IDENTITY.to_cols_array(),
     );
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let area = scan.area();
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -175,7 +175,7 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
 fn repair_inputs_keep_masked_values_zero_and_saturate_extreme_required_values() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0; 3]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let mut input = InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.7),
     });
@@ -237,7 +237,7 @@ fn repair_inputs_keep_masked_values_zero_and_saturate_extreme_required_values() 
 fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0; 3]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let input = InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.7),
     });
@@ -296,7 +296,7 @@ fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
 fn repair_inputs_accept_developed_zero_and_native_white() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0, 65535, 600]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let region = SourceRegion::from([scan.area().x + 16, scan.area().y + 16, 8, 8]);
     let camera = scan.pixel(region.x, region.y).unwrap();
     assert_eq!(camera.x, 0.);
@@ -321,7 +321,7 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let mut recipe = recipe(&scan, InputSettings::Digital {});
     recipe.neutral.reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
         crate::exposure_reference::StartingExposure {

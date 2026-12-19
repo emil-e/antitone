@@ -265,7 +265,7 @@ fn session_child() {
             .join("tests/fixtures/raw/patches.dng");
         let mut raw = antitone::raw::RawFile::open(&fixture).unwrap();
         let wb = raw.metadata().as_shot_wb();
-        raw.develop_camera(wb).unwrap();
+        raw.develop_fixture(wb).unwrap();
     }
 
     #[cfg(feature = "ocio-reference")]

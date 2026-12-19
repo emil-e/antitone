@@ -1,6 +1,10 @@
 #![cfg(feature = "native")]
 
-use antitone_raw::{CameraBasis, DemosaicBackend, RawFile, Rect};
+#[cfg(any(feature = "dng-sdk", feature = "gpu"))]
+use antitone_raw::DemosaicBackend;
+use antitone_raw::RawFile;
+#[cfg(feature = "dng-sdk")]
+use antitone_raw::{CameraBasis, Rect};
 
 #[cfg(feature = "dng-sdk")]
 #[allow(dead_code)]
@@ -12,26 +16,23 @@ mod fixture_path;
 mod raw_fixture;
 
 #[test]
-fn libraw_bayer_freezes_integer_camera_samples_and_preserves_the_native_basis() {
+fn standard_bayer_requires_a_demosaicer_before_freezing_camera_samples() {
     let file = raw_fixture::bayer_dng();
-    // Select LibRaw even when the SDK route is enabled for ordinary DNG opens.
+    // Bypass the SDK even when ordinary DNG opens use it.
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
-    assert!(
-        matches!(raw.metadata().camera_basis(), CameraBasis::LinearSrgb(matrix) if matrix.is_finite() && matrix.determinant().abs() > 0.1)
-    );
+    assert!(raw.develop_camera([1.; 4]).is_err());
+    assert!(raw.demosaic_backend().is_none());
     assert!(raw.camera_image().is_err());
-    raw.develop_camera([1.; 4]).unwrap();
-    let source = raw.freeze().unwrap();
-    assert_eq!(source.demosaic_backend(), DemosaicBackend::LibRaw);
-    let image = source.camera_image().unwrap();
-    assert_eq!([image.width, image.height], [raw_fixture::SIDE; 2]);
-    assert!(!image.is_continuous());
-    let codes = image.read_codes(Rect::from([30, 30, 4, 3])).unwrap();
-    for code in codes {
-        for (actual, expected) in code[..3].iter().zip([8000, 16000, 24000]) {
-            assert!(actual.abs_diff(expected) <= 1, "{code:?}");
-        }
+    #[cfg(feature = "gpu")]
+    {
+        raw.set_bayer(antitone_raw::demosaic::Bayer::Standalone);
+        raw.develop_camera([1.; 4]).unwrap();
+        let source = raw.freeze().unwrap();
+        assert_eq!(source.demosaic_backend(), DemosaicBackend::GpuDht);
+        assert_eq!(source.camera_image().unwrap().width, raw_fixture::SIDE);
     }
+    #[cfg(not(feature = "gpu"))]
+    assert!(raw.freeze().is_err());
 }
 
 #[cfg(feature = "dng-sdk")]

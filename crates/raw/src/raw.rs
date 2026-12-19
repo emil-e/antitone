@@ -15,7 +15,6 @@ mod panasonic;
 mod sony;
 use optics::EmbeddedOptics;
 pub use sony::{SonyLensData, SonyLensDataStatus};
-#[cfg(feature = "gpu")]
 pub mod demosaic;
 mod lens_source;
 #[cfg(test)]
@@ -458,15 +457,6 @@ unsafe extern "C" {
         error: *mut c_char,
         size: usize,
     ) -> c_int;
-    fn antitone_raw_develop(
-        handle: *mut c_void,
-        wb: *const f64,
-        output_color: c_int,
-        threads: c_int,
-        view: *mut NativeView,
-        error: *mut c_char,
-        size: usize,
-    ) -> c_int;
     fn antitone_raw_freeze(handle: *mut c_void) -> u64;
     fn antitone_raw_free_image(handle: *mut c_void);
     fn antitone_raw_close(handle: *mut c_void);
@@ -530,7 +520,7 @@ impl DevelopmentPriority {
     }
 }
 
-/// Implementation that produced camera samples, including successful fallback selection.
+/// Implementation that produced the camera samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DemosaicBackend {
     LibRaw,
@@ -627,8 +617,7 @@ pub struct RawFile {
     priority: DevelopmentPriority,
     share: usize,
     camera_view: Option<NativeView>,
-    #[cfg(feature = "gpu")]
-    demosaicer: Option<std::sync::Arc<demosaic::Demosaicer>>,
+    bayer: demosaic::Bayer,
     correction: Option<EmbeddedLensGeometry>,
     corrected: Option<lens_source::CorrectedImage>,
 }
@@ -706,8 +695,7 @@ impl RawFile {
             priority: DevelopmentPriority::default(),
             share: 1,
             camera_view: None,
-            #[cfg(feature = "gpu")]
-            demosaicer: None,
+            bayer: demosaic::Bayer::Unavailable,
             correction: metadata.lens_geometry()?,
             corrected: None,
         })
@@ -826,7 +814,7 @@ impl RawFile {
         Ok(())
     }
 
-    /// Successful camera-development path, not merely an attempted accelerator.
+    /// Absent until camera development succeeds.
     pub fn demosaic_backend(&self) -> Option<DemosaicBackend> {
         #[cfg(feature = "dng-sdk")]
         if let Decoder::Dng(dng) = &self.decoder {
@@ -841,9 +829,14 @@ impl RawFile {
         })
     }
 
-    #[cfg(feature = "gpu")]
-    pub fn set_demosaicer(&mut self, demosaicer: Option<std::sync::Arc<demosaic::Demosaicer>>) {
-        self.demosaicer = demosaicer;
+    pub fn set_bayer(&mut self, bayer: demosaic::Bayer) {
+        self.bayer = bayer;
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn develop_fixture(&mut self, wb: [f64; 4]) -> Result<Developed<'_>, Error> {
+        self.set_bayer(demosaic::Bayer::fixture());
+        self.develop_camera(wb)
     }
 
     pub fn develop_camera(&mut self, white_balance: [f64; 4]) -> Result<Developed<'_>, Error> {
@@ -906,37 +899,10 @@ impl RawFile {
         let tick = std::time::Instant::now();
         self.camera_view = None;
         self.corrected = None;
-        let mut view = std::mem::MaybeUninit::<NativeView>::zeroed();
-        let mut error = [0; 512];
-        #[cfg(feature = "gpu")]
-        let code = unsafe {
-            demosaic::develop(
-                handle,
-                self.demosaicer.as_deref(),
-                &white_balance,
-                output_color,
-                threads,
-                view.as_mut_ptr(),
-                &mut error,
-            )
+        // SAFETY: this exclusive handle retains the native image through its borrow.
+        let view = unsafe {
+            demosaic::develop(handle, &self.bayer, &white_balance, output_color, threads)?
         };
-        // A successful bridge call lends its image until the next mutable call or handle destruction.
-        #[cfg(not(feature = "gpu"))]
-        let code = unsafe {
-            antitone_raw_develop(
-                handle.as_ptr(),
-                white_balance.as_ptr(),
-                output_color,
-                threads,
-                view.as_mut_ptr(),
-                error.as_mut_ptr(),
-                error.len(),
-            )
-        };
-        if code != 0 {
-            return Err(native_error("develop", &error));
-        }
-        let view = unsafe { view.assume_init() };
         log::debug!(
             width = view.width,
             height = view.height,
@@ -980,10 +946,7 @@ impl RawFile {
 
     pub fn freeze(self) -> Result<FrozenRaw, Error> {
         let mut raw = self;
-        #[cfg(feature = "gpu")]
-        {
-            raw.demosaicer = None;
-        }
+        raw.bayer = demosaic::Bayer::Unavailable;
         if !raw.unpacked {
             return Err(Error::Raw("cannot freeze a source before unpacking".into()));
         }
@@ -1396,8 +1359,8 @@ mod tests {
             thumbnail.data
         );
         let mut plain = RawFile::open(&root.join("patches.dng")).unwrap();
-        let expected = plain.develop_camera([1.; 4]).unwrap();
-        let actual = raw.develop_camera([1.; 4]).unwrap();
+        let expected = plain.develop_fixture([1.; 4]).unwrap();
+        let actual = raw.develop_fixture([1.; 4]).unwrap();
         for y in 0..192 {
             for x in 0..256 {
                 assert_eq!(
@@ -1523,7 +1486,7 @@ mod tests {
                 assert!(!raw.unpacked && raw.camera_view.is_none());
                 assert_eq!(format!("{:?}", raw.metadata), format!("{metadata:?}"));
             }
-            let image = raw.develop_camera(metadata.cam_mul).unwrap();
+            let image = raw.develop_fixture(metadata.cam_mul).unwrap();
             let coordinates = [(0, 0), (100, 100), (1000, 1000), (4000, 2600), (8000, 5500)];
             coordinates.map(|(x, y)| image.pixel_codes(x, y).unwrap())
         };
@@ -1765,7 +1728,7 @@ mod tests {
             let area = metadata.image_area().unwrap();
             assert!(area.width > 0 && area.height > 0, "{path}");
             // Development is repeatable and keeps the metadata-declared area.
-            let first = raw.develop_camera(wb).unwrap();
+            let first = raw.develop_fixture(wb).unwrap();
             assert_eq!(
                 [first.width, first.height],
                 metadata.source_dimensions().unwrap(),
@@ -1780,9 +1743,35 @@ mod tests {
                 .into_iter()
                 .map(|(x, y)| first.pixel_samples(x, y).unwrap())
                 .collect();
-            let second = raw.develop_camera(wb).unwrap();
+            let second = raw.develop_fixture(wb).unwrap();
             for ((x, y), value) in picks.into_iter().zip(expected) {
                 assert_eq!(second.pixel_samples(x, y).unwrap(), value, "{path}");
+            }
+        }
+    }
+
+    #[test]
+    fn libraw_bayer_freezes_integer_camera_samples_and_preserves_the_native_basis() {
+        let file = fixture::bayer_dng();
+        // Select LibRaw even when the SDK route is enabled for ordinary DNG opens.
+        let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
+        assert!(
+            matches!(raw.metadata().camera_basis(), CameraBasis::LinearSrgb(matrix) if matrix.is_finite() && matrix.determinant().abs() > 0.1)
+        );
+        assert!(raw.camera_image().is_err());
+        raw.develop_fixture([1.; 4]).unwrap();
+        let source = raw.freeze().unwrap();
+        #[cfg(feature = "gpu")]
+        assert_eq!(source.demosaic_backend(), DemosaicBackend::GpuDht);
+        #[cfg(not(feature = "gpu"))]
+        assert_eq!(source.demosaic_backend(), DemosaicBackend::LibRaw);
+        let image = source.camera_image().unwrap();
+        assert_eq!([image.width, image.height], [fixture::SIDE; 2]);
+        assert!(!image.is_continuous());
+        let codes = image.read_codes(Rect::from([30, 30, 4, 3])).unwrap();
+        for code in codes {
+            for (actual, expected) in code[..3].iter().zip([8000, 16000, 24000]) {
+                assert!(actual.abs_diff(expected) <= 1, "{code:?}");
             }
         }
     }
@@ -1797,14 +1786,15 @@ mod tests {
         raw.ensure_unpacked().unwrap();
         assert!(raw.freeze().is_err());
         let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
+        raw.set_bayer(demosaic::Bayer::fixture());
         raw.develop_srgb_reference([1.0; 4]).unwrap();
         assert!(raw.freeze().is_err());
         let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
-        raw.develop_camera([1.0; 4]).unwrap();
+        raw.develop_fixture([1.0; 4]).unwrap();
         raw.metadata.width -= 1;
         assert!(raw.freeze().is_err());
         let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
-        raw.develop_camera([1.0; 4]).unwrap();
+        raw.develop_fixture([1.0; 4]).unwrap();
         let pointer = raw.camera_image().unwrap().pixels.as_ptr();
         let frozen = raw.freeze().unwrap();
         assert_eq!(frozen.camera_image().unwrap().pixels.as_ptr(), pointer);

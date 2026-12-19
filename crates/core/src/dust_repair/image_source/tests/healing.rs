@@ -58,7 +58,7 @@ fn pixels(
 
 #[test]
 fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
-    let scan = DevelopedSource::open(&fixture(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(&fixture(), None).unwrap();
     let area = scan.area();
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -187,7 +187,7 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
 fn failed_graph_region_does_not_poison_an_independent_repair_demand() {
     use crate::dust_repair::BaseImage;
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
-    let scan = DevelopedSource::open(&fixture(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(&fixture(), None).unwrap();
     let a = scan.area();
     let mut recipe = super::recipe(
         &scan,
@@ -274,7 +274,7 @@ fn failed_graph_region_does_not_poison_an_independent_repair_demand() {
 fn healing_feedback_distinguishes_success_failure_and_cancellation_without_poisoning_composition() {
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = evaluation::Context::new(&device, evaluation::CachePolicy { generated_bytes: 0 });
-    let scan = DevelopedSource::open(&fixture(), Some([1.; 4])).unwrap();
+    let scan = DevelopedSource::open_fixture(&fixture(), Some([1.; 4])).unwrap();
     let recipe = recipe(&scan, InputSettings::Digital {});
     let mut original = Source::from_recipe(None, &context, &queue, &scan, &recipe).unwrap();
     let repair = |id, origin| Repair {

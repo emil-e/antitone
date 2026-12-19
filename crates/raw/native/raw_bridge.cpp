@@ -27,6 +27,12 @@ static_assert(sizeof(AntitoneRawView) == 72);
 static_assert(sizeof(AntitoneRawThumbnail) == 32);
 
 namespace {
+// dcraw_process catches LibRaw errors and allocation failures. Unwind to our own
+// bridge before any later native stage can consume an unfinished mosaic.
+struct BayerFailure {
+    const char *reason;
+};
+
 class PreviewRaw : public LibRaw {
     std::array<bool, LIBRAW_IFD_MAXCOUNT> oriented_ifds{};
     const AntitoneRawDemosaicer *demosaicer = nullptr;
@@ -62,13 +68,12 @@ class PreviewRaw : public LibRaw {
         // pre_interpolate must have merged the second green before borrowing RGBG.
         const bool merged =
             std::all_of(std::begin(pattern), std::end(pattern), [](uint8_t c) { return c <= 2; });
-        if (merged && raw.imgdata.image &&
-            raw.demosaicer->run(raw.demosaicer->context, raw.imgdata.image[0], sizes.iwidth,
-                                sizes.iheight, pattern) == 0) {
-            raw.custom_demosaic = true;
-            return;
-        }
-        raw.dht_interpolate();
+        if (!merged || !raw.imgdata.image)
+            throw BayerFailure{"Invalid prepared Bayer image"};
+        if (raw.demosaicer->run(raw.demosaicer->context, raw.imgdata.image[0], sizes.iwidth,
+                                sizes.iheight, pattern) != 0)
+            throw BayerFailure{"GPU Bayer demosaicing failed"};
+        raw.custom_demosaic = true;
     }
 
 public:
@@ -103,7 +108,7 @@ public:
         return custom_demosaic;
     }
 
-    int process_with_demosaic(const AntitoneRawDemosaicer *borrowed) {
+    int process_with_demosaic(const AntitoneRawDemosaicer *borrowed, bool libraw_reference) {
         custom_demosaic = false;
 
         struct Reset {
@@ -115,11 +120,16 @@ public:
             }
         } reset{*this};
 
-        if (borrowed && borrowed->run && bayer_layout()) {
-            demosaicer = borrowed;
-            callbacks.interpolate_bayer_cb = demosaic_bayer;
-        }
-        return dcraw_process();
+        if (libraw_reference || !bayer_layout())
+            return dcraw_process();
+        if (!borrowed || !borrowed->run)
+            throw BayerFailure{"Bayer development requires a GPU demosaicer"};
+        demosaicer = borrowed;
+        callbacks.interpolate_bayer_cb = demosaic_bayer;
+        int code = dcraw_process();
+        if (code == 0 && !custom_demosaic)
+            throw BayerFailure{"LibRaw skipped GPU Bayer demosaicing"};
+        return code;
     }
 
     int get_decoder_info(libraw_decoder_info_t *info) override {
@@ -652,16 +662,8 @@ extern "C" int antitone_raw_unpack_status(const void *handle) {
 }
 
 extern "C" int antitone_raw_develop(void *handle, const double *wb, int output_color, int threads,
-                                    AntitoneRawView *view, char *error, size_t size) {
-    return antitone_raw_develop_with_demosaic(handle, wb, output_color, threads, nullptr, view,
-                                              error, size);
-}
-
-extern "C" int antitone_raw_develop_with_demosaic(void *handle, const double *wb, int output_color,
-                                                  int threads,
-                                                  const AntitoneRawDemosaicer *demosaicer,
-                                                  AntitoneRawView *view, char *error,
-                                                  size_t size) try {
+                                    const AntitoneRawDemosaicer *demosaicer, int libraw_reference,
+                                    AntitoneRawView *view, char *error, size_t size) try {
     antitone::NativeLog diagnostic("raw", "develop");
     if (check_threads(threads, error, size))
         return -1;
@@ -696,7 +698,7 @@ extern "C" int antitone_raw_develop_with_demosaic(void *handle, const double *wb
     p.camera_profile = p.output_profile = nullptr;
 
     const auto black = output_color == 0 ? raw.development_black() : std::array<float, 3>{};
-    int code = raw.process_with_demosaic(demosaicer);
+    int code = raw.process_with_demosaic(demosaicer, libraw_reference != 0);
     if (code != 0)
         diagnostic.complete(code, 2);
     if (check(code, error, size))
@@ -722,8 +724,13 @@ extern "C" int antitone_raw_develop_with_demosaic(void *handle, const double *wb
     return 0;
 }
 
-catch (const std::bad_alloc &) {
+catch (const BayerFailure &failure) {
 
+    std::snprintf(error, size, "%s", failure.reason);
+    return -1;
+}
+
+catch (const std::bad_alloc &) {
     std::snprintf(error, size, "Unable to allocate highlight development");
     return -1;
 }

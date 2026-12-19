@@ -14,7 +14,7 @@ fn input() -> (
     Arc<DevelopedSource>,
 ) {
     let file = fixture::bayer_dng();
-    let source = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
     let development =
         Development::from_developed(&source, crate::DevelopmentWhiteBalance::AsShot).unwrap();
     let key = SourceKey::new(file.path(), &development);
@@ -284,7 +284,7 @@ fn completed_native_result_is_reused_before_any_cache_wrapper_has_published_it()
 #[test]
 fn native_loader_returns_the_requested_development_and_rejects_a_different_basis() {
     let (_file, key, source) = input();
-    let loader = SourceLoader::new();
+    let loader = SourceLoader::for_tests();
     let lease = futures_lite::future::block_on(
         loader.load_source(key.clone(), source_loading::Priority::Foreground),
     )

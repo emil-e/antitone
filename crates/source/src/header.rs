@@ -441,7 +441,7 @@ mod tests {
         let identity = FileKey::from_locator(&path);
         let as_shot = DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot);
         let request = InspectionRequest::new(path.clone(), identity.clone(), as_shot);
-        let loader = SourceLoader::new();
+        let loader = SourceLoader::for_tests();
         let scope = std::sync::Arc::new(crate::SourceCache::new(1 << 20));
         let viewer = scope.provider(loader.provider(None));
         let export = scope.provider_without_pixel_retention(loader.provider(None));
@@ -488,7 +488,7 @@ mod tests {
             DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot)
                 .with_white_balance(Some([1.; 4])),
         );
-        let loader = SourceLoader::new();
+        let loader = SourceLoader::for_tests();
         let provider = loader.provider(None);
         let header = block_on(provider.inspect(request)).unwrap();
         assert_eq!(header.capture_flip.unwrap(), 0);

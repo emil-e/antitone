@@ -22,12 +22,13 @@ use std::{path::Path, sync::Arc, time::Instant};
 #[ignore = "full-size read-only local RAW export acceptance; run explicitly in release"]
 fn corrected_full_size_tiff_and_ap0_exr_reopen() {
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-    let reference = DevelopedSource::open(&root.join("samples/DSC01739.ARW"), None).unwrap();
+    let reference =
+        DevelopedSource::open_fixture(&root.join("samples/DSC01739.ARW"), None).unwrap();
     let support = reference_field::suggest_region(&reference)
         .unwrap()
         .unwrap();
     let map = Arc::new(reference_field::estimate(&reference, support).unwrap());
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &root.join("samples/DSC01737.ARW"),
         Some(reference.white_balance()),
     )

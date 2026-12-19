@@ -636,7 +636,7 @@ fn supplied_raw_storage_precision_study() {
     }
     let wb = train.white_balance();
     drop(train);
-    let dense = DevelopedSource::open(&root.join("DSC04378.ARW"), Some(wb)).unwrap();
+    let dense = DevelopedSource::open_fixture(&root.join("DSC04378.ARW"), Some(wb)).unwrap();
     let geometry = EmbeddedLensGeometry::new(profiles[0].clone(), dense.area()).unwrap();
     for tile in [false, true] {
         let mut data = sample(
@@ -660,8 +660,11 @@ fn supplied_raw_storage_precision_study() {
     }
     drop(dense);
     for name in ["DSC00638", "DSC00632", "DSC00666", "DSC00635"] {
-        let scan = DevelopedSource::open(&root.join("non-scans").join(format!("{name}.ARW")), None)
-            .unwrap();
+        let scan = DevelopedSource::open_fixture(
+            &root.join("non-scans").join(format!("{name}.ARW")),
+            None,
+        )
+        .unwrap();
         report(
             &sample(&scan, None, false, name, None),
             &gpu,

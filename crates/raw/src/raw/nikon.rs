@@ -595,9 +595,9 @@ mod tests {
             };
             let center = DVec2::new(area.x as f64, area.y as f64) + half - DVec2::splat(0.5)
                 + optics.center_shift;
-            let corrected = raw.develop_camera([1.; 4]).unwrap();
+            let corrected = raw.develop_fixture([1.; 4]).unwrap();
             let mut baseline = RawFile::open_uncorrected(&path).unwrap();
-            let baseline = baseline.develop_camera([1.; 4]).unwrap();
+            let baseline = baseline.develop_fixture([1.; 4]).unwrap();
             let mut measured = Vec::new();
             for j in 0..80 {
                 for i in 0..80 {
@@ -655,7 +655,7 @@ mod tests {
                 f64::from(area.y + area.height / 2 - height / 2 + y),
             );
             assert!(geometry.sample_positions(x, y).unwrap()[1].distance(neutral) > 1.);
-            let image = raw.develop_camera([1.; 4]).unwrap();
+            let image = raw.develop_fixture([1.; 4]).unwrap();
             assert_eq!([image.width, image.height], [width, height]);
             assert!(image.is_continuous());
         }
@@ -725,7 +725,7 @@ mod tests {
                 (g - unwarped).length() > 1.,
                 "select a nontrivial correction"
             );
-            let image = raw.develop_camera([1.; 4]).unwrap();
+            let image = raw.develop_fixture([1.; 4]).unwrap();
             assert_eq!([image.width, image.height], [width, height]);
             assert!(image.is_continuous());
             eprintln!(
