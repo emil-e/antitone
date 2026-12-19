@@ -224,9 +224,16 @@ impl Document {
     }
 
     pub(super) fn image_recipe(&self, id: SourceId) -> Result<crate::image_recipe::ImageRecipe> {
-        let source = self.project.source(id)?;
-        let facts = self.photo_facts(source);
-        registered_recipe(&self.project, source, &facts)
+        self.image_recipe_in(&self.project, id)
+    }
+
+    pub(super) fn image_recipe_in(
+        &self,
+        project: &Project,
+        id: SourceId,
+    ) -> Result<crate::image_recipe::ImageRecipe> {
+        let source = project.source(id)?;
+        registered_recipe(project, source, &self.photo_facts(source))
     }
 
     #[cfg(test)]

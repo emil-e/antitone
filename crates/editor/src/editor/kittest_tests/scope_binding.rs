@@ -207,9 +207,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             )
             .unwrap();
             assert_eq!(positive.frame().composition, expected);
-            let recipe = editor
-                .view_recipe(editor.input(), editor.photo_settings())
-                .unwrap();
+            let recipe = editor.document.photograph().unwrap();
             assert_eq!(
                 positive.view().capture().recipe().unwrap().as_ref(),
                 &recipe

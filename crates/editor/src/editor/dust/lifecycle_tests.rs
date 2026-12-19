@@ -66,7 +66,7 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
     let development = e.document.source_key(source).unwrap().development().clone();
     let other = e.document.register_resolved(other, development).unwrap();
     let before = e.document.project.clone();
-    let capture = |e: &Editor| e.positive_recipe(e.input(), e.photo_settings()).unwrap();
+    let capture = |e: &Editor| e.document.dust_preview().unwrap();
     e.begin_dust_cleanup();
     let accepted = capture(&e);
     {
@@ -79,18 +79,16 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
     }
     let donor = capture(&e);
     assert_eq!(donor.repairs[0].offset, [64, 0]);
+    assert_eq!(e.document.photograph().unwrap(), accepted);
+    let (preview_id, card) = e.roll_preview().images.photograph.unwrap();
+    assert_eq!(preview_id, source);
+    assert_eq!(*card, donor);
     assert_eq!(accepted.repairs[0].offset, [30, 0]);
     assert_ne!(
         accepted, donor,
         "effective repair changes are photographic intent changes"
     );
-    let other_recipe = e
-        .positive_recipe_for_source(
-            e.input(),
-            e.document.project.source(other).unwrap(),
-            e.photo_settings(),
-        )
-        .unwrap();
+    let other_recipe = e.document.photograph_for(other).unwrap();
     assert_eq!(
         other_recipe.repairs[0].offset,
         [30, 0],
@@ -513,12 +511,7 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
             e.commit_project(edit).unwrap();
             assert!(e.document.project.rendering.grain.enabled);
             assert_eq!(e.dust_repairs(source).unwrap(), &repairs);
-            assert_eq!(
-                e.positive_recipe(e.input(), e.photo_settings())
-                    .unwrap()
-                    .repairs,
-                repairs.repairs()
-            );
+            assert_eq!(e.document.photograph().unwrap().repairs, repairs.repairs());
         });
     });
 }

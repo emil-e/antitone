@@ -105,6 +105,27 @@ impl DocumentScope {
             .unwrap_or_else(|| self.state.project.clone())
     }
 
+    /// Capture the effective project version before a tool applies its private draft.
+    pub(super) fn photograph(&self) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
+        let id = self
+            .visit
+            .current_source
+            .ok_or(crate::Error::UnusableSample(
+                "no photographic source selected",
+            ))?;
+        self.photograph_for(id)
+    }
+
+    pub(super) fn photograph_for(
+        &self,
+        id: SourceId,
+    ) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
+        if let Some(document) = self.document_preview.snapshot() {
+            return document.image_recipe(id);
+        }
+        self.state.image_recipe_in(&self.project_snapshot(), id)
+    }
+
     pub(super) fn target(&self) -> super::OutputTarget {
         self.project_snapshot().rendering.display_target
     }

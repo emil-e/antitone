@@ -255,7 +255,7 @@ fn app_harness<'scope>(
 }
 
 fn prepare_positive(editor: &Editor) -> Result<(), Error> {
-    let recipe = editor.positive_recipe(editor.input(), editor.photo_settings())?;
+    let recipe = editor.document.photograph()?;
     let device = editor.document.visit.working_view.device().unwrap();
     super::processing::recipe_stages(&recipe, &device.limits()).map(|_| ())
 }

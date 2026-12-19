@@ -2,6 +2,15 @@ use super::*;
 use std::any::Any;
 
 impl DocumentScope {
+    pub(in crate::editor) fn dust_preview(
+        &self,
+    ) -> Result<crate::image_recipe::ImageRecipe, Error> {
+        match self.visit.dust.preview.upgrade() {
+            Some(interaction) => interaction.photograph(self),
+            None => self.photograph(),
+        }
+    }
+
     fn dust_fixture(&self) -> Option<&DustTool> {
         let tool = self.visit.hosted_tool.installed()?;
         (tool as &dyn Any).downcast_ref::<DustTool>()
@@ -68,7 +77,7 @@ impl Editor {
         let Some(source) = self.document.visit.current_source else {
             return "Repairs pending";
         };
-        let Ok(capture) = self.positive_recipe(self.input(), self.photo_settings()) else {
+        let Ok(capture) = self.document.dust_preview() else {
             return "Repairs pending";
         };
         let mut pending = self.dust_pending_masks(source).next().is_some();

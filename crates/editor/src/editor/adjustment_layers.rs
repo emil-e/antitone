@@ -81,6 +81,7 @@ impl Editor {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn adjustment_layer_snapshot(
         &self,
         source: &Source,

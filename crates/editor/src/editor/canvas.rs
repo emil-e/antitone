@@ -333,9 +333,32 @@ impl Editor {
         image: ImageMode,
         cx: &UiContext<'_, Self>,
     ) -> bool {
+        let capture = self.canvas_calculation(image);
+        self.paint_request(canvas, view, image, capture, cx)
+    }
+
+    pub(super) fn paint_photograph(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        view: ImageView,
+        photograph: Result<crate::image_recipe::ImageRecipe, Error>,
+        cx: &UiContext<'_, Self>,
+    ) -> bool {
+        let capture = photograph.map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)));
+        self.paint_request(canvas, view, ImageMode::Photograph, capture, cx)
+    }
+
+    fn paint_request(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        view: ImageView,
+        image: ImageMode,
+        capture: Result<PhotographRequest, Error>,
+        cx: &UiContext<'_, Self>,
+    ) -> bool {
         self.active_canvas_mut().last_layout =
             Some((view.layout, canvas.ui.ctx().pixels_per_point()));
-        let Some((draw, paint)) = self.canvas_image(canvas.ui, view, image, cx) else {
+        let Some((draw, paint)) = self.canvas_image(canvas.ui, view, image, capture, cx) else {
             return false;
         };
         canvas
@@ -344,7 +367,7 @@ impl Editor {
         true
     }
 
-    fn canvas_calculation(&mut self, image: ImageMode) -> Result<PhotographRequest, Error> {
+    fn canvas_calculation(&self, image: ImageMode) -> Result<PhotographRequest, Error> {
         let bypass = image == ImageMode::Photograph && self.preview_bypasses_flat_field();
         if image.inspection(self.canvas_inspection()) {
             return self
@@ -363,7 +386,7 @@ impl Editor {
                     capture.with_inspection_correction(map)
                 });
         }
-        let mut recipe = self.view_recipe(self.input(), self.photo_settings())?;
+        let mut recipe = self.document.photograph()?;
         if bypass {
             recipe.neutral.correction = None;
         }
@@ -375,6 +398,7 @@ impl Editor {
         ui: &mut egui::Ui,
         view: ImageView,
         image: ImageMode,
+        capture: Result<PhotographRequest, Error>,
         cx: &UiContext<'_, Self>,
     ) -> Option<(egui::Rect, SelectionPaint)> {
         let pixels_per_point = ui.ctx().pixels_per_point();
@@ -389,7 +413,7 @@ impl Editor {
         } else {
             view.visible()
         };
-        let capture = match self.canvas_calculation(image) {
+        let capture = match capture {
             Ok(capture) => capture,
             Err(error) => {
                 self.document.visit.working_view.clear();

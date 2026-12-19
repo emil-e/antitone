@@ -198,7 +198,8 @@ impl Review {
             .collect::<Vec<_>>();
         // Keep the review's interpretation even if an edit is undone before a patch is drawn.
         let recipe = editor
-            .positive_recipe(editor.input(), editor.photo_settings())
+            .document
+            .photograph_for(source)
             .map_err(|e| e.to_string());
         let search = editor.dust_search.clone();
         let phase = Rc::new(RefCell::new(Phase::Finding));
@@ -439,7 +440,8 @@ impl Review {
         let gpu = editor.gpu.clone().ok_or("Missing repair services")?;
         let context = editor.capture_source_context()?;
         let recipe = editor
-            .positive_recipe(editor.input(), editor.photo_settings())
+            .document
+            .photograph_for(source)
             .map_err(|e| e.to_string())?;
         let snapshot = editor
             .document

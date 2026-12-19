@@ -495,9 +495,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             .unwrap();
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap();
             assert!(!displayed.view().capture().is_inspection());
-            let recipe = editor
-                .positive_recipe(editor.input(), editor.photo_settings())
-                .unwrap();
+            let recipe = editor.document.photograph().unwrap();
             assert_eq!(
                 displayed.view().capture().recipe().map(AsRef::as_ref),
                 Some(&recipe)

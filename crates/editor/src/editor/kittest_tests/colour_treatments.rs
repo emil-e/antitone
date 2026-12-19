@@ -53,9 +53,7 @@ fn positive_ready(editor: &Editor) -> bool {
             .displayed
             .as_ref()
             .is_some_and(|view| {
-                let expected = editor
-                    .positive_recipe(editor.input(), editor.photo_settings())
-                    .unwrap();
+                let expected = editor.document.photograph().unwrap();
                 view.capture().recipe().map(Arc::as_ref) == Some(&expected)
                     && view.target() == editor.document.target()
                     && !view.in_flight()

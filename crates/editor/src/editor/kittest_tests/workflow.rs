@@ -109,9 +109,7 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
                     .unwrap()
                     .with_inspection_correction(map)
             } else {
-                let mut recipe = e
-                    .view_recipe(e.document.project.input.clone(), e.photo_settings())
-                    .unwrap();
+                let mut recipe = e.expected_preview().unwrap();
                 if e.preview_bypasses_flat_field() {
                     recipe.neutral.correction = None;
                 }
@@ -694,12 +692,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                     .unwrap()
                     .adjustment_layers = Some(layers.clone());
                 serde_json::to_value(&editor.document.project).unwrap();
-                editor
-                    .view_recipe(
-                        editor.document.project.input.clone(),
-                        editor.photo_settings(),
-                    )
-                    .unwrap()
+                editor.document.photograph().unwrap()
             });
             harness.step();
             harness.render().unwrap();
@@ -727,12 +720,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             });
         }
         harness.enter(|editor, cx| {
-            let mut bad = editor
-                .view_recipe(
-                    editor.document.project.input.clone(),
-                    editor.photo_settings(),
-                )
-                .unwrap();
+            let mut bad = editor.document.photograph().unwrap();
             // A capture for a different camera basis must never publish over live detail.
             let mut incompatible = bad.neutral.binding.development().clone();
             incompatible.camera_to_ap1[0][0] *= 1.01;
@@ -757,9 +745,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 .as_ref()
                 .unwrap();
             assert!(same_detail(editor, shown, &initial));
-            let expected = editor
-                .view_recipe(editor.input(), editor.photo_settings())
-                .unwrap();
+            let expected = editor.document.photograph().unwrap();
             assert_eq!(shown.capture().recipe().unwrap().as_ref(), &expected);
         });
     });

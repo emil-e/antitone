@@ -395,9 +395,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     };
     let original_demand = super::super::original_view::Demand {
         capture: crate::rendering::preview::PhotographRequest::Recipe(Arc::new(
-            editor
-                .positive_recipe(&editor.document.project.input, editor.photo_settings())
-                .unwrap(),
+            editor.document.photograph().unwrap(),
         )),
         target,
         view,
@@ -500,9 +498,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     assert!(editor.document.visit.canvas.original.failed());
     let original_demand = super::super::original_view::Demand {
         capture: crate::rendering::preview::PhotographRequest::Recipe(Arc::new(
-            editor
-                .positive_recipe(&editor.document.project.input, editor.photo_settings())
-                .unwrap(),
+            editor.document.photograph().unwrap(),
         )),
         ..original_demand
     };

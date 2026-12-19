@@ -70,8 +70,16 @@ impl SelectedPreview {
 /// Filmstrip inputs captured by its caller for the current presentation.
 #[derive(Default)]
 pub(super) struct Preview {
+    pub photograph: Option<(SourceId, Arc<crate::image_recipe::ImageRecipe>)>,
     pub compositions: Vec<(SourceId, Composition)>,
     pub sources: Vec<(SourceId, Result<ProcessingParameters, String>)>,
+}
+
+impl Preview {
+    fn photograph_for(&self, id: SourceId) -> Option<&Arc<crate::image_recipe::ImageRecipe>> {
+        let (target, recipe) = self.photograph.as_ref()?;
+        (*target == id).then_some(recipe)
+    }
 }
 
 #[cfg(test)]
@@ -430,8 +438,13 @@ impl Thumbnails {
             .source(outcome.key.source.id)
             .ok()
             .is_some_and(|source| SourceKey::for_document(source, document) == outcome.key.source);
-        self.processed
-            .complete(outcome, source_current, |key| key.current_recipe(document))
+        let preview = &self.preview;
+        self.processed.complete(outcome, source_current, |key| {
+            match preview.photograph_for(key.source.id) {
+                Some(recipe) => key.version.recipe() == Some(recipe),
+                None => key.current_recipe(document),
+            }
+        })
     }
 }
 
@@ -496,16 +509,15 @@ impl Editor {
         id: SourceId,
     ) -> Result<Option<Arc<crate::image_recipe::ImageRecipe>>, String> {
         if self.thumbnail_uses_inspection(id) {
-            Ok(None)
-        } else {
-            let source = self
-                .document
-                .project
-                .source(id)
-                .map_err(|error| error.to_string())?;
-            self.thumbnail_request(source)
-                .map(|request| request.recipe().cloned())
+            return Ok(None);
         }
+        if let Some(recipe) = self.document.thumbnails.preview.photograph_for(id) {
+            return Ok(Some(recipe.clone()));
+        }
+        self.document
+            .photograph_for(id)
+            .map(|recipe| Some(Arc::new(recipe)))
+            .map_err(|error| error.to_string())
     }
 
     fn thumbnail_uses_inspection(&self, id: SourceId) -> bool {
@@ -520,12 +532,10 @@ impl Editor {
     }
 
     fn thumbnail_request(&self, source: &Source) -> Result<PhotographRequest, String> {
-        if self.thumbnail_uses_inspection(source.id) {
-            return self.thumbnail_inspection(source);
+        match self.thumbnail_recipe(source.id)? {
+            Some(recipe) => Ok(PhotographRequest::Recipe(recipe)),
+            None => self.thumbnail_inspection(source),
         }
-        self.positive_recipe_for_source(self.input(), source, self.photo_settings())
-            .map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)))
-            .map_err(|error| error.to_string())
     }
 
     fn thumbnail_inspection(&self, source: &Source) -> Result<PhotographRequest, String> {

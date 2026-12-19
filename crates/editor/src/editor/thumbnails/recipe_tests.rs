@@ -971,6 +971,11 @@ fn repair_instructions_do_not_block_graded_navigation_cards() {
     let card = complete(&mut thumbnails, &document, key.clone()).unwrap();
     assert!(card.positive().is_some());
     assert!(key.current_recipe(&document));
+
+    // Erasing the last mask previews a clean card while the document still owns the repair.
+    thumbnails.preview.photograph = Some((id, clean_key.version.recipe().unwrap().clone()));
+    let draft = complete(&mut thumbnails, &document, clean_key.clone()).unwrap();
+    assert!(draft.positive().is_some());
     assert_eq!(
         key.estimated_product_bytes(),
         clean_key.estimated_product_bytes()

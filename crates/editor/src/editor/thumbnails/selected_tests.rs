@@ -2,11 +2,7 @@ use super::*;
 use crate::preview_readback::image_pixels;
 
 fn positive_capture(editor: &Editor) -> PhotographRequest {
-    PhotographRequest::Recipe(Arc::new(
-        editor
-            .view_recipe(editor.input(), editor.photo_settings())
-            .unwrap(),
-    ))
+    PhotographRequest::Recipe(Arc::new(editor.document.photograph().unwrap()))
 }
 
 fn inspection_capture(editor: &Editor, ev: f64) -> PhotographRequest {

@@ -184,18 +184,20 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
                 candidate, accepted,
                 "the held gesture must actually change its geometry"
             );
-            let recipe = editor
-                .view_recipe(
-                    editor.document.project.input.clone(),
-                    editor.photo_settings(),
-                )
-                .unwrap();
+            let base = editor.document.photograph().unwrap();
+            assert_eq!(base.grade.layers().last().unwrap().mask, accepted);
+            let recipe = editor.expected_preview().unwrap();
             assert_eq!(
                 recipe.grade.layers().last().unwrap().mask,
                 candidate,
                 "render capture must contain the gesture, not accepted geometry"
             );
-            crate::rendering::preview::PhotographRequest::Recipe(Arc::new(recipe))
+            let wanted = crate::rendering::preview::PhotographRequest::Recipe(Arc::new(recipe));
+            assert!(
+                editor.document.visit.working_view.capture() == Some(&wanted),
+                "the drag frame must request the draft before another paint"
+            );
+            wanted
         });
         wait_for(&mut h, |editor| {
             editor

@@ -19,9 +19,7 @@ fn done(editor: &Editor, count: usize) -> bool {
             .displayed
             .as_ref()
             .is_some_and(|view| {
-                let expected = editor
-                    .positive_recipe(editor.input(), editor.photo_settings())
-                    .unwrap();
+                let expected = editor.document.dust_preview().unwrap();
                 view.capture().recipe().map(Arc::as_ref) == Some(&expected) && !view.in_flight()
             })
 }

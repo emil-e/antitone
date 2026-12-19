@@ -593,46 +593,13 @@ impl Editor {
         let Ok(source) = self.document.project.source(source) else {
             return Vec::new();
         };
-        self.dust_recipe_repairs(source)
-            .unwrap_or_else(|| source.repairs.repairs().to_vec())
-    }
-
-    pub(super) fn dust_recipe_repairs(&self, source: &Source) -> Option<Vec<Repair>> {
-        if self.document.visit.current_source != Some(source.id) {
-            return None;
+        let mut repairs = source.repairs.repairs().to_vec();
+        if self.document.visit.current_source == Some(source.id)
+            && let Some(session) = self.dust_session()
+        {
+            session.edit.borrow().apply_repairs(&mut repairs);
         }
-        let session = self.dust_session()?;
-        let edit = session.edit.borrow();
-        let mask_draft = edit.mask_draft.as_ref().filter(|draft| {
-            draft
-                .previous
-                .as_ref()
-                .is_none_or(|previous| source.repairs.repairs().contains(previous))
-        });
-        let target = mask_draft
-            .filter(|draft| !draft.rejected)
-            .and_then(|draft| draft.target());
-        let mask = mask_draft
-            .filter(|draft| draft.target().is_some() && !draft.rejected)
-            .and_then(|draft| draft.mask().ok());
-        let donor = edit.donor_draft.as_ref();
-        Some(
-            source
-                .repairs
-                .repairs()
-                .iter()
-                .filter_map(|repair| {
-                    let mut repair = repair.clone();
-                    if Some(repair.id) == target {
-                        repair.mask = mask.clone()?;
-                    }
-                    if let Some(donor) = donor.filter(|donor| donor.previous == repair) {
-                        repair.offset = donor.offset;
-                    }
-                    Some(repair)
-                })
-                .collect(),
-        )
+        repairs
     }
 
     fn effective_dust_repair(&self, source: SourceId, id: RepairId) -> Option<Repair> {
@@ -643,11 +610,57 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn dust_signature(&self) -> Option<Signature> {
-        self.neutral_source_signature(&self.input()).ok()
+        self.neutral_source_signature().ok()
+    }
+}
+
+impl Edit {
+    fn has_draft(&self) -> bool {
+        self.mask_draft.is_some() || self.donor_draft.is_some()
+    }
+
+    fn apply_repairs(&self, repairs: &mut Vec<Repair>) {
+        if let Some(draft) = self.mask_draft.as_ref().filter(|draft| !draft.rejected)
+            && let Some(previous) = &draft.previous
+            && let Some(index) = repairs.iter().position(|repair| repair == previous)
+        {
+            if let Ok(mask) = draft.mask() {
+                repairs[index].mask = mask;
+            } else {
+                repairs.remove(index);
+            }
+        }
+        if let Some(donor) = &self.donor_draft
+            && let Some(repair) = repairs.iter_mut().find(|repair| **repair == donor.previous)
+        {
+            repair.offset = donor.offset;
+        }
+    }
+}
+
+impl Interaction {
+    fn photograph(
+        &self,
+        document: &DocumentScope,
+    ) -> Result<crate::image_recipe::ImageRecipe, Error> {
+        let mut recipe = document.photograph()?;
+        self.edit.borrow().apply_repairs(&mut recipe.repairs);
+        Ok(recipe)
     }
 }
 
 impl tool::Tool for DustTool {
+    fn roll_preview(&self, editor: &Editor) -> tool::RollPreview {
+        let mut preview = tool::RollPreview::default();
+        if self.interaction.edit.borrow().has_draft()
+            && let Some(id) = editor.document.visit.current_source
+            && let Ok(recipe) = self.interaction.photograph(&editor.document)
+        {
+            preview.images.photograph = Some((id, Arc::new(recipe)));
+        }
+        preview
+    }
+
     fn presentation(&self, _editor: &Editor) -> tool::Presentation {
         tool::Presentation {
             identity: ui::ToolIdentity {
@@ -752,8 +765,12 @@ impl tool::Tool for DustTool {
             canvas.ui.add_enabled_ui(!panning, |ui| {
                 self.dust_interaction(editor, ui, canvas.response, layout, cx);
             });
-            let ready =
-                editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx);
+            let ready = if editor.canvas_inspection() {
+                editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx)
+            } else {
+                let photograph = self.interaction.photograph(&editor.document);
+                editor.paint_photograph(canvas, layout.view(), photograph, cx)
+            };
             self.paint_dust(editor, canvas.ui, layout, canvas_pointer);
             if canvas_pointer
                 && canvas.ui.is_enabled()
@@ -1491,9 +1508,7 @@ impl DustTool {
     ) {
         let set = editor.dust_repairs(source);
         let selected = editor.selected_dust_repair();
-        let capture = editor
-            .positive_recipe(editor.input(), editor.photo_settings())
-            .ok();
+        let capture = self.interaction.photograph(&editor.document).ok();
         let mask_target = self.mask_draft().and_then(|draft| draft.target());
         for repair in set.into_iter().flat_map(RepairSet::repairs) {
             if mask_target == Some(repair.id) || editor.dust_target_pending(source, repair.id) {
@@ -1614,8 +1629,9 @@ impl DustTool {
         geometry: crate::viewport::CanvasLayout,
         painter: &egui::Painter,
     ) {
-        let failed = editor
-            .positive_recipe(editor.input(), editor.photo_settings())
+        let failed = self
+            .interaction
+            .photograph(&editor.document)
             .ok()
             .is_some_and(|capture| {
                 capture
@@ -1813,7 +1829,7 @@ impl DustTool {
                 return;
             }
         };
-        let recipe = match editor.positive_recipe(editor.input(), editor.photo_settings()) {
+        let recipe = match self.interaction.photograph(&editor.document) {
             Ok(recipe) => recipe,
             Err(error) => {
                 editor.status = error.to_string();

@@ -912,9 +912,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     .gpu_program()
     .unwrap();
     assert_eq!(
-        editor
-            .neutral_source_signature(&InputSettings::Digital {})
-            .unwrap(),
+        editor.neutral_source_signature().unwrap(),
         expected_signature
     );
     let captured = LayerInput::capture(&editor).unwrap();

@@ -140,13 +140,9 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
                     .capture()
                     .is_inspection()
             );
-            let source = editor
-                .document
-                .project
-                .source(saved.project.sources[1].id)
-                .unwrap();
             let recipe = editor
-                .positive_recipe_for_source(editor.input(), source, editor.photo_settings())
+                .document
+                .photograph_for(saved.project.sources[1].id)
                 .unwrap();
             assert_eq!(
                 recipe.neutral.correction,

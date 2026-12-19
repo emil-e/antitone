@@ -14,12 +14,7 @@ pub(super) fn painted(harness: &mut Harness<'_, Editor>) {
                 .displayed
                 .as_ref()
                 .is_some_and(|view| {
-                    let expected = editor
-                        .view_recipe(
-                            editor.document.project.input.clone(),
-                            editor.photo_settings(),
-                        )
-                        .unwrap();
+                    let expected = editor.document.photograph().unwrap();
                     view.capture()
                         .recipe()
                         .is_some_and(|recipe| recipe.as_ref() == &expected)

@@ -58,12 +58,7 @@ fn gradient_refinement_does_not_require_an_executable_image() {
                     })
                     .unwrap();
             }
-            assert_eq!(
-                editor
-                    .prepared_positive_recipe(editor.input(), editor.photo_settings(),)
-                    .is_err(),
-                bad_calibration
-            );
+            assert_eq!(editor.prepared_positive_recipe().is_err(), bad_calibration);
             let before = editor.document.state.project.clone();
             let id = start(&mut editor);
             let mask = editor.mask_preview_geometry().unwrap();
@@ -78,12 +73,7 @@ fn gradient_refinement_does_not_require_an_executable_image() {
                 .edit(id, |layer| layer.mask = mask)
                 .unwrap();
             assert_eq!(editor.document.state.project, expected);
-            assert_eq!(
-                editor
-                    .prepared_positive_recipe(editor.input(), editor.photo_settings(),)
-                    .is_err(),
-                bad_calibration
-            );
+            assert_eq!(editor.prepared_positive_recipe().is_err(), bad_calibration);
             editor.restore_history(history::Direction::Undo, &UiContext::render_only());
             assert_eq!(editor.document.state.project, before);
         }

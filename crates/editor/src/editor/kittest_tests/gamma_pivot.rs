@@ -297,13 +297,7 @@ fn roll_colour(h: &Harness<'_, Editor>, patch: Rect) -> DVec3 {
         let coverage = crate::coverage::Coverage::rectangle(patch);
         let source = editor.document.find_source(ready.key.path()).unwrap();
         let developed = &ready.developed;
-        let recipe = editor
-            .positive_recipe_for_source(
-                editor.input(),
-                editor.document.project.source(source).unwrap(),
-                editor.photo_settings(),
-            )
-            .unwrap();
+        let recipe = editor.document.photograph_for(source).unwrap();
         let samples = crate::editor::measurement::query::Samples::new(
             editor.gpu.as_ref().unwrap(),
             developed,

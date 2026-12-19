@@ -78,11 +78,7 @@ fn authoring_supported_controls_does_not_require_valid_film_base() {
             crate::application::test_support::with_application(editor, |app| {
                 app.enter(|editor, cx| {
                     author_supported_controls(editor, cx);
-                    assert!(
-                        editor
-                            .prepared_positive_recipe(editor.input(), editor.photo_settings())
-                            .is_err()
-                    );
+                    assert!(editor.prepared_positive_recipe().is_err());
                     let accepted = editor.document.state.project.clone();
                     editor.restore_history(history::Direction::Undo, cx);
                     assert_ne!(editor.document.state.project, accepted);
@@ -167,9 +163,7 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
                             .edit_adjustment_layers(|layers| layers.remove(layer))
                             .unwrap();
                     }
-                    editor
-                        .prepared_positive_recipe(editor.input(), editor.photo_settings())
-                        .unwrap();
+                    editor.prepared_positive_recipe().unwrap();
                 });
             });
         }

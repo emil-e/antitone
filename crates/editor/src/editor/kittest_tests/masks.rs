@@ -174,12 +174,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             workflow::wait_settled(&mut harness);
             let before = harness.read(|editor| editor.document.state.project.clone());
             let (input, snapshot, layout, start) = harness.read(|editor| {
-                let input = editor
-                    .positive_recipe(
-                        editor.document.project.input.clone(),
-                        editor.photo_settings(),
-                    )
-                    .unwrap();
+                let input = editor.document.photograph().unwrap();
                 let snapshot = input.grade.clone();
                 let layout = editor.active_canvas().last_layout.unwrap().0;
                 let start = endpoint(editor);
@@ -190,12 +185,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             harness.read(|editor| assert!(editor.mask_dragging()));
             harness.read(|editor| assert_eq!(editor.document.state.project, before));
             let (preview, preview_end, original_end) = harness.read(|editor| {
-                let preview = editor
-                    .view_recipe(
-                        editor.document.project.input.clone(),
-                        editor.photo_settings(),
-                    )
-                    .unwrap();
+                let preview = editor.expected_preview().unwrap();
                 assert_ne!(preview.clone(), input.clone());
                 assert_eq!(input.grade, snapshot);
                 let AdjustmentLayerCoverage::Linear {

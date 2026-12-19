@@ -572,6 +572,58 @@ fn restored_filmstrip_height_survives_window_constraints_and_a_fresh_context() {
 }
 
 #[test]
+fn a_tool_photograph_applies_only_to_its_card_and_only_for_that_pass() {
+    let mut editor = Editor::state();
+    *editor.document = fixture();
+    editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
+    let selected = editor.document.project.sources[0].id;
+    let other = editor.document.project.sources[1].id;
+    let accepted = editor.document.photograph_for(selected).unwrap();
+    let mut draft = accepted.clone();
+    draft.baseline.exposure += 0.25;
+    let draft = Arc::new(draft);
+    let context = egui::Context::default();
+    let preview = Preview {
+        photograph: Some((selected, draft.clone())),
+        ..Default::default()
+    };
+    ThumbnailProvider::begin(&mut editor, preview, &context);
+    assert_eq!(editor.thumbnail_recipe(selected).unwrap(), Some(draft));
+    assert_eq!(
+        *editor.thumbnail_recipe(other).unwrap().unwrap(),
+        editor.document.photograph_for(other).unwrap()
+    );
+    let snapshot = editor.document.capture();
+    let key = editor.thumbnail_key(snapshot.project.source(selected).unwrap());
+    let request = |thumbnails: &mut Thumbnails, message: &str| {
+        let (ticket, key) = typed_ticket(thumbnails, key.clone());
+        Outcome {
+            ticket,
+            key,
+            proxy: None,
+            image: Err(message.into()),
+            proper: true,
+        }
+    };
+    let thumbnails = &mut editor.document.thumbnails;
+    let current = request(thumbnails, "current draft");
+    thumbnails.complete(current, &snapshot);
+    assert!(thumbnails.processed.cache.contains(&key));
+
+    let late = request(thumbnails, "retired draft");
+    ThumbnailProvider::begin(&mut editor, Preview::default(), &context);
+    assert_eq!(
+        *editor.thumbnail_recipe(selected).unwrap().unwrap(),
+        accepted
+    );
+    editor.document.thumbnails.complete(late, &snapshot);
+    assert!(matches!(
+        editor.document.thumbnails.processed.cache.get(&key),
+        Some(Err(message)) if message == "current draft"
+    ));
+}
+
+#[test]
 fn unavailable_source_parameters_cannot_fall_back_to_a_calibrated_positive() {
     let mut editor = Editor::state();
     *editor.document = fixture();

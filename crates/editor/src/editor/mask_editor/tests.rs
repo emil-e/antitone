@@ -187,9 +187,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
                 a + (b - a) * 0.5 + (b - a).normalized() * if invert { -7. } else { 7. };
             assert_eq!(arrow[0], expected_tip);
         }
-        let input = editor
-            .prepared_positive_recipe(&editor.document.project.input, editor.photo_settings())
-            .unwrap();
+        let input = editor.prepared_positive_recipe().unwrap();
         editor.document.visit.adjustment_layers.show_coverage = true;
         let mut output = context.run_ui(Default::default(), |ui| editor.paint_mask(ui, layout));
         output.textures_delta.clear();
@@ -201,10 +199,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
         );
         assert_eq!(
             input.clone(),
-            editor
-                .prepared_positive_recipe(&editor.document.project.input, editor.photo_settings())
-                .unwrap()
-                .clone()
+            editor.prepared_positive_recipe().unwrap().clone()
         );
     });
 }
@@ -227,9 +222,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
         editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
         editor.document.visit.adjustment_layers.show_coverage = true;
         let before = editor.document.state.project.clone();
-        let input = editor
-            .prepared_positive_recipe(&editor.document.project.input, editor.photo_settings())
-            .unwrap();
+        let input = editor.prepared_positive_recipe().unwrap();
         let layout = editor.document.visit.canvas.last_layout.unwrap().0;
         editor.begin_linear_mask(Some(id));
         editor.test_mask_preview(AdjustmentLayerCoverage::Linear {
@@ -247,12 +240,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
         assert!(editor.current_tool().is_some());
         assert!(editor.mask_preview_source().is_none());
         assert_eq!(editor.document.state.project, before);
-        assert_eq!(
-            input.as_ref(),
-            &editor
-                .view_recipe(&editor.document.project.input, editor.photo_settings(),)
-                .unwrap()
-        );
+        assert_eq!(input.as_ref(), &editor.document.photograph().unwrap());
         let context = egui::Context::default();
         let mut output = context.run_ui(Default::default(), |ui| editor.paint_mask(ui, layout));
         output.textures_delta.clear();
@@ -330,9 +318,7 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             .document
             .ids
             .next_layer(editor.document.project.source(source).unwrap());
-        let input = editor
-            .prepared_positive_recipe(&editor.document.project.input, editor.photo_settings())
-            .unwrap();
+        let input = editor.prepared_positive_recipe().unwrap();
         let snapshot = input.grade.clone();
         editor.begin_linear_mask(Some(id));
         assert!(editor.masking());
