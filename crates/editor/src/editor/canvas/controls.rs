@@ -32,6 +32,7 @@ struct PhotoBar {
 pub(in crate::editor) fn menu_zoom(action: crate::platform::menu::Action) -> Option<Zoom> {
     use crate::platform::menu::Action;
     match action {
+        Action::Fit => Some(Zoom::Fit),
         Action::ActualSize => Some(Zoom::ActualSize),
         Action::ZoomIn => Some(Zoom::StepIn),
         Action::ZoomOut => Some(Zoom::StepOut),
@@ -74,7 +75,6 @@ impl Editor {
 
     pub(in crate::editor) fn view_mode_available(&self) -> bool {
         !self.has_hosted_tool()
-            && !self.picking()
             && !self.interaction_blocked()
             && !self.document.state.project.sources.is_empty()
     }
@@ -142,8 +142,8 @@ impl Editor {
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
     ) -> Option<Zoom> {
-        let hosted = self.current_tool().map(|tool| tool.presentation());
-        let show_mode_switch = hosted.is_none() && !self.picking();
+        let hosted = self.tool_presentation();
+        let show_mode_switch = hosted.is_none();
         let fullscreen = self.fullscreen.is_some();
         // Below this width even the condensed toolbar crowds source and navigation controls.
         const STACK_BELOW: f32 = 380.;

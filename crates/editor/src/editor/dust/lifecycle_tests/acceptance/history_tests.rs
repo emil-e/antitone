@@ -43,7 +43,8 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
                     );
                 } else {
                     e.begin_dust_mask(Some(target));
-                    let mut draft = e.document.dust_mask_draft_mut().unwrap();
+                    let session = e.dust_session().unwrap();
+                    let mut draft = session.mask_draft_mut().unwrap();
                     if erase {
                         draft.pixels.clear();
                     } else {

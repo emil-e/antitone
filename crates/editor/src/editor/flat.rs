@@ -24,7 +24,7 @@ pub(super) struct FlatEdit {
 
 impl Editor {
     pub(super) fn preview_bypasses_flat_field(&self) -> bool {
-        !self.tool_interacting() && self.flat_preview_bypassed()
+        !self.has_hosted_tool() && self.flat_preview_bypassed()
     }
 
     fn flat_preview_bypassed(&self) -> bool {
@@ -76,9 +76,7 @@ impl Editor {
     }
 
     pub(super) fn flat_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        let editing = self
-            .current_tool()
-            .is_some_and(|tool| tool.is::<FlatTool>());
+        let editing = self.document.flat_tool.is_active();
         let correction = self.correction();
         self.document.correction.observe(cx);
         let settings = self.document.state.project.input.flat_field();
@@ -99,7 +97,7 @@ impl Editor {
             ui::SectionHeader {
                 summary,
                 changed: configured,
-                reset: Some(configured && !self.interaction_blocked() && !self.tool_interacting()),
+                reset: Some(configured && !self.interaction_blocked() && !self.has_hosted_tool()),
                 tool: None,
                 default_open: if editing { None } else { Some(false) },
             },
@@ -129,7 +127,7 @@ impl Editor {
                         let name = settings.reference_name.clone();
                         let mut bypass = bypassed;
                         let toggle = ui.add_enabled(
-                            !self.tool_interacting(),
+                            !self.has_hosted_tool(),
                             egui::Checkbox::new(&mut bypass, "Bypass in preview"),
                         );
                         if toggle.changed() {
@@ -219,7 +217,7 @@ impl FlatTool {
         if let Some(task) = task {
             tool.state.borrow_mut().task = Some(task);
             editor.status = "Preparing uncorrected flat-field reference…".into();
-            tool.install(editor);
+            tool.install_in(&mut editor.document);
         }
     }
 
@@ -231,10 +229,16 @@ impl FlatTool {
         }
     }
 
-    fn install(self, editor: &mut Editor) {
-        editor
-            .document
-            .set_hosted_tool(tool::Placement::Document, Box::new(self));
+    fn install_in(self, document: &mut DocumentScope) {
+        #[cfg(test)]
+        let installation = {
+            let tool = Rc::new(RefCell::new(self));
+            document.flat_fixture = Rc::downgrade(&tool);
+            document.tools.install_fixture(tool)
+        };
+        #[cfg(not(test))]
+        let installation = document.tools.install(self);
+        document.flat_tool = installation;
     }
 }
 
@@ -261,10 +265,6 @@ impl tool::Tool for FlatTool {
         }
     }
 
-    fn viewport<'a>(&'a mut self, _editor: &'a mut Editor) -> &'a mut Viewport {
-        &mut self.viewport
-    }
-
     fn drawer(
         &mut self,
         body: &mut ui::DrawerBody<'_>,
@@ -285,45 +285,44 @@ impl tool::Tool for FlatTool {
 
     fn canvas(
         &mut self,
-        viewer: &mut canvas::Viewer<'_>,
+        canvas: &mut crate::canvas::Canvas<'_>,
+        _selected: Option<Composition>,
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        viewer.show(editor, |canvas, _, editor| {
-            let area = self
-                .state
-                .borrow()
-                .view
-                .ready
-                .as_ref()
-                .map(|ready| ready.source.area())?;
-            let composition = Composition::new(area, Default::default(), Default::default())
-                .expect("prepared source area");
-            let blocked = editor.interaction_blocked();
-            let view = AreaView::new(canvas, &mut self.viewport, composition, blocked);
-            let layout = view.layout;
-            let mut state = self.state.borrow_mut();
-            editor.canvas_frame.displayed = state.view.paint(
-                canvas,
-                layout,
-                editor.source_exposure,
-                editor.source_white_balance,
-                editor
-                    .display
-                    .output(editor.document.target(), editor.allow_close, cx.executor()),
-                (&mut editor.status, canvas::report_status(cx)),
-            );
-            if let Some(AreaChange::Patch(region) | AreaChange::Area(region)) =
-                view.select(&mut self.drag, state.region, Selection::ImageSample)
-            {
-                state.region = Some(region);
-            }
-            view.show_cursor(&self.drag, state.region);
-            if let Some(region) = state.region {
-                picking::paint_selection(canvas.ui, layout, region);
-            }
-            Some(layout)
-        })
+        let area = self
+            .state
+            .borrow()
+            .view
+            .ready
+            .as_ref()
+            .map(|ready| ready.source.area())?;
+        let composition = Composition::new(area, Default::default(), Default::default())
+            .expect("prepared source area");
+        let blocked = editor.interaction_blocked();
+        let view = AreaView::new(canvas, &mut self.viewport, composition, blocked);
+        let layout = view.layout;
+        let mut state = self.state.borrow_mut();
+        editor.canvas_frame.displayed = state.view.paint(
+            canvas,
+            layout,
+            editor.source_exposure,
+            editor.source_white_balance,
+            editor
+                .display
+                .output(editor.document.target(), editor.allow_close, cx.executor()),
+            (&mut editor.status, canvas::report_status(cx)),
+        );
+        if let Some(AreaChange::Patch(region) | AreaChange::Area(region)) =
+            view.select(&mut self.drag, state.region, Selection::ImageSample)
+        {
+            state.region = Some(region);
+        }
+        view.show_cursor(&self.drag, state.region);
+        if let Some(region) = state.region {
+            picking::paint_selection(canvas.ui, layout, region);
+        }
+        Some(layout)
     }
 
     fn action(&mut self, action: tool::Action, editor: &mut Editor, cx: &UiContext<'_, Editor>) {

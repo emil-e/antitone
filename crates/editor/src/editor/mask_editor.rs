@@ -274,12 +274,7 @@ fn hits(mask: AdjustmentLayerCoverage, layout: CanvasLayout, point: egui::Pos2) 
 
 impl Editor {
     pub(super) fn mask_edit(&self) -> Option<Rc<RefCell<MaskEdit>>> {
-        self.document
-            .visit
-            .hosted_tool
-            .is::<MaskTool>()
-            .then(|| self.document.visit.masks.active.upgrade())
-            .flatten()
+        self.document.visit.masks.active()
     }
 
     #[cfg(test)]
@@ -392,10 +387,11 @@ impl Editor {
             gesture: None,
             error: None,
         }));
-        self.document.set_hosted_tool(
-            tool::Placement::Photo,
-            Box::new(MaskTool::new(edit.clone())),
-        );
+        self.document.visit.masks.installation = self
+            .document
+            .visit
+            .tools
+            .install(MaskTool::new(edit.clone()));
         self.document.visit.masks.active = Rc::downgrade(&edit);
         if let Some(id) = id {
             self.select_adjustment_layer(adjustment_layers::Target::Layer(id));
@@ -407,19 +403,18 @@ impl Editor {
         };
     }
 
-    pub(super) fn finish_mask(&mut self, accept: bool) {
-        if !self.masking() {
-            return;
-        }
-        if accept {
-            self.with_current_tool(|tool, editor| {
-                let tool: &mut dyn std::any::Any = tool;
-                tool.downcast_mut::<MaskTool>()
-                    .expect("active mask tool")
-                    .finish(editor);
-            });
-        } else {
+    pub(super) fn cancel_mask(&mut self) {
+        if self.masking() {
             self.end_tool();
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn finish_mask(&mut self, accept: bool) {
+        if !accept {
+            self.cancel_mask();
+        } else if let Some(edit) = self.mask_edit() {
+            hosted::finish(&edit, self);
         }
     }
 
@@ -617,17 +612,20 @@ fn paint_coverage(
 /// Weak observation of the photo-owned tool; leaving the tool releases its unfinished mask.
 #[derive(Default)]
 pub(super) struct MaskEditor {
+    installation: tool::Installation,
     active: Weak<RefCell<MaskEdit>>,
 }
 
 impl MaskEditor {
-    #[cfg(test)]
     pub(super) fn active(&self) -> Option<Rc<RefCell<MaskEdit>>> {
+        if !self.installation.is_active() {
+            return None;
+        }
         self.active.upgrade()
     }
 }
 
-pub(super) struct MaskTool {
+struct MaskTool {
     edit: Rc<RefCell<MaskEdit>>,
 }
 

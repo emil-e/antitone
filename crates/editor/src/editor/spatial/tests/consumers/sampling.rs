@@ -41,13 +41,14 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
             editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
         });
         app.enter(|editor, cx| {
-            let review = editor.document.analysis_review_mut().unwrap();
-            let opening = Coverage::rectangle(analysis::rect([8, 8, 496, 496]));
-            let picture = Coverage::rectangle(analysis::rect([96, 96, 320, 320]));
-            for entry in &mut review.approved.entries {
-                entry.areas.edit_opening(opening);
-                entry.areas.edit_picture(picture);
-            }
+            editor.document.edit_analysis_review(|review| {
+                let opening = Coverage::rectangle(analysis::rect([8, 8, 496, 496]));
+                let picture = Coverage::rectangle(analysis::rect([96, 96, 320, 320]));
+                for entry in &mut review.approved.entries {
+                    entry.areas.edit_opening(opening);
+                    entry.areas.edit_picture(picture);
+                }
+            });
             editor.confirm_analysis_review(cx);
         });
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
@@ -141,12 +142,13 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
             editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
         });
         app.enter(|editor, cx| {
-            let review = editor.document.analysis_review_mut().unwrap();
-            let whole_scan = Coverage::rectangle(analysis::rect([8, 8, 496, 496]));
-            for entry in &mut review.approved.entries {
-                entry.areas.edit_opening(whole_scan);
-                entry.areas.edit_picture(whole_scan);
-            }
+            editor.document.edit_analysis_review(|review| {
+                let whole_scan = Coverage::rectangle(analysis::rect([8, 8, 496, 496]));
+                for entry in &mut review.approved.entries {
+                    entry.areas.edit_opening(whole_scan);
+                    entry.areas.edit_picture(whole_scan);
+                }
+            });
             editor.confirm_analysis_review(cx);
         });
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());

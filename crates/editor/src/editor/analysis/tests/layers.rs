@@ -175,14 +175,7 @@ fn history_updates_the_retained_reviews_photo_reset_consequence() {
             editor.restore_history(crate::editor::history::Direction::Redo, cx);
             assert!(editor.document.analysis_review().is_some());
             assert!(editor.analysis_replaces_photos());
-            assert!(
-                editor
-                    .current_tool()
-                    .unwrap()
-                    .presentation()
-                    .warning
-                    .is_some()
-            );
+            assert!(editor.tool_presentation().unwrap().warning.is_some());
             editor.end_analysis_review(cx);
         });
     });
@@ -284,12 +277,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
                 balance_source: BalanceSource::PhotoVotes(1),
             })))
         };
-        editor.accept_analysis(
-            &request,
-            result,
-            mode == 1,
-            &crate::application::UiContext::render_only(),
-        );
+        editor.accept_analysis(&request, result, mode == 1);
         if mode == 2 {
             let source = editor
                 .document

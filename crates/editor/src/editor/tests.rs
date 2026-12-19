@@ -546,53 +546,42 @@ fn closed_application_does_not_leave_a_pick_busy() {
 // Numerical measurement checks instead load coherent authored sources through production paths.
 impl Editor {
     pub(super) fn preview_picker(&mut self, kind: PickerCase) {
-        if self.prepare_tool() {
-            picking::preview(self, kind.display());
-        }
+        picking::preview(self, kind.display());
     }
 
     pub(super) fn test_pick(&self) -> Option<picking::Display> {
         self.document.visit.picker.display()
     }
 
-    pub(super) fn test_picker_active(&self) -> bool {
+    pub(super) fn picking(&self) -> bool {
         self.document.visit.picker.display().is_some()
     }
 
     pub(super) fn test_pick_region(&self) -> Option<Coverage> {
         if let Some(state) = self.document.flat_edit() {
-            return state.region;
+            return state.borrow().region;
         }
-        if self.test_picker_active() {
+        if self.picking() {
             self.document.visit.picker.region()
         } else {
-            self.document
-                .visit
-                .current_source
-                .and_then(|id| self.document.analyze_tool()?.selected_region(id))
+            self.document.analysis_region()
         }
     }
 
     pub(super) fn set_test_pick_region(&mut self, region: Option<Coverage>) {
-        if let Some(mut state) = self.document.flat_edit_mut() {
-            state.region = region;
+        if let Some(state) = self.document.flat_edit() {
+            state.borrow_mut().region = region;
             return;
         }
-        if self.test_picker_active() {
+        if self.picking() {
             self.document.visit.picker.set_region(region);
-        } else {
-            if let (Some(id), Some(region), Some(tool)) = (
-                self.document.visit.current_source,
-                region,
-                self.document.analyze_tool_mut(),
-            ) {
-                tool.edit_region(id, region).unwrap();
-            }
+        } else if let Some(region) = region {
+            self.document.set_analysis_region(region);
         }
     }
 
     pub(super) fn submit_test_picker(&mut self) -> bool {
-        if !self.test_picker_active() {
+        if !self.picking() {
             return false;
         }
         self.hosted_action(tool::Action::Primary);
@@ -1022,11 +1011,13 @@ fn crop_explicit_zoom_can_leave_the_frame_offscreen_and_fit_restores_it() {
     let explicit = editor.document.crop_edit().unwrap().layout.unwrap();
     assert!(explicit.image.center().distance(explicit.canvas.center()) < 0.001);
     assert_eq!(explicit.scale * context.pixels_per_point(), 1.);
-    editor.document.crop_viewport_mut().unwrap().pan(
-        explicit,
-        context.pixels_per_point(),
-        egui::vec2(explicit.canvas.width() * 2., 0.),
-    );
+    editor.document.with_crop_viewport(|viewport| {
+        viewport.pan(
+            explicit,
+            context.pixels_per_point(),
+            egui::vec2(explicit.canvas.width() * 2., 0.),
+        );
+    });
     app_frame(&mut editor, &context, vec![]);
     let offscreen = editor.document.crop_edit().unwrap().layout.unwrap();
     assert!(!offscreen.image.intersects(offscreen.canvas));
@@ -1120,7 +1111,7 @@ fn crop_button_and_enter_escape_keys_apply_or_restore_the_starting_view() {
             width: 301,
             height: 203,
         });
-        editor.document.crop_edit_mut().unwrap().draft = draft;
+        editor.document.crop_state().unwrap().borrow_mut().draft = draft;
         app_frame(
             &mut editor,
             &context,
@@ -1267,7 +1258,7 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
         width: 400,
         height: 220,
     });
-    editor.document.crop_edit_mut().unwrap().draft = draft;
+    editor.document.crop_state().unwrap().borrow_mut().draft = draft;
     assert_eq!(editor.document.state.project, project);
     assert!(!editor.document.dirty());
     editor.hosted_action(tool::Action::Dismiss);
@@ -1276,7 +1267,7 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
     assert_eq!(editor.document.state.project, project);
     assert!(!editor.document.dirty());
     editor.begin_crop();
-    editor.document.crop_edit_mut().unwrap().draft = draft;
+    editor.document.crop_state().unwrap().borrow_mut().draft = draft;
     editor.hosted_action(tool::Action::Primary);
     assert_eq!(editor.photo_crop(), Some(draft));
     assert_eq!(
@@ -1298,10 +1289,40 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
         grade
     );
     editor.begin_crop();
-    editor.document.crop_edit_mut().unwrap().draft =
+    editor.document.crop_state().unwrap().borrow_mut().draft =
         Crop::from_region(editor.document.visit.source.ready.as_ref().unwrap().area());
     editor.hosted_action(tool::Action::Primary);
     assert!(editor.photo_crop().is_none());
+}
+
+pub(super) fn paint_picker(
+    editor: &mut Editor,
+    rect: egui::Rect,
+    cx: &UiContext<'_, Editor>,
+) -> crate::viewport::CanvasLayout {
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+    let selected = editor.normal_canvas_composition(area).unwrap();
+    let mut input = egui::RawInput {
+        screen_rect: Some(rect),
+        ..Default::default()
+    };
+    input
+        .viewports
+        .get_mut(&egui::ViewportId::ROOT)
+        .unwrap()
+        .native_pixels_per_point = Some(2.);
+    let mut painted = None;
+    let mut output = egui::Context::default().run_ui(input, |ui| {
+        let response = ui.interact(rect, ui.id().with("picker"), egui::Sense::click_and_drag());
+        let mut canvas = crate::canvas::Canvas::new(ui, &response, None);
+        painted = editor
+            .document
+            .tools
+            .handle()
+            .canvas(&mut canvas, Some(selected), editor, cx);
+    });
+    output.textures_delta.clear();
+    painted.expect("picker must lay out the selected photograph")
 }
 
 #[test]
@@ -1330,12 +1351,13 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     );
     editor.begin_crop();
     let area = editor.document.visit.source.ready.as_ref().unwrap().area();
-    editor.document.crop_edit_mut().unwrap().draft = crop.straightened(area, -0.19).unwrap();
+    editor.document.crop_state().unwrap().borrow_mut().draft =
+        crop.straightened(area, -0.19).unwrap();
     editor.hosted_action(tool::Action::Dismiss);
     assert_eq!(editor.photo_crop(), Some(crop));
     editor.begin_crop();
     let draft = crop.straightened(area, -0.19).unwrap();
-    editor.document.crop_edit_mut().unwrap().draft = draft;
+    editor.document.crop_state().unwrap().borrow_mut().draft = draft;
     editor.hosted_action(tool::Action::Primary);
     assert_eq!(editor.photo_crop(), Some(draft));
     assert_eq!(
@@ -1372,9 +1394,8 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     let viewport = editor.document.visit.viewport;
     let anchor = layout.source_point(canvas.center());
     editor.preview_picker(PickerCase::Dmin);
-    assert_eq!(editor.canvas_composition(area), composition);
-    let selected =
-        editor.with_tool_viewport(|viewport| viewport.layout_composition(canvas, composition, 2.));
+    let selected = paint_picker(&mut editor, canvas, &UiContext::render_only());
+    assert_eq!(selected.composition, composition);
     assert_eq!(selected.scale, layout.scale);
     assert!((selected.source_point(canvas.center()) - anchor).length() < 0.002);
     editor.finish_pick(&crate::application::UiContext::render_only());
@@ -1448,10 +1469,8 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
     for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
         editor.canvas_frame.layout = Some((original, 2.));
         editor.preview_picker(kind);
-        let measuring = editor.canvas_composition(area);
-        assert_eq!(measuring, composition);
-        let layout = editor
-            .with_tool_viewport(|viewport| viewport.layout_composition(canvas, measuring, 2.));
+        let layout = paint_picker(&mut editor, canvas, &UiContext::render_only());
+        assert_eq!(layout.composition, composition);
         assert_eq!(layout.scale, original.scale);
         assert!((layout.source_point(canvas.center()) - source_anchor).length() < 0.002);
         assert_eq!(layout.image, original.image);
@@ -1562,7 +1581,7 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
             let source_id = editor.document.visit.current_source;
             editor.preview_picker(PickerCase::Dmin);
             assert_eq!(editor.document.visit.viewport, viewport);
-            editor.with_tool_viewport(|viewport| viewport.zoom = Some(0.25));
+            editor.document.visit.viewport.zoom = Some(0.25);
             let navigated = editor.document.visit.viewport;
             assert_eq!(navigated.zoom, Some(0.25));
             editor.finish_pick(cx);

@@ -558,7 +558,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
             editor.apply_pick(cx);
         });
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.test_picker_active() && reading.is_finished()
+            !editor.picking() && reading.is_finished()
         });
         app.update(|editor| {
             editor.select_adjustment_layer(Target::Layer(second));

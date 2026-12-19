@@ -4,6 +4,25 @@ use std::{cell::Cell, rc::Rc};
 
 mod navigation;
 
+#[derive(Clone, Copy)]
+enum Placement {
+    Document,
+    Photo,
+}
+
+impl Editor {
+    fn activate_tool(&mut self, placement: Placement, tool: impl Tool) -> Option<Installation> {
+        if !self.prepare_tool() {
+            return None;
+        }
+        let owner = match placement {
+            Placement::Document => &self.document.tools,
+            Placement::Photo => &self.document.visit.tools,
+        };
+        Some(owner.install(tool))
+    }
+}
+
 struct Probe {
     dropped: Rc<Cell<usize>>,
     actions: Rc<Cell<usize>>,
@@ -31,6 +50,9 @@ impl Drop for Probe {
 }
 impl Tool for Probe {
     fn presentation(&self, _editor: &Editor) -> Presentation {
+        if self.first_config.get().is_none() {
+            self.first_config.set(Some(self.dropped.get()));
+        }
         Presentation {
             identity: ui::ToolIdentity {
                 icon: ui::icons::Icon::Crop,
@@ -45,12 +67,7 @@ impl Tool for Probe {
             navigation_help: None,
         }
     }
-    fn composition(&self, normal: Composition) -> Composition {
-        if self.first_config.get().is_none() {
-            self.first_config.set(Some(self.dropped.get()));
-        }
-        normal
-    }
+
     fn drawer(
         &mut self,
         body: &mut ui::DrawerBody<'_>,
@@ -96,14 +113,22 @@ fn drawer_reveal_is_consumed_once_for_each_tool_installation() {
     assert!(!editor.take_drawer_reveal());
 
     for placement in [Placement::Photo, Placement::Photo, Placement::Document] {
-        assert!(editor.activate_tool(placement, Box::new(Probe::new(&dropped, &actions))));
-        editor.with_current_tool(|_, _| {});
+        assert!(
+            editor
+                .activate_tool(placement, Probe::new(&dropped, &actions))
+                .is_some()
+        );
+        editor.during_tool_dispatch(|_| {});
         assert!(editor.take_drawer_reveal());
-        editor.with_current_tool(|_, _| {});
+        editor.during_tool_dispatch(|_| {});
         assert!(!editor.take_drawer_reveal());
     }
 
-    assert!(editor.activate_tool(Placement::Photo, Box::new(Probe::new(&dropped, &actions))));
+    assert!(
+        editor
+            .activate_tool(Placement::Photo, Probe::new(&dropped, &actions))
+            .is_some()
+    );
     editor.end_tool();
     assert!(!editor.take_drawer_reveal());
 }
@@ -113,7 +138,7 @@ fn empty_hosted_drawer_leaves_the_inspector_cursor_in_place() {
     let mut editor = Editor::state();
     let mut probe = Probe::new(&Rc::default(), &Rc::default());
     probe.show_drawer = false;
-    assert!(editor.activate_tool(Placement::Photo, Box::new(probe)));
+    assert!(editor.activate_tool(Placement::Photo, probe).is_some());
 
     egui::__run_test_ui(|ui| {
         ui::inspector_spacing(ui);
@@ -136,7 +161,7 @@ fn tool_composes_its_drawer_and_handles_enabled_header_actions() {
             let mut probe = Probe::new(&dropped, &actions);
             probe.reset = reset;
             let mut editor = Editor::state();
-            assert!(editor.activate_tool(Placement::Photo, Box::new(probe)));
+            assert!(editor.activate_tool(Placement::Photo, probe).is_some());
             crate::application::test_support::with_application(editor, |app| {
                 let context = egui::Context::default();
                 ui::configure_fonts(&context);
@@ -279,14 +304,18 @@ fn standard_tool_keys_follow_declared_actions_unless_the_tool_consumes_the_key()
         for (key, expected) in [(egui::Key::Enter, enter), (egui::Key::Escape, escape)] {
             let mut editor = Editor::state();
             let dispatched = Rc::new(Cell::new(None));
-            assert!(editor.activate_tool(
-                Placement::Photo,
-                Box::new(ShortcutProbe {
-                    actions: actions.clone(),
-                    dispatched: dispatched.clone(),
-                    intercept_once: expected.map(|_| key),
-                }),
-            ));
+            assert!(
+                editor
+                    .activate_tool(
+                        Placement::Photo,
+                        ShortcutProbe {
+                            actions: actions.clone(),
+                            dispatched: dispatched.clone(),
+                            intercept_once: expected.map(|_| key),
+                        },
+                    )
+                    .is_some()
+            );
             let context = egui::Context::default();
             let mut press = || {
                 let mut output = context.run_ui(
@@ -351,10 +380,14 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
         size: [400, 300],
         angle: 0.,
     };
-    assert!(editor.activate_tool(Placement::Photo, Box::new(Candidate(invalid))));
+    assert!(
+        editor
+            .activate_tool(Placement::Photo, Candidate(invalid))
+            .is_some()
+    );
     editor.hosted_action(Action::Primary);
     assert!(
-        editor.current_tool().is_some(),
+        editor.has_hosted_tool(),
         "rejection leaves the interaction available"
     );
     assert!(editor.photo_crop().is_none());
@@ -365,9 +398,13 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
         size: [400, 300],
         ..Crop::from_region(area)
     };
-    assert!(editor.activate_tool(Placement::Photo, Box::new(Candidate(valid))));
+    assert!(
+        editor
+            .activate_tool(Placement::Photo, Candidate(valid))
+            .is_some()
+    );
     editor.hosted_action(Action::Primary);
-    assert!(editor.current_tool().is_none());
+    assert!(!editor.has_hosted_tool());
     assert_eq!(editor.photo_crop(), Some(valid));
     assert_eq!(
         editor
@@ -383,7 +420,7 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
 }
 
 #[test]
-fn activation_does_not_query_composition_or_require_a_projection_to_initialize_the_tool() {
+fn activation_does_not_query_the_tool_before_it_is_needed() {
     for placement in [Placement::Document, Placement::Photo] {
         let mut editor = Editor::state();
         crate::editor::tests::add_ready_fixture(&mut editor);
@@ -391,15 +428,13 @@ fn activation_does_not_query_composition_or_require_a_projection_to_initialize_t
         let actions = Rc::new(Cell::new(0));
         let probe = Probe::new(&dropped, &actions);
         let projected = probe.first_config.clone();
-        assert!(editor.activate_tool(placement, Box::new(probe)));
+        assert!(editor.activate_tool(placement, probe).is_some());
         assert_eq!(
             projected.get(),
             None,
             "activation must not calculate a view"
         );
-        let area = editor.document.visit.source.ready.as_ref().unwrap().area();
-        let normal = editor.normal_canvas_composition(area).unwrap();
-        assert_eq!(editor.canvas_composition(area), normal);
+        assert_eq!(editor.tool_presentation().unwrap().identity.title, "Probe");
         assert_eq!(
             projected.get(),
             Some(0),
@@ -409,46 +444,43 @@ fn activation_does_not_query_composition_or_require_a_projection_to_initialize_t
 }
 
 #[test]
-fn document_and_photo_slots_follow_their_scopes_without_synthetic_actions() {
+fn document_and_photo_installations_follow_their_scopes_without_synthetic_actions() {
     let mut editor = Editor::state();
     let dropped = Rc::new(Cell::new(0));
     let actions = Rc::new(Cell::new(0));
-    assert!(editor.activate_tool(
-        Placement::Document,
-        Box::new(Probe::new(&dropped, &actions))
-    ));
+    assert!(
+        editor
+            .activate_tool(Placement::Document, Probe::new(&dropped, &actions))
+            .is_some()
+    );
     editor.replace_photo_scope(editor.document.visit.current_source);
-    assert!(editor.current_tool().is_some());
+    assert!(editor.has_hosted_tool());
     assert_eq!(dropped.get(), 0);
 
     let photo = Probe::new(&dropped, &actions);
     let configured = photo.first_config.clone();
     assert_eq!(configured.get(), None);
-    assert!(editor.activate_tool(Placement::Photo, Box::new(photo)));
+    assert!(editor.activate_tool(Placement::Photo, photo).is_some());
     assert_eq!(dropped.get(), 1);
-    editor.canvas_composition(Rect {
-        x: 0,
-        y: 0,
-        width: 100,
-        height: 100,
-    });
+    assert_eq!(editor.tool_presentation().unwrap().identity.title, "Probe");
     assert_eq!(configured.get(), Some(1));
     editor.replace_photo_scope(editor.document.visit.current_source);
     assert_eq!(dropped.get(), 2);
     assert!(
-        editor.current_tool().is_none(),
+        !editor.has_hosted_tool(),
         "no retained document predecessor resumes"
     );
     assert_eq!(actions.get(), 0);
 
-    assert!(editor.activate_tool(
-        Placement::Document,
-        Box::new(Probe::new(&dropped, &actions))
-    ));
+    assert!(
+        editor
+            .activate_tool(Placement::Document, Probe::new(&dropped, &actions))
+            .is_some()
+    );
     let captured = editor.document.capture();
     editor.document = DocumentScope::from(document::Document::default());
     assert_eq!(dropped.get(), 3);
-    assert!(editor.current_tool().is_none());
+    assert!(!editor.has_hosted_tool());
     assert_eq!(actions.get(), 0);
     drop(captured);
 }
@@ -465,15 +497,15 @@ fn history_keeps_document_and_photo_tools_installed_without_synthetic_actions() 
         let dropped = Rc::new(Cell::new(0));
         let actions = Rc::new(Cell::new(0));
         editor
-            .document
-            .set_hosted_tool(placement, Box::new(Probe::new(&dropped, &actions)));
+            .activate_tool(placement, Probe::new(&dropped, &actions))
+            .unwrap();
         for (direction, expected) in [
             (history::Direction::Undo, &before),
             (history::Direction::Redo, &after),
         ] {
             editor.restore_history(direction, &UiContext::render_only());
             assert_eq!(&editor.document.state.project, expected);
-            assert!(editor.current_tool().unwrap().is::<Probe>());
+            assert_eq!(editor.tool_presentation().unwrap().identity.title, "Probe");
             assert_eq!(dropped.get(), 0);
             assert_eq!(actions.get(), 0);
         }
@@ -495,7 +527,7 @@ fn photo_departure_retires_only_its_owned_activity_while_document_work_survives(
                 let activity = editor.activities.start(ActivityOptions::new("Tool work"));
                 let observer = activity.reporter();
                 probe.activity = Some(activity);
-                editor.document.set_hosted_tool(placement, Box::new(probe));
+                editor.activate_tool(placement, probe).unwrap();
                 let independent = overlapping.then(|| {
                     editor
                         .activities
@@ -505,7 +537,7 @@ fn photo_departure_retires_only_its_owned_activity_while_document_work_survives(
 
                 if executing {
                     editor
-                        .with_current_tool(|_, editor| {
+                        .during_tool_dispatch(|editor| {
                             editor.replace_photo_scope(editor.document.visit.current_source)
                         })
                         .unwrap();
@@ -533,24 +565,31 @@ fn document_analysis_and_photo_tool_installation_are_exclusive_in_both_direction
     let mut editor = Editor::state();
     let dropped = Rc::new(Cell::new(0));
     let actions = Rc::new(Cell::new(0));
-    assert!(editor.activate_tool(Placement::Photo, Box::new(Probe::new(&dropped, &actions))));
-    editor
-        .document
-        .set_analysis_operation(Some(analysis::Operation::new(analysis::Phase::Review)));
-    assert_eq!(dropped.get(), 1);
-    assert!(editor.current_tool().unwrap().is::<AnalyzeTool>());
-    assert!(editor.mask_preview_geometry().is_none());
-    assert!(editor.activate_tool(
-        Placement::Document,
-        Box::new(Probe::new(&dropped, &actions))
-    ));
-    assert!(editor.mask_preview_geometry().is_none());
-    assert!(editor.current_tool().is_some());
-    assert_eq!(actions.get(), 0);
-    editor.hosted_action(Action::Dismiss);
-    assert_eq!(actions.get(), 1);
-    assert_eq!(dropped.get(), 2);
-    assert!(editor.current_tool().is_none());
+    assert!(
+        editor
+            .activate_tool(Placement::Photo, Probe::new(&dropped, &actions))
+            .is_some()
+    );
+    crate::application::test_support::with_application(editor, |app| {
+        app.enter(|editor, cx| {
+            editor.prepared_analysis_review(analysis::Approved { entries: vec![] }, cx);
+            assert_eq!(dropped.get(), 1);
+            assert!(editor.document.analysis.is_active());
+            assert!(editor.mask_preview_geometry().is_none());
+            assert!(
+                editor
+                    .activate_tool(Placement::Photo, Probe::new(&dropped, &actions))
+                    .is_some()
+            );
+            assert!(!editor.document.analysis.is_active());
+            assert!(editor.has_hosted_tool());
+            assert_eq!(actions.get(), 0);
+            editor.dispatch_tool(Action::Dismiss, cx);
+            assert_eq!(actions.get(), 1);
+            assert_eq!(dropped.get(), 2);
+            assert!(!editor.has_hosted_tool());
+        });
+    });
 }
 
 #[test]
@@ -558,17 +597,18 @@ fn rejected_admission_drops_candidate_without_configuring_or_replacing_the_owner
     let mut editor = Editor::state();
     let dropped = Rc::new(Cell::new(0));
     let actions = Rc::new(Cell::new(0));
-    assert!(editor.activate_tool(
-        Placement::Document,
-        Box::new(Probe::new(&dropped, &actions))
-    ));
+    assert!(
+        editor
+            .activate_tool(Placement::Document, Probe::new(&dropped, &actions))
+            .is_some()
+    );
     let candidate = Probe::new(&dropped, &actions);
     let configured = candidate.first_config.clone();
     editor.set_test_busy(true);
-    assert!(!editor.activate_tool(Placement::Photo, Box::new(candidate)));
+    assert!(editor.activate_tool(Placement::Photo, candidate).is_none());
     assert_eq!(dropped.get(), 1);
     assert_eq!(configured.get(), None);
-    assert!(editor.current_tool().is_some());
+    assert!(editor.has_hosted_tool());
     assert_eq!(actions.get(), 0);
     editor.set_test_busy(false);
     editor.hosted_action(Action::Dismiss);
@@ -583,14 +623,18 @@ fn executing_tool_is_active_and_can_replace_or_end_current_without_resurrection(
             let mut editor = Editor::state();
             let dropped = Rc::new(Cell::new(0));
             let actions = Rc::new(Cell::new(0));
-            assert!(editor.activate_tool(origin, Box::new(Probe::new(&dropped, &actions))));
+            let installation = editor
+                .activate_tool(origin, Probe::new(&dropped, &actions))
+                .unwrap();
             editor
-                .with_current_tool(|_, editor| {
+                .during_tool_dispatch(|editor| {
                     assert!(editor.has_hosted_tool());
-                    assert!(editor.current_tool().unwrap().is::<Probe>());
-                    assert!(editor.with_current_tool(|_, _| ()).is_none());
+                    assert!(installation.is_active());
+                    assert!(editor.during_tool_dispatch(|_| ()).is_none());
                     assert!(
-                        editor.activate_tool(destination, Box::new(Probe::new(&dropped, &actions)))
+                        editor
+                            .activate_tool(destination, Probe::new(&dropped, &actions))
+                            .is_some()
                     );
                     assert_eq!(
                         dropped.get(),
@@ -599,7 +643,7 @@ fn executing_tool_is_active_and_can_replace_or_end_current_without_resurrection(
                     );
                     editor.end_tool();
                     assert_eq!(dropped.get(), 1, "end targets the installed replacement");
-                    assert!(editor.current_tool().is_none());
+                    assert!(!editor.has_hosted_tool());
                 })
                 .unwrap();
             assert_eq!(dropped.get(), 2);
@@ -608,7 +652,7 @@ fn executing_tool_is_active_and_can_replace_or_end_current_without_resurrection(
                 0,
                 "replacement/end do not synthesize actions"
             );
-            assert!(editor.current_tool().is_none());
+            assert!(!editor.has_hosted_tool());
         }
     }
 }
@@ -619,19 +663,23 @@ fn scope_replacement_during_callback_cannot_restore_into_the_new_owner() {
         let mut editor = Editor::state();
         let dropped = Rc::new(Cell::new(0));
         let actions = Rc::new(Cell::new(0));
-        assert!(editor.activate_tool(placement, Box::new(Probe::new(&dropped, &actions))));
+        assert!(
+            editor
+                .activate_tool(placement, Probe::new(&dropped, &actions))
+                .is_some()
+        );
         editor
-            .with_current_tool(|_, editor| {
+            .during_tool_dispatch(|editor| {
                 if matches!(placement, Placement::Photo) {
                     editor.replace_photo_scope(editor.document.visit.current_source);
                 } else {
                     editor.document = DocumentScope::from(document::Document::default());
                 }
-                assert!(editor.current_tool().is_none());
+                assert!(!editor.has_hosted_tool());
                 assert_eq!(dropped.get(), 0);
             })
             .unwrap();
-        assert!(editor.current_tool().is_none());
+        assert!(!editor.has_hosted_tool());
         assert_eq!(dropped.get(), 1);
         assert_eq!(actions.get(), 0);
     }
@@ -690,6 +738,10 @@ fn tool_callback_panics_propagate_without_recovery() {
     let mut editor = Editor::state();
     let dropped = Rc::new(Cell::new(0));
     let actions = Rc::new(Cell::new(0));
-    assert!(editor.activate_tool(Placement::Photo, Box::new(Probe::new(&dropped, &actions))));
-    editor.with_current_tool(|_, _| panic!("tool callback panic fixture"));
+    assert!(
+        editor
+            .activate_tool(Placement::Photo, Probe::new(&dropped, &actions))
+            .is_some()
+    );
+    editor.during_tool_dispatch(|_| panic!("tool callback panic fixture"));
 }

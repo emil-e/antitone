@@ -52,7 +52,7 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
             let area = editor.selected_area().unwrap();
             let mut crop = crate::crop::Crop::from_region(area);
             crop.size[0] -= 8;
-            editor.document.crop_edit_mut().unwrap().draft = crop;
+            editor.document.crop_state().unwrap().borrow_mut().draft = crop;
             editor.dispatch_tool(crate::editor::tool::Action::Primary, cx);
             assert!(!editor.cropping());
             assert_eq!(editor.photo_crop(), Some(crop));

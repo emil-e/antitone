@@ -22,7 +22,13 @@ fn retiring_a_visit_discards_its_manual_crop_without_accepting_or_recording_it()
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
     editor.begin_crop();
-    editor.document.crop_edit_mut().unwrap().draft.size = [256, 256];
+    editor
+        .document
+        .crop_state()
+        .unwrap()
+        .borrow_mut()
+        .draft
+        .size = [256, 256];
     editor.replace_photo_scope(editor.document.visit.current_source);
     assert!(editor.document.crop_edit().is_none());
     editor.hosted_action(tool::Action::Primary);

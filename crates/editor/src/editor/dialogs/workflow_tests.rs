@@ -270,7 +270,8 @@ fn rejected_support_and_accepted_state_remain_visible_until_acknowledgement() {
     assert_eq!(editor.document.state.project, before);
     assert!(!editor.interaction_blocked() && !editor.document.write.pending());
     assert!(
-        editor.document.flat_edit().unwrap().task.is_none() && !editor.document.write.pending()
+        editor.document.flat_edit().unwrap().borrow().task.is_none()
+            && !editor.document.write.pending()
     );
     editor.clear_lut();
     assert!(editor.dialogs.is_open());

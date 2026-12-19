@@ -600,19 +600,20 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
         );
 
         app.enter(|e, cx| {
-            let review = e.document.analysis_review_mut().unwrap();
-            for entry in &mut review.approved.entries {
-                entry
-                    .areas
-                    .edit_opening(crate::coverage::Coverage::rectangle(analysis::rect([
-                        8, 8, 496, 496,
-                    ])));
-                entry
-                    .areas
-                    .edit_picture(crate::coverage::Coverage::rectangle(analysis::rect([
-                        96, 96, 320, 320,
-                    ])));
-            }
+            e.document.edit_analysis_review(|review| {
+                for entry in &mut review.approved.entries {
+                    entry
+                        .areas
+                        .edit_opening(crate::coverage::Coverage::rectangle(analysis::rect([
+                            8, 8, 496, 496,
+                        ])));
+                    entry
+                        .areas
+                        .edit_picture(crate::coverage::Coverage::rectangle(analysis::rect([
+                            96, 96, 320, 320,
+                        ])));
+                }
+            });
             e.confirm_analysis_review(cx);
         });
         app.run_until(LIMIT, |e| {
@@ -960,7 +961,8 @@ fn retiring_a_photo_discards_its_crop_consumer_but_keeps_shared_regions_for_the_
         app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
         let replacement_draft = app.update(|editor| {
             editor.begin_crop();
-            let draft = &mut editor.document.crop_edit_mut().unwrap().draft;
+            let state = editor.document.crop_state().unwrap();
+            let draft = &mut state.borrow_mut().draft;
             draft.size = [17, 19];
             *draft
         });

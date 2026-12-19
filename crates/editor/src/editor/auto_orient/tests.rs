@@ -97,7 +97,7 @@ fn a_whole_roll_action_ignores_selection_preserves_mirrors_and_undoes_only_photo
             assert_eq!(editor.document.project, expected);
             assert_eq!(editor.history_label(Direction::Undo), Some("Auto Orient"));
             assert_eq!(editor.document.visit.current_source, Some(shown));
-            assert!(!editor.tool_interacting() && !editor.dialogs.is_open());
+            assert!(!editor.has_hosted_tool() && !editor.dialogs.is_open());
         });
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
         app.read(|editor| assert_eq!(editor.document.project, before));
@@ -147,7 +147,7 @@ fn a_roll_prediction_survives_browsing_and_a_crop_draft() {
             editor.select_roll_photo(other_index, egui::Modifiers::NONE, cx);
             editor.begin_crop();
             assert_eq!(editor.document.visit.current_source, Some(other));
-            assert!(editor.tool_interacting() && !editor.editing());
+            assert!(editor.has_hosted_tool() && !editor.editing());
         });
         let draft = app.read(|editor| editor.document.crop_edit().unwrap().draft);
 

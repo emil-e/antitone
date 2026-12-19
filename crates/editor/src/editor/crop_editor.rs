@@ -7,7 +7,7 @@ use ui::icons::Icon;
 #[cfg(test)]
 pub(super) mod tests;
 
-pub(super) struct CropTool {
+struct CropTool {
     edit: Rc<RefCell<CropEdit>>,
     viewport: Viewport,
     auto_crop_task: Option<crate::application::Task<()>>,
@@ -15,8 +15,7 @@ pub(super) struct CropTool {
 
 impl Editor {
     pub(super) fn cropping(&self) -> bool {
-        self.document.hosted_tool.is::<CropTool>()
-            || self.document.visit.hosted_tool.is::<CropTool>()
+        self.document.visit.crop.is_active()
     }
 }
 
@@ -74,6 +73,7 @@ impl CropTool {
     }
 }
 
+#[cfg_attr(test, derive(Clone))]
 pub(super) struct CropEdit {
     pub draft: Crop,
     base: Composition,
@@ -177,9 +177,25 @@ impl Editor {
         let Ok(base) = self.normal_canvas_composition(area) else {
             return;
         };
-        if self.activate_tool(tool::Placement::Photo, Box::new(CropTool::new(base))) {
-            self.status = "Crop draft; changes are not applied".into();
+        self.open_crop(base);
+    }
+
+    fn open_crop(&mut self, base: Composition) {
+        if !self.prepare_tool() {
+            return;
         }
+        let visit = &mut self.document.visit;
+        let crop = CropTool::new(base);
+        #[cfg(test)]
+        let installation = {
+            let crop = Rc::new(RefCell::new(crop));
+            visit.crop_fixture.0 = Rc::downgrade(&crop);
+            visit.tools.install_fixture(crop)
+        };
+        #[cfg(not(test))]
+        let installation = visit.tools.install(crop);
+        visit.crop = installation;
+        self.status = "Crop draft; changes are not applied".into();
     }
 
     pub(super) fn accept_crop(&mut self, draft: Crop) -> Result<(), Error> {
@@ -706,15 +722,6 @@ impl tool::Tool for CropTool {
         preview
     }
 
-    fn composition(&self, base: Composition) -> Composition {
-        base.cropped(self.edit.borrow().draft)
-            .expect("valid Crop draft")
-    }
-
-    fn viewport<'a>(&'a mut self, _editor: &'a mut Editor) -> &'a mut Viewport {
-        &mut self.viewport
-    }
-
     fn drawer(
         &mut self,
         body: &mut ui::DrawerBody<'_>,
@@ -741,47 +748,52 @@ impl tool::Tool for CropTool {
             self.request_auto_crop(editor, photo, cx);
         }
     }
+
     fn canvas(
         &mut self,
-        viewer: &mut canvas::Viewer<'_>,
+        canvas: &mut crate::canvas::Canvas<'_>,
+        selected: Option<Composition>,
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<crate::viewport::CanvasLayout> {
-        viewer.show(editor, |canvas, selected, editor| {
-            let base = selected?;
-            self.edit.borrow_mut().base = base;
-            let composition = tool::Tool::composition(self, base);
-            let (dragging, refit) = {
-                let mut edit = self.edit.borrow_mut();
-                (edit.drag.is_some(), std::mem::take(&mut edit.refit))
-            };
-            if refit {
-                self.viewport.fit();
-            }
-            canvas.set_layout(|viewport, rect, composition, ppp| {
-                let mut layout = viewport.layout_crop(crop_canvas(rect), composition, ppp);
-                layout.canvas = rect;
-                layout
-            });
-            let layout = canvas.layout(&mut self.viewport, composition);
-            let (layout, panning) = if dragging {
-                (layout, false)
-            } else {
-                canvas.navigate_explicit(&mut self.viewport, layout)
-            };
-            let ready = editor.paint_canvas(canvas, layout.uncropped_view(), cx);
-            let interactive = ready
-                && !panning
-                && (dragging || !canvas.ui.input(|input| input.key_down(egui::Key::Space)));
-            canvas.ui.add_enabled_ui(interactive, |ui| {
-                let layout = self.interact(ui, canvas.response, layout, &mut editor.status);
-                self.rotation_cursor(ui, canvas.response, layout);
-            });
-            // Geometry edits stage the next pass; this contour matches the painted image.
-            self.paint(canvas.ui, layout);
-            Some(layout)
-        })
+        let base = selected?;
+        let (composition, dragging, refit) = {
+            let mut edit = self.edit.borrow_mut();
+            edit.base = base;
+            let composition = base.cropped(edit.draft).expect("valid Crop draft");
+            (
+                composition,
+                edit.drag.is_some(),
+                std::mem::take(&mut edit.refit),
+            )
+        };
+        if refit {
+            self.viewport.fit();
+        }
+        canvas.set_layout(|viewport, rect, composition, ppp| {
+            let mut layout = viewport.layout_crop(crop_canvas(rect), composition, ppp);
+            layout.canvas = rect;
+            layout
+        });
+        let layout = canvas.layout(&mut self.viewport, composition);
+        let (layout, panning) = if dragging {
+            (layout, false)
+        } else {
+            canvas.navigate_explicit(&mut self.viewport, layout)
+        };
+        let ready = editor.paint_canvas(canvas, layout.uncropped_view(), cx);
+        let interactive = ready
+            && !panning
+            && (dragging || !canvas.ui.input(|input| input.key_down(egui::Key::Space)));
+        canvas.ui.add_enabled_ui(interactive, |ui| {
+            let layout = self.interact(ui, canvas.response, layout, &mut editor.status);
+            self.rotation_cursor(ui, canvas.response, layout);
+        });
+        // Geometry edits stage the next pass; this contour matches the painted image.
+        self.paint(canvas.ui, layout);
+        Some(layout)
     }
+
     fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
         match action {
             tool::Action::Primary => {

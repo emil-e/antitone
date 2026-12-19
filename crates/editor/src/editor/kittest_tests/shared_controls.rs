@@ -233,7 +233,7 @@ fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retiremen
                     },
                 );
                 h.read(|editor| {
-                    assert!(!editor.tool_interacting());
+                    assert!(!editor.has_hosted_tool());
                     assert_eq!(editor.document.project, graded);
                 });
                 assert!(
@@ -352,7 +352,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
             }
             h.update(|editor| {
                 editor
-                    .with_current_tool(|_, editor| {
+                    .during_tool_dispatch(|editor| {
                         assert_eq!(
                             mask_artwork(editor),
                             0,
@@ -371,7 +371,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
             );
             wait_for(&mut h, |editor| !editor.interaction_blocked());
             h.read(|editor| {
-                assert!(!editor.tool_interacting(), "{tool}");
+                assert!(!editor.has_hosted_tool(), "{tool}");
                 assert_eq!(editor.document.project, before, "{tool}");
                 assert_eq!(
                     editor.history_label(Direction::Undo),

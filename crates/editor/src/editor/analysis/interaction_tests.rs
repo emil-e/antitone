@@ -24,32 +24,39 @@ fn tool_entry_replaces_the_owned_interaction_without_accepting_its_draft() {
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.begin_crop();
-            editor.document.crop_edit_mut().unwrap().draft.size = [100, 100];
+            editor
+                .document
+                .crop_state()
+                .unwrap()
+                .borrow_mut()
+                .draft
+                .size = [100, 100];
             editor.begin_dust_cleanup();
-            assert!(editor.current_tool().unwrap().is::<dust::DustTool>());
+            assert!(editor.dusting());
             assert!(editor.mask_preview_geometry().is_none());
             editor.begin_linear_mask(None);
             assert!(editor.creating_mask());
-            assert!(editor.current_tool().unwrap().is::<mask_editor::MaskTool>());
+            assert!(!editor.dusting());
             assert!(editor.mask_preview_geometry().is_none());
             editor.begin_test_picker(PickerCase::Dmin, cx);
         });
         app.pump();
         app.read(|editor| {
-            assert!(editor.test_picker_active());
+            assert!(editor.picking());
             assert!(editor.mask_preview_geometry().is_none());
         });
         app.pump();
         app.read(|editor| assert_eq!(editor.test_pick(), Some(PickerCase::Dmin.display())));
         app.enter(|editor, cx| {
             editor.request_analysis(cx);
-            assert!(editor.current_tool().unwrap().is::<AnalyzeTool>());
+            assert!(editor.document.analysis.is_active());
+            assert!(!editor.picking());
             assert!(editor.mask_preview_geometry().is_none());
             let reference = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
                 .join("tests/fixtures/raw/bare-light.dng");
             editor.begin_flat_edit(reference, None, cx);
             assert!(
-                editor.current_tool().unwrap().is::<AnalyzeTool>(),
+                editor.document.analysis.is_active(),
                 "working modal rejects replacement"
             );
             editor.cancel_analysis();
@@ -312,6 +319,24 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
         let sources = source_loading::SourceLoader::new();
         let mut editor = fixture(sources.clone());
         editor.document.source = source;
+        let id = editor.document.visit.current_source.unwrap();
+        let area = editor.document.source_area(id).unwrap();
+        let mut roll = Orientation::default();
+        roll.turn_clockwise();
+        *editor
+            .document
+            .project
+            .input
+            .scan_orientation_mut()
+            .unwrap() = roll;
+        *editor.photo_crop_mut() = Some(crate::crop::Crop::from_region(Rect {
+            x: area.x + 4,
+            y: area.y + 4,
+            width: area.width - 8,
+            height: area.height - 8,
+        }));
+        let uncropped = Composition::new(area, roll, editor.photo_orientation()).unwrap();
+        assert_ne!(editor.normal_canvas_composition(area).unwrap(), uncropped);
         editor.document.visit.viewport.zoom = Some(1.75);
         let normal_viewport = editor.document.visit.viewport;
         let before = editor.document.project.clone();
@@ -319,54 +344,19 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
             app.enter(|editor, cx| editor.request_manual_analysis(cx));
             app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
             app.update(|editor| {
-                let id = editor.document.visit.current_source.unwrap();
-                let active = editor.document.state.fixture_area(id);
                 let region = Coverage::rectangle(Rect {
-                    x: active[0] + 8,
-                    y: active[1] + 8,
-                    width: active[2] - 16,
-                    height: active[3] - 16,
+                    x: area.x + 8,
+                    y: area.y + 8,
+                    width: area.width - 16,
+                    height: area.height - 16,
                 });
                 editor.set_test_pick_region(Some(region));
-                let approved = editor
-                    .document
-                    .analysis_review()
-                    .unwrap()
-                    .approved
-                    .entries
-                    .clone();
-                editor.with_tool_viewport(|viewport| viewport.zoom = Some(2.25));
+                let approved = editor.document.analysis_review().unwrap().approved.entries;
+                editor.document.visit.analysis_view.viewport.zoom = Some(2.25);
                 let draft_viewport = editor.document.visit.analysis_view.viewport;
-                for area in [
-                    active.into(),
-                    Rect {
-                        x: 10,
-                        y: 20,
-                        width: 640,
-                        height: 480,
-                    },
-                ] {
-                    let mut roll = Orientation::default();
-                    roll.turn_clockwise();
-                    let crop = crate::crop::Crop::from_region(Rect {
-                        x: area.x + 4,
-                        y: area.y + 4,
-                        width: area.width - 8,
-                        height: area.height - 8,
-                    });
-                    let photograph =
-                        Composition::with_crop(area, roll, Orientation::default(), Some(crop))
-                            .unwrap();
-                    editor
-                        .with_current_tool(|tool, _| {
-                            for _ in 0..2 {
-                                assert_eq!(
-                                    tool.composition(photograph),
-                                    Composition::new(area, roll, Orientation::default()).unwrap()
-                                );
-                            }
-                        })
-                        .unwrap();
+                for _ in 0..2 {
+                    let preview = editor.roll_preview();
+                    assert!(preview.images.compositions.contains(&(id, uncropped)));
                 }
                 assert_eq!(
                     editor.document.analysis_review().unwrap().approved.entries,
@@ -385,7 +375,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                     .clone();
                 editor.end_tool();
                 assert!(cancellation.is_cancelled());
-                assert!(editor.current_tool().is_none());
+                assert!(!editor.has_hosted_tool());
                 assert_eq!(editor.document.visit.viewport, normal_viewport);
                 assert_eq!(editor.document.source, source);
                 assert_eq!(editor.document.project, before);
@@ -420,7 +410,7 @@ fn dismissing_while_joining_shared_regions_retires_work_and_reports_cancellation
         app.update(|editor| editor.hosted_action(tool::Action::Dismiss));
         app.pump();
         app.read(|editor| {
-            assert!(editor.current_tool().is_none() && editor.document.spatial_preparing.is_none());
+            assert!(!editor.has_hosted_tool() && editor.document.spatial_preparing.is_none());
             assert!(!editor.interaction_blocked() && editor.activities.view().is_none());
             assert!(editor.status.contains("cancelled"), "{}", editor.status);
             assert_eq!(editor.document.project, before);

@@ -553,7 +553,7 @@ fn import_and_duplicates_preserve_the_active_visit_and_private_tool_or_mask() {
                 match kind {
                     0 => {
                         editor.begin_crop();
-                        editor.document.crop_edit_mut().unwrap().draft = crop;
+                        editor.document.crop_state().unwrap().borrow_mut().draft = crop;
                     }
                     1 => editor.begin_test_picker(PickerCase::Dmin, cx),
                     _ => {
@@ -643,7 +643,7 @@ fn mixed_camera_import_preserves_the_input_stage_visit_and_crop_draft() {
         width: area.width - 4,
         height: area.height - 4,
     });
-    editor.document.crop_edit_mut().unwrap().draft = crop;
+    editor.document.crop_state().unwrap().borrow_mut().draft = crop;
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.add_raws(vec![second], cx));
         wait(app);

@@ -1,15 +1,16 @@
 use super::*;
+use crate::canvas::Canvas;
 use crate::viewport::CanvasLayout;
-use std::any::{Any, TypeId};
+use std::{cell::RefCell, rc::Rc};
+
+mod host;
+
+pub(super) use host::{ToolHost, Tools};
+pub(super) type Installation<C = Editor> = host::Installation<dyn Tool<C>>;
 
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy)]
-pub(super) enum Placement {
-    Document,
-    Photo,
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
     Primary,
@@ -103,129 +104,87 @@ pub(super) struct RollPreview {
     pub outlines: Vec<(SourceId, [[f64; 2]; 4])>,
 }
 
-pub(super) trait Tool: Any {
-    fn presentation(&self, editor: &Editor) -> Presentation;
-    fn composition(&self, normal: Composition) -> Composition {
-        normal
+pub(super) trait Tool<C = Editor>: 'static {
+    fn presentation(&self, context: &C) -> Presentation;
+
+    fn drawer(&mut self, _body: &mut ui::DrawerBody<'_>, _context: &mut C, _cx: &UiContext<'_, C>) {
     }
-    fn viewport<'a>(&'a mut self, editor: &'a mut Editor) -> &'a mut Viewport {
-        &mut editor.document.visit.viewport
-    }
-    fn drawer(
-        &mut self,
-        _body: &mut ui::DrawerBody<'_>,
-        _editor: &mut Editor,
-        _cx: &UiContext<'_, Editor>,
-    ) {
-    }
-    fn roll_preview(&self, _editor: &Editor) -> RollPreview {
+
+    fn roll_preview(&self, _context: &C) -> RollPreview {
         RollPreview::default()
     }
+
     fn canvas(
         &mut self,
-        viewer: &mut canvas::Viewer<'_>,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
+        _canvas: &mut Canvas<'_>,
+        _selected: Option<Composition>,
+        _context: &mut C,
+        _cx: &UiContext<'_, C>,
     ) -> Option<CanvasLayout> {
-        viewer.show(editor, |canvas, selected, editor| {
-            let composition = self.composition(selected?);
-            let viewport = self.viewport(editor);
-            let layout = canvas.layout(viewport, composition);
-            let (layout, _) = canvas.navigate(viewport, layout);
-            editor.paint_canvas(canvas, layout.view(), cx);
-            Some(layout)
-        })
+        None
     }
+
     /// Tool-specific input may consume keys before the host's standard actions.
-    fn shortcuts(&mut self, _ui: &mut egui::Ui, _editor: &mut Editor) {}
-    fn action(&mut self, action: Action, editor: &mut Editor, cx: &UiContext<'_, Editor>);
+    fn shortcuts(&mut self, _ui: &mut egui::Ui, _context: &mut C) {}
+
+    fn action(&mut self, action: Action, context: &mut C, cx: &UiContext<'_, C>);
 }
 
-#[derive(Clone)]
-pub(super) struct Info {
-    kind: TypeId,
-    presentation: Presentation,
-}
-impl Info {
-    pub fn presentation(&self) -> Presentation {
-        self.presentation.clone()
+impl<C: 'static> ToolHost<dyn Tool<C>> {
+    pub(super) fn install(&self, tool: impl Tool<C>) -> Installation<C> {
+        self.install_shared(Rc::new(RefCell::new(tool)))
     }
-    pub fn is<T: Tool>(&self) -> bool {
-        self.kind == TypeId::of::<T>()
+
+    #[cfg(test)]
+    pub(super) fn install_fixture(&self, tool: Rc<RefCell<dyn Tool<C>>>) -> Installation<C> {
+        self.install_shared(tool)
     }
 }
 
-#[derive(Default)]
-pub(super) enum Slot {
-    #[default]
-    Empty,
-    Installed {
-        tool: Box<dyn Tool>,
-        reveal_drawer: bool,
-    },
-    Executing(Info),
-}
-impl Slot {
-    pub(super) fn occupied(&self) -> bool {
-        !matches!(self, Self::Empty)
+impl<C: 'static> Tools<dyn Tool<C>> {
+    pub(super) fn install(&self, tool: impl Tool<C>) -> Option<Installation<C>> {
+        self.install_shared(Rc::new(RefCell::new(tool)))
     }
 
-    pub(super) fn installed(&self) -> Option<&dyn Tool> {
-        match self {
-            Self::Installed { tool, .. } => Some(tool.as_ref()),
-            _ => None,
-        }
+    pub(super) fn presentation(&self, context: &C) -> Option<Presentation> {
+        self.read(|tool| tool.presentation(context))
     }
-    pub(super) fn installed_mut(&mut self) -> Option<&mut dyn Tool> {
-        match self {
-            Self::Installed { tool, .. } => Some(tool.as_mut()),
-            _ => None,
-        }
-    }
-    fn info(&self, editor: &Editor) -> Option<Info> {
-        match self {
-            Self::Empty => None,
-            Self::Executing(info) => Some(info.clone()),
-            Self::Installed { tool, .. } => Some(Info {
-                kind: tool.as_ref().type_id(),
-                presentation: tool.presentation(editor),
-            }),
-        }
-    }
-    pub(super) fn is<T: Tool>(&self) -> bool {
-        match self {
-            Self::Empty => false,
-            Self::Executing(info) => info.is::<T>(),
-            Self::Installed { tool, .. } => tool.as_ref().type_id() == TypeId::of::<T>(),
-        }
-    }
-}
 
-impl DocumentScope {
-    fn hosted_slot_mut(&mut self, placement: Placement) -> &mut Slot {
-        match placement {
-            Placement::Document => &mut self.hosted_tool,
-            Placement::Photo => &mut self.visit.hosted_tool,
-        }
+    pub(super) fn canvas(
+        &self,
+        canvas: &mut Canvas<'_>,
+        selected: Option<Composition>,
+        context: &mut C,
+        cx: &UiContext<'_, C>,
+    ) -> Option<CanvasLayout> {
+        self.dispatch(|tool| tool.canvas(canvas, selected, context, cx))
+            .flatten()
     }
-    fn clear_hosted_tools(&mut self) {
-        self.hosted_tool = Slot::Empty;
-        self.visit.hosted_tool = Slot::Empty;
+
+    pub(super) fn action(&self, action: Action, context: &mut C, cx: &UiContext<'_, C>) {
+        self.dispatch(|tool| tool.action(action, context, cx));
     }
-    pub(super) fn set_hosted_tool(&mut self, placement: Placement, tool: Box<dyn Tool>) {
-        self.clear_hosted_tools();
-        *self.hosted_slot_mut(placement) = Slot::Installed {
-            tool,
-            reveal_drawer: true,
-        };
+
+    pub(super) fn roll_preview(&self, context: &C) -> RollPreview {
+        self.read(|tool| tool.roll_preview(context))
+            .unwrap_or_default()
+    }
+
+    pub(super) fn shortcuts(&self, ui: &mut egui::Ui, context: &mut C) {
+        self.dispatch(|tool| tool.shortcuts(ui, context));
+    }
+
+    pub(super) fn drawer(
+        &self,
+        body: &mut ui::DrawerBody<'_>,
+        context: &mut C,
+        cx: &UiContext<'_, C>,
+    ) {
+        self.dispatch(|tool| tool.drawer(body, context, cx));
     }
 }
 
 impl Editor {
-    pub(super) fn tool_interacting(&self) -> bool {
-        self.has_hosted_tool()
-    }
-
     pub(super) fn tool_start_available(&self) -> bool {
         !self.workspace_input.is_blocked()
     }
@@ -236,100 +195,44 @@ impl Editor {
         }
         self.document.visit.interaction_action = None;
         self.set_view_mode(viewer_ui::Mode::Photo);
-        self.cancel_active_tool();
+        self.document.tools.end();
         self.canvas_frame = Default::default();
         true
     }
 
-    pub(super) fn cancel_active_tool(&mut self) {
-        if self.has_hosted_tool() {
-            self.retire_hosted_tool();
-        }
-    }
-
-    pub(super) fn current_tool(&self) -> Option<Info> {
-        self.document
-            .hosted_tool
-            .info(self)
-            .or_else(|| self.document.visit.hosted_tool.info(self))
+    pub(super) fn tool_presentation(&self) -> Option<Presentation> {
+        self.document.tools.handle().presentation(self)
     }
 
     pub(super) fn roll_preview(&self) -> RollPreview {
-        self.document
-            .hosted_tool
-            .installed()
-            .or_else(|| self.document.visit.hosted_tool.installed())
-            .map(|tool| tool.roll_preview(self))
-            .unwrap_or_default()
+        self.document.tools.handle().roll_preview(self)
     }
 
     pub(super) fn has_hosted_tool(&self) -> bool {
-        self.document.hosted_tool.occupied() || self.document.visit.hosted_tool.occupied()
+        self.document.tools.occupied()
     }
 
-    pub(super) fn retire_hosted_tool(&mut self) {
-        self.document.clear_hosted_tools();
-        self.canvas_frame = Default::default();
-    }
     pub(super) fn end_tool(&mut self) {
-        self.cancel_active_tool();
-    }
-
-    pub(super) fn activate_tool(&mut self, placement: Placement, tool: Box<dyn Tool>) -> bool {
-        if !self.prepare_tool() {
-            return false;
+        if self.has_hosted_tool() {
+            self.document.tools.end();
+            self.canvas_frame = Default::default();
         }
-        self.document.set_hosted_tool(placement, tool);
-        true
     }
 
-    pub(super) fn with_tool_viewport<R>(&mut self, body: impl FnOnce(&mut Viewport) -> R) -> R {
-        if self.current_tool().is_none() {
-            return body(&mut self.document.visit.viewport);
-        }
-        self.with_current_tool(|tool, editor| body(tool.viewport(editor)))
-            .expect("viewport access cannot recursively invoke the executing tool")
-    }
-
-    pub(super) fn with_current_tool<R>(
+    #[cfg(test)]
+    pub(super) fn during_tool_dispatch<R>(
         &mut self,
-        body: impl FnOnce(&mut dyn Tool, &mut Editor) -> R,
+        body: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
-        let placement = if self.document.hosted_tool.occupied() {
-            Placement::Document
-        } else if self.document.visit.hosted_tool.occupied() {
-            Placement::Photo
-        } else {
-            return None;
-        };
-        let info = self.current_tool()?;
-        let slot = self.document.hosted_slot_mut(placement);
-        if !matches!(slot, Slot::Installed { .. }) {
-            return None;
-        }
-        let Slot::Installed {
-            mut tool,
-            reveal_drawer,
-        } = std::mem::replace(slot, Slot::Executing(info))
-        else {
-            unreachable!()
-        };
-        let result = body(tool.as_mut(), self);
-        let slot = self.document.hosted_slot_mut(placement);
-        if matches!(slot, Slot::Executing(_)) {
-            *slot = Slot::Installed {
-                tool,
-                reveal_drawer,
-            };
-        }
-        Some(result)
+        self.document.tools.handle().dispatch(|_| body(self))
     }
+
     pub(super) fn tool_shortcuts(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        self.with_current_tool(|tool, editor| tool.shortcuts(ui, editor));
-        let Some(tool) = self.current_tool() else {
+        self.document.tools.handle().shortcuts(ui, self);
+        let Some(tool) = self.tool_presentation() else {
             return;
         };
-        let actions = tool.presentation.actions;
+        let actions = tool.actions;
         let action = ui.input_mut(|input| {
             if input.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
                 Some(Action::Dismiss)
@@ -347,30 +250,22 @@ impl Editor {
     }
 
     pub(super) fn dispatch_tool(&mut self, action: Action, cx: &UiContext<'_, Self>) {
-        self.with_current_tool(|tool, editor| tool.action(action, editor, cx));
+        self.document.tools.handle().action(action, self, cx);
     }
+
     #[cfg(test)]
     pub(super) fn hosted_action(&mut self, action: Action) {
         self.dispatch_tool(action, &UiContext::render_only());
     }
 
     pub(super) fn take_drawer_reveal(&mut self) -> bool {
-        let slot = if self.document.hosted_tool.occupied() {
-            &mut self.document.hosted_tool
-        } else {
-            &mut self.document.visit.hosted_tool
-        };
-        match slot {
-            Slot::Installed { reveal_drawer, .. } => std::mem::take(reveal_drawer),
-            _ => false,
-        }
+        self.document.tools.take_reveal()
     }
 
     pub(super) fn hosted_drawer_header(&self, ui: &mut egui::Ui) -> Option<Action> {
-        let info = self.current_tool()?;
-        let tool = info.presentation();
+        let tool = self.tool_presentation()?;
         let actions = ui
-            .push_id(("hosted-drawer-header", info.kind), |ui| {
+            .push_id(("hosted-drawer-header", tool.identity.title), |ui| {
                 tool.controls(self.interaction_blocked())
                     .drawer_actions(ui, tool.warning.as_deref())
             })
@@ -391,22 +286,19 @@ impl Editor {
         enabled: bool,
         panel_painter: &egui::Painter,
     ) {
-        self.with_current_tool(|tool, editor| {
+        if let Some(presentation) = self.tool_presentation() {
             ui::drawer_body(ui, panel_painter, |drawer| {
                 if !enabled {
                     drawer.disable();
                 }
-                drawer.push_id(("hosted-drawer", (*tool).type_id()), |ui| {
+                drawer.push_id(("hosted-drawer", presentation.identity.title), |ui| {
                     let mut body = ui::DrawerBody::new(ui);
-                    if let Some(step) = editor
-                        .current_tool()
-                        .and_then(|info| info.presentation.guidance)
-                    {
+                    if let Some(step) = presentation.guidance {
                         body.guidance(step);
                     }
-                    tool.drawer(&mut body, editor, cx);
+                    self.document.tools.handle().drawer(&mut body, self, cx);
                 });
             });
-        });
+        }
     }
 }

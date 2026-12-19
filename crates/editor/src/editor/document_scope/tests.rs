@@ -94,10 +94,7 @@ fn document_retirement_drops_child_continuations_and_cache_despite_captured_snap
             })
             .unwrap();
         app.update(|scope| {
-            scope.set_hosted_tool(
-                super::super::tool::Placement::Photo,
-                Box::new(OwnedInteraction { _task: task }),
-            );
+            scope.visit.tools.install(OwnedInteraction { _task: task });
         });
         app.pump();
         app.update(|scope| *scope = Document::default().into());
@@ -111,7 +108,7 @@ fn document_retirement_drops_child_continuations_and_cache_despite_captured_snap
 }
 
 #[test]
-fn unmatched_tool_accessors_preserve_the_owner_and_taking_it_transfers_its_lifetime() {
+fn unrelated_features_leave_the_tool_alive_until_its_moved_host_drops() {
     let dropped = Rc::new(Cell::new(false));
     with_application(DocumentScope::from(Document::default()), |app| {
         let guard = Dropped(dropped.clone());
@@ -124,26 +121,24 @@ fn unmatched_tool_accessors_preserve_the_owner_and_taking_it_transfers_its_lifet
             .unwrap();
         app.update(|scope| {
             assert!(scope.visit.masks.active().is_none());
-            scope.set_hosted_tool(
-                super::super::tool::Placement::Photo,
-                Box::new(OwnedInteraction { _task: task }),
-            );
+            scope.visit.tools.install(OwnedInteraction { _task: task });
         });
         app.pump();
         app.update(|scope| {
             assert!(scope.crop_edit().is_none());
             assert!(scope.visit.masks.active().is_none());
             assert!(scope.flat_edit().is_none());
-            scope.set_crop_edit(None);
+            assert!(!scope.visit.crop.dismiss());
             scope.set_flat_edit(None);
-            scope.set_analysis_operation(None);
+            assert!(!scope.analysis.is_active());
             scope.clear_dust();
-            assert!(scope.visit.hosted_tool.installed().is_some());
+            assert!(scope.visit.tools.owns_current());
         });
         app.pump();
         assert!(!dropped.get());
-        let owner = app.update(|scope| std::mem::take(&mut scope.visit.hosted_tool));
-        app.read(|scope| assert!(scope.visit.hosted_tool.installed().is_none()));
+        let owner = app
+            .update(|scope| std::mem::replace(&mut scope.visit.tools, scope.tools.another_scope()));
+        app.read(|scope| assert!(!scope.visit.tools.owns_current()));
         app.pump();
         assert!(!dropped.get());
         drop(owner);

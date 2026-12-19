@@ -97,7 +97,8 @@ fn reference_rejection_and_cancel_preserve_document_and_working_context() {
     with_application(editor, |app| {
         app.enter(|e, cx| e.begin_flat_edit("light.ARW".into(), None, cx));
         assert!(
-            app.read(|e| e.interaction_blocked() && e.document.flat_edit().unwrap().task.is_some())
+            app.read(|e| e.interaction_blocked()
+                && e.document.flat_edit().unwrap().borrow().task.is_some())
         );
         app.run_until(Duration::from_secs(5), |e| !e.interaction_blocked());
         app.read(|e| {
@@ -420,7 +421,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             app.run_until(Duration::from_secs(60), |e| !e.interaction_blocked());
             app.update(|e| {
                 assert_eq!(e.document.state.project, original);
-                assert!(e.current_tool().unwrap().is::<FlatTool>());
+                assert!(e.document.flat_tool.is_active());
                 assert!(e.test_pick_region().is_some());
                 e.end_tool();
                 assert_eq!(e.document.state.project, original);
@@ -495,9 +496,8 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 );
             });
             app.enter(|e, cx| e.begin_flat_edit(directory.path().join("missing.dng"), None, cx));
-            assert!(app.read(
-                |e| e.interaction_blocked() && e.document.flat_edit().unwrap().task.is_some()
-            ));
+            assert!(app.read(|e| e.interaction_blocked()
+                && e.document.flat_edit().unwrap().borrow().task.is_some()));
             app.run_until(Duration::from_secs(60), |e| !e.interaction_blocked());
             app.read(|e| {
                 assert!(e.status.contains("open"), "{}", e.status);

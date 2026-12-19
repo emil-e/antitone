@@ -266,8 +266,7 @@ impl Editor {
             scroll = scroll.vertical_scroll_offset(0.);
         }
         scroll.show(ui, |ui| {
-            let drawer_enabled =
-                self.document.hosted_tool.occupied() || !self.interaction_blocked();
+            let drawer_enabled = self.document.tools.owns_current() || !self.interaction_blocked();
             self.hosted_drawer(ui, cx, drawer_enabled, &drawer_painter);
             // The drawer can commit a typed value when the action button takes focus.
             if let Some(action) = drawer_action {

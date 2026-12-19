@@ -109,15 +109,11 @@ fn resizing_the_picture_leaves_the_internal_opening_and_accepted_areas_unchanged
                 width: active.width / 2,
                 height: active.height / 2,
             });
-            let areas = &mut editor
-                .document
-                .analysis_review_mut()
-                .unwrap()
-                .approved
-                .entries[0]
-                .areas;
-            areas.opening = Some(opening.corners().map(|p| p.0));
-            areas.picture = Some(picture.corners().map(|p| p.0));
+            editor.document.edit_analysis_review(|review| {
+                let areas = &mut review.approved.entries[0].areas;
+                areas.opening = Some(opening.corners().map(|p| p.0));
+                areas.picture = Some(picture.corners().map(|p| p.0));
+            });
 
             let before = editor.document.state.project.clone();
             let mut viewport = Viewport::default();
@@ -483,18 +479,13 @@ fn manual_analysis_waits_for_a_picture_selection() {
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             prepared(editor, cx);
-            editor
-                .document
-                .analysis_review_mut()
-                .unwrap()
-                .approved
-                .entries[0]
-                .areas
-                .picture = None;
+            editor.document.edit_analysis_review(|review| {
+                review.approved.entries[0].areas.picture = None;
+            });
             editor.confirm_analysis_review(cx);
             assert!(!editor.analysis_fitting());
             assert!(editor.document.analysis_review().is_some());
-            editor.close_analysis();
+            editor.end_analysis_review(cx);
         });
     });
 }
@@ -568,16 +559,12 @@ fn valid_sampling_exceptions_have_no_inspect_badge_or_extra_photo_warning() {
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             prepared(editor, cx);
-            let areas = &mut editor
-                .document
-                .analysis_review_mut()
-                .unwrap()
-                .approved
-                .entries[0]
-                .areas;
-            areas.opening_shared = true;
-            areas.opening_exception = true;
-            assert!(areas.ready() && areas.needs_inspection());
+            editor.document.edit_analysis_review(|review| {
+                let areas = &mut review.approved.entries[0].areas;
+                areas.opening_shared = true;
+                areas.opening_exception = true;
+                assert!(areas.ready() && areas.needs_inspection());
+            });
             let id = editor.document.visit.current_source.unwrap();
             assert!(
                 !editor

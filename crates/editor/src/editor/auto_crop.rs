@@ -92,9 +92,7 @@ impl AutoCropTool {
         editor.document.visit.auto_crop_view = ReviewView::default();
         #[cfg(test)]
         let state = Rc::downgrade(&self.review);
-        editor
-            .document
-            .set_hosted_tool(tool::Placement::Document, Box::new(self));
+        editor.document.auto_crop_tool = editor.document.tools.install(self);
         #[cfg(test)]
         {
             editor.document.auto_crop.0 = state;
@@ -103,13 +101,6 @@ impl AutoCropTool {
 }
 
 impl tool::Tool for AutoCropTool {
-    fn composition(&self, normal: Composition) -> Composition {
-        if self.review.borrow().is_some() {
-            normal.uncropped()
-        } else {
-            normal
-        }
-    }
     fn presentation(&self, editor: &Editor) -> tool::Presentation {
         let (warning, enabled) = self
             .review
@@ -142,14 +133,6 @@ impl tool::Tool for AutoCropTool {
             navigation_help: None,
             fit_label: "Fit",
             inspection: Default::default(),
-        }
-    }
-
-    fn viewport<'a>(&'a mut self, editor: &'a mut Editor) -> &'a mut Viewport {
-        if self.review.borrow().is_some() {
-            &mut editor.document.visit.auto_crop_view.viewport
-        } else {
-            &mut editor.document.visit.viewport
         }
     }
 
@@ -208,42 +191,50 @@ impl tool::Tool for AutoCropTool {
 
     fn canvas(
         &mut self,
-        viewer: &mut canvas::Viewer<'_>,
+        canvas: &mut crate::canvas::Canvas<'_>,
+        selected: Option<Composition>,
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        viewer.show(editor, |canvas, selected, editor| {
-            let composition = self.composition(selected?);
-            let reviewing = self.review.borrow().is_some();
-            let layout = canvas.layout(self.viewport(editor), composition);
-            let (claimed, cursor) = self
-                .review
-                .borrow_mut()
-                .as_mut()
-                .map_or((false, None), |draft| {
-                    draft.margin_interaction(editor, canvas.ui, canvas.response, layout)
-                });
-            let layout = if claimed {
-                layout
-            } else if reviewing {
-                canvas.navigate_explicit(self.viewport(editor), layout).0
-            } else {
-                canvas.navigate(self.viewport(editor), layout).0
-            };
-            if let Some(cursor) = cursor {
-                canvas.ui.ctx().set_cursor_icon(cursor);
+        let selected = selected?;
+        let reviewing = self.review.borrow().is_some();
+        let visit = &mut editor.document.visit;
+        let layout = if reviewing {
+            canvas.layout(&mut visit.auto_crop_view.viewport, selected.uncropped())
+        } else {
+            canvas.layout(&mut visit.viewport, selected)
+        };
+        let (claimed, cursor) = self
+            .review
+            .borrow_mut()
+            .as_mut()
+            .map_or((false, None), |draft| {
+                draft.margin_interaction(editor, canvas.ui, canvas.response, layout)
+            });
+        let layout = if claimed {
+            layout
+        } else if reviewing {
+            canvas
+                .navigate_explicit(&mut editor.document.visit.auto_crop_view.viewport, layout)
+                .0
+        } else {
+            canvas
+                .navigate(&mut editor.document.visit.viewport, layout)
+                .0
+        };
+        if let Some(cursor) = cursor {
+            canvas.ui.ctx().set_cursor_icon(cursor);
+        }
+        editor.paint_canvas(canvas, layout.view(), cx);
+        if let Some(draft) = self.review.borrow().as_ref() {
+            let inputs = review_inputs(editor);
+            if draft.artwork_visible(canvas.ui)
+                && let Some(outline) = draft.outline(&inputs, layout)
+            {
+                outline::paint(canvas.ui, layout.canvas, outline, false, 64);
             }
-            editor.paint_canvas(canvas, layout.view(), cx);
-            if let Some(draft) = self.review.borrow().as_ref() {
-                let inputs = review_inputs(editor);
-                if draft.artwork_visible(canvas.ui)
-                    && let Some(outline) = draft.outline(&inputs, layout)
-                {
-                    outline::paint(canvas.ui, layout.canvas, outline, false, 64);
-                }
-            }
-            Some(layout)
-        })
+        }
+        Some(layout)
     }
 
     fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {

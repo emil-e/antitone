@@ -278,12 +278,7 @@ fn a_shadow_estimate_is_identified_when_the_grade_is_installed() {
     let request = capture_request(&editor);
     let mut result = outcome(&request.document);
     result.base_source = BaseSource::PictureShadows;
-    editor.accept_analysis(
-        &request,
-        Ok(Some(Box::new(result))),
-        false,
-        &crate::application::UiContext::render_only(),
-    );
+    editor.accept_analysis(&request, Ok(Some(Box::new(result))), false);
     assert!(
         editor.status.contains("picture shadows"),
         "{}",
@@ -306,12 +301,7 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     let rejected = request.document.project.sources[1].id;
     result.balance_source = BalanceSource::PhotoVotes(1);
     let expected = result.project(&request.document.project);
-    editor.accept_analysis(
-        &request,
-        Ok(Some(Box::new(result))),
-        false,
-        &crate::application::UiContext::render_only(),
-    );
+    editor.accept_analysis(&request, Ok(Some(Box::new(result))), false);
     assert_eq!(editor.document.project, expected);
     assert!(editor.document.project.contains_source(rejected));
     assert!(editor.status.contains("1/2"), "{}", editor.status);
@@ -336,7 +326,7 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
         let fitted_roll = fitted.grade.baseline;
         assert_ne!(before_fit, fitted_roll);
         let record = app.update(|e| install(e, paper_b));
-        app.enter(|e, cx| e.accept_analysis(&request, Ok(Some(Box::new(fitted))), false, cx));
+        app.update(|e| e.accept_analysis(&request, Ok(Some(Box::new(fitted))), false));
         let assert_treatment = |e: &Editor, roll| {
             assert_eq!(e.document.project.input.film_baseline(), roll);
             assert_eq!(
@@ -393,12 +383,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     let request = capture_request(&editor);
     let result = outcome(&request.document);
     let expected = result.project(&request.document.project);
-    editor.accept_analysis(
-        &request,
-        Ok(Some(Box::new(result))),
-        false,
-        &crate::application::UiContext::render_only(),
-    );
+    editor.accept_analysis(&request, Ok(Some(Box::new(result))), false);
     assert!(!editor.interaction_blocked() && !editor.analysis_fitting());
     assert_eq!(editor.dmin().unwrap(), DVec3::new(0.8, 0.4, 0.2));
     assert_eq!(editor.document.project.input.film_baseline().exposure, 0.6);
@@ -514,7 +499,6 @@ fn failure_and_cancel_preserve_all_processing_state() {
                 Ok(Some(Box::new(result)))
             },
             mode == 1,
-            &crate::application::UiContext::render_only(),
         );
         assert_eq!(editor.document.state.project, before);
         assert_eq!(
@@ -693,12 +677,7 @@ fn sparse_eligibility_is_rejected_before_any_grade_installation() {
     let before = editor.document.state.project.clone();
     let request = capture_request(&editor);
     let error = picture_sample_floor([0, 100]).unwrap_err();
-    editor.accept_analysis(
-        &request,
-        Err(error.to_string()),
-        false,
-        &crate::application::UiContext::render_only(),
-    );
+    editor.accept_analysis(&request, Err(error.to_string()), false);
     assert_eq!(editor.document.state.project, before);
 }
 

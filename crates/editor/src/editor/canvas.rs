@@ -21,55 +21,62 @@ pub(super) struct Frame {
     pub input_id: Option<egui::Id>,
     pub layout: Option<(CanvasLayout, f32)>,
     pub displayed: Option<crate::rendering::preview::PaintedFrame>,
-
     pub preserve_anchor: bool,
 }
 
-pub(super) struct Viewer<'a> {
-    pub ui: &'a mut egui::Ui,
-    zoom: Option<Zoom>,
-}
-
-impl Viewer<'_> {
-    pub fn show(
+impl Editor {
+    fn show_canvas(
         &mut self,
-        editor: &mut Editor,
-        paint: impl FnOnce(&mut Canvas<'_>, Option<Composition>, &mut Editor) -> Option<CanvasLayout>,
+        ui: &mut egui::Ui,
+        zoom: Option<Zoom>,
+        cx: &UiContext<'_, Self>,
     ) -> Option<CanvasLayout> {
-        let zoom = self.zoom;
-        let fullscreen = editor.fullscreen.is_some();
-        editor.canvas_frame = Frame::default();
-        ui::viewer_surface(self.ui, fullscreen, |ui| {
+        let zoom = zoom.or_else(|| {
+            self.canvas_frame
+                .preserve_anchor
+                .then_some(Zoom::PreserveAnchor)
+        });
+        let fullscreen = self.fullscreen.is_some();
+        self.canvas_frame = Frame::default();
+        ui::viewer_surface(ui, fullscreen, |ui| {
             let size = ui
                 .available_rect_before_wrap()
                 .intersect(ui.clip_rect())
                 .size()
                 .max(egui::vec2(1., 1.));
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-            let selected = editor.selected_composition();
+            let selected = self.selected_composition();
             let (selected, composition_error) = match selected {
                 Ok(selected) => (selected, None),
                 Err(error) => (None, Some(error)),
             };
-            let enabled = editor.canvas_input_allowed(ui, rect);
-            editor.canvas_frame.input_id = enabled.then_some(response.id);
+            let enabled = self.canvas_input_allowed(ui, rect);
+            self.canvas_frame.input_id = enabled.then_some(response.id);
             let layout = ui
                 .add_enabled_ui(enabled, |ui| {
-                    paint(&mut Canvas::new(ui, &response, zoom), selected, editor)
+                    let mut canvas = Canvas::new(ui, &response, zoom);
+                    if self.has_hosted_tool() {
+                        self.document
+                            .tools
+                            .handle()
+                            .canvas(&mut canvas, selected, self, cx)
+                    } else {
+                        Some(self.show_photograph(&mut canvas, selected?, cx))
+                    }
                 })
                 .inner;
             if let Some(layout) = layout {
-                editor.canvas_frame.layout = Some((layout, ui.ctx().pixels_per_point()));
+                self.canvas_frame.layout = Some((layout, ui.ctx().pixels_per_point()));
             } else if let Some(error) = composition_error {
                 canvas_message(ui, rect, error.to_string());
-            } else if let Some(task) = editor.activities.view() {
+            } else if let Some(task) = self.activities.view() {
                 task.viewer(ui, rect);
-            } else if !editor.has_hosted_tool() {
-                let message = if editor.interaction_blocked() {
+            } else if !self.has_hosted_tool() {
+                let message = if self.interaction_blocked() {
                     "Working…"
-                } else if editor.document.visit.source.pending() {
+                } else if self.document.visit.source.pending() {
                     "Loading photo…"
-                } else if editor.document.visit.current_source.is_some() {
+                } else if self.document.visit.current_source.is_some() {
                     "Photo unavailable"
                 } else {
                     "No photo selected"
@@ -215,15 +222,8 @@ impl Editor {
             Mode::Photo | Mode::Lightbox => {
                 let zoom = bar_zoom
                     .or(menu_zoom)
-                    .or_else(|| self.photo_zoom_shortcut(ui))
-                    .or(self
-                        .canvas_frame
-                        .preserve_anchor
-                        .then_some(Zoom::PreserveAnchor));
-                let mut viewer = Viewer { ui, zoom };
-                if self.has_hosted_tool() {
-                    self.with_current_tool(|tool, editor| tool.canvas(&mut viewer, editor, cx));
-                } else if self.document.project.sources.is_empty() {
+                    .or_else(|| self.photo_zoom_shortcut(ui));
+                if !self.has_hosted_tool() && self.document.project.sources.is_empty() {
                     self.canvas_frame = Frame::default();
                     ui::viewer_surface(ui, fullscreen, |ui| {
                         let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
@@ -236,9 +236,7 @@ impl Editor {
                         }
                     });
                 } else {
-                    viewer.show(self, |canvas, selected, editor| {
-                        Some(editor.show_photograph(canvas, selected?, cx))
-                    });
+                    self.show_canvas(ui, zoom, cx);
                 }
                 super::thumbnails::ThumbnailProvider::default()
             }
@@ -262,12 +260,7 @@ impl Editor {
         if !enabled || !ui.is_enabled() {
             child.disable();
         }
-        let mut viewer = Viewer {
-            ui: &mut child,
-            zoom: zoom_action,
-        };
-        self.with_current_tool(|tool, editor| tool.canvas(&mut viewer, editor, cx))
-            .flatten()
+        self.show_canvas(&mut child, zoom_action, cx)
     }
 
     /// The accepted source framing before any active crop draft, picker or review override.
@@ -307,17 +300,6 @@ impl Editor {
         self.selected_canvas_area()
             .map(|area| self.normal_canvas_composition(area))
             .transpose()
-    }
-
-    #[cfg(test)]
-    pub(super) fn canvas_composition(&mut self, area: Rect) -> Composition {
-        let normal = self.normal_canvas_composition(area).unwrap();
-        if self.current_tool().is_none() {
-            normal
-        } else {
-            self.with_current_tool(|tool, _| tool.composition(normal))
-                .unwrap()
-        }
     }
 
     pub(super) fn show_photograph(

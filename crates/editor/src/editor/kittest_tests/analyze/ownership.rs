@@ -97,7 +97,7 @@ fn recovery_uses_ordinary_selection_without_retargeting_the_roll_area() {
         harness.get_by_label("Cancel").click();
         harness.step();
         harness.read(|editor| {
-            assert!(editor.current_tool().is_none());
+            assert!(!editor.has_hosted_tool());
             assert_eq!(editor.document.project, before);
         });
     });
@@ -214,7 +214,7 @@ fn fullscreen_keeps_recovery_editing_and_its_navigation() {
             harness.key_press(egui::Key::Z);
             harness.step();
             harness.update(|editor| {
-                editor.with_tool_viewport(|viewport| assert!(viewport.zoom.is_none()))
+                assert!(editor.document.visit.analysis_view.viewport.zoom.is_none());
             });
             let edited = harness.read(|editor| {
                 assert!(!editor.analysis_fitting());
@@ -249,7 +249,7 @@ fn fullscreen_keeps_recovery_editing_and_its_navigation() {
         }
         harness.get_by_label("Cancel").click();
         harness.step();
-        harness.read(|editor| assert!(editor.current_tool().is_none()));
+        harness.read(|editor| assert!(!editor.has_hosted_tool()));
     });
 }
 
@@ -355,7 +355,7 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
 
             harness.read(|editor| {
                 assert!(stopped.is_cancelled());
-                assert!(editor.current_tool().is_none());
+                assert!(!editor.has_hosted_tool());
                 assert!(!editor.interaction_blocked() && editor.document.visit.source.pending());
                 assert!(request.upgrade().is_some());
                 assert_eq!(editor.activities.view().unwrap().title, "Loading photo…");
@@ -422,11 +422,11 @@ fn selected_mask_artwork_stays_out_of_recovery_during_moved_out_painting() {
         stage(&mut harness, "Photo");
         harness.update(|editor| {
             editor
-                .with_current_tool(|_, editor| {
+                .during_tool_dispatch(|editor| {
                     assert_eq!(
                         artwork(editor),
                         0,
-                        "recovery must hide selected-mask painting while its box is moved out"
+                        "recovery must hide selected-mask painting during tool dispatch"
                     );
                 })
                 .unwrap();

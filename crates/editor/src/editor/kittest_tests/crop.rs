@@ -201,9 +201,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
                     initial.composition.crop()
                 );
                 assert_eq!(editor.document.visit.viewport, normal);
-            });
-            h.update(|editor| {
-                let selected = editor.with_tool_viewport(|viewport| *viewport);
+                let selected = editor.document.crop_viewport();
                 assert_ne!(
                     selected, normal,
                     "fixture must distinguish temporary from normal view"
@@ -404,7 +402,8 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
             (0.19, egui::vec2(800., 600.)),
         ] {
             h.update(|e| {
-                let draft = &mut e.document.crop_edit_mut().unwrap().draft;
+                let state = e.document.crop_state().unwrap();
+                let draft = &mut state.borrow_mut().draft;
                 draft.size = [190, 120];
                 draft.angle = angle;
             });
@@ -619,7 +618,7 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
             harness.update(|editor| {
                 let layout = editor.document.crop_edit().unwrap().layout.unwrap();
                 let density = 1.;
-                editor.with_tool_viewport(|viewport| {
+                editor.document.with_crop_viewport(|viewport| {
                     viewport.zoom_at(layout, density, layout.scale * 1.8, layout.image.center())
                 });
             });
@@ -627,7 +626,8 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
             harness.update(|editor| {
                 let layout = editor.document.crop_edit().unwrap().layout.unwrap();
                 editor
-                    .with_tool_viewport(|viewport| viewport.pan(layout, 1., egui::vec2(65., -35.)));
+                    .document
+                    .with_crop_viewport(|viewport| viewport.pan(layout, 1., egui::vec2(65., -35.)));
             });
             harness.step();
             assert_crop_patch_pixels(&mut harness, &capture);
@@ -897,7 +897,9 @@ fn resize_modifiers_and_continuous_camera_compose_with_navigation_and_apply() {
                 );
             }
             if modifiers.alt && modifiers.shift {
-                h.update(|editor| editor.document.crop_edit_mut().unwrap().guides = false);
+                h.update(|editor| {
+                    editor.document.crop_state().unwrap().borrow_mut().guides = false
+                });
                 assert_crop_patch_pixels(&mut h, &capture);
             }
             h.get_by_label("Apply").click();
@@ -982,8 +984,8 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
                 }
                 .constrained(area)
                 .unwrap();
-                editor.document.crop_edit_mut().unwrap().draft = draft;
-                editor.with_tool_viewport(|viewport| viewport.fit());
+                editor.document.crop_state().unwrap().borrow_mut().draft = draft;
+                editor.document.with_crop_viewport(Viewport::fit);
                 (
                     editor.document.state.project.clone(),
                     editor.document.visit.viewport,
@@ -1063,7 +1065,9 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
                 assert_eq!(editor.document.visit.viewport, normal);
             });
             if density == 1. {
-                h.update(|editor| editor.document.crop_edit_mut().unwrap().guides = false);
+                h.update(|editor| {
+                    editor.document.crop_state().unwrap().borrow_mut().guides = false
+                });
                 assert_crop_patch_pixels(&mut h, &capture);
             }
             h.get_by_label("Cancel").click();

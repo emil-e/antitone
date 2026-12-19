@@ -658,7 +658,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     editor.scopes.visible = false;
     editor.begin_crop();
     let area = editor.document.visit.source.ready.as_ref().unwrap().area();
-    editor.document.crop_edit_mut().unwrap().draft = Crop::from_region(area)
+    editor.document.crop_state().unwrap().borrow_mut().draft = Crop::from_region(area)
         .straightened(area, 0.123456789)
         .unwrap();
     let context = egui::Context::default();

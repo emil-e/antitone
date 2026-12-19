@@ -263,8 +263,9 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
     editor.begin_crop();
     editor
         .document
-        .crop_edit_mut()
+        .crop_state()
         .unwrap()
+        .borrow_mut()
         .install_proposal(Crop::from_region(Rect {
             x: 100,
             y: 90,
@@ -274,7 +275,7 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
     editor.canvas_frame.layout = None;
     frame(&mut editor, &context, Some(false), vec![]);
     let draft = editor.document.crop_edit().unwrap().draft;
-    let crop_view = editor.with_tool_viewport(|viewport| *viewport);
+    let crop_view = editor.document.crop_viewport();
     assert_ne!(crop_view, normal);
     let project = editor.document.state.project.clone();
     frame(&mut editor, &context, Some(false), key(egui::Key::F));
@@ -289,11 +290,11 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
         Some(true),
         vec![egui::Event::PointerMoved(center), egui::Event::Zoom(1.25)],
     );
-    let zoomed = editor.with_tool_viewport(|viewport| *viewport);
+    let zoomed = editor.document.crop_viewport();
     assert!(zoomed.zoom.unwrap() > crop_view.zoom.unwrap());
     frame(&mut editor, &context, Some(true), vec![]);
     assert_eq!(
-        editor.with_tool_viewport(|viewport| *viewport),
+        editor.document.crop_viewport(),
         zoomed,
         "next layout must not discard fullscreen zoom"
     );
@@ -313,10 +314,10 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
         }
         frame(&mut editor, &context, Some(true), events);
     }
-    let panned = editor.with_tool_viewport(|viewport| *viewport);
+    let panned = editor.document.crop_viewport();
     assert_ne!(panned, zoomed);
     frame(&mut editor, &context, Some(true), vec![]);
-    assert_eq!(editor.with_tool_viewport(|viewport| *viewport), panned);
+    assert_eq!(editor.document.crop_viewport(), panned);
     let output = frame(&mut editor, &context, Some(true), vec![]);
     let fit = super::super::tests::ui_labels(output)
         .into_iter()
@@ -340,7 +341,7 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
             ],
         );
     }
-    let fitted = editor.with_tool_viewport(|viewport| *viewport);
+    let fitted = editor.document.crop_viewport();
     let fitted_layout = editor.canvas_frame.layout.unwrap().0;
     let size = fitted_layout.composition.size();
     let expected = ((fitted_layout.canvas.width() - 40.) / size[0] as f32)
@@ -365,10 +366,12 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
         events
     };
     frame(&mut editor, &context, Some(true), tap_z());
-    assert_eq!(editor.with_tool_viewport(|viewport| *viewport), fitted);
+    assert_eq!(editor.document.crop_viewport(), fitted);
 
     let (layout, density) = editor.canvas_frame.layout.unwrap();
-    editor.with_tool_viewport(|viewport| viewport.pan(layout, density, egui::vec2(20., 10.)));
+    editor
+        .document
+        .with_crop_viewport(|viewport| viewport.pan(layout, density, egui::vec2(20., 10.)));
     frame(&mut editor, &context, Some(true), vec![]);
     let shifted = editor.canvas_frame.layout.unwrap().0;
     assert_eq!(shifted.scale, fitted_layout.scale);
@@ -384,13 +387,13 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
     assert_eq!(actual_size.scale * density, 1.);
     assert_ne!(actual_size.scale, expected);
     frame(&mut editor, &context, Some(true), tap_z());
-    assert_eq!(editor.with_tool_viewport(|viewport| *viewport), fitted);
+    assert_eq!(editor.document.crop_viewport(), fitted);
     frame(&mut editor, &context, Some(true), key(egui::Key::Escape));
     editor.fullscreen_changed(false);
     frame(&mut editor, &context, Some(false), vec![]);
     assert!(editor.fullscreen.is_none());
     assert_eq!(editor.document.visit.viewport, normal);
-    assert_eq!(editor.with_tool_viewport(|viewport| *viewport), fitted);
+    assert_eq!(editor.document.crop_viewport(), fitted);
     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
     assert_eq!(editor.document.state.project, project);
 }
@@ -467,7 +470,7 @@ fn ending_reference_fullscreen_does_not_restore_its_view_over_the_working_photo(
     let working = editor.document.visit.viewport;
     let reference = editor.document.visit.source.ready.as_ref().unwrap().clone();
     super::super::tests::paused_reference_fixture(&mut editor, reference, None);
-    editor.with_tool_viewport(|viewport| viewport.zoom = Some(3.));
+    editor.document.set_flat_zoom(3.);
     frame(&mut editor, &context, Some(false), key(egui::Key::F));
     assert!(editor.fullscreen.is_some());
     editor.finish_flat_edit();
@@ -491,7 +494,7 @@ fn fullscreen_source_replacement_retires_the_departed_image_not_window_presentat
         app.read(|editor| {
             assert!(editor.fullscreen_requested());
             assert_ne!(editor.document.visit.current_source, before);
-            assert!(editor.current_tool().is_none());
+            assert!(!editor.has_hosted_tool());
             assert!(
                 editor.canvas_frame.layout.is_none() && editor.canvas_frame.displayed.is_none()
             );

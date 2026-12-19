@@ -9,6 +9,8 @@ use std::{
 
 #[cfg(test)]
 mod operation_tests;
+#[cfg(test)]
+mod standalone;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Display {
@@ -31,22 +33,20 @@ impl Display {
     }
 }
 
-type Submit = Box<dyn FnOnce(Coverage, &Editor)>;
+type Submit<C> = Box<dyn FnOnce(Coverage, &C)>;
 
 struct Interaction {
     display: Display,
     region: Option<Coverage>,
     drag: AreaDrag,
-    submit: Option<Submit>,
 }
 
 impl Interaction {
-    fn new(display: Display, submit: Option<Submit>) -> Self {
+    fn new(display: Display) -> Self {
         Self {
             display,
             region: None,
             drag: AreaDrag::default(),
-            submit,
         }
     }
 }
@@ -77,25 +77,29 @@ impl State {
             .borrow_mut()
             .region = region;
     }
-}
 
-fn install(editor: &mut Editor, state: Rc<RefCell<Interaction>>) {
-    let tool = PickTool {
-        state: state.clone(),
-    };
-    editor
-        .document
-        .set_hosted_tool(tool::Placement::Photo, Box::new(tool));
-    editor.document.visit.picker.active = Rc::downgrade(&state);
+    fn install<C: View + 'static>(
+        &mut self,
+        tools: &tool::Tools<dyn tool::Tool<C>>,
+        display: Display,
+        submit: Option<Submit<C>>,
+    ) -> Option<tool::Installation<C>> {
+        let state = Rc::new(RefCell::new(Interaction::new(display)));
+        let observer = Rc::downgrade(&state);
+        let installed = tools.install(PickTool { state, submit })?;
+        self.active = observer;
+        Some(installed)
+    }
 }
 
 #[cfg(test)]
 pub(super) fn preview(editor: &mut Editor, display: Display) {
     if editor.prepare_tool() {
-        install(
-            editor,
-            Rc::new(RefCell::new(Interaction::new(display, None))),
-        );
+        let visit = &mut editor.document.visit;
+        visit
+            .picker
+            .install(&visit.tools.handle(), display, None)
+            .unwrap();
     }
 }
 
@@ -121,32 +125,64 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn apply_pick(&mut self, cx: &UiContext<'_, Self>) {
-        if self.current_tool().is_some() {
+        if self.has_hosted_tool() {
             self.dispatch_tool(tool::Action::Primary, cx);
         }
     }
+}
 
-    pub(super) fn picking(&self) -> bool {
-        self.document.visit.picker.display().is_some()
+trait View: Sized {
+    fn blocked(&self) -> bool;
+    fn navigation(&mut self) -> &mut Viewport;
+    fn paint(
+        &mut self,
+        canvas: &mut crate::canvas::Canvas<'_>,
+        layout: CanvasLayout,
+        cx: &UiContext<'_, Self>,
+    );
+    fn finish(&mut self);
+}
+
+impl View for Editor {
+    fn blocked(&self) -> bool {
+        self.interaction_blocked()
+    }
+
+    fn navigation(&mut self) -> &mut Viewport {
+        &mut self.document.visit.viewport
+    }
+
+    fn paint(
+        &mut self,
+        canvas: &mut crate::canvas::Canvas<'_>,
+        layout: CanvasLayout,
+        cx: &UiContext<'_, Self>,
+    ) {
+        self.paint_canvas(canvas, layout.view(), cx);
+    }
+
+    fn finish(&mut self) {
+        self.end_tool();
     }
 }
 
-pub(super) struct PickTool {
+struct PickTool<C> {
     state: Rc<RefCell<Interaction>>,
+    submit: Option<Submit<C>>,
 }
 
-impl PickTool {
-    fn submit(&mut self, region: Coverage, editor: &mut Editor) {
-        let submit = self.state.borrow_mut().submit.take();
-        if let Some(submit) = submit {
-            submit(region, editor);
-            editor.end_tool();
+impl<C: View> PickTool<C> {
+    fn submit(&mut self, region: Coverage, view: &mut C) {
+        if let Some(submit) = self.submit.take() {
+            // Submission may install another tool on this surface.
+            view.finish();
+            submit(region, view);
         }
     }
 }
 
-impl tool::Tool for PickTool {
-    fn presentation(&self, editor: &Editor) -> tool::Presentation {
+impl<C: View + 'static> tool::Tool<C> for PickTool<C> {
+    fn presentation(&self, context: &C) -> tool::Presentation {
         let state = self.state.borrow();
         tool::Presentation {
             identity: ui::ToolIdentity {
@@ -159,7 +195,7 @@ impl tool::Tool for PickTool {
             },
             actions: tool::Actions::Confirm(tool::Primary {
                 label: "Apply".into(),
-                enabled: state.region.is_some() && !editor.interaction_blocked(),
+                enabled: state.region.is_some() && !context.blocked(),
             }),
             warning: None,
             guidance: state.region.is_none().then_some(state.display.guidance),
@@ -175,54 +211,53 @@ impl tool::Tool for PickTool {
 
     fn canvas(
         &mut self,
-        viewer: &mut canvas::Viewer<'_>,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
+        canvas: &mut crate::canvas::Canvas<'_>,
+        selected: Option<Composition>,
+        context: &mut C,
+        cx: &UiContext<'_, C>,
     ) -> Option<CanvasLayout> {
         let mut patch = None;
-        let layout = viewer.show(editor, |canvas, selected, editor| {
-            let composition = self.composition(selected?);
-            let blocked = editor.interaction_blocked();
-            let view = AreaView::new(canvas, self.viewport(editor), composition, blocked);
-            let layout = view.layout;
-            {
-                let mut state = self.state.borrow_mut();
-                let region = state.region;
-                match view.select(&mut state.drag, region, Selection::ImageSample) {
-                    Some(AreaChange::Patch(region)) => patch = Some(region),
-                    Some(AreaChange::Area(region)) => state.region = Some(region),
-                    None => {}
-                }
-                if patch.is_none() {
-                    view.show_cursor(&state.drag, state.region);
-                }
-            }
 
-            editor.paint_canvas(canvas, layout.view(), cx);
-            if patch.is_none()
-                && let Some(region) = self.state.borrow().region
-            {
-                paint_selection(canvas.ui, layout, region);
+        let composition = selected?;
+        let blocked = context.blocked();
+        let view = AreaView::new(canvas, context.navigation(), composition, blocked);
+        let layout = view.layout;
+        {
+            let mut state = self.state.borrow_mut();
+            let region = state.region;
+            match view.select(&mut state.drag, region, Selection::ImageSample) {
+                Some(AreaChange::Patch(region)) => patch = Some(region),
+                Some(AreaChange::Area(region)) => state.region = Some(region),
+                None => {}
             }
-            Some(layout)
-        });
+            if patch.is_none() {
+                view.show_cursor(&state.drag, state.region);
+            }
+        }
+
+        context.paint(canvas, layout, cx);
+        if patch.is_none()
+            && let Some(region) = self.state.borrow().region
+        {
+            paint_selection(canvas.ui, layout, region);
+        }
 
         if let Some(patch) = patch {
-            self.submit(patch, editor);
-            viewer.ui.ctx().request_repaint();
+            self.submit(patch, context);
+            canvas.ui.ctx().request_repaint();
         }
-        layout
+        Some(layout)
     }
 
-    fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
+    fn action(&mut self, action: tool::Action, context: &mut C, _cx: &UiContext<'_, C>) {
         match action {
-            tool::Action::Primary if !editor.interaction_blocked() => {
+            tool::Action::Primary if !context.blocked() => {
                 let region = self.state.borrow().region;
                 if let Some(region) = region {
-                    self.submit(region, editor);
+                    self.submit(region, context);
                 }
             }
-            tool::Action::Dismiss => editor.end_tool(),
+            tool::Action::Dismiss => context.finish(),
             _ => {}
         }
     }
@@ -252,29 +287,15 @@ pub(super) fn paint_selection(ui: &egui::Ui, layout: CanvasLayout, region: Cover
 }
 
 /// The UI host observes this request; its caller owns the future and the lease.
-struct InteractionLease<'scope> {
-    state: Weak<RefCell<Interaction>>,
-    cx: UiContext<'scope, Editor>,
+struct InteractionLease<'a, 'scope> {
+    installation: tool::Installation,
+    cx: &'a UiContext<'scope, Editor>,
 }
 
-impl Drop for InteractionLease<'_> {
+impl Drop for InteractionLease<'_, '_> {
     fn drop(&mut self) {
-        if self.state.strong_count() == 0 {
-            return;
-        }
-        let state = self.state.clone();
-        // A caller may drop its future while Editor is borrowed. Defer only UI cleanup,
-        // not feature work, and never remove an interaction installed after this one.
-        if let Some(cleanup) = self.cx.spawn(move |cx| async move {
-            cx.update(|editor| {
-                if state.upgrade().is_some()
-                    && Weak::ptr_eq(&state, &editor.document.visit.picker.active)
-                {
-                    editor.end_tool();
-                }
-            });
-        }) {
-            cleanup.detach();
+        if self.installation.dismiss() {
+            self.cx.request_repaint();
         }
     }
 }
@@ -296,21 +317,17 @@ pub(super) async fn pick_with<T: 'static>(
     let send = Box::new(move |region, editor: &Editor| {
         let _ = submit.send((region, capture(editor)));
     });
-    let state = Rc::new(RefCell::new(Interaction::new(display, Some(send))));
-    let _lease = InteractionLease {
-        state: Rc::downgrade(&state),
-        cx: cx.clone(),
-    };
-    let installed = cx.update(|editor| {
+
+    let installation = cx.update(|editor| {
         if !editor.tool_start_available() || editor.has_hosted_tool() {
-            return false;
+            return None;
         }
-        install(editor, state);
-        true
-    })?;
-    if !installed {
-        return None;
-    }
+        let visit = &mut editor.document.visit;
+        visit
+            .picker
+            .install(&visit.tools.handle(), display, Some(send))
+    })??;
+    let _lease = InteractionLease { installation, cx };
     selected.await.ok()
 }
 
@@ -343,29 +360,34 @@ mod tests {
             let viewport = *viewport;
             editor.canvas_frame.layout = Some((previous, 2.));
             let anchor = previous.source_point(canvas.center());
-            super::preview(&mut editor, Display::sample("Current view"));
-            assert!(editor.test_picker_active());
-            assert_eq!(editor.document.source, source);
-            assert_eq!(editor.canvas_composition(area), normal);
-            assert_eq!(editor.document.visit.viewport, viewport);
-            let layout = editor
-                .with_tool_viewport(|viewport| viewport.layout_composition(canvas, normal, 2.));
-            assert!((layout.source_point(canvas.center()) - anchor).length() < 0.002);
+            crate::application::test_support::with_application(editor, |app| {
+                app.enter(|editor, cx| {
+                    super::preview(editor, Display::sample("Current view"));
+                    assert!(editor.picking());
+                    assert_eq!(editor.document.source, source);
+                    assert_eq!(editor.document.visit.viewport, viewport);
+                    let layout = crate::editor::tests::paint_picker(editor, canvas, cx);
+                    assert_eq!(layout.composition, normal);
+                    assert_eq!(layout.scale, previous.scale);
+                    assert!((layout.source_point(canvas.center()) - anchor).length() < 0.002);
 
-            editor.with_tool_viewport(|viewport| viewport.zoom = Some(2.25));
-            assert_eq!(editor.document.visit.viewport.zoom, Some(2.25));
-            editor.document.source = !source;
-            assert_eq!(editor.canvas_composition(area), normal);
-            let navigated = editor.document.visit.viewport;
-            super::preview(&mut editor, Display::sample("Replacement interaction"));
-            assert!(editor.test_picker_active());
-            assert_eq!(editor.document.visit.viewport, navigated);
-            assert_eq!(editor.document.source, !source);
-            editor.end_tool();
-            assert!(!editor.test_picker_active());
-            assert_eq!(editor.document.source, !source);
-            assert_eq!(editor.document.visit.viewport, navigated);
-            assert_eq!(editor.document.project, project);
+                    editor.document.visit.viewport.zoom = Some(2.25);
+                    editor.document.source = !source;
+                    let layout = crate::editor::tests::paint_picker(editor, canvas, cx);
+                    assert_eq!(layout.scale, 2.25 / 2.);
+                    assert_eq!(layout.composition, normal);
+                    let navigated = editor.document.visit.viewport;
+                    super::preview(editor, Display::sample("Replacement interaction"));
+                    assert!(editor.picking());
+                    assert_eq!(editor.document.visit.viewport, navigated);
+                    assert_eq!(editor.document.source, !source);
+                    editor.end_tool();
+                    assert!(!editor.picking());
+                    assert_eq!(editor.document.source, !source);
+                    assert_eq!(editor.document.visit.viewport, navigated);
+                    assert_eq!(editor.document.project, project);
+                })
+            });
         }
     }
 }

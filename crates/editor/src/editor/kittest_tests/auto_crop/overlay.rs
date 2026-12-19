@@ -399,7 +399,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
         h.read(|editor| {
             assert_eq!(editor.document.project, expected);
             assert_eq!(editor.document.visit.current_source, Some(shown));
-            assert!(!editor.tool_interacting());
+            assert!(!editor.has_hosted_tool());
             assert_eq!(
                 editor.history_label(crate::editor::history::Direction::Undo),
                 Some("Auto Orient")

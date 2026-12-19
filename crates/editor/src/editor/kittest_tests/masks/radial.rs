@@ -185,7 +185,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
                     editor.mask_preview_source().is_some(),
                     "gesture={} error={:?} status={}",
                     editor.masking(),
-                    editor.current_tool().unwrap().presentation().warning,
+                    editor.tool_presentation().unwrap().warning,
                     editor.status
                 )
             });

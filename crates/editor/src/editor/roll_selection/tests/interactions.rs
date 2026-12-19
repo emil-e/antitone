@@ -12,7 +12,7 @@ fn removal_cancel_keeps_the_crop_and_confirmation_retires_it_without_applying() 
         width: 320,
         height: 240,
     });
-    editor.document.crop_edit_mut().unwrap().draft = draft;
+    editor.document.crop_state().unwrap().borrow_mut().draft = draft;
     let view = editor.visit_lifetime();
     let removed = editor.document.visit.current_source.unwrap();
     let before = editor.document.state.project.clone();

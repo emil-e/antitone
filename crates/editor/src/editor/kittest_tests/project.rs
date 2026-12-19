@@ -1097,7 +1097,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
                 e.document.project.input.clone(),
                 e.editing(),
                 e.interaction_blocked(),
-                e.tool_interacting(),
+                e.has_hosted_tool(),
                 e.dialogs.is_open(),
                 e.document.write.pending(),
                 e.status.clone()

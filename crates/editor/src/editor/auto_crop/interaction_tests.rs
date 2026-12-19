@@ -22,7 +22,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                         editor.document.project.source_ids().collect::<Vec<_>>(),
                         cx,
                     );
-                    assert!(editor.current_tool().unwrap().is::<AutoCropTool>());
+                    assert!(editor.document.auto_crop_tool.is_active());
                     let state = editor.document.auto_crop.current().unwrap();
                     (reply, metadata, Rc::downgrade(&state))
                 });
@@ -161,9 +161,8 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
             assert!(editor.auto_crop_preview(id).is_none());
             assert!(
                 !editor
-                    .current_tool()
+                    .tool_presentation()
                     .unwrap()
-                    .presentation()
                     .actions
                     .primary()
                     .unwrap()

@@ -12,8 +12,8 @@ fn handle(editor: &Editor) -> egui::Pos2 {
 
 fn no_mode(h: &Harness<'_, Editor>) {
     h.read(|editor| {
-        assert!(editor.current_tool().is_none());
-        assert!(!editor.tool_interacting());
+        assert!(editor.tool_presentation().is_none());
+        assert!(!editor.has_hosted_tool());
     });
     for label in ["Apply", "Cancel"] {
         assert!(
@@ -45,7 +45,7 @@ fn history(h: &mut Harness<'_, Editor>, redo: bool) {
 fn mask_mode(h: &Harness<'_, Editor>) {
     h.read(|editor| {
         assert!(editor.masking() && !editor.creating_mask());
-        assert!(editor.current_tool().unwrap().is::<mask_editor::MaskTool>());
+        assert!(editor.masking());
     });
     assert!(
         !h.get_by_role_and_label(egui::accesskit::Role::Button, "Done")

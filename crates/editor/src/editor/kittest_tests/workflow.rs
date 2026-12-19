@@ -97,6 +97,7 @@ pub(super) fn calibrated_workflow<R>(
 pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
     wait_for(harness, |e| {
         if let Some(state) = e.document.flat_edit() {
+            let state = state.borrow();
             let original = state.view.test_original();
             assert!(!original.failed(), "{}", e.status);
             return original

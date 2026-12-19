@@ -172,28 +172,29 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
     *editor.photo_crop_mut() = Some(accepted);
     editor.document.visit.viewport.zoom = Some(1.5);
 
+    let ctx = egui::Context::default();
+    let paint = |editor: &mut Editor| {
+        crate::editor::tests::app_frame(editor, &ctx, vec![]);
+        editor.canvas_frame.layout.unwrap().0
+    };
+    assert_eq!(paint(&mut editor).composition.crop(), accepted);
     let project = editor.document.state.project.clone();
     let viewport = editor.document.visit.viewport;
     editor.begin_auto_crop_review(editor.document.project.source_ids().collect::<Vec<_>>());
     assert!(editor.auto_crop_context());
     let area = editor.document.visit.source.ready.as_ref().unwrap().area();
-    let composition = editor.canvas_composition(area);
+    let layout = paint(&mut editor);
+    let composition = layout.composition;
     assert_eq!(
         composition.crop(),
         Crop::from_region(area),
         "the review reveals source outside the accepted crop"
     );
-    let layout = Viewport::default().layout_composition(
-        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
-        composition,
-        1.,
-    );
-    editor.canvas_frame.layout = Some((layout, 1.));
     let outline = editor.auto_crop_outline(layout).unwrap();
     editor.adjust_auto_crop_margin(2.);
     assert_ne!(editor.auto_crop_outline(layout).unwrap(), outline);
     assert_eq!(
-        editor.canvas_composition(area),
+        paint(&mut editor).composition,
         composition,
         "moving the outline does not reframe the displayed source"
     );
@@ -212,11 +213,11 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         editor.auto_crop_context(),
         "artwork visibility is not a second tool lifecycle"
     );
-    assert_eq!(editor.canvas_composition(area), composition);
+    assert_eq!(paint(&mut editor).composition, composition);
     editor.finish_auto_crop(false);
     assert!(!editor.auto_crop_context());
     assert_eq!(
-        editor.canvas_composition(area).crop(),
+        paint(&mut editor).composition.crop(),
         accepted,
         "normal viewing uses accepted framing after retirement"
     );

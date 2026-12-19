@@ -128,12 +128,7 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                 let before = h.read(|editor| editor.document.state.project.clone());
                 open(&mut h, kind);
                 h.read(|editor| {
-                    assert!(
-                        editor
-                            .current_tool()
-                            .unwrap()
-                            .is::<super::super::picking::PickTool>()
-                    );
+                    assert!(editor.picking());
                     assert_eq!(editor.test_pick(), Some(kind.display()));
                     assert_eq!(
                         editor.document.source, source_preference,
@@ -182,7 +177,7 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                 h.step();
                 h.try_run_realtime().unwrap();
                 h.read(|editor| {
-                    assert!(editor.current_tool().is_none());
+                    assert!(!editor.has_hosted_tool());
                     assert!(editor.test_pick().is_none());
                     assert_eq!(editor.document.source, source_preference);
                     assert_eq!(editor.document.visit.viewport, viewport);

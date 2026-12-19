@@ -203,7 +203,7 @@ fn an_unpolled_picker_is_lazy_and_abandoning_it_does_not_register_ui() {
 }
 
 #[test]
-fn dropping_a_registered_picker_inside_a_model_borrow_defers_its_ui_cleanup() {
+fn dropping_a_registered_picker_inside_a_model_borrow_immediately_ends_its_tool() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     with_application(editor, |app| {
         let cx = app.access();
@@ -212,8 +212,10 @@ fn dropping_a_registered_picker_inside_a_model_borrow_defers_its_ui_cleanup() {
             futures_lite::future::block_on(futures_lite::future::poll_once(&mut reading)).is_none()
         );
         app.read(|editor| assert!(editor.picking()));
-        app.update(|_| drop(reading));
-        app.run_until(LIMIT, |editor| !editor.picking());
+        app.update(|editor| {
+            drop(reading);
+            assert!(!editor.picking() && !editor.has_hosted_tool());
+        });
         app.read(|editor| assert!(!editor.has_hosted_tool() && !editor.interaction_blocked()));
     });
 }
@@ -228,8 +230,8 @@ fn abandoned_registration_cleanup_cannot_withdraw_a_successor() {
             futures_lite::future::block_on(futures_lite::future::poll_once(&mut reading)).is_none()
         );
         app.update(|editor| {
-            drop(reading);
             editor.begin_crop();
+            drop(reading);
         });
         app.pump();
         app.read(|editor| assert!(editor.cropping() && !editor.picking()));

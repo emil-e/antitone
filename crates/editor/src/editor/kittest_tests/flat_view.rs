@@ -13,6 +13,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
         workflow::wait_settled(&mut harness);
         harness.read(|e| {
             let state = e.document.flat_edit().unwrap();
+            let state = state.borrow();
             let source = &state.view.ready.as_ref().unwrap().source;
             let transform = source
                 .metadata()
@@ -70,6 +71,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                     "reference is not installed into the photograph"
                 );
                 let state = editor.document.flat_edit().unwrap();
+                let state = state.borrow();
                 let reference = &state.view.ready.as_ref().unwrap().source;
                 let layout = editor.canvas_frame.layout.unwrap().0;
                 assert_eq!(
@@ -113,7 +115,13 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                 ))
             });
             harness.update(|editor| {
-                editor.document.flat_edit_mut().unwrap().view.paint_observer = Some(timing.clone())
+                editor
+                    .document
+                    .flat_edit()
+                    .unwrap()
+                    .borrow_mut()
+                    .view
+                    .paint_observer = Some(timing.clone())
             });
             harness.step();
             let image = harness.render().unwrap();

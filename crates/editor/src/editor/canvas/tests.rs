@@ -73,7 +73,7 @@ fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, b
     let mut output = context.run_ui(Default::default(), |ui| {
         app.enter(|editor, cx| {
             let ready = editor.document.visit.source.ready.as_ref().unwrap();
-            let composition = editor.canvas_composition(ready.area());
+            let composition = editor.normal_canvas_composition(ready.area()).unwrap();
             let size = composition.size();
             let canvas = egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
