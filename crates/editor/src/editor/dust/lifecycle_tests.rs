@@ -52,7 +52,7 @@ fn editor() -> Editor {
         .unwrap();
     editor.select_dust_repair(id);
     editor.document.dust.search_worker = Some(search_testing::Search::Geometry(
-        editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+        editor.document.visit.source.ready.as_ref().unwrap().area(),
     ));
     editor
 }
@@ -153,7 +153,7 @@ fn held_dust_stroke_keeps_painting_past_512_source_pixels_until_primary_release(
                 frame(e, &ctx, vec![], cx);
             }
             let project = e.document.state.project.clone();
-            let layout = e.document.visit.canvas.last_layout.unwrap().0;
+            let layout = e.canvas_frame.layout.unwrap().0;
             let start = layout.screen_point(egui::pos2(100., 200.));
             frame(
                 e,
@@ -240,7 +240,7 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
                     frame(e, &ctx, vec![], cx);
                 }
                 let project = e.document.state.project.clone();
-                let layout = e.document.visit.canvas.last_layout.unwrap().0;
+                let layout = e.canvas_frame.layout.unwrap().0;
                 let modifiers = if edit_existing {
                     egui::Modifiers::SHIFT
                 } else {
@@ -331,12 +331,12 @@ fn dust_cursor_matches_selection_paint_and_donor_action_precedence() {
     e.begin_dust_cleanup();
     let source = e.document.visit.current_source.unwrap();
     let composition = Composition::new(
-        e.document.visit.canvas.ready.as_ref().unwrap().area(),
+        e.document.visit.source.ready.as_ref().unwrap().area(),
         Default::default(),
         Default::default(),
     )
     .unwrap();
-    let geometry = e.document.visit.canvas.viewport.layout_composition(
+    let geometry = e.document.visit.viewport.layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1728., 1152.)),
         composition,
         1.,
@@ -425,7 +425,7 @@ fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
         QuarterTurns::Three,
     ] {
         let composition = Composition::with_crop(
-            e.document.visit.canvas.ready.as_ref().unwrap().area(),
+            e.document.visit.source.ready.as_ref().unwrap().area(),
             Orientation {
                 turns,
                 ..Default::default()
@@ -443,8 +443,8 @@ fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
         )
         .unwrap();
         for zoom in [None, Some(2.)] {
-            e.document.visit.canvas.viewport.zoom = zoom;
-            let geometry = e.document.visit.canvas.viewport.layout_composition(
+            e.document.visit.viewport.zoom = zoom;
+            let geometry = e.document.visit.viewport.layout_composition(
                 egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 600.)),
                 composition,
                 1.,
@@ -611,12 +611,12 @@ fn disconnected_supports_share_the_stored_translation_before_evaluation_and_afte
         .collect::<BTreeSet<_>>();
     assert_eq!(presented, support.selected_points().collect());
     let composition = Composition::new(
-        e.document.visit.canvas.ready.as_ref().unwrap().area(),
+        e.document.visit.source.ready.as_ref().unwrap().area(),
         Default::default(),
         Default::default(),
     )
     .unwrap();
-    let geometry = e.document.visit.canvas.viewport.layout_composition(
+    let geometry = e.document.visit.viewport.layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(864., 576.)),
         composition,
         1.,
@@ -667,7 +667,7 @@ fn repair_identity_excludes_roll_photo_grades_but_tracks_negative_interpretation
         }
     });
     e.document.set_target(OutputTarget::Srgb);
-    e.document.visit.canvas.viewport.zoom = Some(2.);
+    e.document.visit.viewport.zoom = Some(2.);
     assert_eq!(e.dust_signature().as_ref(), Some(&before));
     e.set_gamma(0.8);
     assert_ne!(e.dust_signature().as_ref(), Some(&before));

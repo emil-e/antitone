@@ -24,14 +24,7 @@ fn preview_image(editor: &Editor, input: &PhotographRequest) -> Arc<DisplayTextu
     assert_eq!(view.target(), editor.document.target());
     assert_eq!(
         view.frame().composition,
-        editor
-            .document
-            .visit
-            .canvas
-            .last_layout
-            .unwrap()
-            .0
-            .composition
+        editor.canvas_frame.layout.unwrap().0.composition
     );
     assert!(
         !view.in_flight(),
@@ -225,7 +218,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
 
                 editor.browse_photo(id, cx);
                 assert!(editor.document.visit.source.pending());
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
                 assert!(editor.document.visit.pending_preview.is_some());
                 assert!(!editor.interaction_blocked());
                 assert!(editor.scope_input().is_err());
@@ -235,7 +228,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                     editor.cropping(),
                     "accepted source geometry is available before its full pixels"
                 );
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
                 editor.end_tool();
                 assert!(!editor.measurement_pending());
                 assert!(editor.document.export.operation.is_none());
@@ -264,18 +257,10 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                                         && node.label() == Some("Preparing photo view")
                                 })
                             });
-                        assert!(editor.document.visit.canvas.ready.is_none());
+                        assert!(editor.document.visit.source.ready.is_none());
                         assert!(editor.document.visit.pending_preview.is_some());
                         assert_eq!(
-                            editor
-                                .document
-                                .visit
-                                .canvas
-                                .last_layout
-                                .unwrap()
-                                .0
-                                .composition
-                                .size(),
+                            editor.canvas_frame.layout.unwrap().0.composition.size(),
                             [400, 600]
                         );
                         draw(&device, &queue, &context, &mut renderer, output);
@@ -428,7 +413,7 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
                 assert_eq!(editor.document.visit.current_source, Some(b_id));
                 assert!(!editor.interaction_blocked());
                 assert!(editor.document.visit.pending_preview.is_some());
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
 
                 crate::editor::source::testing::complete(editor, Err("current load failed".into()));
                 assert!(!editor.interaction_blocked());
@@ -484,7 +469,7 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                 let other = add_source(editor, directory.path().join("other.ARW"));
                 editor.browse_photo(id, cx);
                 assert!(editor.document.visit.pending_preview.is_some());
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
                 assert!(!editor.interaction_blocked());
                 editor.document.thumbnails.seed(
                     editor.document.source_key(id).unwrap().development(),
@@ -582,7 +567,7 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                     )
                 );
                 assert!(!editor.interaction_blocked());
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
                 assert!(editor.document.visit.source.pending());
             });
         });
@@ -631,12 +616,12 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
                     .is_some()
             );
             assert!(editor.document.visit.pending_preview.is_some());
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
         });
 
         assert!(source.resume());
         app.run_until(Duration::from_secs(10), |editor| {
-            editor.document.visit.canvas.ready.is_some()
+            editor.document.visit.source.ready.is_some()
         });
         app.update(|editor| {
             let visit = &editor.document.visit;
@@ -646,9 +631,9 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
 
             assert!(!editor.interaction_blocked());
             editor.document.source = false;
-            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
-            editor.document.visit.canvas.last_layout = Some((
-                editor.document.visit.canvas.viewport.layout(
+            let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+            editor.canvas_frame.layout = Some((
+                editor.document.visit.viewport.layout(
                     egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
                     area,
                     1.,
@@ -713,7 +698,7 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         }
         app.read(|editor| {
             let scope = editor.scope_request().unwrap();
-            let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert!(scope.view().matches_camera(&ready.developed));
             let working = editor
                 .document
@@ -799,7 +784,7 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                 assert!(editor.document.visit.source.pending());
                 assert!(editor.document.visit.pending_preview.is_some());
                 assert!(!editor.interaction_blocked());
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
                 let captured = positive_capture(editor);
 
                 let area = editor.document.state.fixture_area(id);

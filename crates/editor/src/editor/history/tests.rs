@@ -93,13 +93,13 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         |editor, cx| editor.add_raws(vec![root.join("roll-0.dng"), root.join("roll-1.dng")], cx),
     );
     assert!(
-        editor.document.visit.canvas.ready.is_some(),
+        editor.document.visit.source.ready.is_some(),
         "{}",
         editor.status
     );
     let imported = editor.document.state.project.clone();
     editor = round_trip(editor, &empty, &imported);
-    assert!(editor.document.visit.canvas.ready.is_some());
+    assert!(editor.document.visit.source.ready.is_some());
     // Calibration is fixture setup; accepted picks have independent controller coverage.
     editor.set_dmin(Some(DVec3::splat(0.2)));
     editor.document.source = false;
@@ -119,8 +119,8 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
     editor = round_trip(editor, &before_crop, &cropped);
 
     editor.begin_dust_cleanup();
-    let active = editor.document.visit.canvas.ready.as_ref().unwrap().area();
-    let geometry = editor.document.visit.canvas.viewport.layout_composition(
+    let active = editor.document.visit.source.ready.as_ref().unwrap().area();
+    let geometry = editor.document.visit.viewport.layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
         Composition::new(active, Default::default(), Default::default()).unwrap(),
         1.,
@@ -303,7 +303,7 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
         let pixels = editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()
@@ -331,7 +331,7 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
             &editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -351,7 +351,7 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
             &editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -377,17 +377,17 @@ fn accepted_history_restores_exact_settings_and_activates_the_edited_photo_witho
     let after = editor.document.state.project.clone();
     editor.document.visit.current_source = Some(ids[1]);
     editor.set_test_photo_settings(|photo| *photo = GradeSettings::default());
-    editor.document.visit.canvas.viewport.zoom = Some(1.75);
-    let viewport = editor.document.visit.canvas.viewport;
+    editor.document.visit.viewport.zoom = Some(1.75);
+    let viewport = editor.document.visit.viewport;
     editor = accept_history(editor, Direction::Undo);
     assert_eq!(editor.document.state.project, before);
     assert_eq!(editor.document.visit.current_source, Some(ids[0]));
     assert_eq!(editor.photo_settings().exposure, 0.);
-    assert_eq!(editor.document.visit.canvas.viewport, viewport);
+    assert_eq!(editor.document.visit.viewport, viewport);
     editor = accept_history(editor, Direction::Redo);
     assert_eq!(editor.document.state.project, after);
     assert_eq!(editor.photo_settings().exposure, 7.123456789012345);
-    assert_eq!(editor.document.visit.canvas.viewport, viewport);
+    assert_eq!(editor.document.visit.viewport, viewport);
 }
 
 #[test]
@@ -919,7 +919,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
             app.read(|editor| {
                 assert_eq!(editor.document.project, before);
                 assert_eq!(editor.history_label(Direction::Redo), Some("Exposure"));
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
             });
         });
     }

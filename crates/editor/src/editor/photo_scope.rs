@@ -9,7 +9,7 @@ mod tests;
 pub(super) struct PhotoScope {
     pub current_source: Option<super::SourceId>,
     pub adjustment_layers: super::AdjustmentLayerEditor,
-    pub canvas: super::canvas_view::CanvasView,
+    pub viewport: super::Viewport,
     pub project_preview: super::editing::Preview<crate::project::Project>,
     pub hosted_tool: super::tool::Slot,
     pub dust: super::dust::PhotoState,
@@ -48,13 +48,13 @@ impl Editor {
 
     pub(super) fn replace_photo_scope(&mut self, source: Option<super::SourceId>) {
         let visit = &self.document.visit;
-        let viewport = visit.canvas.viewport;
+        let viewport = visit.viewport;
         // Temporary reference views retire gestures, not the selected layer's identity.
         let layers =
             (visit.current_source == source).then(|| visit.adjustment_layers.selection_only());
 
         self.reset_photo_scope(source);
-        self.document.visit.canvas.viewport = viewport;
+        self.document.visit.viewport = viewport;
         if let Some(layers) = layers {
             self.document.visit.adjustment_layers = layers;
         }

@@ -52,14 +52,14 @@ fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() 
                 editor.document.visit.current_source,
                 Some(saved.project.sources[0].id)
             );
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             assert!(!editor.document.dirty() && !editor.dialogs.is_open());
         });
         save_capture(&harness.render().unwrap(), "open-missing-photo-offscreen");
         harness.get_by_label("available.dng").click();
         harness.step();
         wait_for(&mut harness, |editor| {
-            !editor.document.visit.source.pending() && editor.document.visit.canvas.ready.is_some()
+            !editor.document.visit.source.pending() && editor.document.visit.source.ready.is_some()
         });
         harness.read(|editor| {
             assert_eq!(
@@ -94,7 +94,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
             assert!(!editor.document.source);
             assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
             assert_eq!(editor.photo_settings().exposure, 0.);
-            let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert_eq!(ready.developed.white_balance(), [4., 1., 2., 1.]);
             assert!(!ready.developed.metadata().uses_sdk());
             editor.document.state.project.clone()
@@ -168,7 +168,7 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
             editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -214,17 +214,7 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
             h.step();
             workflow::wait_settled(&mut h);
             h.render().unwrap();
-            let canvas = h.read(|editor| {
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .last_layout
-                    .unwrap()
-                    .0
-                    .image
-                    .center()
-            });
+            let canvas = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
             // The authored frame is spatially uniform. The card's centre is an
             // interior image point, clear of its caption and selection border.
             let card = h.get_by_label("negative.dng").rect().center();
@@ -250,7 +240,7 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
                     &editor
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .unwrap()
@@ -294,12 +284,14 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
             !editor.document.visit.source.pending()
         });
         let native = harness.read(|editor| {
-            let canvas = &editor.document.visit.canvas;
             assert!(
                 editor.document.visit.preview.preparing_proxy(),
                 "fallback production is still parked"
             );
-            let ready = canvas
+            let ready = editor
+                .document
+                .visit
+                .source
                 .ready
                 .as_ref()
                 .expect("native source already acquired");
@@ -464,14 +456,14 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
         });
         harness.read(|editor| {
             assert_ne!(editor.document.visit.current_source.unwrap(), previous);
-            assert!(editor.document.visit.canvas.ready.is_some());
+            assert!(editor.document.visit.source.ready.is_some());
             if film {
                 assert_eq!(
                     editor.document.project.input,
                     crate::processing::InputSettings::Digital {}
                 );
                 assert!(editor.document.project.rendering.grain.enabled);
-                let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+                let ready = editor.document.visit.source.ready.as_ref().unwrap();
                 assert!(
                     editor
                         .document
@@ -509,7 +501,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
         });
         harness.render().unwrap();
         harness.read(|editor| {
-            assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.));
+            assert_eq!(editor.document.visit.viewport.zoom, Some(1.));
             assert!(
                 !editor.document.visit.preview.working.support_ready()
                     && editor.document.visit.preview.working.displayed.is_none()
@@ -586,7 +578,7 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
             editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -648,7 +640,7 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
                     editor
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .unwrap()
@@ -679,7 +671,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
         harness.read(|editor| assert!(editor.document.source));
         harness.read(|editor| assert!(editor.calibration().is_none()));
         stage(&mut harness, "Rendering");
-        harness.update(|editor| editor.document.visit.canvas.viewport.zoom = Some(4.));
+        harness.update(|editor| editor.document.visit.viewport.zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |e| {
             e.document.visit.preview.working.support_ready()
@@ -701,8 +693,8 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
             .into_iter()
             .enumerate()
         {
-            let layout = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
-            harness.update(|editor| editor.document.visit.canvas.viewport.pan(layout, 1., delta));
+            let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            harness.update(|editor| editor.document.visit.viewport.pan(layout, 1., delta));
             harness.step();
             harness.step();
             harness
@@ -747,8 +739,16 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
                 let current = editor.document.visit.preview.working.regional().unwrap();
                 assert_ne!(current.frame(), retained.frame());
                 assert!(
-                    current
-                        .matches_camera(&editor.active_canvas().ready.as_ref().unwrap().developed)
+                    current.matches_camera(
+                        &editor
+                            .document
+                            .visit
+                            .source
+                            .ready
+                            .as_ref()
+                            .unwrap()
+                            .developed
+                    )
                 );
             });
             harness.read(|editor| {
@@ -838,7 +838,16 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
             let current = editor.document.visit.preview.working.regional().unwrap();
             assert_ne!(current.frame(), retained.frame());
             assert!(
-                current.matches_camera(&editor.active_canvas().ready.as_ref().unwrap().developed)
+                current.matches_camera(
+                    &editor
+                        .document
+                        .visit
+                        .source
+                        .ready
+                        .as_ref()
+                        .unwrap()
+                        .developed
+                )
             );
         });
         harness.read(|editor| {

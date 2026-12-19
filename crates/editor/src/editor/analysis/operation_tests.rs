@@ -242,7 +242,7 @@ fn document_replacement_retires_a_waiting_review_without_restoring_its_retired_p
         app.read(|editor| {
             assert!(editor.document.project.sources.is_empty());
             assert!(editor.document.visit.current_source.is_none());
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             assert!(editor.history_label(Direction::Undo).is_none());
         });
     });

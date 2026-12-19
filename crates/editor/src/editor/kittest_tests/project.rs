@@ -159,7 +159,7 @@ fn lossless_linear_dng_import_paints_a_developed_photo() {
         wait_opened_photo(&mut harness);
         let timing = harness.read(|editor| {
             let visit = &editor.document.visit;
-            assert!(visit.canvas.ready.is_some(), "{}", editor.status);
+            assert!(visit.source.ready.is_some(), "{}", editor.status);
             Arc::new(SelectionTiming::new(visit.current_source, Instant::now()))
         });
         wait_settled(&mut harness);
@@ -431,7 +431,7 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -456,7 +456,7 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
                 &editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -663,7 +663,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             );
@@ -763,7 +763,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         native_file_action(&mut harness, crate::platform::menu::Action::New);
         wait_for(&mut harness, |e| !e.interaction_blocked());
         harness.read(|editor| assert!(editor.document.state.project.sources.is_empty()));
-        harness.read(|editor| assert!(editor.document.visit.canvas.ready.is_none()));
+        harness.read(|editor| assert!(editor.document.visit.source.ready.is_none()));
         harness.enter(|editor, cx| editor.add_raws(vec![paths[0].clone()], cx));
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
@@ -771,7 +771,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -799,7 +799,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -933,7 +933,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         harness.read(|editor| assert_eq!(editor.document.state.project, dirty));
         harness.read(|editor| assert!(editor.document.dirty()));
         harness.read(|editor| assert!(editor.document.files.pending()));
-        harness.read(|editor| assert!(editor.document.visit.canvas.ready.is_some()));
+        harness.read(|editor| assert!(editor.document.visit.source.ready.is_some()));
         harness.read(|editor| {
             assert_eq!(
                 editor.dialogs.message().unwrap().title,
@@ -1072,7 +1072,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -1114,7 +1114,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
             assert!(editor.document.project.input.is_negative());
             assert_eq!(editor.document.project.sources, records);
             assert_eq!(editor.document.visit.current_source, source);
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
         });
         harness.try_run_realtime().unwrap();
         assert!(harness.output().shapes.iter().any(|shape| matches!(

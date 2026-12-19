@@ -68,7 +68,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
             assert!(!editor.document.dirty());
             assert!(editor.correction().prepared().is_none() && editor.document.source);
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             );
@@ -243,7 +243,7 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
             assert!(!editor.document.dirty());
             assert!(editor.correction().prepared().is_some());
             assert!(editor.correction().error().is_none());
-            assert!(editor.document.visit.canvas.ready.is_some());
+            assert!(editor.document.visit.source.ready.is_some());
             assert!(!editor.dialogs.is_open());
             assert!(
                 editor
@@ -406,14 +406,14 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
     super::tools::calibrated_harness(|mut harness| {
         harness.update(|e| {
             e.scopes.visible = false;
-            e.document.visit.canvas.viewport.zoom = Some(1.375);
+            e.document.visit.viewport.zoom = Some(1.375);
         });
         wait_settled(&mut harness);
         let (photo, viewport, mode, displayed, visit) = harness.update(|e| {
-            let canvas = &e.document.visit.canvas;
+            let current = &e.document.visit;
             (
-                canvas.ready.as_ref().unwrap().developed.clone(),
-                canvas.viewport,
+                current.source.ready.as_ref().unwrap().developed.clone(),
+                current.viewport,
                 e.document.source,
                 e.document
                     .visit
@@ -432,13 +432,13 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
         wait_for(&mut harness, |e| !e.interaction_blocked());
         wait_settled(&mut harness);
         let normal_unchanged = |e: &Editor| {
-            let canvas = &e.document.visit.canvas;
-            assert_eq!(canvas.viewport, viewport);
+            let current = &e.document.visit;
+            assert_eq!(current.viewport, viewport);
             assert_eq!(e.document.source, mode);
             assert!(visit.upgrade().is_some());
             assert!(Arc::ptr_eq(
                 &photo,
-                &canvas.ready.as_ref().unwrap().developed
+                &current.source.ready.as_ref().unwrap().developed
             ));
             assert!(Arc::ptr_eq(
                 &displayed,
@@ -480,7 +480,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
             );
             assert_ne!(
                 shown_area,
-                e.document.visit.canvas.ready.as_ref().unwrap().area()
+                e.document.visit.source.ready.as_ref().unwrap().area()
             );
             assert!(e.with_tool_viewport(|viewport| *viewport).zoom.is_none());
             assert!(
@@ -705,7 +705,7 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
             (
                 e.gamma(),
                 e.document.visit.current_source,
-                e.document.visit.canvas.viewport,
+                e.document.visit.viewport,
                 e.document.state.project.input.flat_field().cloned(),
             )
         });
@@ -740,9 +740,18 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
             assert!(e.document.state.project.input.flat_field().is_none());
             assert!(e.source_context().unwrap().correction.map().is_none());
             assert_eq!(e.document.visit.current_source, selected);
-            assert_eq!(e.document.visit.canvas.viewport, viewport);
+            assert_eq!(e.document.visit.viewport, viewport);
             assert!((e.document.state.project.input.gamma() - desired).abs() < 1e-12);
         });
+        let check_displayed = |harness: &mut Harness<'_, Editor>, corrected| {
+            harness.step();
+            wait_settled(harness);
+            harness.read(|editor| {
+                let shown = editor.canvas_frame.displayed.as_ref().unwrap().view();
+                assert_eq!(shown.capture().correction_map().is_some(), corrected);
+            });
+        };
+        check_displayed(&mut harness, false);
         harness.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         harness.run_until(Duration::from_secs(20), |e| !e.interaction_blocked());
         harness.read(|e| {
@@ -752,6 +761,7 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
             );
             assert!((e.document.state.project.input.gamma() - desired).abs() < 1e-12);
         });
+        check_displayed(&mut harness, true);
     });
 }
 
@@ -763,7 +773,13 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
     editor_harness_with_thumbnails(true, |mut harness, _| {
         harness.enter(|editor, cx| editor.add_raws(vec![fixture("illuminated-patches.dng")], cx));
         wait_opened_photo(&mut harness);
-        harness.read(|editor| assert!(editor.active_canvas().ready.is_some(), "{}", editor.status));
+        harness.read(|editor| {
+            assert!(
+                editor.document.visit.source.ready.is_some(),
+                "{}",
+                editor.status
+            )
+        });
         let before = harness.read(|editor| editor.document.state.project.clone());
         let selected = harness.read(|editor| editor.document.visit.current_source);
         harness.get_by_label("Flat-field correction").click();
@@ -1140,9 +1156,9 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             harness.get_by_label("Zoom to 100%").click();
         }
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.)));
+        harness.read(|editor| assert_eq!(editor.document.visit.viewport.zoom, Some(1.)));
         show_bypass(&mut harness);
-        let viewport = harness.read(|editor| editor.document.visit.canvas.viewport);
+        let viewport = harness.read(|editor| editor.document.visit.viewport);
         let corrected = harness.read(|editor| editor.document.state.project.clone());
         for bypass in [true, false] {
             harness.get_by_label(BYPASS_PREVIEW).click();
@@ -1162,7 +1178,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                 assert_eq!(capture.correction_map().is_none(), bypass);
                 assert!(editor.document.source);
                 assert_eq!(editor.source_exposure, 2.);
-                assert_eq!(editor.document.visit.canvas.viewport, viewport);
+                assert_eq!(editor.document.visit.viewport, viewport);
                 assert_eq!(editor.document.state.project, corrected);
             });
         }
@@ -1179,7 +1195,15 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             let frame = rendered.frame();
             assert!(
                 frame.bounds().unwrap().width
-                    < editor.active_canvas().ready.as_ref().unwrap().area().width
+                    < editor
+                        .document
+                        .visit
+                        .source
+                        .ready
+                        .as_ref()
+                        .unwrap()
+                        .area()
+                        .width
             );
             // Physical 100% fixes pixel pitch, not the integer bounding ROI: fractional window edges
             // can require an extra original row/column without adding a display pixel.
@@ -1365,7 +1389,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.read(|editor| {
             assert_eq!(editor.document.state.project, cleared);
             assert!(editor.correction().prepared().is_none());
-            assert!(editor.active_canvas().ready.is_some());
+            assert!(editor.document.visit.source.ready.is_some());
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
         });
         harness.read(|editor| assert!(editor.preference_store.is_none()));

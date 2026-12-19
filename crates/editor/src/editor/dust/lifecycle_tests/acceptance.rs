@@ -19,10 +19,10 @@ fn paint(app: &mut TestApplication<'_, Editor>) {
 }
 
 fn layout(e: &mut Editor) -> crate::viewport::CanvasLayout {
-    e.document.visit.canvas.viewport.layout_composition(
+    e.document.visit.viewport.layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(864., 576.)),
         Composition::new(
-            e.document.visit.canvas.ready.as_ref().unwrap().area(),
+            e.document.visit.source.ready.as_ref().unwrap().area(),
             Default::default(),
             Default::default(),
         )
@@ -127,7 +127,7 @@ fn pending_stroke_has_no_donor_or_saved_instruction_then_accepts_only_the_search
 fn failed_heal_keeps_the_completed_search_donor_draggable() {
     with_search(coherent_editor(), |app, gate| {
         let origin = app.read(|e| {
-            let a = e.document.visit.canvas.ready.as_ref().unwrap().area();
+            let a = e.document.visit.source.ready.as_ref().unwrap().area();
             [a.x, a.y]
         });
         let stroke = app.enter(|e, cx| queue(e, origin, cx));
@@ -364,7 +364,7 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
                 width: 96,
                 height: 96,
             };
-            let ready = e.document.visit.canvas.ready.as_mut().unwrap();
+            let ready = e.document.visit.source.ready.as_mut().unwrap();
             let mut development = ready.key.development().clone();
             development.layout.active_area = [active.x, active.y, active.width, active.height];
             ready.key = crate::source::SourceKey::new(ready.key.path(), &development);
@@ -655,7 +655,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
         })
         .collect::<Vec<_>>();
     let mut other = super::super::super::tests::authored_fixture(&["bare-light.dng"]);
-    let reference = other.document.visit.canvas.ready.take().unwrap();
+    let reference = other.document.visit.source.ready.take().unwrap();
     let reference_scan = reference.developed.clone();
     let reference_scan_reference = reference.reference.clone();
     assert!(crate::scan::ImageSource::from_recipe(&reference_scan, &recipe.neutral).is_err());
@@ -828,7 +828,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
             assert!(e.dust_repairs(other).is_none());
             assert!(!Arc::ptr_eq(
                 &captured,
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed
+                &e.document.visit.source.ready.as_ref().unwrap().developed
             ));
         });
         let index = app.read(|e| {
@@ -864,7 +864,7 @@ fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfa
     assert!(e.gpu.take().is_some());
     with_application(e, |app| {
         let stroke = app.enter(|e, cx| {
-            let active = e.document.visit.canvas.ready.as_ref().unwrap().area();
+            let active = e.document.visit.source.ready.as_ref().unwrap().area();
             queue(e, [active.x, active.y], cx)
         });
         app.run_until(Duration::from_secs(10), |e| !e.dust_search_pending());

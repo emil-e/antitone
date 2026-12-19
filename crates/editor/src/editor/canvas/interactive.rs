@@ -1,10 +1,9 @@
 //! Selected image demand, latest-request coalescing, and coherent presentation.
-use crate::editor::*;
-use crate::frame_raster::FrameRaster;
 use crate::rendering::preview::{
     DisplayFrame, PhotographRequest, PreparedView, PreviewRenderer, ViewCompositor, ViewImages,
     ViewWork,
 };
+use crate::{Error, frame_raster::FrameRaster, rendering::OutputTarget, scan::DevelopedSource};
 
 mod navigation;
 use futures_util::{
@@ -12,7 +11,13 @@ use futures_util::{
     future::{BoxFuture, Shared},
 };
 use navigation::Navigation;
-use std::sync::{Mutex, OnceLock};
+use std::{
+    sync::{Arc, Mutex, OnceLock},
+    time::Duration,
+};
+
+#[cfg(test)]
+use crate::editor::*;
 
 #[cfg(test)]
 mod tests;
@@ -240,7 +245,7 @@ impl WorkingView {
         self.renderer.as_ref().map(|renderer| renderer.queue())
     }
 
-    pub(in crate::editor) fn hold(&mut self, target: OutputTarget) -> Option<Arc<DisplayFrame>> {
+    pub(super) fn hold(&mut self, target: OutputTarget) -> Option<Arc<DisplayFrame>> {
         self.displayed = self.wanted.clone().and_then(|wanted| {
             self.present(wanted.frame)
                 // Only a compositor error admits a direct fallback to its parents.
@@ -337,7 +342,7 @@ impl WorkingView {
         self.wanted.as_ref().map(|wanted| wanted.frame)
     }
 
-    pub(in crate::editor) fn request(&mut self, demand: Demand) {
+    fn request(&mut self, demand: Demand) {
         if self
             .wanted
             .as_ref()
@@ -398,7 +403,7 @@ impl WorkingView {
         }
     }
 
-    pub(in crate::editor) fn presentation_failed(&mut self, error: Error) {
+    pub(super) fn presentation_failed(&mut self, error: Error) {
         if self.error() != Some(&error) {
             self.log_failure("presentation", "current", None, &error);
             if matches!(error, Error::GpuOutOfMemory(_))
@@ -414,7 +419,7 @@ impl WorkingView {
         self.wanted.is_some() && self.error().is_none() && !self.support_ready()
     }
 
-    pub(in crate::editor) fn log_failure(
+    fn log_failure(
         &self,
         phase: &str,
         disposition: &str,
@@ -723,57 +728,19 @@ async fn prepare_images(
     }
 }
 
+#[cfg(test)]
 impl Editor {
-    pub(in crate::editor) fn preview_status(&self) -> Option<(ui::ContextualStatus, Error)> {
-        if let Some((status, error)) = self.preview_failure_status() {
-            return Some((status, error.clone()));
-        }
-        let issue = match &self.canvas_frame.displayed {
-            Some(frame) => self.display.renderer.as_ref()?.preview_issue(frame.view()),
-            None => self.project_display_issue(),
-        }?;
-        let message = format!("{} — preview omits it", issue.summary());
-        Some((
-            ui::ContextualStatus::new(ui::StatusLevel::Warning, message),
-            issue.cause().clone(),
-        ))
-    }
-
-    pub(in crate::editor) fn preview_failure_status(
-        &self,
-    ) -> Option<(ui::ContextualStatus, &Error)> {
-        let displayed = self.canvas_frame.displayed.is_some();
-        let error = self.document.visit.preview.failure(displayed)?;
-        let preview = if displayed {
-            "Preview not updated — showing previous image"
-        } else {
-            "Preview unavailable"
-        };
-        let reason = match error {
-            Error::GpuOutOfMemory(_) => "not enough graphics memory",
-            _ => "calculation failed",
-        };
-        Some((
-            ui::ContextualStatus::new(ui::StatusLevel::Error, format!("{preview}: {reason}")),
-            error,
-        ))
-    }
-
-    #[cfg(test)]
     fn request_working(&mut self, demand: Demand, cx: &UiContext<'_, Self>) {
-        self.document.visit.preview.working.request(demand);
-        self.start_working_preview(cx);
-    }
-
-    pub(in crate::editor) fn start_working_preview(&mut self, cx: &UiContext<'_, Self>) {
+        let working = &mut self.document.visit.preview.working;
+        working.request(demand);
         if !self.allow_close {
-            self.document.visit.preview.working.start(&cx.executor());
+            working.start(&cx.executor());
         }
     }
 }
 
 impl WorkingView {
-    pub(in crate::editor) fn show(
+    pub(super) fn show(
         &mut self,
         pixels: Option<&Arc<DevelopedSource>>,
         frame: FrameRaster,

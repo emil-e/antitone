@@ -135,7 +135,7 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
         h.get_by_label("Discard changes").click();
         h.step();
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
+            !e.interaction_blocked() && e.document.visit.source.ready.is_some()
         });
         paint_until(&mut h, positive_ready);
         h.read(|e| {
@@ -321,7 +321,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         h.get_by_label("Discard changes").click();
         h.step();
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
+            !e.interaction_blocked() && e.document.visit.source.ready.is_some()
         });
         paint_until(&mut h, positive_ready);
         h.read(|e| {

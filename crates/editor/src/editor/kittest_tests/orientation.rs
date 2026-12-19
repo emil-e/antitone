@@ -13,7 +13,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
             editor.add_raws(vec![fixture("patches.dng"), fixture("bare-light.dng")], cx)
         });
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
+            !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
         });
         let first = h.read(|editor| editor.document.project.sources[0].id);
         wait_for(&mut h, |editor| {
@@ -43,7 +43,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
         );
         let read_preview = |editor: &Editor| {
             assert!(editor.document.visit.source.pending());
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap().view();
             let preview = editor.document.visit.preview.fallback.rendered().unwrap();
             assert!(Arc::ptr_eq(displayed, preview));

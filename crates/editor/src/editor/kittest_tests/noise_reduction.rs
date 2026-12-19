@@ -14,7 +14,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         });
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked()
-                && editor.document.visit.canvas.ready.is_some()
+                && editor.document.visit.source.ready.is_some()
                 && editor.document.project.sources.len() == 2
         });
         h.enter(|editor, cx| {

@@ -237,7 +237,7 @@ impl Editor {
         self.document
             .roll_selection
             .reconcile(&self.document.state.project, selected);
-        self.start_working_preview(cx);
+
         self.status = format!("{} {label}", direction.verb());
     }
 

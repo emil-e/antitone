@@ -115,7 +115,7 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
         editor_harness_with_gpu(true, |mut h, _, _, _| {
             h.enter(|e, cx| e.add_raws(vec![fixture("roll-0.dng")], cx));
             wait_for(&mut h, |e| {
-                !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
+                !e.interaction_blocked() && e.document.visit.source.ready.is_some()
             });
             stage(&mut h, "Rendering");
             assert!(
@@ -272,7 +272,7 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             wait_for(&mut h, |e| !e.interaction_blocked());
             open_project(&mut h, path);
             wait_for(&mut h, |e| {
-                !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
+                !e.interaction_blocked() && e.document.visit.source.ready.is_some()
             });
             stage(&mut h, "Rendering");
             painted(&mut h);

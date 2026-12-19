@@ -47,7 +47,7 @@ pub(super) fn show_layers(harness: &mut Harness<'_, Editor>) {
 
 pub(super) fn install_layers(editor: &mut Editor) -> [AdjustmentLayerId; 2] {
     let source = editor.document.visit.current_source.unwrap();
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     let mut layers = AdjustmentLayers::default();
     let adjustment = AdjustmentLayer {
         mask: AdjustmentLayerCoverage::Linear {
@@ -848,21 +848,12 @@ fn row_drag_escape_and_outside_release_preserve_order_and_canvas_state() {
             let before = harness.read(|editor| {
                 (
                     editor.document.state.project.clone(),
-                    editor.document.visit.canvas.viewport,
+                    editor.document.visit.viewport,
                 )
             });
             let from = harness.get_by_label("Sky").rect().center();
-            let outside = harness.read(|editor| {
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .last_layout
-                    .unwrap()
-                    .0
-                    .canvas
-                    .center()
-            });
+            let outside =
+                harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas.center());
             harness.hover_at(from);
             harness.event(egui::Event::PointerButton {
                 pos: from,
@@ -896,7 +887,7 @@ fn row_drag_escape_and_outside_release_preserve_order_and_canvas_state() {
                 assert_eq!(
                     (
                         editor.document.state.project.clone(),
-                        editor.document.visit.canvas.viewport
+                        editor.document.visit.viewport
                     ),
                     before
                 );
@@ -1140,7 +1131,7 @@ fn white_balance_picker_targets_masked_partial_strength_layers() {
 }
 
 fn canvas_handles(harness: &Harness<'_, Editor>) -> usize {
-    let canvas = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0.canvas);
+    let canvas = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
     harness
         .inner
         .output()
@@ -1158,7 +1149,7 @@ fn mask_center(editor: &Editor, mask: AdjustmentLayerCoverage) -> egui::Pos2 {
         AdjustmentLayerCoverage::Radial { center, .. } => center,
         _ => panic!("gradient"),
     };
-    let layout = editor.active_canvas().last_layout.unwrap().0;
+    let layout = editor.canvas_frame.layout.unwrap().0;
     layout.screen_frame_point(layout.composition.source_to_frame(point))
 }
 
@@ -1230,17 +1221,7 @@ fn collapsed_layers_keep_active_gradient_creation_visible_until_release() {
             let before = harness.read(|editor| layers(editor).records().len());
             click(&mut harness, name);
             click(&mut harness, "Layers");
-            let start = harness.read(|editor| {
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .last_layout
-                    .unwrap()
-                    .0
-                    .image
-                    .center()
-            });
+            let start = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
             let end = start + egui::vec2(30., 24.);
             assert_eq!(
                 canvas_handles(&harness),

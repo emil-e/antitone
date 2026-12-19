@@ -40,7 +40,7 @@ fn metadata_import_needs_no_services_and_display_failure_stays_with_the_accepted
             assert_eq!(e.document.project.sources.len(), 1);
             assert_eq!(e.document.source_path(id).unwrap(), photo);
             assert_eq!(e.document.visit.current_source, Some(id));
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
             assert!(e.document.dirty());
             assert_eq!(
                 e.history_label(history::Direction::Undo),
@@ -128,7 +128,7 @@ fn duplicate_paths_are_no_ops_even_when_the_original_file_is_now_missing() {
     let pixels = e
         .document
         .visit
-        .canvas
+        .source
         .ready
         .as_ref()
         .unwrap()
@@ -146,7 +146,7 @@ fn duplicate_paths_are_no_ops_even_when_the_original_file_is_now_missing() {
             assert_eq!(e.document.file_key(&photo), key);
             assert!(view.upgrade().is_some());
             assert!(Arc::ptr_eq(
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed,
+                &e.document.visit.source.ready.as_ref().unwrap().developed,
                 &pixels
             ));
             assert_eq!(e.status, "Existing status");
@@ -177,9 +177,9 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
     let bad = directory.path().join("bad.dng");
     std::fs::write(&bad, b"not a RAW file").unwrap();
     let mut editor = authored_fixture(&[first.to_str().unwrap()]);
-    editor.document.visit.canvas.viewport.zoom = Some(1.375);
+    editor.document.visit.viewport.zoom = Some(1.375);
     let view = editor.visit_lifetime();
-    let viewport = editor.document.visit.canvas.viewport;
+    let viewport = editor.document.visit.viewport;
     let selected = editor.document.visit.current_source;
     with_application(editor, |app| {
         app.enter(|e, cx| {
@@ -193,7 +193,7 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
             assert_eq!(e.document.project.sources.len(), 3);
             assert!(view.upgrade().is_some());
             assert_eq!(e.document.visit.current_source, selected);
-            assert_eq!(e.document.visit.canvas.viewport, viewport);
+            assert_eq!(e.document.visit.viewport, viewport);
             let id = e.document.project.sources[1].id;
             let source = e.document.project.source(id).unwrap();
             assert!(source.orientation.is_none());
@@ -216,7 +216,7 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
             !e.document.visit.source.pending()
         });
         let initial = app.read(|e| {
-            assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);
+            assert!(e.document.visit.source.ready.is_some(), "{}", e.status);
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Import photos")
@@ -265,7 +265,7 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
             !e.document.visit.source.pending()
         });
         app.read(|e| {
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
             assert!(e.status.contains("bad.dng"), "{}", e.status);
             assert_eq!(e.document.project.sources.len(), 3);
         });
@@ -324,7 +324,7 @@ fn adding_photos_does_not_retire_a_selected_source_request() {
             assert!(view.upgrade().is_some());
             assert_eq!(e.document.visit.current_source, selected);
             assert!(e.document.visit.source.pending());
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
             assert!(!e.interaction_blocked());
         });
         assert!(
@@ -335,7 +335,7 @@ fn adding_photos_does_not_retire_a_selected_source_request() {
             !e.document.visit.source.pending()
         });
         app.read(|e| {
-            assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);
+            assert!(e.document.visit.source.ready.is_some(), "{}", e.status);
             assert!(view.upgrade().is_some());
             assert_eq!(e.document.visit.current_source, selected);
         });
@@ -390,7 +390,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
     std::fs::write(&first, crate::editor::tests::dng_with_red_as_shot(&raw)).unwrap();
     let added = copy_photo(directory.path(), "added.dng");
     let mut e = authored_fixture(&[first.to_str().unwrap()]);
-    let ready = e.document.visit.canvas.ready.take().unwrap();
+    let ready = e.document.visit.source.ready.take().unwrap();
     let id = e.document.visit.current_source.unwrap();
     let white = crate::raw::SourceWhiteBalance::AsShot;
     let expected = ready

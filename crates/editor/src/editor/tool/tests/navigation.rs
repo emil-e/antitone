@@ -27,7 +27,7 @@ impl Tool for AroundCanvas {
     fn viewport<'a>(&'a mut self, editor: &'a mut Editor) -> &'a mut Viewport {
         self.viewport
             .as_mut()
-            .unwrap_or(&mut editor.document.visit.canvas.viewport)
+            .unwrap_or(&mut editor.document.visit.viewport)
     }
 
     fn canvas(
@@ -63,7 +63,7 @@ fn tool_composes_layout_and_wraps_or_omits_navigation_with_its_chosen_viewport()
                 let trace = Rc::new(RefCell::new(Vec::new()));
                 let mut editor = Editor::state();
                 crate::editor::tests::add_ready_fixture(&mut editor);
-                editor.document.visit.canvas.viewport.zoom = Some(1.);
+                editor.document.visit.viewport.zoom = Some(1.);
                 let mut viewport = Viewport::default();
                 viewport.zoom = Some(1.);
                 assert!(editor.activate_tool(
@@ -116,7 +116,7 @@ fn tool_composes_layout_and_wraps_or_omits_navigation_with_its_chosen_viewport()
                     assert_eq!(result.scale, expected);
                     app.update(|editor| {
                         assert_eq!(
-                            editor.document.visit.canvas.viewport.zoom,
+                            editor.document.visit.viewport.zoom,
                             Some(if private_viewport { 1. } else { expected })
                         );
                         assert_eq!(

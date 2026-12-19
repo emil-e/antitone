@@ -899,7 +899,7 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         );
         editor.source_exposure = ev;
         editor.source_white_balance = SourceWhiteBalance::AsShot;
-        let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+        let ready = editor.document.visit.source.ready.as_ref().unwrap();
         assert!(editor.input().is_negative() && !editor.input().ready());
         assert_eq!(ready.developed.metadata().uses_sdk(), uses_sdk);
         assert_eq!(ready.developed.white_balance(), crate::source::UNITY_WB);
@@ -2146,7 +2146,7 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
     pollster::block_on(async {
         let (mut editor, _, _) = crate::editor::processing::tests::fixture().await;
         let id = editor.document.visit.current_source.unwrap();
-        let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+        let ready = editor.document.visit.source.ready.as_ref().unwrap();
         let pixels = Proxy::from_source(&ready.developed).unwrap();
         let renderer = editor
             .document

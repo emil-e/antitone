@@ -17,7 +17,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
         h.enter(|editor, cx| editor.add_raws(paths, cx));
         wait_opened_photo(&mut h);
         h.update(|e| {
-            assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);
+            assert!(e.document.visit.source.ready.is_some(), "{}", e.status);
             e.set_dmin(Some(DVec3::splat(3000. / 4031.)));
             e.set_gamma(0.75);
             e.set_test_photo_settings(|photo| photo.exposure = 0.5);
@@ -93,7 +93,7 @@ fn click_action(h: &mut Harness<'_, Editor>, label: &str) {
 
 fn prior_crop(h: &mut Harness<'_, Editor>) -> Crop {
     let crop = h.update(|e| {
-        let a = e.document.visit.canvas.ready.as_ref().unwrap().area();
+        let a = e.document.visit.source.ready.as_ref().unwrap().area();
         let crop = Crop::from_region(Rect {
             x: a.x + a.width / 4,
             y: a.y + a.height / 4,
@@ -127,15 +127,7 @@ fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
     });
     h.read(|editor| {
         assert_eq!(
-            editor
-                .document
-                .visit
-                .canvas
-                .last_layout
-                .unwrap()
-                .0
-                .composition
-                .crop(),
+            editor.canvas_frame.layout.unwrap().0.composition.crop(),
             crop
         )
     });
@@ -175,14 +167,7 @@ fn assert_lifecycle(h: &Harness<'_, Editor>, size: egui::Vec2) {
             .crop_edit()
             .and_then(|e| e.layout)
             .map(|l| l.canvas)
-            .or_else(|| {
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .last_layout
-                    .map(|(l, _)| l.canvas)
-            })
+            .or_else(|| editor.canvas_frame.layout.map(|(l, _)| l.canvas))
             .unwrap()
     });
     for label in ["Apply", "Cancel"] {
@@ -234,7 +219,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.read(|editor| {
                 assert!(
                     editor
-                        .auto_crop_outline(editor.active_canvas().last_layout.unwrap().0)
+                        .auto_crop_outline(editor.canvas_frame.layout.unwrap().0)
                         .is_none()
                 )
             });
@@ -273,7 +258,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.step();
             h.step();
             wait_for(&mut h, |e| {
-                !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
+                !e.interaction_blocked() && e.document.visit.source.ready.is_some()
             });
             h.read(|editor| {
                 assert_eq!(
@@ -294,14 +279,14 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.get_by_label("crop-2.dng").click();
             h.step();
             wait_for(&mut h, |e| {
-                !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
+                !e.interaction_blocked() && e.document.visit.source.ready.is_some()
             });
             overlay::wait_context(&mut h);
             assert!(h.query_by_label("Tool warning").is_none());
             h.read(|editor| {
                 assert!(
                     editor
-                        .auto_crop_outline(editor.active_canvas().last_layout.unwrap().0)
+                        .auto_crop_outline(editor.canvas_frame.layout.unwrap().0)
                         .is_some()
                 )
             });
@@ -630,7 +615,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
                 (
                     editor.document.visit.current_source.unwrap(),
                     editor.document.state.project.clone(),
-                    editor.document.visit.canvas.viewport,
+                    editor.document.visit.viewport,
                 )
             });
             click_action(&mut h, "Dust repair");
@@ -663,7 +648,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
                 );
                 assert!(edit.auto_problem.is_none(), "{:?}", edit.auto_problem);
                 assert_eq!(editor.document.state.project, accepted);
-                assert_eq!(editor.document.visit.canvas.viewport, normal);
+                assert_eq!(editor.document.visit.viewport, normal);
                 assert!(!editor.document.dirty());
             });
             click_action(&mut h, "Reset draft");
@@ -671,7 +656,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
                 assert!(editor.cropping(), "header reset keeps the interaction open");
                 assert_eq!(editor.document.crop_edit().unwrap().draft, before);
                 assert_eq!(editor.document.state.project, accepted);
-                assert_eq!(editor.document.visit.canvas.viewport, normal);
+                assert_eq!(editor.document.visit.viewport, normal);
                 assert!(!editor.document.dirty());
             });
             h.get_by_label("Cancel").click();
@@ -683,7 +668,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
             );
             h.read(|editor| {
                 assert_eq!(editor.document.state.project, accepted);
-                assert_eq!(editor.document.visit.canvas.viewport, normal);
+                assert_eq!(editor.document.visit.viewport, normal);
             });
             click_action(&mut h, "Crop & straighten");
             click_action(&mut h, "Auto-crop");

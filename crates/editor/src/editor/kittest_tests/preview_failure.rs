@@ -335,7 +335,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     assert_passive_status(&h, STALE);
     let (navigation, center) = h.read(|e| {
         (
-            e.active_canvas().viewport,
+            e.document.visit.viewport,
             e.canvas_frame.layout.unwrap().0.canvas.center(),
         )
     });
@@ -350,7 +350,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     h.render().unwrap();
     assert!(h.query_by_label(STALE).is_none());
     h.read(|e| {
-        assert_ne!(e.active_canvas().viewport, navigation);
+        assert_ne!(e.document.visit.viewport, navigation);
         assert_eq!(e.photo_settings().exposure, 1.);
     });
 }

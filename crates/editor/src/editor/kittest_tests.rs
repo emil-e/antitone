@@ -265,7 +265,14 @@ fn same_detail(
     shown: &crate::rendering::preview::DisplayFrame,
     previous: &crate::rendering::preview::DisplayFrame,
 ) -> bool {
-    let source = &editor.active_canvas().ready.as_ref().unwrap().developed;
+    let source = &editor
+        .document
+        .visit
+        .source
+        .ready
+        .as_ref()
+        .unwrap()
+        .developed;
     shown.frame() == previous.frame()
         && shown.matches_camera(source)
         && previous.matches_camera(source)
@@ -484,7 +491,7 @@ fn decision_dialogs_expose_safe_actions_and_fit_normal_and_narrow_viewports() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             )
@@ -591,7 +598,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             )
@@ -629,7 +636,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
                     wait_for(&mut harness, |editor| !editor.interaction_blocked());
                     harness.read(|editor| assert!(editor.document.flat_edit().is_some()));
                     let area = harness
-                        .read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area());
+                        .read(|editor| editor.document.visit.source.ready.as_ref().unwrap().area());
                     harness.update(|editor| {
                         editor.set_test_pick_region(Some(if kind == FailureCase::FlatSupport {
                             let x = f64::from(area.x) + 0.25;
@@ -861,7 +868,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             );
@@ -898,10 +905,8 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         );
         let point = harness.read(|editor| {
             editor
-                .document
-                .visit
-                .canvas
-                .last_layout
+                .canvas_frame
+                .layout
                 .unwrap()
                 .0
                 .screen_point(egui::pos2(32., 32.))
@@ -952,7 +957,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
             timing.ready_was_painted(),
             "production selected-image callback did not paint"
         );
-        let geometry = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+        let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
         let output = capture.borrow();
         assert_eq!(png.dimensions(), (output.size[0], output.size[1]));
         harness.read(|editor| {
@@ -1271,7 +1276,7 @@ fn open_project(harness: &mut Harness<'_, Editor>, path: PathBuf) {
 fn draw_region(harness: &mut Harness<'_, Editor>, area: Rect) {
     harness.get_by_label("Fit").click();
     harness.step();
-    let geometry = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+    let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
     harness.read(|editor| assert!(editor.test_pick_region().is_none()));
     drag(
         harness,
@@ -1286,7 +1291,7 @@ fn draw_region(harness: &mut Harness<'_, Editor>, area: Rect) {
             editor
                 .test_pick_region()
                 .unwrap()
-                .exact_rectangle(editor.document.visit.canvas.ready.as_ref().unwrap().area()),
+                .exact_rectangle(editor.document.visit.source.ready.as_ref().unwrap().area()),
             Some(area)
         )
     });

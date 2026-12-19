@@ -144,7 +144,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
     let pixels = editor
         .document
         .visit
-        .canvas
+        .source
         .ready
         .as_ref()
         .unwrap()
@@ -156,7 +156,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
         app.enter(|e, cx| e.begin_flat_edit(reference, None, cx));
         app.run_until(Duration::from_secs(10), |e| !e.interaction_blocked());
         app.enter(|e, cx| {
-            let area = e.document.visit.canvas.ready.as_ref().unwrap().area();
+            let area = e.document.visit.source.ready.as_ref().unwrap().area();
             e.set_test_pick_region(Some(Coverage::rectangle(Rect {
                 x: area.x,
                 y: area.y,
@@ -172,7 +172,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
             assert_eq!(e.document.state.project, original);
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed
+                &e.document.visit.source.ready.as_ref().unwrap().developed
             ));
             assert!(!e.document.source);
             assert_eq!(
@@ -214,9 +214,9 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
         size: [300, 200],
         angle: 0.2,
     });
-    editor.document.visit.canvas.viewport.zoom = Some(1.375);
+    editor.document.visit.viewport.zoom = Some(1.375);
     let composition = Composition::with_crop(
-        editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+        editor.document.visit.source.ready.as_ref().unwrap().area(),
         editor.document.project.input.scan_orientation(),
         editor.photo_orientation(),
         editor.photo_crop(),
@@ -226,27 +226,20 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     let layout = editor
         .document
         .visit
-        .canvas
         .viewport
         .layout_composition(canvas, composition, 1.);
     editor
         .document
         .visit
-        .canvas
         .viewport
         .pan(layout, 1., egui::vec2(24., -13.));
-    editor.document.visit.canvas.last_layout = Some((
-        editor
-            .document
-            .visit
-            .canvas
-            .viewport
-            .layout_composition(canvas, composition, 1.),
-        1.,
-    ));
     let original = editor.document.state.project.clone();
-    let viewport = editor.document.visit.canvas.viewport;
-    let working_layout = editor.document.visit.canvas.last_layout;
+    let working_layout = editor
+        .document
+        .visit
+        .viewport
+        .layout_composition(canvas, composition, 1.);
+    let viewport = editor.document.visit.viewport;
     let reference = crate::dng_fixture::Fixture {
         side: 640,
         orientation: 6,
@@ -287,21 +280,10 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     );
     output.textures_delta.clear();
     let layout = editor.canvas_frame.layout.unwrap().0;
-    let layout_state = |saved: Option<(crate::viewport::CanvasLayout, f32)>| {
-        saved.map(|(layout, ppp)| {
-            (
-                layout.composition,
-                layout.canvas,
-                layout.image,
-                layout.scale,
-                ppp,
-            )
-        })
-    };
-    assert_eq!(
-        layout_state(editor.document.visit.canvas.last_layout),
-        layout_state(working_layout)
-    );
+    let mut ordinary = editor.document.visit.viewport;
+    let restored = ordinary.layout_composition(canvas, composition, 1.);
+    assert_eq!(restored.image, working_layout.image);
+    assert_eq!(restored.scale, working_layout.scale);
     assert_eq!(
         layout.composition,
         Composition::new(area, Orientation::default(), Orientation::default()).unwrap()
@@ -339,9 +321,9 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
                 e.document.project.input.scan_orientation(),
                 original.input.scan_orientation()
             );
-            assert_eq!(e.document.visit.canvas.viewport, viewport);
+            assert_eq!(e.document.visit.viewport, viewport);
             assert!(!e.document.source && e.document.flat_edit().is_none());
-            let working_area = e.document.visit.canvas.ready.as_ref().unwrap().area();
+            let working_area = e.document.visit.source.ready.as_ref().unwrap().area();
             assert_eq!(
                 e.normal_canvas_composition(working_area).unwrap(),
                 composition
@@ -382,7 +364,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             app.run_until(Duration::from_secs(60), |e| {
                 !e.interaction_blocked() && !e.document.visit.source.pending()
             });
-            assert!(app.read(|e| e.document.visit.canvas.ready.is_some()));
+            assert!(app.read(|e| e.document.visit.source.ready.is_some()));
             let selected = app.read(|e| e.document.visit.current_source);
             let scan = DevelopedSource::open(&root.join("illuminated-patches.dng"), None).unwrap();
             let (rgb, original, selected_layer) = app.update(|e| {
@@ -522,7 +504,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 assert!(e.document.flat_edit().is_none() && e.test_pick().is_none());
                 assert_eq!(e.document.state.project, accepted);
                 assert_eq!(e.document.visit.current_source, selected);
-                assert!(e.document.visit.canvas.ready.is_some());
+                assert!(e.document.visit.source.ready.is_some());
             });
             let path = directory.path().join("authored-correction.antitone.json");
             app.enter(|e, cx| e.save_project(path.clone(), crate::project::Save::New, None, cx));
@@ -571,7 +553,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     e.correction().prepared().unwrap().field().clone(),
                     settings.map
                 );
-                assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);
+                assert!(e.document.visit.source.ready.is_some(), "{}", e.status);
             });
         });
     });

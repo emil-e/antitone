@@ -296,13 +296,13 @@ fn removing_every_photo_clears_working_images_and_stale_replies_but_keeps_roll_b
             let mut expected = editor.document.state.project.clone();
             expected.sources.clear();
             let obsolete = crate::editor::source::testing::pending(editor, cx);
-            let ready = editor.document.visit.canvas.ready.take().unwrap();
+            let ready = editor.document.visit.source.ready.take().unwrap();
             let source = Arc::downgrade(&ready.developed);
             editor.remove_selected_photos(editor.document.roll_selection.ids.clone(), cx);
             assert_eq!(editor.document.state.project, expected);
             assert!(editor.document.visit.current_source.is_none());
             assert!(
-                editor.document.visit.canvas.ready.is_none()
+                editor.document.visit.source.ready.is_none()
                     && editor.document.visit.pending_preview.is_none()
             );
             assert!(
@@ -320,7 +320,7 @@ fn removing_every_photo_clears_working_images_and_stale_replies_but_keeps_roll_b
             assert!(!editor.document.visit.source.pending());
             let _ = obsolete.send(Ok(ready));
             assert!(
-                editor.document.visit.canvas.ready.is_none()
+                editor.document.visit.source.ready.is_none()
                     && editor.document.visit.current_source.is_none()
             );
             assert_eq!(editor.document.state.project, expected);
@@ -345,7 +345,7 @@ fn removing_every_photo_clears_working_images_and_stale_replies_but_keeps_roll_b
             "the retired source must be released after stale delivery"
         );
         app.read(|editor| {
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             assert!(editor.document.visit.current_source.is_none());
             assert_eq!(editor.document.state.project, expected);
         });

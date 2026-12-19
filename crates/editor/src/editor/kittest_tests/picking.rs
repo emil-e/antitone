@@ -27,7 +27,7 @@ fn positive_remains_available_after_repicking_film_base() {
             h.step();
         }
         open(h, PickerCase::Dmin);
-        let layout = h.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+        let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
         let first = layout.screen_point(point - egui::vec2(8., 8.));
         let last = layout.screen_point(point + egui::vec2(8., 8.));
         h.hover_at(first);
@@ -65,7 +65,7 @@ fn positive_remains_available_after_repicking_film_base() {
             set_layout(&mut h, size, width);
             let before = h.read(|editor| editor.input());
             pick_at(&mut h, egui::pos2(96., 32.));
-            h.read(|editor| assert!(editor.canvas_inspection()));
+            h.read(|editor| assert!(editor.document.source));
             h.get_by_label("View source").click();
             h.step();
             workflow::wait_settled(&mut h);
@@ -124,7 +124,7 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                 );
                 h.update(|editor| editor.document.source = source_preference);
                 h.step();
-                let viewport = h.read(|editor| editor.document.visit.canvas.viewport);
+                let viewport = h.read(|editor| editor.document.visit.viewport);
                 let before = h.read(|editor| editor.document.state.project.clone());
                 open(&mut h, kind);
                 h.read(|editor| {
@@ -139,7 +139,6 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                         editor.document.source, source_preference,
                         "mode does not commandeer the normal source preference"
                     );
-                    assert_eq!(editor.canvas_inspection(), source_preference);
                 });
                 let apply = h.get_by_role_and_label(egui::accesskit::Role::Button, "Apply");
                 assert!(apply.accesskit_node().is_disabled());
@@ -151,8 +150,7 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                 if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
                     save_capture(&h.render().unwrap(), &format!("picker-{kind:?}-{suffix}"));
                 }
-                let point =
-                    h.read(|editor| editor.active_canvas().last_layout.unwrap().0.image.center());
+                let point = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
                 let half_side = egui::vec2(10., 10.);
                 drag(&mut h, point - half_side, point + half_side);
                 assert!(h.query_by_label(step).is_none());
@@ -187,8 +185,7 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                     assert!(editor.current_tool().is_none());
                     assert!(editor.test_pick().is_none());
                     assert_eq!(editor.document.source, source_preference);
-                    assert_eq!(editor.canvas_inspection(), source_preference);
-                    assert_eq!(editor.document.visit.canvas.viewport, viewport);
+                    assert_eq!(editor.document.visit.viewport, viewport);
                     assert_eq!(editor.document.state.project, before);
                 });
             }
@@ -209,13 +206,12 @@ fn apply_keeps_the_current_view_and_measurement_uses_only_cancellable_activity()
             let before = h.read(|editor| {
                 (
                     editor.document.project.clone(),
-                    editor.document.visit.canvas.viewport,
+                    editor.document.visit.viewport,
                 )
             });
             let gate = h.update(crate::editor::measurement::testing::Gate::install);
             open(&mut h, PickerCase::Dmin);
-            let point =
-                h.read(|editor| editor.active_canvas().last_layout.unwrap().0.image.center());
+            let point = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
             let half_side = egui::vec2(10., 10.);
             drag(&mut h, point - half_side, point + half_side);
             h.get_by_role_and_label(egui::accesskit::Role::Button, "Apply")
@@ -226,8 +222,8 @@ fn apply_keeps_the_current_view_and_measurement_uses_only_cancellable_activity()
             h.run_steps(3);
             h.read(|editor| {
                 assert!(!editor.has_hosted_tool());
-                assert!(!editor.document.source && !editor.canvas_inspection());
-                assert_eq!(editor.document.visit.canvas.viewport, before.1);
+                assert!(!editor.document.source);
+                assert_eq!(editor.document.visit.viewport, before.1);
                 assert!(editor.measurement_pending() && editor.interaction_blocked());
                 assert_eq!(editor.document.project, before.0);
             });

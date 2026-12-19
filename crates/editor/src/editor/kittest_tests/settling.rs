@@ -72,7 +72,7 @@ impl HeldPhoto {
         assert!(self.request.replace(Some(request)).is_none());
         harness.read(|editor| {
             assert!(editor.document.visit.source.pending());
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
         });
     }
 
@@ -141,7 +141,7 @@ fn open_fixture_returns_accepted_metadata_before_selected_photo_finishes() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             )
@@ -173,7 +173,7 @@ fn calibration_picker_can_start_as_soon_as_a_photo_is_selected() {
         wait_for(&mut harness, |editor| editor.picking());
         harness.read(|editor| {
             assert!(editor.document.visit.source.pending());
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
         });
 
         held.release();

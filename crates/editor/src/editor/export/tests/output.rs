@@ -49,7 +49,7 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
             |editor, cx| editor.add_raws(vec![path], cx),
         );
         assert!(
-            editor.document.visit.canvas.ready.is_some(),
+            editor.document.visit.source.ready.is_some(),
             "{}",
             editor.status
         );
@@ -57,7 +57,7 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
             editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -86,7 +86,7 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
             |editor, cx| editor.open_project(project_path, cx),
         );
         assert!(
-            editor.document.visit.canvas.ready.is_some() && editor.dialogs.message().is_none(),
+            editor.document.visit.source.ready.is_some() && editor.dialogs.message().is_none(),
             "{}",
             editor.status
         );
@@ -146,7 +146,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             },
         );
         assert!(
-            editor.document.visit.canvas.ready.is_some(),
+            editor.document.visit.source.ready.is_some(),
             "{}",
             editor.status
         );
@@ -186,7 +186,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             match format {
                 OutputFormat::Tiff(target) => {
                     let mut decoder = Decoder::new(std::fs::File::open(&path).unwrap()).unwrap();
-                    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+                    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
                     let size = [area.width, area.height];
                     assert_eq!(decoder.dimensions().unwrap(), (size[0], size[1]));
                     assert_eq!(
@@ -241,7 +241,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             editor.start_source_acquisition(source, cx);
         });
         assert!(
-            editor.document.visit.canvas.ready.is_some(),
+            editor.document.visit.source.ready.is_some(),
             "{}",
             editor.status
         );
@@ -292,7 +292,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
         );
         editor.set_dmin(Some(DVec3::splat(0.8)));
         *editor.document.project.input.film_baseline_mut().unwrap() = FilmBaseline::default();
-        let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+        let area = editor.document.visit.source.ready.as_ref().unwrap().area();
         *editor.photo_crop_mut() = Some(Crop {
             center: [
                 f64::from(area.x) + f64::from(area.width) / 2.,

@@ -73,7 +73,7 @@ impl Editor {
     ) -> Result<crate::photographic::stages::interpretation::InputTransform, Error> {
         self.document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .ok_or(Error::InvalidParameter("positive source unavailable"))?;

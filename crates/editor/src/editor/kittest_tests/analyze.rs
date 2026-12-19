@@ -98,7 +98,7 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
     });
     wait_for(harness, |editor| {
         let working = &editor.document.visit.preview.working;
-        editor.document.visit.canvas.ready.is_some()
+        editor.document.visit.source.ready.is_some()
             && !working.updating
             && working.displayed.as_ref().is_some_and(|view| {
                 view.is_inspection()
@@ -122,7 +122,7 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         assert_eq!(
             shown.frame().composition,
             Composition::new(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+                editor.document.visit.source.ready.as_ref().unwrap().area(),
                 editor.document.project.input.scan_orientation(),
                 editor.photo_orientation(),
             )
@@ -179,7 +179,7 @@ fn visit_photo(harness: &mut Harness<'_, Editor>, id: SourceId) {
     harness.get_by_label(&label).click();
     harness.step();
     wait_for(harness, |editor| {
-        !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
+        !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
     });
     harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(id)));
 }
@@ -271,7 +271,7 @@ fn exercise_analyze(
         *editor.photo_crop_mut() = Some(
             Crop::from_region(picture)
                 .straightened(
-                    editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+                    editor.document.visit.source.ready.as_ref().unwrap().area(),
                     0.05,
                 )
                 .unwrap(),
@@ -500,7 +500,7 @@ fn exercise_analyze(
     });
     harness.read(|editor| assert_eq!(editor.document.state.project, failed));
     harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(selected)));
-    harness.read(|editor| assert!(editor.document.visit.canvas.ready.is_some()));
+    harness.read(|editor| assert!(editor.document.visit.source.ready.is_some()));
     harness.read(|editor| assert!(editor.preference_store.is_none()));
 }
 
@@ -698,7 +698,7 @@ fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitti
         draw_region(&mut h, first);
         visit_photo(&mut h, before.sources[1].id);
         h.read(|editor| {
-            let active = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+            let active = editor.document.visit.source.ready.as_ref().unwrap().area();
             assert_eq!(
                 editor.test_pick_region().unwrap().exact_rectangle(active),
                 Some(second)
@@ -942,7 +942,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         );
         harness.run();
         let prior = harness.read(|editor| editor.test_pick_region().unwrap());
-        let geometry = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+        let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
         let corner = geometry.screen_coverage(prior).min;
         drag(&mut harness, corner, corner + egui::vec2(12., 12.));
         let edited = harness.read(|editor| editor.test_pick_region().unwrap());
@@ -953,7 +953,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -971,7 +971,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
                         &editor
                             .document
                             .visit
-                            .canvas
+                            .source
                             .ready
                             .as_ref()
                             .unwrap()
@@ -1027,7 +1027,7 @@ fn analyze_widgets_preserve_area_cancel_failure_and_both_settled_targets() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             )
@@ -1048,7 +1048,7 @@ fn analyze_widgets_keep_real_correction_and_both_settled_targets() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             )

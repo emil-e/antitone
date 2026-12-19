@@ -24,7 +24,7 @@ impl Editor {
                 "finish or cancel the current edit before exporting",
             ));
         }
-        if self.document.visit.canvas.ready.is_none() {
+        if self.document.visit.source.ready.is_none() {
             return Ok(None);
         }
         if !self.document.project.input.ready() {
@@ -51,7 +51,7 @@ impl Editor {
             return Ok(None);
         };
         let recipe = photo.test_recipe()?;
-        let ready = self.document.visit.canvas.ready.as_ref().unwrap();
+        let ready = self.document.visit.source.ready.as_ref().unwrap();
         debug_assert_eq!(recipe.composition.area(), ready.area());
         Ok(Some(PhotoRequest {
             source: input.clone(),
@@ -172,7 +172,7 @@ fn fixture() -> Editor {
             )
         });
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+        let area = editor.document.visit.source.ready.as_ref().unwrap().area();
         *editor.photo_crop_mut() = Some(Crop {
             center: [
                 f64::from(area.x) + f64::from(area.width) / 2.,
@@ -331,7 +331,7 @@ fn application_retirement_signals_stop_but_keeps_the_export_source_until_cleanup
         &editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()
@@ -570,7 +570,7 @@ fn document_retirement_releases_queued_export_inputs_before_dispatch() {
             &editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -663,7 +663,7 @@ fn document_retirement_cancels_export_while_the_physical_call_keeps_its_inputs()
         &editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()

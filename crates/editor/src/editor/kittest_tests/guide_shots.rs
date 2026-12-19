@@ -31,7 +31,7 @@ fn documented_states_render() {
             !e.document.visit.preview.working.updating
                 && e.canvas_frame.displayed.as_ref().is_some_and(|painted| {
                     painted.view().capture().is_inspection()
-                        && e.active_canvas().last_layout.is_some_and(|(layout, _)| {
+                        && e.canvas_frame.layout.is_some_and(|(layout, _)| {
                             painted.view().frame().composition == layout.composition
                         })
                 })
@@ -169,7 +169,7 @@ fn wait_for_photo(harness: &mut Harness<'_, Editor>) {
         assert!(!e.dialogs.is_open(), "{}", e.status);
         !e.interaction_blocked()
             && !e.document.visit.source.pending()
-            && e.document.visit.canvas.ready.is_some()
+            && e.document.visit.source.ready.is_some()
     });
 }
 

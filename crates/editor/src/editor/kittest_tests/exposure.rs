@@ -82,7 +82,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
             let reference = editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -94,15 +94,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
                 crate::exposure_reference::ReferenceExposure::Matched(_)
             ));
             assert!((reference.ev() - 1.3).abs() < 0.03, "{reference:?}");
-            editor
-                .document
-                .visit
-                .canvas
-                .last_layout
-                .unwrap()
-                .0
-                .image
-                .center()
+            editor.canvas_frame.layout.unwrap().0.image.center()
         });
         let card = h
             .get_by_label(file.path().file_name().unwrap().to_str().unwrap())
@@ -136,15 +128,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
         h.render().unwrap();
         let point = h.read(|editor| {
             assert_eq!(editor.test_pick(), Some(PickerCase::Wb.display()));
-            editor
-                .document
-                .visit
-                .canvas
-                .last_layout
-                .unwrap()
-                .0
-                .image
-                .center()
+            editor.canvas_frame.layout.unwrap().0.image.center()
         });
         let pixels = capture.borrow();
         let actual = pixels.pixels
@@ -169,7 +153,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
         });
         let (selected, native, development) = h.read(|editor| {
             assert!(editor.document.project.input.is_negative());
-            let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert!(ready.reference.as_ref().is_none());
             (
                 editor.document.visit.current_source,
@@ -184,7 +168,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
         h.read(|editor| {
             assert!(editor.document.project.input.is_negative());
             assert_eq!(editor.document.visit.current_source, selected);
-            let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert!(ready.reference.is_none());
             assert!(Arc::ptr_eq(&native, &ready.developed));
         });
@@ -212,7 +196,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 crate::processing::InputSettings::Digital {}
             );
             assert_eq!(editor.document.visit.current_source, selected);
-            let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
             use crate::{source::DevelopmentWhiteBalance, source::SourceKey};
             assert_eq!(development.mode, DevelopmentWhiteBalance::Unity);
             assert_eq!(
@@ -305,7 +289,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
                         editor
                             .document
                             .visit
-                            .canvas
+                            .source
                             .ready
                             .as_ref()
                             .unwrap()
@@ -314,15 +298,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
                         Some(&ReferenceExposure::Recorded(0.))
                     );
                 }
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .last_layout
-                    .unwrap()
-                    .0
-                    .image
-                    .center()
+                editor.canvas_frame.layout.unwrap().0.image.center()
             });
             let card = h
                 .get_by_label(file.path().file_name().unwrap().to_str().unwrap())
@@ -387,7 +363,7 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
         });
         h.read(|editor| {
             assert_eq!(editor.document.visit.current_source, Some(bad));
-            let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert_eq!(ready.reference, Some(ReferenceExposure::Recorded(1000.)));
             assert!(!editor.document.dirty());
         });
@@ -483,7 +459,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             assert_eq!(editor.document.state.project, accepted.project);
             assert_eq!(editor.document.visit.current_source, Some(id));
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             );
@@ -503,17 +479,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
         });
         // These finite gains are not a reason to reject the whole image from a
         // conservative range bound. The positive must really paint, not stay a proxy.
-        let center = h.read(|editor| {
-            editor
-                .document
-                .visit
-                .canvas
-                .last_layout
-                .unwrap()
-                .0
-                .image
-                .center()
-        });
+        let center = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
         {
             let painted = capture.borrow();
             let pixel = painted.pixels

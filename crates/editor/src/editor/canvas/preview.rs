@@ -1,8 +1,8 @@
 //! Preview production for one photograph. The caller supplies live edits as a
 //! photographic snapshot and chooses placement independently of image readiness.
+use super::fallback;
 use super::interactive::WorkingView;
 use super::preview_frame;
-use super::state as canvas_view;
 use crate::{
     Error,
     application::{Executor, Task},
@@ -138,9 +138,7 @@ impl Drawable {
 #[derive(Default)]
 pub(in crate::editor) struct PhotoPreview {
     pub working: WorkingView,
-
-    pub fallback: canvas_view::Preview,
-
+    pub fallback: fallback::Preview,
     proxy: Option<Task<Result<GpuProxy, Error>>>,
     #[cfg(test)]
     pub proxy_gate: Option<futures_channel::oneshot::Receiver<Result<(), Error>>>,
@@ -154,8 +152,10 @@ impl PhotoPreview {
         }
     }
 
-    pub(in crate::editor) fn clear_working(&mut self) {
+    /// Withdraw display demand without discarding the acquired camera proxy.
+    pub(in crate::editor) fn clear(&mut self) {
         self.working.clear();
+        self.fallback.clear();
     }
 
     pub(in crate::editor) fn revision(&self) -> Option<u64> {
@@ -301,7 +301,7 @@ impl PhotoPreview {
         }
         let proxy = pixels.cached.or_else(|| self.developed_proxy());
         let Some(proxy) = proxy else { return Ok(None) };
-        let demand = canvas_view::PreviewDemand {
+        let demand = fallback::Demand {
             proxy: proxy.clone(),
             frame: preview_frame(view.composition, proxy.size())?,
             capture,
@@ -355,7 +355,7 @@ impl PhotoPreview {
 
     pub(super) fn preview_paint(
         &mut self,
-        demand: canvas_view::PreviewDemand,
+        demand: fallback::Demand,
         view: ImageView,
         draw: egui::Rect,
         context: &egui::Context,

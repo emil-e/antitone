@@ -98,7 +98,7 @@ fn changing_input_from_review_retires_its_projection_even_without_a_source_provi
                 assert_eq!(editor.document.project.input, InputSettings::Digital {});
                 assert_eq!(editor.document.project.sources, before.sources);
                 if fail {
-                    assert!(editor.document.visit.canvas.ready.is_none());
+                    assert!(editor.document.visit.source.ready.is_none());
                     assert!(editor.status.contains("Source services unavailable"));
                 }
             });
@@ -312,8 +312,8 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
         let sources = source_loading::SourceLoader::new();
         let mut editor = fixture(sources.clone());
         editor.document.source = source;
-        editor.document.visit.canvas.viewport.zoom = Some(1.75);
-        let normal_viewport = editor.document.visit.canvas.viewport;
+        editor.document.visit.viewport.zoom = Some(1.75);
+        let normal_viewport = editor.document.visit.viewport;
         let before = editor.document.project.clone();
         with_application(editor, |app| {
             app.enter(|editor, cx| editor.request_manual_analysis(cx));
@@ -374,7 +374,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 );
                 assert_eq!(editor.test_pick_region(), Some(region));
                 assert_eq!(editor.document.visit.analysis_view.viewport, draft_viewport);
-                assert_eq!(editor.document.visit.canvas.viewport, normal_viewport);
+                assert_eq!(editor.document.visit.viewport, normal_viewport);
                 assert_eq!(editor.document.source, source);
                 assert_eq!(editor.document.project, before);
                 let cancellation = editor
@@ -386,7 +386,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 editor.end_tool();
                 assert!(cancellation.is_cancelled());
                 assert!(editor.current_tool().is_none());
-                assert_eq!(editor.document.visit.canvas.viewport, normal_viewport);
+                assert_eq!(editor.document.visit.viewport, normal_viewport);
                 assert_eq!(editor.document.source, source);
                 assert_eq!(editor.document.project, before);
                 assert!(editor.history_label(Direction::Undo).is_none());

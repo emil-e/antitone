@@ -754,18 +754,18 @@ impl tool::Tool for DustTool {
     ) -> Option<crate::viewport::CanvasLayout> {
         self.update_feedback(editor, cx);
         viewer.show(editor, |canvas, selected, editor| {
-            let layout = canvas.layout(&mut editor.active_canvas_mut().viewport, selected?);
+            let layout = canvas.layout(&mut editor.document.visit.viewport, selected?);
             if canvas.ui.is_enabled() {
                 self.adjust_dust_brush_from_scroll(editor, canvas.ui, layout);
             }
             let (layout, panning) =
-                canvas.navigate_explicit(&mut editor.active_canvas_mut().viewport, layout);
+                canvas.navigate_explicit(&mut editor.document.visit.viewport, layout);
             let canvas_pointer =
                 canvas.response.hovered() || canvas.response.is_pointer_button_down_on();
             canvas.ui.add_enabled_ui(!panning, |ui| {
                 self.dust_interaction(editor, ui, canvas.response, layout, cx);
             });
-            let ready = if editor.canvas_inspection() {
+            let ready = if editor.document.source {
                 editor.paint_canvas(canvas, layout.view(), cx)
             } else {
                 let photograph = self.interaction.photograph(&editor.document);
@@ -1478,7 +1478,7 @@ impl DustTool {
         let Some(source) = editor.document.visit.current_source else {
             return;
         };
-        if editor.canvas_inspection() {
+        if editor.document.source {
             return;
         }
         let painter = ui.painter().with_clip_rect(geometry.canvas);

@@ -163,7 +163,7 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
         });
         app.run_until(Duration::from_secs(10), |editor| {
             editor.document.visit.current_source != Some(start_source)
-                && editor.document.visit.canvas.ready.is_some()
+                && editor.document.visit.source.ready.is_some()
         });
         app.read(|editor| {
             assert_eq!(editor.document.project.input.gamma(), 0.75);

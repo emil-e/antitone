@@ -439,7 +439,7 @@ impl Editor {
             let area = self
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .map(|ready| ready.area())
@@ -465,7 +465,7 @@ impl Editor {
             source.crop = crop;
         });
         self.commit_project(draft)?;
-        self.fit_photo_view();
+        self.document.visit.viewport.fit();
         Ok(())
     }
 }

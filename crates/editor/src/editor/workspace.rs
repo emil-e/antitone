@@ -43,7 +43,7 @@ impl Editor {
         let panel_escape_available = !popup_was_open
             && !(self.menus.text_focused && ui.input(|input| input.key_pressed(egui::Key::Escape)));
 
-        self.refresh_canvas_preview();
+        self.validate_pending_preview();
         self.update_fullscreen(&context);
         let command = self.take_menu_command(ui);
         if self.interaction_blocked() {

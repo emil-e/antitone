@@ -60,7 +60,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
     editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
     editor.scopes.visible = true;
     editor.preferences.scopes_visible = true;
-    editor.document.visit.canvas.viewport.zoom = Some(0.5);
+    editor.document.visit.viewport.zoom = Some(0.5);
     let before = editor.document.state.project.clone();
     with_application(editor, |app| {
         review(app);
@@ -92,7 +92,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
                     e.status
                 );
                 assert!(e.document.visit.source.pending());
-                assert!(e.document.visit.canvas.ready.is_none());
+                assert!(e.document.visit.source.ready.is_none());
                 assert!(view.upgrade().is_some());
             });
             assert!(held.resume());
@@ -102,7 +102,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         });
         app.read(|e| {
             assert_eq!(e.document.visit.current_source, Some(other));
-            let ready = e.document.visit.canvas.ready.as_ref().expect(&e.status);
+            let ready = e.document.visit.source.ready.as_ref().expect(&e.status);
             assert_eq!(ready.key, e.document.source_key(other).unwrap());
             assert!(view.upgrade().is_some());
             assert!(e.document.analysis_review().is_none());
@@ -158,7 +158,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
         let selected = app.read(|editor| editor.adjustment_layer_target());
         app.enter(|editor, cx| {
             editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-            editor.document.visit.canvas.viewport.zoom = Some(0.75);
+            editor.document.visit.viewport.zoom = Some(0.75);
             editor.finish_pick(cx);
         });
         app.read(|editor| {
@@ -166,7 +166,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
             assert_eq!(editor.document.active_index(), Some(1));
             assert_eq!(editor.adjustment_layer_target(), selected);
             assert_ne!(selected, Target::Layer(old_layer));
-            assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(0.75));
+            assert_eq!(editor.document.visit.viewport.zoom, Some(0.75));
             assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
             assert!(editor.document.analysis_review().is_none() && editor.test_pick().is_none());
         });

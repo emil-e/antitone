@@ -76,7 +76,15 @@ pub(super) fn calibrated_workflow<R>(
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(document::same_path(
-                editor.active_canvas().ready.as_ref().unwrap().key.path(),
+                editor
+                    .document
+                    .visit
+                    .source
+                    .ready
+                    .as_ref()
+                    .unwrap()
+                    .key
+                    .path(),
                 &photo
             ));
             assert!(!editor.document.source);
@@ -138,7 +146,7 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             );
@@ -146,7 +154,7 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -193,8 +201,7 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                         harness.step();
                     }
                     harness.render().unwrap();
-                    let geometry =
-                        harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+                    let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
                     let output = capture.borrow();
                     for [x, y] in [[96, 32], [32, 160], [224, 32]] {
                         let point = geometry.screen_point(egui::pos2(x as f32, y as f32));
@@ -239,7 +246,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
     imported_roll(|mut harness, capture, _directory| {
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             )
@@ -256,7 +263,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -279,7 +286,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         assert!(harness.get_by_label("Apply").accesskit_node().is_disabled());
         // Keep the support inside the uniform swatch, including the demosaicer's
         // neighbours: the authored 32-pixel ramps can influence selection edges.
-        let layout = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+        let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
         let first = layout.screen_point(point - egui::vec2(8., 8.));
         let last = layout.screen_point(point + egui::vec2(8., 8.));
         harness.hover_at(first);
@@ -323,7 +330,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -413,10 +420,8 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             assert!(timing.ready_was_painted());
             let point = harness.read(|editor| {
                 editor
-                    .document
-                    .visit
-                    .canvas
-                    .last_layout
+                    .canvas_frame
+                    .layout
                     .unwrap()
                     .0
                     .screen_point(egui::pos2(32., 32.))
@@ -466,7 +471,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         set_layout(&mut harness, egui::vec2(800., 600.), 315.);
         harness.get_by_label("100%").click();
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.)));
+        harness.read(|editor| assert_eq!(editor.document.visit.viewport.zoom, Some(1.)));
         wait_settled(&mut harness);
         let frame = harness.read(|editor| {
             editor
@@ -491,7 +496,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     < editor
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .unwrap()
@@ -526,7 +531,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -537,7 +542,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 "working-photo.dng"
             )
         });
-        harness.read(|editor| assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.)));
+        harness.read(|editor| assert_eq!(editor.document.visit.viewport.zoom, Some(1.)));
         harness.read(|editor| assert!(!editor.document.source));
         harness.read(|editor| assert!(editor.test_pick().is_none()));
         harness.read(|editor| assert_eq!(editor.document.state.project, project));
@@ -561,7 +566,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -625,7 +630,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -633,7 +638,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 .clone()
         });
         let area =
-            harness.read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area());
+            harness.read(|editor| editor.document.visit.source.ready.as_ref().unwrap().area());
         let mut layers = AdjustmentLayers::default();
         for exposure in [0.5, -0.25] {
             layers
@@ -700,7 +705,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 assert!(same_detail(editor, displayed, &initial));
                 assert_eq!(displayed.capture().recipe().unwrap().as_ref(), &input);
                 assert!(!editor.document.visit.preview.working.preparing());
-                let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+                let ready = editor.document.visit.source.ready.as_ref().unwrap();
                 assert!(
                     std::sync::Arc::ptr_eq(&original_pixels, &ready.developed),
                     "layer edits must keep the original native pixels"
@@ -714,32 +719,19 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             incompatible.camera_to_ap1[0][0] *= 1.01;
             bad.neutral.binding = incompatible.into();
             let bad = PhotographRequest::Recipe(Arc::new(bad));
-            let frame = editor
-                .document
-                .visit
-                .preview
-                .working
-                .current_frame()
-                .unwrap();
+            let (layout, _) = editor.canvas_frame.layout.unwrap();
             let (preview, pixels, output) = editor.preview_parts(cx);
-            let error = preview
-                .working
-                .show(
-                    pixels.native,
-                    frame,
-                    frame.output,
-                    &bad,
-                    &egui::Context::default(),
-                    &output,
-                )
-                .err();
-            assert!(error.is_some());
-            editor
-                .document
-                .visit
-                .preview
-                .working
-                .presentation_failed(error.unwrap());
+            let result = preview.image(
+                &egui::Context::default(),
+                layout.view(),
+                pixels,
+                bad,
+                output,
+            );
+            assert!(result.is_err() || preview.failure(true).is_some());
+            if let Some(shown) = &editor.document.visit.preview.working.displayed {
+                assert!(same_detail(editor, shown, &initial));
+            }
         });
         harness.step();
         harness.render().unwrap();

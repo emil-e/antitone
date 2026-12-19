@@ -139,7 +139,14 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
             (
                 Review::start(e, cx).unwrap(),
                 e.document.photograph().unwrap(),
-                e.active_canvas().ready.as_ref().unwrap().developed.clone(),
+                e.document
+                    .visit
+                    .source
+                    .ready
+                    .as_ref()
+                    .unwrap()
+                    .developed
+                    .clone(),
                 e.display.renderer.clone().unwrap(),
             )
         });
@@ -229,7 +236,7 @@ fn nominations_do_not_wait_for_correction_or_display() {
                 assert!(pollster::block_on(correction.clone().acquire()).is_err());
                 // Cold native acquisition can use the development loader without a display.
                 app.enter(|e, _| {
-                    e.active_canvas_mut().ready = None;
+                    e.document.visit.source.ready = None;
                 });
             }
             let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
@@ -281,7 +288,7 @@ fn nominations_do_not_wait_for_correction_or_display() {
 fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
     let mut editor = crate::editor::tests::authored_fixture(&["dust-pair.dng"]);
     let source = editor.document.visit.current_source.unwrap();
-    editor.active_canvas_mut().ready = None;
+    editor.document.visit.source.ready = None;
     editor
         .document
         .state
@@ -367,14 +374,14 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
 
             e.gpu = Some(gpu);
             let display = e.display.renderer.take().unwrap();
-            let ready = e.active_canvas_mut().ready.take().unwrap();
+            let ready = e.document.visit.source.ready.take().unwrap();
             review.approve(e, cx);
             (display, ready)
         });
         app.run_until(Duration::from_secs(30), |_| review.task.is_finished());
         app.enter(|e, cx| {
             e.display.renderer = Some(display);
-            e.active_canvas_mut().ready = Some(ready);
+            e.document.visit.source.ready = Some(ready);
             let repairs = e.dust_repairs(source).unwrap().repairs();
             assert_eq!(repairs.len(), 2, "{}", e.status);
             for point in [[96, 96], [224, 128]] {

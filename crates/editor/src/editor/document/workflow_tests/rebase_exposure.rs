@@ -77,7 +77,7 @@ fn opening_without_saved_exposure_is_independent_of_the_previous_documents_refer
                     let ready = e
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .expect("opened source");
@@ -119,7 +119,7 @@ fn reopening_and_saving_again_keep_the_source_baseline() {
             assert_eq!(
                 e.document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .expect("opened photo")
@@ -278,7 +278,7 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
             assert!(
                 (e.document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -311,7 +311,7 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
             assert!(
                 (e.document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()

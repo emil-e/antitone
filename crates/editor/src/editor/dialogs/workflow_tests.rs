@@ -62,10 +62,7 @@ fn unavailable_output_services_report_failure_and_keep_accepted_state() {
     add_ready_fixture(&mut editor);
     let before = editor.document.state.project.clone();
     let source = editor.document.visit.current_source;
-    let view = (
-        editor.document.visit.canvas.viewport,
-        editor.document.source,
-    );
+    let view = (editor.document.visit.viewport, editor.document.source);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| {
             e.export(
@@ -93,7 +90,7 @@ fn unavailable_output_services_report_failure_and_keep_accepted_state() {
             assert_eq!(editor.document.state.project, before);
             assert_eq!(editor.document.visit.current_source, source);
             assert_eq!(editor.document.source, view.1);
-            assert_eq!(editor.document.visit.canvas.viewport.zoom, view.0.zoom);
+            assert_eq!(editor.document.visit.viewport.zoom, view.0.zoom);
         });
     });
 }
@@ -108,7 +105,7 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
     let path = editor
         .document
         .visit
-        .canvas
+        .source
         .ready
         .as_ref()
         .unwrap()
@@ -131,7 +128,7 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
         editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()
@@ -254,7 +251,7 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
 #[test]
 fn rejected_support_and_accepted_state_remain_visible_until_acknowledgement() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let reference = editor.document.visit.canvas.ready.as_ref().unwrap().clone();
+    let reference = editor.document.visit.source.ready.as_ref().unwrap().clone();
     crate::editor::tests::paused_reference_fixture(&mut editor, reference, None);
     editor.set_test_pick_region(Some(
         Coverage::new(

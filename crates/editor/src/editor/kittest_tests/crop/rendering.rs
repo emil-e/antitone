@@ -27,7 +27,7 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
                     angle: 0.,
                 })
                 .unwrap();
-            editor.active_canvas_mut().viewport.zoom = Some(12.);
+            editor.document.visit.viewport.zoom = Some(12.);
         });
         h.step();
         wait_for(&mut h, |editor| {
@@ -215,7 +215,7 @@ fn proxy_then_rendering(repaired: bool) {
                 view.capture().recipe().unwrap().repairs.len(),
                 usize::from(repaired)
             );
-            let ready = editor.active_canvas().ready.as_ref().unwrap();
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert_eq!(
                 view.frame().composition,
                 Composition::new(ready.area(), Default::default(), Default::default()).unwrap(),

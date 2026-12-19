@@ -7,11 +7,11 @@ use crate::{
 
 pub(super) mod area;
 pub(super) mod controls;
+mod fallback;
 pub(super) mod interactive;
 pub(super) mod original;
 pub(super) mod outline;
 pub(super) mod preview;
-pub(super) mod state;
 
 #[cfg(test)]
 mod tests;
@@ -64,6 +64,17 @@ impl Viewer<'_> {
                 canvas_message(ui, rect, error.to_string());
             } else if let Some(task) = editor.activities.view() {
                 task.viewer(ui, rect);
+            } else if !editor.has_hosted_tool() {
+                let message = if editor.interaction_blocked() {
+                    "Working…"
+                } else if editor.document.visit.source.pending() {
+                    "Loading photo…"
+                } else if editor.document.visit.current_source.is_some() {
+                    "Photo unavailable"
+                } else {
+                    "No photo selected"
+                };
+                canvas_message(ui, rect, message);
             }
             layout
         })
@@ -135,7 +146,7 @@ impl Editor {
     ) {
         self.validate_pending_preview();
         let visit = &mut self.document.visit;
-        let Some(ready) = &visit.canvas.ready else {
+        let Some(ready) = &visit.source.ready else {
             return;
         };
         if let Some(preview) = &visit.pending_preview {
@@ -154,11 +165,37 @@ impl Editor {
         );
     }
 
-    pub(super) fn refresh_canvas_preview(&mut self) {
-        if self.document.visit.canvas.ready.is_none() {
-            self.document.visit.preview.working.clear();
+    pub(super) fn preview_status(&self) -> Option<(ui::ContextualStatus, Error)> {
+        if let Some((status, error)) = self.preview_failure_status() {
+            return Some((status, error.clone()));
         }
-        self.validate_pending_preview();
+        let issue = match &self.canvas_frame.displayed {
+            Some(frame) => self.display.renderer.as_ref()?.preview_issue(frame.view()),
+            None => self.project_display_issue(),
+        }?;
+        let message = format!("{} — preview omits it", issue.summary());
+        Some((
+            ui::ContextualStatus::new(ui::StatusLevel::Warning, message),
+            issue.cause().clone(),
+        ))
+    }
+
+    pub(super) fn preview_failure_status(&self) -> Option<(ui::ContextualStatus, &Error)> {
+        let displayed = self.canvas_frame.displayed.is_some();
+        let error = self.document.visit.preview.failure(displayed)?;
+        let preview = if displayed {
+            "Preview not updated — showing previous image"
+        } else {
+            "Preview unavailable"
+        };
+        let reason = match error {
+            Error::GpuOutOfMemory(_) => "not enough graphics memory",
+            _ => "calculation failed",
+        };
+        Some((
+            ui::ContextualStatus::new(ui::StatusLevel::Error, format!("{preview}: {reason}")),
+            error,
+        ))
     }
 
     pub(super) fn show_viewer(
@@ -183,11 +220,25 @@ impl Editor {
                         .canvas_frame
                         .preserve_anchor
                         .then_some(Zoom::PreserveAnchor));
+                let mut viewer = Viewer { ui, zoom };
                 if self.has_hosted_tool() {
-                    let mut viewer = Viewer { ui, zoom };
                     self.with_current_tool(|tool, editor| tool.canvas(&mut viewer, editor, cx));
+                } else if self.document.project.sources.is_empty() {
+                    self.canvas_frame = Frame::default();
+                    ui::viewer_surface(ui, fullscreen, |ui| {
+                        let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+                        if let Some(task) = self.activities.view() {
+                            task.viewer(ui, rect);
+                        } else if self.interaction_blocked() {
+                            canvas_message(ui, rect, "Working…");
+                        } else {
+                            self.empty_viewer(ui, rect, cx);
+                        }
+                    });
                 } else {
-                    ui::viewer_surface(ui, fullscreen, |ui| self.viewer_canvas(ui, zoom, cx));
+                    viewer.show(self, |canvas, selected, editor| {
+                        Some(editor.show_photograph(canvas, selected?, cx))
+                    });
                 }
                 super::thumbnails::ThumbnailProvider::default()
             }
@@ -275,7 +326,7 @@ impl Editor {
         composition: Composition,
         cx: &UiContext<'_, Self>,
     ) -> CanvasLayout {
-        let viewport = &mut self.active_canvas_mut().viewport;
+        let viewport = &mut self.document.visit.viewport;
         let layout = canvas.layout(viewport, composition);
         let (layout, _) = canvas.navigate(viewport, layout);
         self.paint_canvas(canvas, layout.view(), cx);
@@ -288,7 +339,7 @@ impl Editor {
         view: ImageView,
         cx: &UiContext<'_, Self>,
     ) -> bool {
-        if self.canvas_inspection() {
+        if self.document.source {
             return self.paint_inspection(canvas, view, cx);
         }
         let photograph = self.document.photograph().map(|mut recipe| {
@@ -342,14 +393,10 @@ impl Editor {
         capture: Result<PhotographRequest, Error>,
         cx: &UiContext<'_, Self>,
     ) -> bool {
-        self.active_canvas_mut().last_layout =
-            Some((view.layout, canvas.ui.ctx().pixels_per_point()));
         let capture = match capture {
             Ok(capture) => capture,
             Err(error) => {
-                let preview = &mut self.document.visit.preview;
-                preview.working.clear();
-                preview.fallback.clear();
+                self.document.visit.preview.clear();
                 preview_error(canvas.ui, view.layout.canvas, subject, &error);
                 return false;
             }
@@ -400,82 +447,10 @@ impl Editor {
             .output(self.document.target(), self.allow_close, cx.executor());
         let visit = &mut self.document.visit;
         let pixels = preview::Pixels {
-            native: visit.canvas.ready.as_ref().map(|photo| &photo.developed),
+            native: visit.source.ready.as_ref().map(|photo| &photo.developed),
             cached: visit.pending_preview.as_ref().map(|pending| &pending.proxy),
         };
         (&mut visit.preview, pixels, output)
-    }
-
-    pub(super) fn viewer_canvas(
-        &mut self,
-        ui: &mut egui::Ui,
-        zoom_action: Option<Zoom>,
-        cx: &UiContext<'_, Self>,
-    ) {
-        ui.push_id("viewer-canvas", |ui| {
-            self.canvas_contents(ui, zoom_action, cx)
-        });
-    }
-
-    fn canvas_contents(
-        &mut self,
-        ui: &mut egui::Ui,
-        zoom_action: Option<Zoom>,
-        cx: &UiContext<'_, Self>,
-    ) {
-        self.canvas_frame = Frame::default();
-        let available = ui
-            .available_rect_before_wrap()
-            .intersect(ui.clip_rect())
-            .size()
-            .max(egui::vec2(1., 1.));
-        let empty = self.document.project.sources.is_empty();
-        let sense = if empty {
-            egui::Sense::hover()
-        } else {
-            egui::Sense::click_and_drag()
-        };
-        let (canvas, response) = ui.allocate_exact_size(available, sense);
-
-        let pixels_per_point = ui.ctx().pixels_per_point();
-        let canvas_input = !empty && self.canvas_input_allowed(ui, canvas);
-        self.canvas_frame.input_id = canvas_input.then_some(response.id);
-        let composition = match self.selected_composition() {
-            Ok(Some(composition)) => composition,
-            Err(error) => {
-                canvas_message(ui, canvas, error);
-                return;
-            }
-            Ok(None) => {
-                if let Some(view) = self.activities.view() {
-                    view.viewer(ui, canvas);
-                } else if self.interaction_blocked() {
-                    canvas_message(ui, canvas, "Working…");
-                } else if empty {
-                    self.empty_viewer(ui, canvas, cx);
-                } else {
-                    let message = if self.document.visit.source.pending() {
-                        "Loading photo…"
-                    } else if self.document.visit.current_source.is_some() {
-                        "Photo unavailable"
-                    } else {
-                        "No photo selected"
-                    };
-                    canvas_message(ui, canvas, message);
-                }
-                return;
-            }
-        };
-        let mut canvas = Canvas::new(ui, &response, zoom_action);
-        let viewport = &mut self.active_canvas_mut().viewport;
-        let layout = canvas.layout(viewport, composition);
-        let layout = if canvas_input {
-            canvas.navigate(viewport, layout).0
-        } else {
-            layout
-        };
-        self.canvas_frame.layout = Some((layout, pixels_per_point));
-        self.paint_canvas(&mut canvas, layout.view(), cx);
     }
 
     fn empty_viewer(&mut self, ui: &mut egui::Ui, canvas: egui::Rect, cx: &UiContext<'_, Self>) {
@@ -532,7 +507,7 @@ pub(super) struct ReferenceImage {
 pub(super) struct SourceView {
     pub ready: Option<ReferenceImage>,
     original: original_view::OriginalView,
-    preview: canvas_view::Preview,
+    preview: fallback::Preview,
     #[cfg(test)]
     pub paint_observer: Option<Arc<SelectionTiming>>,
 }
@@ -617,7 +592,7 @@ impl SourceView {
                     return None;
                 }
             };
-            let demand = canvas_view::PreviewDemand {
+            let demand = fallback::Demand {
                 proxy: proxy.clone(),
                 frame,
                 capture,

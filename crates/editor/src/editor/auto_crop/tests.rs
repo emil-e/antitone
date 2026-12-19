@@ -94,7 +94,7 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
     let path = directory.path().join("photo-0.ARW");
     std::fs::write(&path, b"metadata-only source fixture").unwrap();
     editor.document.state.project.source_mut(id).unwrap().path = path.clone();
-    let ready = editor.document.visit.canvas.ready.as_mut().unwrap();
+    let ready = editor.document.visit.source.ready.as_mut().unwrap();
     let development = ready.key.development().clone();
     ready.key = crate::source::SourceKey::new(&path, &development);
     for i in 1..4 {
@@ -134,7 +134,7 @@ fn preview(editor: &Editor, id: SourceId) -> Option<Crop> {
 
 fn browse(editor: &mut Editor, index: usize, cx: &UiContext<'_, Editor>) {
     // Exercise production selection/load state, then deliver compatible metadata without RAW decoding.
-    let mut ready = editor.document.visit.canvas.ready.take().unwrap();
+    let mut ready = editor.document.visit.source.ready.take().unwrap();
     editor.select_roll_photo(index, egui::Modifiers::NONE, cx);
     let id = editor.document.visit.current_source.unwrap();
     ready.key = editor.document.source_key(id).unwrap();
@@ -360,7 +360,7 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
             e.begin_crop();
             (
                 e.document.state.project.clone(),
-                e.document.visit.canvas.ready.as_ref().unwrap().area(),
+                e.document.visit.source.ready.as_ref().unwrap().area(),
             )
         });
         let ids = expected.source_ids().collect::<Vec<_>>();
@@ -475,12 +475,12 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
             assert!(!e.document.source && e.auto_crop_context());
             assert!(e.auto_crop_preview(ids[1]).is_none());
             e.select_active_photo_only();
-            let viewport = e.document.visit.canvas.viewport;
+            let viewport = e.document.visit.viewport;
             for percent in [2., 1.25, 0., 5., 0.] {
                 e.adjust_auto_crop_margin(percent);
                 assert_eq!(e.auto_crop_margin, percent);
                 assert_eq!(e.document.state.project, before);
-                assert_eq!(e.document.visit.canvas.viewport, viewport);
+                assert_eq!(e.document.visit.viewport, viewport);
                 for (&id, &original) in [ids[0], ids[2]].iter().zip(&proposals) {
                     let active = e.document.state.fixture_area(id).into();
                     assert_eq!(
@@ -518,8 +518,8 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
 fn cancel_restores_entry_view_and_never_installs_preview_crops() {
     let (mut e, _directory) = fixture();
     *e.photo_crop_mut() = Some(small());
-    e.document.visit.canvas.viewport.zoom = Some(1.5);
-    let viewport = e.document.visit.canvas.viewport;
+    e.document.visit.viewport.zoom = Some(1.5);
+    let viewport = e.document.visit.viewport;
     let before = e.document.state.project.clone();
     let serialized = serde_json::to_string(&before).unwrap();
     e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
@@ -531,7 +531,7 @@ fn cancel_restores_entry_view_and_never_installs_preview_crops() {
     assert_eq!(e.photo_crop(), Some(small()));
     assert_ne!(preview(&e, before.sources[0].id), e.photo_crop());
     let composition = Composition::with_crop(
-        e.document.visit.canvas.ready.as_ref().unwrap().area(),
+        e.document.visit.source.ready.as_ref().unwrap().area(),
         e.document.project.input.scan_orientation(),
         e.photo_orientation(),
         e.photo_crop(),
@@ -545,7 +545,7 @@ fn cancel_restores_entry_view_and_never_installs_preview_crops() {
     e.finish_auto_crop(false);
     assert_eq!(e.document.state.project, before);
     assert_eq!(e.photo_crop(), Some(small()));
-    assert_eq!(e.document.visit.canvas.viewport, viewport);
+    assert_eq!(e.document.visit.viewport, viewport);
     assert!(!e.document.auto_crop.reviewing() && !e.auto_crop_context());
 }
 
@@ -628,7 +628,7 @@ fn development_change_and_invalid_margins_do_not_mutate_the_draft_or_document() 
 fn a_whole_source_proposal_is_an_explicit_draft_reset_not_an_absent_override() {
     let (mut e, _directory) = fixture();
     let id = e.document.visit.current_source.unwrap();
-    let active = e.document.visit.canvas.ready.as_ref().unwrap().area();
+    let active = e.document.visit.source.ready.as_ref().unwrap().area();
     edit_regions(&mut e, |rows| {
         let geometry = PictureGeometry {
             size: [768, 512],
@@ -763,10 +763,10 @@ fn confirmed_removal_preserves_the_batch_owner_but_its_old_targets_cannot_be_app
 fn photo_initialization_stays_in_manual_crop_and_keeps_its_cancel_baseline() {
     let (mut e, _directory) = fixture();
     *e.photo_crop_mut() = Some(small());
-    e.document.visit.canvas.viewport.zoom = Some(1.5);
-    let viewport = e.document.visit.canvas.viewport;
+    e.document.visit.viewport.zoom = Some(1.5);
+    let viewport = e.document.visit.viewport;
     let before = e.document.state.project.clone();
-    let active = e.document.visit.canvas.ready.as_ref().unwrap().area();
+    let active = e.document.visit.source.ready.as_ref().unwrap().area();
     let expected = default_crop(active, prepared_crop(&e, before.sources[0].id));
     e.begin_crop();
     e.document.crop_edit_mut().unwrap().draft = Crop::from_region(active);
@@ -778,7 +778,7 @@ fn photo_initialization_stays_in_manual_crop_and_keeps_its_cancel_baseline() {
             assert_eq!(e.photo_crop(), Some(small()));
             assert_eq!(e.document.state.project, before);
             e.hosted_action(tool::Action::Dismiss);
-            assert_eq!(e.document.visit.canvas.viewport, viewport);
+            assert_eq!(e.document.visit.viewport, viewport);
             assert_eq!(e.document.state.project, before);
             e.begin_crop();
         });
@@ -802,8 +802,8 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
     e.begin_crop();
     e.document.crop_edit_mut().unwrap().draft = small();
     let before = e.document.state.project.clone();
-    let viewport = e.document.visit.canvas.viewport;
-    let ready = e.document.visit.canvas.ready.as_mut().unwrap();
+    let viewport = e.document.visit.viewport;
+    let ready = e.document.visit.source.ready.as_mut().unwrap();
     let mut incompatible = ready.key.development().clone();
     incompatible.camera_to_ap1[0][0] *= 1.01;
     ready.key = crate::source::SourceKey::for_load(
@@ -818,13 +818,13 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
             assert_eq!(e.document.crop_edit().unwrap().draft, small());
             assert!(!e.document.auto_crop.reviewing());
             assert_eq!(e.document.state.project, before);
-            assert_eq!(e.document.visit.canvas.viewport, viewport);
+            assert_eq!(e.document.visit.viewport, viewport);
             assert!(e.status.contains("Crop unchanged"));
             let warnings = e.roll_preview().warnings;
             assert!(matches!(warnings.as_slice(), [(id, message)]
                 if *id == photo && message.contains("Automatic crop unavailable")));
 
-            e.document.visit.canvas.ready.as_mut().unwrap().key =
+            e.document.visit.source.ready.as_mut().unwrap().key =
                 e.document.source_key(photo).unwrap();
         });
         suggest_photo_crop(app);

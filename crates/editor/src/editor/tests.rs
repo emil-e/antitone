@@ -209,7 +209,7 @@ pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
             e.add_raws(paths, cx)
         });
         assert!(
-            editor.document.visit.canvas.ready.is_some(),
+            editor.document.visit.source.ready.is_some(),
             "{}",
             editor.status
         );
@@ -243,7 +243,7 @@ pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {
     assert_eq!(editor.document.visit.current_source, selected);
     if selected.is_some() {
         assert!(
-            editor.document.visit.canvas.ready.is_some(),
+            editor.document.visit.source.ready.is_some(),
             "{}",
             editor.status
         );
@@ -409,12 +409,12 @@ fn original_view_worker_renders_the_captured_source() {
             )
         });
         assert!(
-            editor.document.visit.canvas.ready.is_some(),
+            editor.document.visit.source.ready.is_some(),
             "{}",
             editor.status
         );
         let view = ViewRequest {
-            area: editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+            area: editor.document.visit.source.ready.as_ref().unwrap().area(),
             output: [16, 16],
             frame: None,
         };
@@ -480,22 +480,19 @@ fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
     let fit = editor
         .document
         .visit
-        .canvas
         .viewport
         .layout_composition(canvas, composition, 2.);
-    editor.document.visit.canvas.viewport.zoom_at(
-        fit,
-        2.,
-        2.,
-        fit.image.min + egui::vec2(10., 10.),
-    );
     editor
         .document
         .visit
-        .canvas
+        .viewport
+        .zoom_at(fit, 2., 2., fit.image.min + egui::vec2(10., 10.));
+    editor
+        .document
+        .visit
         .viewport
         .layout_composition(canvas, composition, 2.);
-    let precise = editor.document.visit.canvas.viewport;
+    let precise = editor.document.visit.viewport;
     let geometry = (
         editor.document.project.input.scan_orientation(),
         editor.photo_orientation(),
@@ -506,7 +503,7 @@ fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
     );
     for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
         editor.preview_picker(kind);
-        assert_eq!(editor.document.visit.canvas.viewport, precise);
+        assert_eq!(editor.document.visit.viewport, precise);
         assert_eq!(
             (
                 editor.document.project.input.scan_orientation(),
@@ -522,7 +519,7 @@ fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
             grade
         );
         editor.finish_pick(&crate::application::UiContext::render_only());
-        assert_eq!(editor.document.visit.canvas.viewport, precise);
+        assert_eq!(editor.document.visit.viewport, precise);
     }
 }
 
@@ -690,7 +687,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         .unwrap();
     editor.document.visit.current_source = Some(id);
     crate::editor::source::testing::capture_selected_demand(editor);
-    editor.document.visit.canvas.ready = Some(NativePhoto {
+    editor.document.visit.source.ready = Some(NativePhoto {
         reference: None,
         developed: developed_fixture(),
         key: editor.document.source_key(id).unwrap(),
@@ -881,7 +878,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
         .scan_orientation_mut()
         .unwrap()
         .flip_horizontal = true;
-    editor.document.visit.canvas.viewport.zoom = Some(2.);
+    editor.document.visit.viewport.zoom = Some(2.);
     let context = egui::Context::default();
     for editing in [false, true] {
         if editing {
@@ -900,13 +897,13 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
             editor.document.source,
             editor.document.target(),
         );
-        let viewport = editor.document.visit.canvas.viewport;
+        let viewport = editor.document.visit.viewport;
         let signature = editor.document.visit.preview.working.capture().cloned();
         let draft = editor.document.crop_edit().map(|edit| edit.draft);
         let image = if editing {
             editor.document.crop_edit().unwrap().layout.unwrap().image
         } else {
-            editor.document.visit.canvas.last_layout.unwrap().0.image
+            editor.canvas_frame.layout.unwrap().0.image
         };
         for (tab, label, heading, hidden) in [
             (
@@ -966,7 +963,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
                 ),
                 state
             );
-            assert_eq!(editor.document.visit.canvas.viewport, viewport);
+            assert_eq!(editor.document.visit.viewport, viewport);
             assert!(
                 editor.document.visit.preview.working.capture() == signature.as_ref(),
                 "switching tabs preserves photographic intent"
@@ -975,7 +972,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
             let next_image = if editing {
                 editor.document.crop_edit().unwrap().layout.unwrap().image
             } else {
-                editor.document.visit.canvas.last_layout.unwrap().0.image
+                editor.canvas_frame.layout.unwrap().0.image
             };
             assert_eq!(next_image, image);
         }
@@ -1072,7 +1069,7 @@ fn crop_button_and_enter_escape_keys_apply_or_restore_the_starting_view() {
     add_ready_fixture(&mut editor);
     editor.started = true;
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-    editor.document.visit.canvas.viewport.zoom = Some(2.);
+    editor.document.visit.viewport.zoom = Some(2.);
     let context = egui::Context::default();
     app_frame(&mut editor, &context, vec![]);
     for apply in [false, true] {
@@ -1099,7 +1096,7 @@ fn crop_button_and_enter_escape_keys_apply_or_restore_the_starting_view() {
             .unwrap_or_else(|| panic!("crop control missing: {labels:?}"))
             .1
             .center();
-        let viewport = editor.document.visit.canvas.viewport;
+        let viewport = editor.document.visit.viewport;
         let crop = editor.photo_crop();
         for pressed in [true, false] {
             app_frame(
@@ -1142,14 +1139,14 @@ fn crop_button_and_enter_escape_keys_apply_or_restore_the_starting_view() {
         assert!(editor.document.crop_edit().is_none());
         if apply {
             assert_eq!(editor.photo_crop(), Some(draft));
-            assert!(editor.document.visit.canvas.viewport.zoom.is_none());
-            let (layout, ppp) = editor.document.visit.canvas.last_layout.unwrap();
+            assert!(editor.document.visit.viewport.zoom.is_none());
+            let (layout, ppp) = editor.canvas_frame.layout.unwrap();
             let expected =
                 Viewport::default().layout_composition(layout.canvas, layout.composition, ppp);
             assert_eq!(layout.image, expected.image);
         } else {
             assert_eq!(editor.photo_crop(), crop);
-            assert_eq!(editor.document.visit.canvas.viewport, viewport);
+            assert_eq!(editor.document.visit.viewport, viewport);
         }
     }
 }
@@ -1173,26 +1170,26 @@ fn picker_toolbar_layout_does_not_rescale_a_fitted_composition() {
         for _ in 0..3 {
             app_frame(&mut editor, &context, vec![]);
         }
-        let (before, _) = editor.document.visit.canvas.last_layout.unwrap();
-        let viewport = editor.document.visit.canvas.viewport;
+        let (before, _) = editor.canvas_frame.layout.unwrap();
+        let viewport = editor.document.visit.viewport;
         let source = before.source_point(before.canvas.center());
         editor.preview_picker(kind);
         app_frame(&mut editor, &context, vec![]);
-        let (after, _) = editor.document.visit.canvas.last_layout.unwrap();
+        let (after, _) = editor.canvas_frame.layout.unwrap();
         assert_eq!(after.canvas, before.canvas);
         assert_eq!(after.scale, before.scale);
         assert!((after.source_point(after.canvas.center()) - source).length() < 0.002);
         editor.finish_pick(&crate::application::UiContext::render_only());
-        assert_eq!(editor.document.visit.canvas.viewport, viewport);
+        assert_eq!(editor.document.visit.viewport, viewport);
         for _ in 0..3 {
             app_frame(&mut editor, &context, vec![]);
         }
         assert_eq!(
-            editor.document.visit.canvas.last_layout.unwrap().0.image,
+            editor.canvas_frame.layout.unwrap().0.image,
             before.image,
             "{kind:?}: canvas {:?} -> {:?}",
             before.canvas,
-            editor.document.visit.canvas.last_layout.unwrap().0.canvas
+            editor.canvas_frame.layout.unwrap().0.canvas
         );
     }
 }
@@ -1211,26 +1208,25 @@ fn neutral_picker_exit_preserves_deliberate_navigation_not_its_initial_fit() {
     editor.started = true;
     let context = egui::Context::default();
     for kind in [PickerCase::Gamma, PickerCase::Wb] {
-        editor.document.visit.canvas.viewport.fit();
+        editor.document.visit.viewport.fit();
         for _ in 0..3 {
             app_frame(&mut editor, &context, vec![]);
         }
         editor.preview_picker(kind);
         app_frame(&mut editor, &context, vec![]);
-        let (layout, ppp) = editor.document.visit.canvas.last_layout.unwrap();
+        let (layout, ppp) = editor.canvas_frame.layout.unwrap();
         editor
             .document
             .visit
-            .canvas
             .viewport
             .zoom_at(layout, ppp, 2., layout.canvas.center());
         app_frame(&mut editor, &context, vec![]);
-        let (navigated, _) = editor.document.visit.canvas.last_layout.unwrap();
+        let (navigated, _) = editor.canvas_frame.layout.unwrap();
         let anchor = navigated.source_point(navigated.canvas.center());
         editor.finish_pick(&crate::application::UiContext::render_only());
         app_frame(&mut editor, &context, vec![]);
-        let (returned, _) = editor.document.visit.canvas.last_layout.unwrap();
-        assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(2.));
+        let (returned, _) = editor.canvas_frame.layout.unwrap();
+        assert_eq!(editor.document.visit.viewport.zoom, Some(2.));
         assert_eq!(returned.scale, navigated.scale);
         assert!((returned.source_point(returned.canvas.center()) - anchor).length() < 0.002);
     }
@@ -1262,8 +1258,8 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
         editor.photo_settings(),
         editor.dmin(),
     );
-    editor.document.visit.canvas.viewport.zoom = Some(2.);
-    let viewport = editor.document.visit.canvas.viewport;
+    editor.document.visit.viewport.zoom = Some(2.);
+    let viewport = editor.document.visit.viewport;
     editor.begin_crop();
     let draft = Crop::from_region(Rect {
         x: 200,
@@ -1275,7 +1271,7 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
     assert_eq!(editor.document.state.project, project);
     assert!(!editor.document.dirty());
     editor.hosted_action(tool::Action::Dismiss);
-    assert_eq!(editor.document.visit.canvas.viewport, viewport);
+    assert_eq!(editor.document.visit.viewport, viewport);
     assert_eq!(editor.photo_crop(), crop);
     assert_eq!(editor.document.state.project, project);
     assert!(!editor.document.dirty());
@@ -1303,7 +1299,7 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
     );
     editor.begin_crop();
     editor.document.crop_edit_mut().unwrap().draft =
-        Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area());
+        Crop::from_region(editor.document.visit.source.ready.as_ref().unwrap().area());
     editor.hosted_action(tool::Action::Primary);
     assert!(editor.photo_crop().is_none());
 }
@@ -1333,7 +1329,7 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
         editor.dmin(),
     );
     editor.begin_crop();
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     editor.document.crop_edit_mut().unwrap().draft = crop.straightened(area, -0.19).unwrap();
     editor.hosted_action(tool::Action::Dismiss);
     assert_eq!(editor.photo_crop(), Some(crop));
@@ -1370,11 +1366,10 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     let layout = editor
         .document
         .visit
-        .canvas
         .viewport
         .layout_composition(canvas, composition, 2.);
-    editor.document.visit.canvas.last_layout = Some((layout, 2.));
-    let viewport = editor.document.visit.canvas.viewport;
+    editor.canvas_frame.layout = Some((layout, 2.));
+    let viewport = editor.document.visit.viewport;
     let anchor = layout.source_point(canvas.center());
     editor.preview_picker(PickerCase::Dmin);
     assert_eq!(editor.canvas_composition(area), composition);
@@ -1383,8 +1378,8 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     assert_eq!(selected.scale, layout.scale);
     assert!((selected.source_point(canvas.center()) - anchor).length() < 0.002);
     editor.finish_pick(&crate::application::UiContext::render_only());
-    assert_eq!(editor.document.visit.canvas.viewport, viewport);
-    editor.document.visit.canvas.last_layout = Some((layout, 2.));
+    assert_eq!(editor.document.visit.viewport, viewport);
+    editor.canvas_frame.layout = Some((layout, 2.));
     editor.preview_picker(PickerCase::Wb);
     let coverage = layout.pick_patch(canvas.center(), 32);
     let screen = layout.screen_coverage(coverage);
@@ -1427,7 +1422,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         .flip_horizontal = true;
 
     editor.document.source = false;
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     let composition = Composition::with_crop(
         area,
         editor.document.project.input.scan_orientation(),
@@ -1436,15 +1431,13 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
     )
     .unwrap();
     let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 600.));
-    let original =
-        editor
-            .document
-            .visit
-            .canvas
-            .viewport
-            .layout_composition(canvas, composition, 2.);
-    editor.document.visit.canvas.last_layout = Some((original, 2.));
-    let viewport = editor.document.visit.canvas.viewport;
+    let original = editor
+        .document
+        .visit
+        .viewport
+        .layout_composition(canvas, composition, 2.);
+    editor.canvas_frame.layout = Some((original, 2.));
+    let viewport = editor.document.visit.viewport;
     let source_anchor = original.source_point(canvas.center());
     let state = (
         editor.photo_crop(),
@@ -1453,7 +1446,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         editor.dmin(),
     );
     for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
-        editor.document.visit.canvas.last_layout = Some((original, 2.));
+        editor.canvas_frame.layout = Some((original, 2.));
         editor.preview_picker(kind);
         let measuring = editor.canvas_composition(area);
         assert_eq!(measuring, composition);
@@ -1462,9 +1455,9 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         assert_eq!(layout.scale, original.scale);
         assert!((layout.source_point(canvas.center()) - source_anchor).length() < 0.002);
         assert_eq!(layout.image, original.image);
-        assert!(!editor.canvas_inspection());
+        assert!(!editor.document.source);
         editor.finish_pick(&crate::application::UiContext::render_only());
-        assert_eq!(editor.document.visit.canvas.viewport, viewport);
+        assert_eq!(editor.document.visit.viewport, viewport);
         assert_eq!(
             (
                 editor.photo_crop(),
@@ -1543,38 +1536,34 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
                 .turn_clockwise();
             let roll_orientation = editor.document.project.input.scan_orientation();
             let composition = Composition::new(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+                editor.document.visit.source.ready.as_ref().unwrap().area(),
                 editor.document.project.input.scan_orientation(),
                 editor.photo_orientation(),
             )
             .unwrap();
             let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400., 300.));
-            let fit =
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .viewport
-                    .layout_composition(canvas, composition, 2.);
+            let fit = editor
+                .document
+                .visit
+                .viewport
+                .layout_composition(canvas, composition, 2.);
             editor
                 .document
                 .visit
-                .canvas
                 .viewport
                 .zoom_at(fit, 2., 2., fit.image.max);
             editor
                 .document
                 .visit
-                .canvas
                 .viewport
                 .layout_composition(canvas, composition, 2.);
-            let viewport = editor.document.visit.canvas.viewport;
+            let viewport = editor.document.visit.viewport;
             let photo_orientation = editor.photo_orientation();
             let source_id = editor.document.visit.current_source;
             editor.preview_picker(PickerCase::Dmin);
-            assert_eq!(editor.document.visit.canvas.viewport, viewport);
+            assert_eq!(editor.document.visit.viewport, viewport);
             editor.with_tool_viewport(|viewport| viewport.zoom = Some(0.25));
-            let navigated = editor.document.visit.canvas.viewport;
+            let navigated = editor.document.visit.viewport;
             assert_eq!(navigated.zoom, Some(0.25));
             editor.finish_pick(cx);
             assert!(!editor.document.visit.source.pending());
@@ -1586,7 +1575,7 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
                 roll_orientation
             );
             assert_eq!(editor.photo_orientation(), photo_orientation);
-            assert_eq!(editor.document.visit.canvas.viewport, navigated);
+            assert_eq!(editor.document.visit.viewport, navigated);
         });
     });
 }
@@ -1742,17 +1731,17 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
         "Turn left",
     ] {
         let before = Composition::with_crop(
-            editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+            editor.document.visit.source.ready.as_ref().unwrap().area(),
             editor.document.project.input.scan_orientation(),
             editor.photo_orientation(),
             editor.photo_crop(),
         )
         .unwrap();
-        editor.document.visit.canvas.viewport.zoom = Some(2.);
+        editor.document.visit.viewport.zoom = Some(2.);
         click_section_button(&mut editor, &context, "Composition", label);
-        assert!(editor.document.visit.canvas.viewport.zoom.is_none());
+        assert!(editor.document.visit.viewport.zoom.is_none());
         let after = Composition::with_crop(
-            editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+            editor.document.visit.source.ready.as_ref().unwrap().area(),
             editor.document.project.input.scan_orientation(),
             editor.photo_orientation(),
             editor.photo_crop(),
@@ -2092,7 +2081,7 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
             let ready = editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .expect(&editor.status);

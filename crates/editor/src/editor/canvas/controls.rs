@@ -87,7 +87,7 @@ impl Editor {
         self.canvas_frame = Default::default();
         if mode == Mode::Lightbox {
             self.document.lightbox.enter();
-            self.document.visit.preview.working.clear();
+            self.document.visit.preview.clear();
         }
     }
 
@@ -95,7 +95,7 @@ impl Editor {
         &self,
         exposure: f64,
     ) -> Result<ProcessingParameters, Error> {
-        if let Some(ready) = &self.active_canvas().ready {
+        if let Some(ready) = &self.document.visit.source.ready {
             return self.source_preview_parameters(
                 ready
                     .developed
@@ -271,7 +271,7 @@ impl Editor {
             .help("Zoom to 100% (one image pixel per display pixel).");
         let inspection = hosted.map_or(Inspection::Photograph, |tool| tool.inspection);
         let inspection_icons = match inspection {
-            Inspection::Photograph if self.canvas_inspection() => 2.,
+            Inspection::Photograph if self.document.source => 2.,
             _ => 1.,
         };
         let icon_slot = ToolBar::VIEWER.height() + ToolBar::GAP;
@@ -399,7 +399,7 @@ impl Editor {
                 },
             );
         });
-        if self.canvas_inspection() {
+        if self.document.source {
             self.source_controls(ui, navigating);
         }
     }

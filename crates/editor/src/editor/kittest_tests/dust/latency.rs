@@ -98,7 +98,7 @@ fn profile_dust_pointer_to_gpu_display() {
                 size: [height * 1018 / 1024 / 2 * 2, height],
                 angle: 0.,
             });
-            e.document.visit.canvas.viewport.zoom = Some(1.);
+            e.document.visit.viewport.zoom = Some(1.);
         }
     });
     paint_until(&mut h, 0);
@@ -124,23 +124,21 @@ fn profile_dust_pointer_to_gpu_display() {
         if large && i == 6 {
             let pixels_per_point = h.ctx.pixels_per_point();
             h.update(|e| {
-                let layout = e.document.visit.canvas.last_layout.unwrap().0;
-                e.document.visit.canvas.viewport.pan(
-                    layout,
-                    pixels_per_point,
-                    egui::vec2(-128., 96.),
-                );
+                let layout = e.canvas_frame.layout.unwrap().0;
+                e.document
+                    .visit
+                    .viewport
+                    .pan(layout, pixels_per_point, egui::vec2(-128., 96.));
             });
             h.step();
             h.render().unwrap();
             let acquisition_pending = h.read(|e| e.document.visit.preview.working.preparing());
             h.update(|e| {
-                let layout = e.document.visit.canvas.last_layout.unwrap().0;
-                e.document.visit.canvas.viewport.pan(
-                    layout,
-                    pixels_per_point,
-                    egui::vec2(-16., 8.),
-                );
+                let layout = e.canvas_frame.layout.unwrap().0;
+                e.document
+                    .visit
+                    .viewport
+                    .pan(layout, pixels_per_point, egui::vec2(-16., 8.));
             });
             h.step();
             h.render().unwrap();
@@ -164,7 +162,7 @@ fn profile_dust_pointer_to_gpu_display() {
         ]);
         let point = egui::pos2(source.0[0] as f32, source.0[1] as f32);
         h.read(|e| {
-            let layout = e.document.visit.canvas.last_layout.unwrap().0;
+            let layout = e.canvas_frame.layout.unwrap().0;
             assert!(
                 layout.canvas.contains(layout.screen_point(point)),
                 "diagnostic source position must be visible before clicking"

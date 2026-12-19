@@ -89,7 +89,7 @@ fn source_navigation_retires_measurement_independently_of_photographic_validatio
         app.pump();
         app.enter(|editor, access| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+                editor.document.visit.source.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(access);
         });
@@ -112,7 +112,7 @@ fn source_navigation_retires_measurement_independently_of_photographic_validatio
             assert!(view.upgrade().is_none());
             assert!(!editor.measurement_pending());
             assert!(!editor.interaction_blocked());
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
         });
     });
     drop(hold);
@@ -126,7 +126,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
     let held_path = editor
         .document
         .visit
-        .canvas
+        .source
         .ready
         .as_ref()
         .unwrap()
@@ -148,7 +148,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         app.pump();
         app.enter(|editor, access| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+                editor.document.visit.source.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(access);
         });
@@ -208,7 +208,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
         app.pump();
         app.enter(|editor, access| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+                editor.document.visit.source.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(access);
         });
@@ -243,7 +243,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                 let ready = editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap_or_else(|| {
@@ -261,7 +261,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap_or_else(|| panic!("revisit failed: {}", editor.status))
@@ -292,7 +292,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
         &editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()
@@ -305,7 +305,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
         app.pump();
         app.enter(|editor, cx| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+                editor.document.visit.source.ready.as_ref().unwrap().area(),
             )));
             editor.apply_pick(cx);
         });
@@ -336,7 +336,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
             assert!(!editor.measurement_pending());
             assert!(editor.test_pick().is_none());
             assert!(!editor.document.visit.source.pending());
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             assert!(editor.activities.view().is_none());
             assert_eq!(editor.document.state.project, before);
         });

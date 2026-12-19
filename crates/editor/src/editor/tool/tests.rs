@@ -344,8 +344,8 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
     super::super::tests::add_ready_fixture(&mut editor);
 
     let before = editor.document.state.project.clone();
-    let viewport = editor.document.visit.canvas.viewport;
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+    let viewport = editor.document.visit.viewport;
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     let invalid = Crop {
         center: [-500., -500.],
         size: [400, 300],
@@ -358,7 +358,7 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
         "rejection leaves the interaction available"
     );
     assert!(editor.photo_crop().is_none());
-    assert_eq!(editor.document.visit.canvas.viewport, viewport);
+    assert_eq!(editor.document.visit.viewport, viewport);
     assert_eq!(editor.document.state.project, before);
     assert!(editor.history_label(history::Direction::Undo).is_none());
     let valid = Crop {
@@ -397,7 +397,7 @@ fn activation_does_not_query_composition_or_require_a_projection_to_initialize_t
             None,
             "activation must not calculate a view"
         );
-        let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+        let area = editor.document.visit.source.ready.as_ref().unwrap().area();
         let normal = editor.normal_canvas_composition(area).unwrap();
         assert_eq!(editor.canvas_composition(area), normal);
         assert_eq!(
@@ -673,7 +673,7 @@ fn ordinary_photo_orientation_and_crop_acceptance_share_geometry_history() {
         editor.document.project.source(id).unwrap().orientation,
         Some(editor.photo_orientation())
     );
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     let crop = Crop {
         size: [300, 200],
         ..Crop::from_region(area)

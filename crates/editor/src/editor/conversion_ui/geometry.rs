@@ -153,7 +153,7 @@ impl Editor {
             self.status = format!("Orientation rejected: {error}");
             return;
         }
-        self.fit_photo_view();
+        self.document.visit.viewport.fit();
     }
 }
 

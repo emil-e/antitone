@@ -368,7 +368,7 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
             app.read(|editor| {
                 assert_eq!(editor.document.project, before);
                 assert_eq!(editor.document.visit.current_source, selected);
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
             });
         });
     }

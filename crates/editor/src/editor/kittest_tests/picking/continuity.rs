@@ -40,8 +40,8 @@ fn metadata_replay(completed: bool) {
         let hold = (!completed).then(crate::background::testing::pause);
         if !completed {
             h.update(|editor| {
-                let (layout, density) = editor.active_canvas().last_layout.unwrap();
-                editor.document.visit.canvas.viewport.zoom_at(
+                let (layout, density) = editor.canvas_frame.layout.unwrap();
+                editor.document.visit.viewport.zoom_at(
                     layout,
                     density,
                     layout.scale * density * 2.,
@@ -261,7 +261,7 @@ fn native_and_keyboard_history_keep_each_real_picker_and_its_selected_region() {
                 });
                 let after = h.read(|editor| editor.document.state.project.clone());
                 open(&mut h, kind);
-                let image = h.read(|editor| editor.active_canvas().last_layout.unwrap().0.image);
+                let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
                 drag(
                     &mut h,
                     image.center() - egui::vec2(10., 10.),

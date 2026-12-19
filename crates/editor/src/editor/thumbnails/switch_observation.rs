@@ -320,11 +320,11 @@ fn workload(
                         );
                         pending_probe = true;
                     }
-                    if app.read(|e| e.document.visit.canvas.ready.is_some()) && ready.is_none() {
+                    if app.read(|e| e.document.visit.source.ready.is_some()) && ready.is_none() {
                         ready = Some(selection_start.elapsed().as_secs_f64());
                     }
                     if app.read(|e| {
-                        e.document.visit.canvas.ready.is_none()
+                        e.document.visit.source.ready.is_none()
                             && !e.document.visit.source.pending()
                     }) {
                         return Err(
@@ -344,7 +344,7 @@ fn workload(
                     .read(|e| {
                         e.document
                             .visit
-                            .canvas
+                            .source
                             .ready
                             .as_ref()
                             .map(|ready| ready.developed.clone())

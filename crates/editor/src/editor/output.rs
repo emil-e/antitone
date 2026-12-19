@@ -674,7 +674,7 @@ impl Editor {
         let registered = project.source(id)?;
         let facts = self.document.photo_facts(registered);
         let locator = self.document.source_path(id)?;
-        let ready = self.document.visit.canvas.ready.as_ref().filter(|ready| {
+        let ready = self.document.visit.source.ready.as_ref().filter(|ready| {
             self.document.visit.current_source == Some(id)
                 && ready.key.path() == locator
                 && ready.key.file() == &facts.file

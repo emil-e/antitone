@@ -211,7 +211,7 @@ fn departed_working_owner_cannot_publish_equal_captured_pixels_or_fail_a_revisit
             );
             assert!(working.error().is_none());
         });
-        app.enter(|editor, cx| editor.start_working_preview(cx));
+        app.enter(|editor, cx| editor.document.visit.preview.working.start(&cx.executor()));
         app.run_until(Duration::from_secs(15), |e| {
             e.document.visit.preview.working.support_ready()
         });
@@ -671,7 +671,7 @@ fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
         crate::editor::tests::app_frame(app, &context, vec![]);
         let requested = app.read(|editor| {
             assert!(
-                editor.document.visit.canvas.last_layout.is_some(),
+                editor.canvas_frame.layout.is_some(),
                 "paint the ordinary composed canvas"
             );
             assert!(

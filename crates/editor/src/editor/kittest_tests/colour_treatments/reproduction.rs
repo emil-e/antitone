@@ -293,7 +293,7 @@ fn colour_print_starts_paper_only_and_bypasses_as_a_whole() {
         h.get_by_label("Discard changes").click();
         h.step();
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
+            !e.interaction_blocked() && e.document.visit.source.ready.is_some()
         });
         paint_until(&mut h, positive_ready);
         h.read(|e| {

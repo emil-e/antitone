@@ -105,7 +105,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             (egui::vec2(800., 600.), 270.),
         ] {
             harness.update(|editor| {
-                editor.active_canvas_mut().viewport.fit();
+                editor.document.visit.viewport.fit();
                 editor.scopes.visible = false;
                 editor.preferences.scopes_visible = false;
             });
@@ -140,7 +140,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             }), "opening scopes must not resize the viewer");
 
             let reductions = gpu.reduction_count();
-            harness.update(|editor| editor.active_canvas_mut().viewport.zoom = Some(3.));
+            harness.update(|editor| editor.document.visit.viewport.zoom = Some(3.));
             let zoom = painted_scope(&mut harness);
             assert_ne!(zoom.mapping(), fit.mapping());
             assert!(Arc::ptr_eq(zoom.view(), fit.view()));
@@ -154,9 +154,10 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             );
 
             harness.update(|editor| {
-                let (layout, ppp) = editor.active_canvas().last_layout.unwrap();
+                let (layout, ppp) = editor.canvas_frame.layout.unwrap();
                 editor
-                    .active_canvas_mut()
+                    .document
+                    .visit
                     .viewport
                     .pan(layout, ppp, egui::vec2(100., -60.));
             });
@@ -173,7 +174,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
 
         set_layout(&mut harness, egui::vec2(1100., 800.), 315.);
         let area = harness.update(|editor| {
-            editor.active_canvas_mut().viewport.fit();
+            editor.document.visit.viewport.fit();
             let area = editor.selected_area().unwrap();
             editor
                 .document

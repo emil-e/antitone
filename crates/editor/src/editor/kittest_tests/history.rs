@@ -64,6 +64,44 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
 }
 
 #[test]
+fn undo_waits_for_the_next_paint_instead_of_preparing_the_obsolete_grade() {
+    setup(|mut h| {
+        let original = h.read(|editor| editor.document.photograph().unwrap());
+        enter_numeric(&mut h, "Exposure", "1.25");
+        h.update(|editor| {
+            let preview = &mut editor.document.visit.preview;
+            preview.clear();
+            preview.working.proxy_only = true;
+        });
+        h.step();
+        h.enter(|editor, cx| {
+            let edited = editor.document.photograph().unwrap();
+            assert_ne!(edited, original);
+            let working = &mut editor.document.visit.preview.working;
+            assert_eq!(
+                working.capture().unwrap().recipe().unwrap().as_ref(),
+                &edited
+            );
+            assert!(!working.preparing() && !working.support_ready());
+            working.proxy_only = false;
+
+            editor.restore_history(crate::editor::history::Direction::Undo, cx);
+            assert_eq!(editor.document.photograph().unwrap(), original);
+            assert!(
+                !editor.document.visit.preview.working.preparing(),
+                "Undo must not dispatch the obsolete exposure before the next paint"
+            );
+        });
+        h.step();
+        super::workflow::wait_settled(&mut h);
+        h.read(|editor| {
+            let shown = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            assert_eq!(shown.capture().recipe().unwrap().as_ref(), &original);
+        });
+    });
+}
+
+#[test]
 fn numeric_text_is_private_and_tool_start_preserves_other_accepted_values() {
     for complete in [false, true] {
         setup(|mut h| {
@@ -536,7 +574,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>) -> R) -> R {
         wait_opened_photo(&mut h);
         h.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             )
@@ -985,10 +1023,10 @@ fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_i
         let removed = h.read(|editor| editor.document.state.project.clone());
         shortcut(&mut h, false);
         h.read(|editor| assert_eq!(editor.document.state.project, before));
-        h.read(|editor| assert!(editor.document.visit.canvas.ready.is_some()));
+        h.read(|editor| assert!(editor.document.visit.source.ready.is_some()));
         shortcut(&mut h, true);
         h.read(|editor| assert_eq!(editor.document.state.project, removed));
-        h.read(|editor| assert!(editor.document.visit.canvas.ready.is_none()));
+        h.read(|editor| assert!(editor.document.visit.source.ready.is_none()));
         h.render().unwrap();
     });
 }

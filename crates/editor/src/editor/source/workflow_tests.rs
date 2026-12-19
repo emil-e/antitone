@@ -20,7 +20,7 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
         let held = wait_selected(&control, app);
         let (selected, orientation, crop) = app.enter(|editor, cx| {
             assert!(editor.document.visit.source.pending());
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             assert!(!editor.interaction_blocked());
             let selected = editor.document.visit.current_source.unwrap();
             let menu = editor.application_menu_state();
@@ -64,7 +64,7 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
             !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            assert!(editor.document.visit.canvas.ready.is_some());
+            assert!(editor.document.visit.source.ready.is_some());
             assert_eq!(editor.document.visit.current_source, Some(selected));
             assert_eq!(editor.photo_orientation(), orientation);
             assert_eq!(editor.photo_crop(), Some(crop));
@@ -114,8 +114,7 @@ fn retiring_the_visit_drops_its_pending_canvas_proxy() {
             "departed proxy can no longer publish"
         );
         app.read(|editor| {
-            let canvas = &editor.document.visit.canvas;
-            let ready = canvas.ready.as_ref().unwrap();
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert_eq!(ready.key.path(), other_path);
             assert!(editor.document.visit.preview.developed_proxy().is_some());
             assert!(editor.document.visit.preview.proxy_error().is_none());
@@ -224,7 +223,7 @@ fn cancelling_measurement_waiting_for_source_withdraws_only_its_acquisition() {
             !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            assert!(editor.document.visit.canvas.ready.is_some());
+            assert!(editor.document.visit.source.ready.is_some());
             assert!(!editor.interaction_blocked());
             assert_eq!(editor.document.project, before);
         });
@@ -320,8 +319,10 @@ fn selected_native_pixels_need_only_the_source_loader() {
             !e.document.visit.source.pending()
         });
         app.read(|e| {
-            let canvas = &e.document.visit.canvas;
-            let ready = canvas
+            let ready = e
+                .document
+                .visit
+                .source
                 .ready
                 .as_ref()
                 .unwrap_or_else(|| panic!("{}", e.status));
@@ -342,7 +343,7 @@ fn requested_source_becomes_ready_without_painting_and_preserves_authored_pixels
             !e.document.visit.source.pending()
         });
         app.read(|e| {
-            let ready = e.document.visit.canvas.ready.as_ref().unwrap();
+            let ready = e.document.visit.source.ready.as_ref().unwrap();
             assert_eq!(ready.key.path(), path());
             assert!(!e.document.visit.source.pending());
             assert!(e.activities.view().is_none());
@@ -421,7 +422,7 @@ fn browsing_retires_acquired_source_delivery_without_blocking_unrelated_cpu_work
         app.read(|e| {
             assert_eq!(e.document.visit.current_source, Some(next));
             assert_eq!(
-                e.document.visit.canvas.ready.as_ref().unwrap().key.path(),
+                e.document.visit.source.ready.as_ref().unwrap().key.path(),
                 next_path
             );
         });
@@ -441,7 +442,7 @@ fn retiring_a_visit_before_first_poll_never_admits_source_acquisition() {
         assert!(control.take().is_none());
         app.read(|editor| {
             assert!(!editor.document.visit.source.pending());
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             assert!(editor.activities.view().is_none());
         });
     });
@@ -460,7 +461,7 @@ fn a_source_provider_failure_finishes_the_visit_activity_without_publishing() {
             !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             assert!(editor.activities.view().is_none());
             assert!(editor.status.contains("RAW development worker stopped"));
         });
@@ -485,7 +486,7 @@ fn failed_candidate_keeps_pending_source_and_defers_its_completion_without_losin
         });
         app.update(|e| {
             assert!(view.upgrade().is_some());
-            assert!(e.document.visit.canvas.ready.is_some());
+            assert!(e.document.visit.source.ready.is_some());
             assert_eq!(e.document.state.project, accepted);
             assert!(e.activities.view().is_none());
             assert!(!e.document_command_available());
@@ -499,11 +500,11 @@ fn failed_candidate_keeps_pending_source_and_defers_its_completion_without_losin
 fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
     for (complete_first, late_error) in [(true, false), (false, false), (false, true)] {
         let editor = super::super::tests::authored_fixture(&["patches.dng"]);
-        let ready = editor.document.visit.canvas.ready.as_ref().unwrap().clone();
+        let ready = editor.document.visit.source.ready.as_ref().unwrap().clone();
         let accepted = editor.document.state.project.sources.clone();
         with_application(editor, |app| {
             let (old_view, reply) = app.enter(|editor, cx| {
-                editor.document.visit.canvas.ready = None;
+                editor.document.visit.source.ready = None;
                 let reply = super::testing::pending(editor, cx);
                 (editor.visit_lifetime(), reply)
             });
@@ -511,7 +512,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
             if complete_first {
                 assert!(reply.take().unwrap().send(Ok(ready.clone())).is_ok());
                 app.pump();
-                app.read(|editor| assert!(editor.document.visit.canvas.ready.is_some()));
+                app.read(|editor| assert!(editor.document.visit.source.ready.is_some()));
             }
             app.enter(|editor, cx| {
                 editor.request_input(crate::processing::InputSettings::Digital {}, cx);
@@ -536,7 +537,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                     editor
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .map(|ready| ready.developed.clone()),
@@ -558,7 +559,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
             app.read(|editor| {
                 assert!(view.upgrade().is_some());
                 assert_eq!(editor.status, status);
-                match (current, &editor.document.visit.canvas.ready) {
+                match (current, &editor.document.visit.source.ready) {
                     (Some(current), Some(ready)) => {
                         assert!(Arc::ptr_eq(&current, &ready.developed))
                     }
@@ -576,14 +577,14 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
 fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
     for complete_first in [false, true] {
         let editor = super::super::tests::authored_fixture(&["patches.dng"]);
-        let ready = editor.document.visit.canvas.ready.as_ref().unwrap().clone();
+        let ready = editor.document.visit.source.ready.as_ref().unwrap().clone();
         let id = editor.document.visit.current_source.unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("written.antitone");
         let hold = crate::background::testing::pause();
         with_application(editor, |app| {
             let (view, captured) = app.enter(|e, cx| {
-                e.document.visit.canvas.ready = None;
+                e.document.visit.source.ready = None;
                 e.start_source_acquisition(id, cx);
                 assert!(e.document.visit.source.pending());
                 let view = e.visit_lifetime();
@@ -599,7 +600,7 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
                     .exposure = 0.5;
                 if complete_first {
                     e.source_result(Ok(ready.clone()));
-                    assert!(e.document.visit.canvas.ready.is_some() && e.interaction_blocked());
+                    assert!(e.document.visit.source.ready.is_some() && e.interaction_blocked());
                 }
                 (view, captured)
             });
@@ -611,7 +612,7 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
                     e.source_result(Ok(ready));
                 }
                 assert!(view.upgrade().is_some());
-                assert!(e.document.visit.canvas.ready.is_some());
+                assert!(e.document.visit.source.ready.is_some());
                 assert!(e.document.dirty());
                 assert_eq!(e.document.project.input.film_baseline().exposure, 0.5);
                 assert_eq!(e.document.path.as_deref(), Some(path.as_path()));
@@ -667,7 +668,7 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
         );
         app.read(|e| {
             assert!(e.document.visit.source.pending());
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
             assert_eq!(e.document.visit.source.demand.as_ref(), Some(&key));
             assert!(view.upgrade().is_some());
             assert_eq!(e.document.visit.current_source, Some(selected));
@@ -680,7 +681,7 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
             !e.document.visit.source.pending()
         });
         app.read(|e| {
-            assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);
+            assert!(e.document.visit.source.ready.is_some(), "{}", e.status);
             assert!(e.source_context().unwrap().correction.prepared().is_some());
             assert!(view.upgrade().is_some());
             assert_eq!(e.document.visit.current_source, Some(selected));
@@ -715,7 +716,7 @@ fn replacing_document_retires_pending_source_and_releases_document_cache() {
         drop(probe);
         app.read(|e| {
             assert!(e.document.state.project.sources.is_empty());
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
             assert!(!e.interaction_blocked() && e.activities.view().is_none());
         });
     });

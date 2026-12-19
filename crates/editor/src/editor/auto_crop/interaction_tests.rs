@@ -147,7 +147,7 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
         std::fs::create_dir(&alias).unwrap();
         let locator = alias.join("..").join(path.file_name().unwrap());
         std::fs::remove_dir(&alias).unwrap();
-        let ready = editor.document.visit.canvas.ready.as_mut().unwrap();
+        let ready = editor.document.visit.source.ready.as_mut().unwrap();
         let file = if foreign {
             thumbnails::FileKey::from_locator(&directory.path().join("foreign.ARW"))
         } else {
