@@ -33,9 +33,9 @@ fn estimate_map(reference: &DevelopedSource) -> Arc<FlatField> {
 }
 
 fn correction_fixture() -> (Arc<DevelopedSource>, Arc<FlatField>) {
-    let reference = DevelopedSource::open(&fixture("bare-light.dng"), None).unwrap();
+    let reference = DevelopedSource::open_fixture(&fixture("bare-light.dng"), None).unwrap();
     let map = estimate_map(&reference);
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &fixture("illuminated-patches.dng"),
         Some(reference.white_balance()),
     )
@@ -65,7 +65,7 @@ fn calibration(scan: &DevelopedSource, map: &FlatField) -> Calibration {
 
 #[test]
 fn authored_bare_light_corrected_by_itself_matches_its_original_center() {
-    let reference = DevelopedSource::open(&fixture("bare-light.dng"), None).unwrap();
+    let reference = DevelopedSource::open_fixture(&fixture("bare-light.dng"), None).unwrap();
     // Offset the rectangle so its midpoint is not the image centre.
     let map = Arc::new(reference_field::estimate(&reference, [96, 16, 264, 288].into()).unwrap());
     let center = reference.pixel(191, 159).unwrap();
@@ -95,7 +95,7 @@ fn authored_bare_light_corrected_by_itself_matches_its_original_center() {
 
 #[test]
 fn reference_estimation_bounds_the_support_to_the_developed_image() {
-    let reference = DevelopedSource::open(&fixture("bare-light.dng"), None).unwrap();
+    let reference = DevelopedSource::open_fixture(&fixture("bare-light.dng"), None).unwrap();
     let source = &reference;
     let area = source.area();
     for region in [
@@ -116,7 +116,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
     let originals = ["bare-light.dng", "illuminated-patches.dng"]
         .map(|name| (fixture(name), fs::read(fixture(name)).unwrap()));
     let (scan, map) = correction_fixture();
-    let plain = DevelopedSource::open(
+    let plain = DevelopedSource::open_fixture(
         &fixture("illuminated-patches.dng"),
         Some(scan.white_balance()),
     )
@@ -251,7 +251,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         let reopened = Project::load(&path).unwrap();
         assert_eq!(reopened, project);
         assert_eq!(reopened.calibration().unwrap().unwrap(), calibration);
-        let restored = DevelopedSource::open(
+        let restored = DevelopedSource::open_fixture(
             &fixture("illuminated-patches.dng"),
             reopened.acquisition_wb(),
         )

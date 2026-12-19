@@ -120,6 +120,11 @@ impl Value {
     }
 
     pub fn output(&self, region: CellRegion) -> Result<Output, Error> {
+        if let Some(output) = &self.demand
+            && output.region == region
+        {
+            return Ok(output.clone());
+        }
         self.output_for(region, &[region])
     }
 

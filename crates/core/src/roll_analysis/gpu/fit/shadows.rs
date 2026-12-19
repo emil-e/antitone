@@ -217,10 +217,10 @@ mod tests {
             ))
             .join(name)
         };
-        let light = DevelopedSource::open(&fixture("bare-light.dng"), None).unwrap();
+        let light = DevelopedSource::open_fixture(&fixture("bare-light.dng"), None).unwrap();
         let field =
             crate::flat_field::reference::estimate(&light, [16, 16, 352, 288].into()).unwrap();
-        let scan = DevelopedSource::open(
+        let scan = DevelopedSource::open_fixture(
             &fixture("illuminated-patches.dng"),
             Some(crate::source::UNITY_WB),
         )

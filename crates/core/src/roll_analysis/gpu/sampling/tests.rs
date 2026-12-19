@@ -54,7 +54,7 @@ fn variable_field(a: SourceRegion) -> Arc<crate::flat_field::FlatField> {
 fn cached_camera_sampling_preserves_original_correction_coordinates_and_omits_reference_exposure() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let a = scan.area();
     let scan_field = Some(variable_field(a));
     let positive = crate::scan::ImageSource::new(
@@ -111,7 +111,7 @@ fn cached_camera_sampling_preserves_original_correction_coordinates_and_omits_re
 fn rebate_sampling_uses_corrected_original_sites_in_order() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let area = scan.area();
     let field = variable_field(area);
     let sampler =
@@ -139,7 +139,7 @@ fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../tests/fixtures/raw/roll-0.dng"
     ));
-    let developed = DevelopedSource::open(path, None).unwrap();
+    let developed = DevelopedSource::open_fixture(path, None).unwrap();
     let (statistical, photo) = AnalysisInput::capture_with_photo_grid(&developed, || false)
         .unwrap()
         .unwrap();
@@ -198,7 +198,7 @@ fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
 fn roll_sampling_rejects_an_oversized_request_even_if_no_sites_would_pass() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
-    let source = DevelopedSource::open(file.path(), None).unwrap();
+    let source = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let sampler = CameraSampler::new(renderer.evaluation(), &queue, &source, None).unwrap();
     let area = source.area();
     let limit = crate::roll_analysis::MAX_SAMPLES_PER_FRAME;
@@ -224,7 +224,7 @@ fn roll_sampling_rejects_an_oversized_request_even_if_no_sites_would_pass() {
 fn gathered_work_reads_only_selected_cached_centres_after_the_original_is_released() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let weak = Arc::downgrade(&scan);
     let sampler = CameraSampler::new(renderer.evaluation(), &queue, &scan, None).unwrap();
     drop(scan);
@@ -266,7 +266,7 @@ fn gathered_work_reads_only_selected_cached_centres_after_the_original_is_releas
 fn flat_corrected_camera_samples_are_kept_even_with_very_low_signal() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2; 3]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let a = scan.area();
     let scan_field = Some(Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -308,14 +308,14 @@ fn one_cached_payload_supports_changed_regions_and_correction_without_original_p
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     for rgb in [[6000, 12000, 9000], [2; 3], [65535; 3]] {
         let file = crate::raw::fixture::bayer_dng_with_rgb(rgb);
-        let scan = DevelopedSource::open(file.path(), None).unwrap();
+        let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
         let a = scan.area();
         let weak = Arc::downgrade(&scan);
         let input = Arc::new(AnalysisInput::capture(&scan, || false).unwrap().unwrap());
         let bytes = input.retained_bytes();
         drop(scan);
         assert!(weak.upgrade().is_none());
-        let reference = DevelopedSource::open(file.path(), None).unwrap();
+        let reference = DevelopedSource::open_fixture(file.path(), None).unwrap();
         for field in [None, Some(variable_field(a))] {
             let reference_field = field.clone();
             let sampler =
@@ -361,7 +361,7 @@ fn one_cached_payload_supports_changed_regions_and_correction_without_original_p
 fn native_white_remains_usable_evidence() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([65535; 3]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let sampler = CameraSampler::new(renderer.evaluation(), &queue, &scan, None).unwrap();
     let actual = sampler
         .sample(scan.area(), 1, |_| true, || false)

@@ -358,7 +358,7 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
         ] {
             let file = crate::raw::fixture::bayer_dng_with_rgb(rgb);
             let scan = std::sync::Arc::new(
-                DevelopedSource::from_raw(
+                DevelopedSource::from_fixture(
                     crate::raw::RawFile::open_uncorrected(file.path()).unwrap(),
                     Some([4., 1., 2., 1.]),
                 )

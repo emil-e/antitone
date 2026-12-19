@@ -78,6 +78,12 @@ pub(crate) struct Lease {
     bytes: u64,
 }
 
+impl Lease {
+    pub(super) fn bytes(&self) -> u64 {
+        self.bytes
+    }
+}
+
 impl Drop for Lease {
     fn drop(&mut self) {
         self.owner.bytes.fetch_sub(self.bytes, Ordering::AcqRel);

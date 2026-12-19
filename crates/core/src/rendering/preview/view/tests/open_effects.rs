@@ -143,7 +143,7 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
+    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
     let area = scan.area();
     let source =
         crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap();

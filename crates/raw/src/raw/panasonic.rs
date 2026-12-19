@@ -268,8 +268,8 @@ mod tests {
         assert_eq!(full.size(), [106, 82]);
 
         let mut uncorrected = RawFile::open_uncorrected(square.path()).unwrap();
-        let input = uncorrected.develop_camera([1.; 4]).unwrap();
-        let output = corrected.develop_camera([1.; 4]).unwrap();
+        let input = uncorrected.develop_fixture([1.; 4]).unwrap();
+        let output = corrected.develop_fixture([1.; 4]).unwrap();
         assert_eq!([output.width, output.height], geometry.size());
         assert!(output.is_continuous());
         // Independently solve Ru = Rd - Rd³/8 + Rd⁵/16 + Rd⁷/32 at these sites.
@@ -335,7 +335,7 @@ mod tests {
                 "{}: sensor {area:?}, framing {crop:?}, corrected {width}x{height}, centre {center}",
                 path.display()
             );
-            let image = raw.develop_camera([1.; 4]).unwrap();
+            let image = raw.develop_fixture([1.; 4]).unwrap();
             assert_eq!([image.width, image.height], geometry.size());
             assert!(image.is_continuous());
             let sample = image.pixel_samples(width / 2, height / 2).unwrap();

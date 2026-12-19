@@ -100,7 +100,8 @@ fn check(root: Value, targets: Vec<(Value, Rect)>) -> bool {
         &work,
         Planning {
             policy: Policy::Composed,
-            scope: None,
+            programs: None,
+            discover: false,
             supplied: &[],
             tile: [1, 1],
             limits: None,

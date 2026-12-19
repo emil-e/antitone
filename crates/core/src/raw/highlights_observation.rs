@@ -110,7 +110,7 @@ fn supplied_early_highlights_source_observation() {
         let mut retained = None;
         for _ in 0..3 {
             let start = Instant::now();
-            let scan = DevelopedSource::open(&root.join(relative), None).unwrap();
+            let scan = DevelopedSource::open_fixture(&root.join(relative), None).unwrap();
             timings.push(start.elapsed().as_secs_f64() * 1000.);
             retained = Some(scan);
         }

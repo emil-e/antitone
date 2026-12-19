@@ -223,7 +223,8 @@ impl Editor {
 
     pub fn new(device: &wgpu::Device, queue: &crate::gpu::submission::Queue) -> Self {
         let hardware = cache_limits::Hardware::current(Some(device));
-        let evaluation = crate::evaluation::Context::new(device, Default::default());
+        let evaluation = crate::evaluation::Context::new(device, Default::default())
+            .with_source_texture_limit(hardware.source_texture_bytes());
         let looks = Arc::new(crate::photographic::stages::look::Looks::new(device));
         let display = crate::rendering::preview::PreviewRenderer::new(
             evaluation.clone(),

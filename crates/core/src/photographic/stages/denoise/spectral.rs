@@ -277,6 +277,7 @@ impl GpuRasterKernel for Endpoint {
                     bindings,
                     groups: [columns, rows, z],
                     initialize: None,
+                    unit_output: None,
                 });
             };
             pass("fit", &[(4, state), (7, prepared)], 1);

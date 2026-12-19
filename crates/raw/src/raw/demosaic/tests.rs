@@ -16,8 +16,7 @@ unsafe extern "C" fn reject(
     height: u32,
     pattern: *const u8,
 ) -> c_int {
-    // A deliberately failing accelerator must receive the prepared Bayer image and
-    // leave it intact for CPU recovery. Keep assertions within the unwind boundary.
+    // Keep assertions about the prepared Bayer image inside the unwind boundary.
     match catch_unwind(AssertUnwindSafe(|| {
         assert_eq!([width, height], [64, 64]);
         assert!(!image.is_null());
@@ -62,12 +61,13 @@ fn native_success_consumes_replacement_without_running_cpu_demosaic_again() {
     let mut error = [0; 512];
     let mut view = std::mem::MaybeUninit::<NativeView>::zeroed();
     let status = unsafe {
-        antitone_raw_develop_with_demosaic(
+        antitone_raw_develop(
             libraw_handle(&raw),
             [1.; 4].as_ptr(),
             0,
             2,
             &callback,
+            0,
             view.as_mut_ptr(),
             error.as_mut_ptr(),
             error.len(),
@@ -90,21 +90,15 @@ fn native_success_consumes_replacement_without_running_cpu_demosaic_again() {
             [if x.is_multiple_of(2) { 999 } else { 111 }, 222, 333, 444]
         );
     }
-    raw.develop_camera([1.; 4]).unwrap();
-    assert_eq!(
-        raw.demosaic_backend(),
-        Some(crate::raw::DemosaicBackend::LibRaw)
-    );
+    assert!(raw.develop_camera([1.; 4]).is_err());
+    assert!(raw.camera_image().is_err());
 }
 
 #[test]
-fn native_callback_failure_uses_cpu_and_borrow_is_cleared_before_next_development() {
+fn native_callback_failure_aborts_and_clears_the_borrow_before_retry() {
     let file = crate::raw::sony_fixture::source_with_pixels(|x, y| {
         512 + [837, 537, 537, 133][((y % 2) * 2 + x % 2) as usize]
     });
-    let mut reference = RawFile::open(file.path()).unwrap();
-    reference.develop_camera([1.; 4]).unwrap();
-    let expected = reference.camera_view.unwrap();
     let mut raw = RawFile::open(file.path()).unwrap();
     raw.ensure_unpacked().unwrap();
     let mut count = 0usize;
@@ -116,41 +110,34 @@ fn native_callback_failure_uses_cpu_and_borrow_is_cleared_before_next_developmen
     let mut view = std::mem::MaybeUninit::<NativeView>::zeroed();
     // SAFETY: raw, callback/counter and output storage outlive this synchronous call.
     let status = unsafe {
-        antitone_raw_develop_with_demosaic(
+        antitone_raw_develop(
             libraw_handle(&raw),
             [1.; 4].as_ptr(),
             0,
             2,
             &callback,
+            0,
             view.as_mut_ptr(),
             error.as_mut_ptr(),
             error.len(),
         )
     };
-    assert_eq!(status, 0);
+    assert_ne!(status, 0);
+    assert_eq!(count, 1);
+    assert!(crate::raw::ffi_string(&error).contains("GPU Bayer demosaicing failed"));
+    assert!(unsafe { view.assume_init() }.pixels.is_null());
+
+    let retried = raw.develop_fixture([1.; 4]).unwrap();
+    let mut fresh = RawFile::open(file.path()).unwrap();
+    let expected = fresh.develop_fixture([1.; 4]).unwrap();
+    let area = crate::Rect::from([0, 0, 64, 64]);
     assert_eq!(
-        count, 1,
-        "the failing accelerator must actually have been called"
+        retried.read_codes(area).unwrap(),
+        expected.read_codes(area).unwrap()
     );
-    let actual = unsafe { view.assume_init() };
-    assert_eq!(actual.custom_demosaic, 0);
     assert_eq!(
-        [actual.width, actual.height],
-        [expected.width, expected.height]
+        raw.demosaic_backend(),
+        Some(crate::raw::DemosaicBackend::GpuDht)
     );
-    assert_eq!(actual.pre_mul, expected.pre_mul);
-    assert_eq!(actual.maximum, expected.maximum);
-    assert_eq!(actual.data_maximum, expected.data_maximum);
-    assert!(actual.rgb.is_null() && expected.rgb.is_null());
-    let count_pixels = actual.width as usize * actual.height as usize * 4;
-    // SAFETY: both native owners retain their complete output through this comparison.
-    unsafe {
-        assert_eq!(
-            std::slice::from_raw_parts(actual.pixels, count_pixels),
-            std::slice::from_raw_parts(expected.pixels, count_pixels)
-        );
-    }
-    // A subsequent native CPU call must not invoke the former borrowed descriptor.
-    raw.develop_camera([1.; 4]).unwrap();
     assert_eq!(count, 1);
 }

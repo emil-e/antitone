@@ -47,9 +47,13 @@ pub struct Context {
     pub(crate) programs: Arc<Programs>,
     retention: cache::Allowance,
     products: Materializations,
+    source_texture_limit: u64,
 }
 
 impl Context {
+    /// Per-run whole-source upload allowance when device memory capacity is unknown.
+    pub const DEFAULT_SOURCE_TEXTURE_LIMIT: u64 = 768 << 20;
+
     pub fn new(device: &wgpu::Device, policy: CachePolicy) -> Self {
         let programs = Arc::new(Programs::default());
         let retention = cache::Allowance::new(policy.generated_bytes);
@@ -58,7 +62,15 @@ impl Context {
             products: Materializations::new(programs.clone(), retention.clone()),
             programs,
             retention,
+            source_texture_limit: Self::DEFAULT_SOURCE_TEXTURE_LIMIT,
         }
+    }
+
+    /// Limit automatic whole-source uploads to this many payload bytes per run,
+    /// independently of optional retention across runs.
+    pub fn with_source_texture_limit(mut self, bytes: u64) -> Self {
+        self.source_texture_limit = bytes;
+        self
     }
 
     /// Isolated stores for reservation, eviction and supplied-value fixtures.

@@ -134,22 +134,18 @@ fn emitted_record_functions_execute_the_polynomial_on_supplied_pixels() {
         usage: wgpu::BufferUsages::STORAGE,
     });
     let mut fragment = Fragment::default();
-    let mut source_visits = 0;
-    let sample = FunctionGraph::new(&Calculation::from_value(root.clone()).unwrap())
+    let graph = FunctionGraph::new(&Calculation::from_value(root.clone()).unwrap())
         .unwrap()
-        .unwrap()
-        .emit(&mut fragment, |value, demand, fragment| {
-            assert!(value.same_capture(&source));
-            assert_eq!(demand, region);
-            source_visits += 1;
-            Ok(Sampled::buffer(
-                fragment,
-                demand,
-                Binding::Shared(Shared::Buffer(input.clone())),
-            ))
-        })
         .unwrap();
-    assert_eq!(source_visits, 1);
+    let (value, demand) = graph.input.as_ref().unwrap();
+    assert!(value.same_capture(&source));
+    assert_eq!(*demand, region);
+    let supplied = Sampled::buffer(
+        &mut fragment,
+        *demand,
+        Binding::Shared(Shared::Buffer(input)),
+    );
+    let sample = graph.emit(&mut fragment, Some(supplied)).unwrap();
     let output = fragment.image(root.domain(), region);
     sample.materialize(&mut fragment, output).unwrap();
     let plan = Plan::from_work(fragment, output).unwrap();

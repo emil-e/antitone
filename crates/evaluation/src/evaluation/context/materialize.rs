@@ -166,7 +166,7 @@ fn upload_source_texture(
         total_ms = started.elapsed().as_secs_f64() * 1000.;
         "texture_source_upload"
     );
-    Ok(ImageValue::texture(texture))
+    Ok(ImageValue::uploaded(ImageValue::texture(texture)))
 }
 
 impl Context {
@@ -338,7 +338,7 @@ impl Context {
                                     format,
                                     pitch,
                                 )?;
-                                ImageValue::new(buffer)
+                                ImageValue::uploaded(ImageValue::new(buffer))
                             }
                             ImageBacking::Texture => upload_source_texture(
                                 &context.device,

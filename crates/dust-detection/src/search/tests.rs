@@ -207,7 +207,7 @@ fn native_matches_reference() {
     let crop = std::env::var("ANTITONE_DUST_REFERENCE_CROP")
         .ok()
         .map(|s| serde_json::from_str(&s).unwrap());
-    let source = DevelopedSource::open(Path::new(&path), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(Path::new(&path), Some([1.; 4])).unwrap();
     let composition =
         Composition::with_crop(source.area(), Default::default(), Default::default(), crop)
             .unwrap();
@@ -232,7 +232,7 @@ fn combined_groups_cover_spot_only_locations_across_sensitivity() {
     let path = std::env::var("ANTITONE_DUST_TEST_RAW").unwrap();
     let frame: [u32; 4] =
         serde_json::from_str(&std::env::var("ANTITONE_TRIAL_WINDOW").unwrap()).unwrap();
-    let source = DevelopedSource::open(Path::new(&path), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(Path::new(&path), Some([1.; 4])).unwrap();
     let composition = Composition::with_crop(
         source.area(),
         Default::default(),

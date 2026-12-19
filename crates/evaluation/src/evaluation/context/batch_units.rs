@@ -17,6 +17,7 @@ pub(super) struct Target<'a> {
 struct Running {
     layout: ImageLayout,
     execution: GpuExecution,
+    counts: WorkCounts,
     output: Arc<ImageValue>,
     phase: Option<GpuPhase>,
     finished: bool,
@@ -44,23 +45,6 @@ impl Worker<'_> {
             if Stored::find(Some(self.scope), &[], evaluation.job.image(), layout.region)?.is_some()
             {
                 return Ok(None);
-            }
-            if super::super::unit::can_inline(
-                evaluation.job.image(),
-                layout.region,
-                evaluation.job.tiling(),
-                Some(&self.context.device().limits()),
-            )? {
-                let plan = evaluation.job.probe(layout.region)?;
-                let resident = Executor::admit(&self.context.device().limits(), &plan).is_ok()
-                    && !plan
-                        .tiles
-                        .iter()
-                        .flat_map(|tile| &tile.fragment.work)
-                        .any(|work| matches!(work, Work::Upload { .. } | Work::Produce { .. }));
-                if resident {
-                    return Ok(None);
-                }
             }
         }
         let mut targets = Vec::new();
@@ -120,9 +104,8 @@ impl Worker<'_> {
             cancelled: &cancelled,
             ..*self
         };
-        let mut counts = WorkCounts::default();
         let calculated = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            run(&worker, &mut targets, &claims, &mut counts)
+            run(&worker, &mut targets, &claims)
         }))
         .unwrap_or_else(|_| {
             claims
@@ -193,7 +176,6 @@ fn run(
         ImageFuture<ImageLayout>,
         Option<super::super::materializations::InlineProducer>,
     )],
-    counts: &mut WorkCounts,
 ) -> Vec<Option<UnitResult>> {
     if let Err(error) = worker.working.admit_gpu(worker.context.device()) {
         return targets.iter().map(|_| Some(Err(error.clone()))).collect();
@@ -230,6 +212,7 @@ fn run(
                 continue;
             }
         };
+        let mut counts = WorkCounts::default();
         counts.buffers_allocated(1);
         let execution = match GpuExecution::new(
             worker,
@@ -237,7 +220,7 @@ fn run(
             target.layout.region,
             work,
             &output,
-            counts,
+            &mut counts,
         ) {
             Ok(execution) => execution,
             Err(error) => {
@@ -249,6 +232,7 @@ fn run(
         running.push(Some(Running {
             layout: target.layout,
             execution,
+            counts,
             output: ImageValue::new(output),
             phase: None,
             finished: false,
@@ -311,7 +295,11 @@ fn run(
             };
             if selected {
                 let phase = target.phase.take().unwrap();
-                if let Err(error) = target.execution.execute(worker, phase, &mut owners, counts) {
+                if let Err(error) =
+                    target
+                        .execution
+                        .execute(worker, phase, &mut owners, &mut target.counts)
+                {
                     target.failure = Some(error);
                     target.finished = true;
                 }
@@ -325,9 +313,12 @@ fn run(
         .zip(failed)
         .map(|(target, failed)| {
             target
-                .map(|target| {
+                .map(|mut target| {
                     debug_assert_eq!(target.layout.backing, ImageBacking::Buffer);
-                    target.failure.map_or(Ok(target.output), Err)
+                    if let Some(error) = target.failure {
+                        return Err(error);
+                    }
+                    Ok(target.counts.produced(target.output))
                 })
                 .or_else(|| failed.map(Err))
         })

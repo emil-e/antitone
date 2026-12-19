@@ -604,6 +604,9 @@ pub enum Work {
         bindings: Vec<(u32, Binding)>,
         groups: [u32; 3],
         initialize: Option<Resource>,
+        /// The enclosing recorded unit, including phases that write only private state.
+        /// Unlike an initializer this conveys no permission to skip work.
+        unit_output: Option<Resource>,
     },
     Render {
         program: RenderProgram,
@@ -627,6 +630,7 @@ impl Work {
             bindings,
             groups: [width, groups.div_ceil(width.max(1)), 1],
             initialize: None,
+            unit_output: None,
         }
     }
 

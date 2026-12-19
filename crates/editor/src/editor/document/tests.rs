@@ -10,7 +10,7 @@ use crate::{
 mod admission;
 
 fn acquired_source(document: &Document, id: SourceId) -> Arc<crate::scan::DevelopedSource> {
-    let loader = crate::source::SourceLoader::new();
+    let loader = crate::source::SourceLoader::for_tests();
     let scan = crate::editor::prepare_source(document, id, &loader, None).developed;
     loader.close();
     scan
@@ -203,7 +203,7 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
     let document: crate::editor::document_scope::DocumentScope = document.into();
     let id = document.project.sources[0].id;
     assert!(document.known_development(id).is_err());
-    let loader = crate::source::SourceLoader::new();
+    let loader = crate::source::SourceLoader::for_tests();
     let sources = loader.provider(Some(document.cache.clone()));
     document.inspect_fixture(id, sources.clone());
     let preview = document.source_preview(document.project.source(id).unwrap());
@@ -234,7 +234,7 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
                 .transform(SourceWhiteBalance::AsShot),
             glam::DMat3::IDENTITY
         );
-        let loader = crate::source::SourceLoader::new();
+        let loader = crate::source::SourceLoader::for_tests();
         crate::editor::prepare_source(&document, id, &loader, Some(document.cache.clone()));
         loader.close();
         let actual = document.source_preview(document.project.source(id).unwrap());
@@ -313,7 +313,9 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     let active = document.project.sources[0].id;
     assert_eq!(
         acquired_source(&document, active).white_balance(),
-        DevelopedSource::open(&first, None).unwrap().white_balance()
+        DevelopedSource::open_fixture(&first, None)
+            .unwrap()
+            .white_balance()
     );
 
     document.import(std::slice::from_ref(&removed)).unwrap();
@@ -806,12 +808,14 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
             .copy_from_slice(b"Modified Bayer patches");
     }
     std::fs::write(&other_camera, different_camera).unwrap();
-    let expected_wb = DevelopedSource::open(&second, None)
+    let expected_wb = DevelopedSource::open_fixture(&second, None)
         .unwrap()
         .white_balance();
     assert_ne!(
         expected_wb,
-        DevelopedSource::open(&first, None).unwrap().white_balance()
+        DevelopedSource::open_fixture(&first, None)
+            .unwrap()
+            .white_balance()
     );
     assert_ne!(
         crate::raw::RawFile::open(&first)

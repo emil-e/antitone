@@ -9,7 +9,7 @@ fn a_camera_patch_mean_includes_every_developed_pixel() {
         [4000 + ramp, 8000 + ramp, 12000 + ramp]
     });
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
-    let image = raw.develop_camera([1.; 4]).unwrap();
+    let image = raw.develop_fixture([1.; 4]).unwrap();
     let area = Rect::from([31, 31, 2, 2]);
     let samples = [[31, 31], [32, 31], [31, 32], [32, 32]].map(|[x, y]| image.pixel(x, y).unwrap());
     assert!(samples.windows(2).all(|pair| pair[0] != pair[1]));
@@ -139,7 +139,7 @@ fn portrait_sources_seed_the_composition_orientation_setting() {
         }
     );
     // The developed raster keeps native sensor orientation; only the setting rotates.
-    let image = raw.develop_camera(raw.metadata().as_shot_wb()).unwrap();
+    let image = raw.develop_fixture(raw.metadata().as_shot_wb()).unwrap();
     assert!(image.width > image.height);
     assert_eq!(
         [image.width, image.height],

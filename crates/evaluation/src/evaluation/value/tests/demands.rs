@@ -243,6 +243,41 @@ impl Source for Constant {
         ])
     }
 }
+
+#[test]
+fn a_requested_value_reuses_its_description_only_for_the_same_complete_region() {
+    struct Count(Arc<AtomicUsize>);
+
+    impl crate::evaluation::Operation for Count {
+        fn describe(
+            &self,
+            output: Output,
+            _: &[Value],
+            requested: &[CellRegion],
+        ) -> Result<Output, Error> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(output.with_dependencies(Some(RetainedKey::new(requested.to_vec())), []))
+        }
+    }
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let domain = Constant(0.).domain();
+    let full = domain.finite().unwrap();
+    let first = CellRegion::new([full.x, full.y], [1, 1]);
+    let value = Value::from_operation(domain, [], Count(calls.clone()))
+        .request(full)
+        .unwrap();
+    assert_eq!(value.output(full).unwrap().identity(), value.identity());
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+
+    assert_ne!(value.output(first).unwrap().identity(), value.identity());
+    assert_ne!(
+        value.output_for(full, &[first]).unwrap().identity(),
+        value.identity()
+    );
+    assert_eq!(calls.load(Ordering::Relaxed), 3);
+}
+
 #[test]
 fn a_definition_needs_no_upstream_planning_to_supply_its_own_region() {
     struct Unplanned;

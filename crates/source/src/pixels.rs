@@ -45,6 +45,19 @@ pub struct DevelopedSource {
 }
 
 impl DevelopedSource {
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn open_fixture(path: &Path, wb: Option<[f64; 4]>) -> Result<Arc<Self>> {
+        Self::from_fixture(RawFile::open_with_wb(path, wb)?, wb).map(Arc::new)
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn from_fixture(mut raw: RawFile, wb: Option<[f64; 4]>) -> Result<Self> {
+        raw.set_bayer(crate::raw::demosaic::Bayer::fixture());
+        Self::from_raw(raw, wb)
+    }
+
+    /// Without a supplied device this supports non-Bayer and SDK sources.
+    /// For standard Bayer pixels configure the handle before calling `from_raw`.
     pub fn open(path: &Path, white_balance: Option<[f64; 4]>) -> Result<Arc<Self>> {
         Self::open_with_priority(
             path,

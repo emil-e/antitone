@@ -94,7 +94,7 @@ fn prepared_export_needs_display_targets_only_for_display_output() {
     assert_eq!(PreparedExport::new(&renderer, tiff).err(), Some(failure));
 
     let file = crate::raw::fixture::bayer_dng();
-    let source = DevelopedSource::open(file.path(), None).unwrap();
+    let source = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let (project, id) = fixture(&source);
     let recipe = project.image_recipe_for_native(id, &source, None).unwrap();
     let plan = Format::Exr(ExrPrecision::Full).plan();
@@ -119,7 +119,7 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
     let (_, queue, resources) = super::super::tests::context();
     let renderer = graph_renderer(&queue, &resources);
     let file = crate::raw::fixture::bayer_dng();
-    let source = DevelopedSource::open(file.path(), None).unwrap();
+    let source = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let (mut project, id) = fixture(&source);
     let selection = Selection::BlackAndWhitePrint(monochrome::Paper::default().into());
     project.rendering.reproduction = Some(selection.record());
@@ -181,7 +181,7 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
 fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
     let (device, queue, renderer) = super::super::tests::context();
     let file = crate::raw::fixture::bayer_dng();
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let area = scan.area();
     let scan_field = Some(Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -289,7 +289,7 @@ fn repair_demand(
 #[test]
 fn film_mtf_requests_a_failed_repair_outside_the_crop() {
     let (device, _, _) = super::super::tests::context();
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/roll-0.dng"),
         None,
@@ -327,7 +327,7 @@ fn film_mtf_requests_a_failed_repair_outside_the_crop() {
 #[test]
 fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_honours_stops() {
     let (device, queue, renderer) = super::super::tests::context();
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,
@@ -444,7 +444,7 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
 
 #[test]
 fn cold_frame_edge_repairs_use_the_common_engine_for_tiff_and_exr() {
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,
@@ -518,7 +518,7 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
     ] {
         let file = crate::raw::fixture::bayer_dng_with_as_shot(rgb, [4, 1, 2]);
         let scan = std::sync::Arc::new(
-            DevelopedSource::from_raw(
+            DevelopedSource::from_fixture(
                 crate::raw::RawFile::open_uncorrected(file.path()).unwrap(),
                 None,
             )
@@ -611,7 +611,7 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
 
 #[test]
 fn cold_exports_with_a_failed_heal_match_unrepaired_tiff_and_exr_pixels() {
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         Some([1.; 4]),

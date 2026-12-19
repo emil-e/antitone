@@ -115,6 +115,68 @@ fn drawable_recording_uses_resident_arguments_but_rejects_work_requiring_a_worke
 }
 
 #[test]
+fn supplied_and_cached_parts_can_jointly_supply_a_recorded_input() {
+    let (device, queue) = crate::evaluation::test_device();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let data = Pixels::new(true);
+    let input = value::pointwise(
+        source(Arc::new(data.clone())),
+        value::Operation::new(
+            "named square",
+            (),
+            "fn pixel(p:vec2i,at:vec2f,a:vec4f)->vec4f {return vec4f(a.rgb*a.rgb,a.w);}",
+            "pixel",
+            value::Access::Pointwise,
+        ),
+    )
+    .unwrap();
+    let left = CellRegion::new([7, 3], [1, 1]);
+    let right = CellRegion::new([8, 3], [1, 1]);
+    let evaluation = context
+        .request(
+            input.clone(),
+            Region {
+                bounds: left,
+                grid: input.domain().grid,
+            },
+            Tiling { tile: [1, 1] },
+        )
+        .unwrap();
+    let cached = pollster::block_on(
+        context
+            .materialize(
+                &queue,
+                &context.materializations(),
+                evaluation,
+                ImageFormat::Rgba32Float,
+                ImageBacking::Buffer,
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let reads = data.reads.load(Ordering::Relaxed);
+    let supplied =
+        SuppliedImage::resident_buffer(input.clone(), right, buffer(&device, &[[4., 1., 4., 2.]]))
+            .unwrap();
+    let root = square(input);
+    assert!(
+        context
+            .record_image(request(&context, root.clone()), Vec::new())
+            .is_err()
+    );
+    let recorded = context
+        .record_image(request(&context, root), vec![supplied])
+        .unwrap();
+    drop(cached);
+    recorded.submit(&queue, |_| Ok(()), || || {}).unwrap();
+    assert_eq!(
+        execute::read(&device, &queue, recorded.buffer()),
+        [[1., 0.0625, 1., 1.], [16., 1., 16., 2.]]
+    );
+    assert_eq!(data.reads.load(Ordering::Relaxed), reads);
+}
+
+#[test]
 fn borrowed_external_pixels_reject_aliased_encoding_but_allow_a_separate_output() {
     let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });

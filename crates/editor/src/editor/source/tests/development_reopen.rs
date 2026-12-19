@@ -24,7 +24,7 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     let facts =
         crate::photo_acquisition::PhotoFacts::new(crate::source::FileKey::new(raw.path()), None);
     let photos = crate::photo_acquisition::Photos {
-        sources: crate::source::SourceLoader::new().provider(None),
+        sources: crate::source::SourceLoader::for_tests().provider(None),
     };
     let key = pollster::block_on(photos.source_key(raw.path(), &facts, mode)).unwrap();
     let area = crate::geometry::SourceRegion::from(key.development().layout.active_area);
@@ -81,7 +81,7 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
         .unwrap();
     let project_path = directory.path().join("accepted.antitone");
     document.save(&project_path, Save::New).unwrap();
-    let baseline = DevelopedSource::open(&path, None).unwrap();
+    let baseline = DevelopedSource::open_fixture(&path, None).unwrap();
     let samples = |scan: &DevelopedSource| {
         let (width, height) = scan.dimensions().unwrap();
         (0..height)
@@ -92,7 +92,7 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
     assert!(pixels.iter().any(|pixel| pixel.min_element() > 0.));
     // Only the declared as-shot neutral changes; sensor samples and camera profile are identical.
     std::fs::copy(changed.path(), &path).unwrap();
-    let current_default = DevelopedSource::open(&path, None).unwrap();
+    let current_default = DevelopedSource::open_fixture(&path, None).unwrap();
     assert_eq!(current_default.white_balance(), [4., 1., 2., 1.]);
     assert_ne!(
         samples(&current_default),
@@ -108,7 +108,7 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
             .warmth,
         0.125
     );
-    let loader = source_loading::SourceLoader::new();
+    let loader = source_loading::SourceLoader::for_tests();
     let scan = crate::editor::prepare_source(&opened, id, &loader, None).developed;
     assert_eq!(scan.white_balance(), current_default.white_balance());
     assert_eq!(samples(&scan), samples(&current_default));
@@ -133,7 +133,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
         .exposure_slot(id)
         .set(ReferenceExposure::Recorded(ev))
         .unwrap();
-    let loader = source_loading::SourceLoader::new();
+    let loader = source_loading::SourceLoader::for_tests();
     let load = |scope: &DocumentScope| {
         pollster::block_on(acquire(scope, id, loader.provider(None)).unwrap()).unwrap()
     };
@@ -184,7 +184,9 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
         .exposure_slot(id)
         .set(ReferenceExposure::Recorded(ev))
         .unwrap();
-    let original_matrix = DevelopedSource::open(&raw, None).unwrap().camera_to_ap1();
+    let original_matrix = DevelopedSource::open_fixture(&raw, None)
+        .unwrap()
+        .camera_to_ap1();
     let path = dir.path().join("roll.antitone");
     document.save(&path, Save::New).unwrap();
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -197,7 +199,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     std::fs::copy(updated.path(), &raw).unwrap();
     let reopened: DocumentScope = Document::open(&path).unwrap().into();
 
-    let loader = source_loading::SourceLoader::new();
+    let loader = source_loading::SourceLoader::for_tests();
     let acquired = crate::editor::prepare_source(&reopened, id, &loader, None);
     let preview = reopened.image_recipe(id).unwrap();
     let current_matrix = acquired.developed.camera_to_ap1();
@@ -342,9 +344,17 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             );
             pollster::block_on(correction.clone().wait_until_ready()).unwrap();
             assert_eq!(correction.prepared().is_some(), !digital);
-            let loader = source_loading::SourceLoader::new();
+            let loader = source_loading::SourceLoader::with_gpu(&device, &queue, 4 << 20);
             let ready =
                 crate::editor::prepare_source(&opened, id, &loader, Some(opened.cache.clone()));
+            assert_eq!(
+                ready.developed.demosaic_backend(),
+                if sdk {
+                    crate::raw::DemosaicBackend::DngSdk
+                } else {
+                    crate::raw::DemosaicBackend::GpuDht
+                }
+            );
             let context = Context {
                 source: ready.developed.clone(),
                 reference: ready.reference.clone(),

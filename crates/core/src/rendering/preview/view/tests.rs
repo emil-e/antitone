@@ -72,7 +72,7 @@ async fn test_device() -> (wgpu::Device, crate::gpu::submission::Queue) {
 }
 
 fn scan() -> Arc<DevelopedSource> {
-    DevelopedSource::open(
+    DevelopedSource::open_fixture(
         &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,
@@ -226,7 +226,7 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
         }
         assert!(!original.same_definition(&native(&scan, frame, &calibration_changed, None)));
         let file = crate::dng_fixture::Fixture::default().write();
-        let unrelated = DevelopedSource::open(file.path(), None).unwrap();
+        let unrelated = DevelopedSource::open_fixture(file.path(), None).unwrap();
         assert!(!original.same_definition(&native(&unrelated, frame, &settings, None)));
         let finer = FrameRaster {
             output: frame.output.map(|n| n * 2),

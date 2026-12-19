@@ -16,7 +16,7 @@ fn libraw_clipped_colour_keeps_floating_headroom_and_repeats_in_both_output_bala
     let expected_mean = (2. * 58982. / 65535. + 1. + 2.) / 3.;
     let mut previous = None;
     for wb in [[2., 1., 2., 1.], [1.; 4], [2., 1., 2., 1.]] {
-        let developed = raw.develop_camera(wb).unwrap();
+        let developed = raw.develop_fixture(wb).unwrap();
         let value = developed.pixel(32, 32).unwrap();
         let scale = wb[..3].iter().copied().fold(0., f64::max) / wb[1];
         assert!(
@@ -70,7 +70,7 @@ fn metadata_white_admits_blend_below_nominal_without_rescaling_the_source() {
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
     assert_eq!(raw.metadata().linear_max[..3], [50175; 3]);
     for wb in [[2., 1., 2., 1.], [1.; 4]] {
-        let image = raw.develop_camera(wb).unwrap();
+        let image = raw.develop_fixture(wb).unwrap();
         assert!(image.is_continuous());
         let gain = DVec3::new(wb[0], wb[1], wb[2]) / wb[0];
         let settled = image.pixel(48, 48).unwrap();
@@ -92,7 +92,7 @@ fn metadata_white_comparison_uses_black_subtracted_codes() {
             let file = fixture::bayer_dng_with_linearity_limit(|_, _| [signal; 3], black);
             let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
             assert_eq!(raw.metadata().linear_max[..3], [50175; 3]);
-            let image = raw.develop_camera([2., 1., 2., 1.]).unwrap();
+            let image = raw.develop_fixture([2., 1., 2., 1.]).unwrap();
             assert_eq!(
                 image.is_continuous(),
                 should_blend,
@@ -106,7 +106,7 @@ fn metadata_white_comparison_uses_black_subtracted_codes() {
 fn ordinary_unity_source_keeps_its_declared_camera_codes() {
     let file = fixture::bayer_dng();
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
-    let image = raw.develop_camera([1.; 4]).unwrap();
+    let image = raw.develop_fixture([1.; 4]).unwrap();
     assert!(!image.is_continuous());
     assert_eq!(
         image.pixel_codes(32, 32).unwrap()[..3],
@@ -120,7 +120,7 @@ fn libraw_unclipped_nearwhite_colour_remains_integer_and_unchanged() {
         let file = fixture::bayer_dng_with_as_shot(signal, [2, 1, 2]);
         let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
         for wb in [[2., 1., 2., 1.], [1.; 4]] {
-            let developed = raw.develop_camera(wb).unwrap();
+            let developed = raw.develop_fixture(wb).unwrap();
             assert!(
                 !developed.is_continuous(),
                 "a wholly unclipped frame must not allocate a repaired float source"
@@ -145,7 +145,7 @@ fn distant_clipping_does_not_change_colour_below_the_common_balanced_white() {
     let file = fixture::bayer_dng_with_as_shot_and_clipped_corner(signal, [2, 1, 2]);
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
     for wb in [[2., 1., 2., 1.], [1.; 4]] {
-        let developed = raw.develop_camera(wb).unwrap();
+        let developed = raw.develop_fixture(wb).unwrap();
         let scale = if wb == [1.; 4] { 1. } else { 2. };
         let expected = DVec3::from_array(signal.map(|v| f64::from(v) / 65535.))
             * DVec3::new(wb[0], wb[1], wb[2]);
@@ -168,7 +168,7 @@ fn unchanged_green_clipping_admits_blend_for_distant_unclipped_colour() {
         [red, green, 16000]
     });
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
-    let image = raw.develop_camera([1.; 4]).unwrap();
+    let image = raw.develop_fixture([1.; 4]).unwrap();
     assert!(image.is_continuous());
     assert_eq!(image.pixel(6, 32).unwrap().y, 1.);
     assert!(image.pixel(52, 32).unwrap().x < 54000. / 65535.);
@@ -181,7 +181,7 @@ fn blend_reaches_dht_clipping_deficits_in_both_wb_bases() {
     });
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
     for wb in [[2., 1., 2., 1.], [1.; 4]] {
-        let image = raw.develop_camera(wb).unwrap();
+        let image = raw.develop_fixture(wb).unwrap();
         let scale = if wb == [1.; 4] { 1. } else { 2. };
         let sensor = image.pixel(32, 32).unwrap() * scale / DVec3::new(wb[0], wb[1], wb[2]);
         assert!(image.is_continuous());
@@ -200,7 +200,7 @@ fn bright_unclipped_primaries_do_not_acquire_pale_cores_in_a_clipped_frame() {
         let file = fixture::bayer_dng_with_as_shot_and_clipped_corner(signal, [2, 1, 2]);
         let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
         for wb in [[2., 1., 2., 1.], [1.; 4]] {
-            let image = raw.develop_camera(wb).unwrap();
+            let image = raw.develop_fixture(wb).unwrap();
             let colour = image.pixel(48, 48).unwrap();
             assert!(
                 colour[dominant] > 0.25,

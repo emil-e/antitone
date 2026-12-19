@@ -816,7 +816,7 @@ fn scale(pixel: vec4f, position: vec2f) -> vec4f {
 }
 
 #[test]
-fn a_cached_intermediate_stops_fusion_and_recording_owns_its_shared_image() {
+fn recording_owns_a_cached_image_at_a_declared_raster_boundary() {
     let (device, queue) = crate::evaluation::test_device();
     let data = Codes::new(7);
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
@@ -837,7 +837,7 @@ fn a_cached_intermediate_stops_fusion_and_recording_owns_its_shared_image() {
     .unwrap();
     let weak = Arc::downgrade(&image.image);
     let reads = data.reads.load(Ordering::Relaxed);
-    let second = Value::from_operation(first.domain(), Some(first.clone()), Gain(-0.5));
+    let second = Value::from_operation(first.domain(), Some(first.clone().for_reuse()), Gain(-0.5));
     let recorded = context
         .record(
             request(&context, second, first.domain().finite().unwrap()),
@@ -886,7 +886,7 @@ fn a_cached_intermediate_stops_fusion_and_recording_owns_its_shared_image() {
     assert_eq!(
         data.reads.load(Ordering::Relaxed),
         reads,
-        "fusion must not traverse through the supplied intermediate"
+        "the reusable boundary should bind the resident result"
     );
     assert_eq!(context.retained_bytes(), 0);
     drop(recorded);

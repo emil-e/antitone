@@ -112,7 +112,8 @@ mod tests {
             let shadow = !(18..46).contains(&x) && !(18..46).contains(&y);
             [if shadow { 24000 } else { 6000 }; 3]
         });
-        let scan = DevelopedSource::open(file.path(), Some(crate::source::UNITY_WB)).unwrap();
+        let scan =
+            DevelopedSource::open_fixture(file.path(), Some(crate::source::UNITY_WB)).unwrap();
         let grid = Arc::new(AnalysisInput::capture(&scan, || false).unwrap().unwrap());
         let area = grid.area();
         let gains = DVec3::new(1.25, 0.9, 0.7);

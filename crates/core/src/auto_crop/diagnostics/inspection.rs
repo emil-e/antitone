@@ -96,7 +96,7 @@ fn capture(
             let raw =
                 RawFile::open_with_wb(original.captured.path(), wb).map_err(|e| e.to_string())?;
             crate::cache_observation::source_bound(&raw.metadata())?;
-            DevelopedSource::from_raw(raw, wb).map_err(|e| e.to_string())
+            DevelopedSource::from_fixture(raw, wb).map_err(|e| e.to_string())
         })?;
         checkpoint()?;
         verify_development(case.spec.active_area, &scan)?;

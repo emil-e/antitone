@@ -1,4 +1,4 @@
-use super::{Demosaicer, Layout, TRANSFER_BYTES};
+use super::{Demosaicer, Layout, Plan, TRANSFER_BYTES};
 
 const PATTERNS: [[u8; 4]; 4] = [[0, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1]];
 
@@ -16,7 +16,6 @@ fn gpu() -> Demosaicer {
                 &adapter,
                 &wgpu::DeviceDescriptor {
                     required_limits: wgpu::Limits {
-                        max_storage_buffers_per_shader_stage: 10,
                         max_storage_buffer_binding_size: supported.max_storage_buffer_binding_size,
                         max_buffer_size: supported.max_buffer_size,
                         ..Default::default()
@@ -44,30 +43,139 @@ fn image(w: u32, h: u32, pattern: [u8; 4], base: [u16; 3]) -> Vec<[u16; 4]> {
 
 #[test]
 fn working_admission_counts_readback_and_upload_and_respects_device_limits() {
-    let frame = Layout::new(101, 101, 10201, PATTERNS[0]).unwrap();
+    let frame = Layout::new(101, 101, PATTERNS[0]).unwrap();
     // The final storage word has only one measured site; readback is still RGBG16.
     assert_eq!(frame.sizes[0], 5101 * 4);
     assert_eq!(frame.image_bytes, 10201 * 8);
     assert_eq!(
         frame.working_bytes,
-        frame.sizes.iter().sum::<u64>() + frame.image_bytes + frame.sizes[0] + 32
+        frame.sizes.iter().sum::<u64>() + frame.image_bytes + frame.sizes[0] + 64
     );
-    let mut limits = wgpu::Limits {
-        max_storage_buffers_per_shader_stage: 10,
-        ..Default::default()
-    };
+    let mut limits = wgpu::Limits::default();
     assert!(frame.admit(&limits, frame.working_bytes).is_ok());
     assert!(frame.admit(&limits, frame.working_bytes - 1).is_err());
     limits.max_storage_buffer_binding_size = frame.image_bytes - 1;
     assert!(frame.admit(&limits, u64::MAX).is_err());
-    limits = wgpu::Limits::default();
-    assert!(frame.admit(&limits, u64::MAX).is_err());
-    assert!(Layout::new(u32::MAX, u32::MAX, 1, PATTERNS[0]).is_err());
+    assert!(Layout::new(u32::MAX as usize, u32::MAX as usize, PATTERNS[0]).is_err());
 
-    let full_size = Layout::new(10000, 8000, 10000 * 8000, PATTERNS[0]).unwrap();
+    let full_size = Layout::new(10000, 8000, PATTERNS[0]).unwrap();
     assert!(full_size.sizes[0] > TRANSFER_BYTES);
-    let transfer_allowance = full_size.working_bytes - full_size.sizes.iter().sum::<u64>() - 32;
+    let transfer_allowance = full_size.working_bytes - full_size.sizes.iter().sum::<u64>() - 64;
     assert_eq!(transfer_allowance, full_size.image_bytes + TRANSFER_BYTES);
+}
+
+#[test]
+fn bounds_use_only_measured_sites_including_the_last_odd_column() {
+    // GRBG: the last green is also the global minimum. Unmeasured slots
+    // contain the fixture's sentinel, which must not enter any channel range.
+    let pattern = [1, 0, 2, 1];
+    let mut pixels = image(3, 3, pattern, [21, 33, 45]);
+    pixels[5][2] = 60;
+    pixels[8][1] = 12;
+    let layout = Layout::new(3, 3, pattern).unwrap();
+    let bounds = layout.parameters(&pixels);
+    let expected = [0.5_f32, 12., 0.5, 0.5, 21., 33., 60., 0.5];
+    assert_eq!(bounds[8..], expected.map(f32::to_bits));
+}
+
+#[test]
+fn strips_balance_large_frames_and_shrink_to_device_limits() {
+    let (width, height) = (11662, 8746);
+    let dimensions = |limits: &wgpu::Limits, allowance| {
+        Plan::new(
+            width,
+            height,
+            (width * height) as usize,
+            PATTERNS[0],
+            limits,
+            allowance,
+        )
+    };
+    let mut limits = wgpu::Limits::default();
+    let plan = dimensions(&limits, 3 << 30).unwrap();
+    // Large hardware allowances should not force a full-frame scratch allocation.
+    assert!(plan.layout.working_bytes < 700 << 20);
+    assert!(plan.layout.image_bytes > 90 << 20);
+    limits.max_storage_buffer_binding_size = 64 << 20;
+    let smaller = dimensions(&limits, 3 << 30).unwrap();
+    assert!(smaller.layout.image_bytes <= 64 << 20);
+    limits.max_storage_buffers_per_shader_stage = 7;
+    assert!(dimensions(&limits, 3 << 30).is_err());
+    limits = wgpu::Limits::default();
+    limits.max_compute_workgroups_per_dimension = 700;
+    assert!(
+        dimensions(&limits, 3 << 30).is_err(),
+        "height cannot fix an unsupported width"
+    );
+}
+
+#[test]
+fn strips_preserve_whole_frame_pixels_across_seams_and_bayer_phases() {
+    for (width, height) in [(73, 131), (74, 132)] {
+        let mut gpu = gpu();
+        for pattern in PATTERNS {
+            let mut original = image(width, height, pattern, [0; 3]);
+            for (i, p) in original.iter_mut().enumerate() {
+                let x = i % width as usize;
+                let y = i / width as usize;
+                let c = pattern[2 * (y % 2) + x % 2] as usize;
+                // Vary the local ranges so a strip-local extrema reduction is visible.
+                p[c] = if y < 26 {
+                    ((i * 4127) % 65536) as u16
+                } else {
+                    (1200 + (i * 137) % 1000) as u16
+                };
+                if (y == 33 || y == 34) && (x == 12 || x == 13) {
+                    p[c] = 65535;
+                }
+            }
+            let mut whole = original.clone();
+            gpu.working_bytes = 4 << 30;
+            gpu.demosaic(&mut whole, width, height, pattern).unwrap();
+            let mut striped = original;
+            gpu.working_bytes = Layout::new(width as usize, 67, pattern)
+                .unwrap()
+                .working_bytes;
+            gpu.demosaic(&mut striped, width, height, pattern).unwrap();
+            for (i, (a, b)) in whole.iter().zip(&striped).enumerate() {
+                assert_eq!(a, b, "{pattern:?} width={width}, pixel {i}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_late_strip_readback_failure_preserves_the_entire_prepared_image() {
+    let gpu = gpu();
+    let original = image(75, 151, PATTERNS[0], [837, 537, 133]);
+    let mut pixels = original.clone();
+    let budget = Layout::new(75, 71, PATTERNS[0]).unwrap().working_bytes;
+    let plan = Plan::new(
+        75,
+        151,
+        pixels.len(),
+        PATTERNS[0],
+        &gpu.device.limits(),
+        budget,
+    )
+    .unwrap();
+    let programs = gpu.create_programs().unwrap();
+    let workspace = gpu
+        .workspace(&programs, &plan.layout, &pixels, TRANSFER_BYTES)
+        .unwrap();
+    let mut submitted = 0;
+    let result = plan.reconstruct(&pixels, |strip| {
+        let mut frame = gpu.execute(&programs, &plan.layout, &workspace, strip, TRANSFER_BYTES)?;
+        submitted += 1;
+        if submitted == 2 {
+            frame.readback.unmap();
+            frame.mapping = false;
+        }
+        Ok(frame)
+    });
+    assert!(result.and_then(|out| out.publish(&mut pixels)).is_err());
+    assert_eq!(submitted, 2);
+    assert_eq!(pixels, original);
 }
 
 #[test]
@@ -83,17 +191,18 @@ fn transfer_splits_preserve_full_frame_pixels() {
             let channel = pattern[(y % 2) * 2 + x % 2] as usize;
             pixel[channel] = ((i * 7481 + y * 13) % 4096) as u16;
         }
-        let layout = Layout::new(width, height, input.len(), pattern).unwrap();
+        let layout = Layout::new(width as usize, height as usize, pattern).unwrap();
         let mut whole = input.clone();
-        gpu.execute(&programs, &layout, &input, TRANSFER_BYTES)
-            .unwrap()
-            .copy_into(&mut whole)
-            .unwrap();
+        let run = |batch, output: &mut [[u16; 4]]| {
+            let workspace = gpu.workspace(&programs, &layout, &input, batch).unwrap();
+            gpu.execute(&programs, &layout, &workspace, &input, batch)
+                .unwrap()
+                .copy_rows(0, output)
+                .unwrap();
+        };
+        run(TRANSFER_BYTES, &mut whole);
         let mut split = input.clone();
-        gpu.execute(&programs, &layout, &input, 1024)
-            .unwrap()
-            .copy_into(&mut split)
-            .unwrap();
+        run(1024, &mut split);
         assert_ne!(whole, input);
         assert_eq!(split, whole);
         // Split and whole uploads must both preserve every original measured code,
@@ -150,7 +259,7 @@ fn rejection_leaves_input_unchanged_and_does_not_initialize_programs() {
     gpu.working_bytes = 0;
     assert!(gpu.demosaic(&mut pixels, 2, 2, PATTERNS[0]).is_err());
     assert_eq!(pixels, [[123; 4]; 4]);
-    assert!(gpu.programs.get().is_none());
+    assert!(gpu.programs.lock().unwrap().is_none());
 }
 
 #[test]
@@ -190,15 +299,18 @@ fn failed_readback_after_submission_preserves_input_and_allows_retry() {
     let gpu = gpu();
     let mut image = image(17, 14, PATTERNS[0], [837, 537, 133]);
     let original = image.clone();
-    let layout = Layout::new(17, 14, image.len(), PATTERNS[0]).unwrap();
+    let layout = Layout::new(17, 14, PATTERNS[0]).unwrap();
     let programs = gpu.create_programs().unwrap();
+    let workspace = gpu
+        .workspace(&programs, &layout, &image, TRANSFER_BYTES)
+        .unwrap();
     let mut frame = gpu
-        .execute(&programs, &layout, &image, TRANSFER_BYTES)
+        .execute(&programs, &layout, &workspace, &image, TRANSFER_BYTES)
         .unwrap();
     // Force a real mapped-range error only after GPU execution and map completion.
     frame.readback.unmap();
     frame.mapping = false;
-    assert!(frame.copy_into(&mut image).is_err());
+    assert!(frame.copy_rows(0, &mut image).is_err());
     assert_eq!(image, original);
     drop(frame);
     gpu.demosaic(&mut image, 17, 14, PATTERNS[0]).unwrap();

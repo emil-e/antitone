@@ -81,7 +81,7 @@ fn containing_reads(root: &Value, region: Rect) -> Option<Vec<(Value, Rect)>> {
 }
 
 pub(super) struct Reads {
-    pub(super) fragment: Fragment,
+    pub(super) recording: Recording,
     images: Vec<(Value, PlannedImage)>,
 }
 
@@ -101,7 +101,7 @@ impl Reads {
             return Ok(None);
         };
         let mut reads = Self {
-            fragment: planning.fragment(),
+            recording: Recording::new(planning.fragment()),
             images: Vec::new(),
         };
         for (value, region) in candidates {
@@ -112,13 +112,13 @@ impl Reads {
                 shared: Some(&reads),
                 ..planning
             };
-            let mut fragment = reads.fragment.clone();
+            let mut fragment = reads.recording.clone();
             let output = evaluate_region(&value, region, &mut fragment, previous)?;
-            let new_work = &fragment.work[reads.fragment.work.len()..];
+            let new_work = &fragment.gpu.work[reads.recording.gpu.work.len()..];
             if new_work.iter().any(|work| matches!(work, Work::Produce { image, output } if image.same_capture(&value) && output.region == region)) {
                 continue;
             }
-            reads.fragment = fragment;
+            reads.recording = fragment;
             reads.images.push((value, output));
         }
         Ok((!reads.images.is_empty()).then_some(reads))
@@ -149,7 +149,8 @@ impl Reads {
         fragment
             .resources
             .extend(
-                self.fragment
+                self.recording
+                    .gpu
                     .resources
                     .iter()
                     .enumerate()

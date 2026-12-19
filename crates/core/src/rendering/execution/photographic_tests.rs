@@ -17,7 +17,7 @@ use glam::DVec3;
 use std::sync::Arc;
 
 fn source() -> (Arc<DevelopedSource>, Calibration, GradingSnapshot) {
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,

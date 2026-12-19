@@ -685,10 +685,12 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
         );
         let displayed = display.apply(looked.clone()).unwrap();
         assert!(displayed.identity().is_some());
+        // Declare the checkpoint in the consuming graph. Holding Look pixels
+        // can supply that boundary, but cannot split a fused display shader.
         let other_display = other
             .drt
             .get(OutputTarget::Srgb)
-            .apply(independent)
+            .apply(independent.for_reuse())
             .unwrap();
         assert!(displayed.same_definition(&other_display));
         let p3 = renderer
@@ -710,8 +712,8 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
             "a physical attachment is separate from the reusable displayed calculation"
         );
         let write = crate::rendering::attachment::pixels(domain.grid);
-        let record = |output, supplied| {
-            let request = context.request(readout.clone(), region, budget).unwrap();
+        let record = |image: &Value, output, supplied| {
+            let request = context.request(image.clone(), region, budget).unwrap();
             context.record_to_texture(request, scope.clone(), supplied, output, write)
         };
         let submit = |recording: Recorded| {
@@ -720,10 +722,10 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
             queue.submit([encoder.finish()]);
         };
         assert!(
-            record(&output, vec![]).is_err(),
+            record(&other_display, &output, vec![]).is_err(),
             "a cold recording cannot acquire its own upstream source"
         );
-        submit(record(&explicit, vec![argument]).unwrap());
+        submit(record(&readout, &explicit, vec![argument]).unwrap());
 
         let evaluation = context.request(looked, region, budget).unwrap();
         let cached = pollster::block_on(
@@ -739,7 +741,10 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
         )
         .unwrap();
         for _ in 0..2 {
-            submit(record(&output, vec![]).expect("the held Look pixels supply the readout"));
+            submit(
+                record(&other_display, &output, vec![])
+                    .expect("the held Look pixels supply the readout"),
+            );
         }
         let actual = read_texture(&device, &queue, &output);
         assert_eq!(actual, read_texture(&device, &queue, &explicit));
@@ -747,7 +752,7 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
         drop(cached);
         assert_eq!(context.retained_bytes(), 0);
         assert!(
-            record(&output, vec![]).is_err(),
+            record(&other_display, &output, vec![]).is_err(),
             "without the held Look pixels the same readout again needs an input"
         );
     }

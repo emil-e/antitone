@@ -31,7 +31,7 @@ fn matches_native_arithmetic(actual: [f32; 3], expected: [f32; 3]) -> bool {
 #[test]
 fn supplied_pipeline_uses_original_neighbours_before_rotated_output_reconstruction() {
     let (device, queue, renderer) = super::tests::context();
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,

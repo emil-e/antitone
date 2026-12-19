@@ -16,7 +16,7 @@ use std::path::Path;
 fn photo() -> (Arc<DevelopedSource>, Project, SourceId, FrameRaster) {
     let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
-    let developed = DevelopedSource::open(&path, Some([1.; 4])).unwrap();
+    let developed = DevelopedSource::open_fixture(&path, Some([1.; 4])).unwrap();
     let mut project = Project {
         input: Calibration {
             dmin: DVec3::splat(0.75),
@@ -576,7 +576,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()

@@ -48,7 +48,7 @@ fn render_roll(
 ) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
     let project = &editor.document.state.project;
     let calibration = project.calibration()?.ok_or("no installed calibration")?;
-    let loader = crate::source::SourceLoader::new();
+    let loader = crate::source::SourceLoader::for_tests();
     let renderer = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)?;
     let mut frames = Vec::new();
     for record in &project.sources {

@@ -63,7 +63,7 @@ mod tests {
             let renderer = RenderFixture::new(&device, &queue).await.unwrap();
             (device, queue, renderer)
         });
-        let scan = DevelopedSource::open(
+        let scan = DevelopedSource::open_fixture(
             &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
                 .join("tests/fixtures/raw/patches.dng"),
             None,

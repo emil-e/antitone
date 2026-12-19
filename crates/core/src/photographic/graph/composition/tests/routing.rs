@@ -78,7 +78,7 @@ fn pixels(
 fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changing_prefixes() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
+    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
     let mut project = Project {
         input: crate::processing::InputSettings::Digital {},
         ..Default::default()
@@ -300,6 +300,124 @@ impl evaluation::Source for NoisyCodes {
             })
             .collect())
     }
+}
+
+// Neither aperture alone produces this scale's correction.
+const INTERPOLATED: FilmNoiseReduction = FilmNoiseReduction {
+    scale: 2.17,
+    luminance: 0.35,
+    chroma: 0.65,
+};
+
+fn noisy_negative() -> (Value, ImageRecipe) {
+    let area = [0, 0, 320, 128];
+    let (mut project, id) = project(InputSettings::negative(crate::processing::Calibration {
+        dmin: DVec3::splat(0.8),
+    }));
+    project.grade.exposure = 0.37;
+    let mut recipe = fixture_recipe_in(&project, id, area);
+    recipe.denoise = Some(INTERPOLATED);
+    let codes = evaluation::source(Arc::new(NoisyCodes(area.try_into().unwrap())));
+    (codes, recipe)
+}
+
+fn check_denoise_reuse<const N: usize>(
+    renderer: &crate::render_fixture::RenderFixture,
+    queue: &crate::gpu::submission::Queue,
+    input: Value,
+    result: Value,
+    render: impl Fn(&str, Value) -> Vec<[f32; N]>,
+) {
+    let filtered = denoise::apply(input.clone(), INTERPOLATED).unwrap();
+    assert!(result.ancestors().any(|v| v.same_definition(&filtered)));
+
+    let context = renderer.evaluation();
+    context.set_retention_limit(0);
+    let expected = render("disabled", result.clone());
+    assert_eq!(context.retained_bytes(), 0);
+    assert!(!expected.is_empty() && expected.iter().flatten().all(|v| v.is_finite()));
+    let check = |state| {
+        let actual = render(state, result.clone());
+        assert_eq!(actual.len(), expected.len());
+        for (i, (a, b)) in actual.iter().zip(&expected).enumerate() {
+            assert_eq!(
+                a.map(f32::to_bits),
+                b.map(f32::to_bits),
+                "{state} pixel {i}"
+            );
+        }
+    };
+
+    context.set_retention_limit(32 << 20);
+    check("cold");
+    assert!(context.retained_bytes() > 0);
+    check("warm");
+
+    // An input hit can remove upstream work, but must not change the
+    // arithmetic grouped into the denoise shader.
+    context.evict_optional();
+    let bounds = input.domain().finite().unwrap();
+    let scope = context.materializations();
+    let output = input.output(bounds).unwrap();
+    drop(reuse::materialize(renderer, queue, &scope, input, bounds));
+    let key = output.identity().unwrap();
+    assert!(
+        scope
+            .find_ready::<evaluation::ImageLayout>(key, |layout| layout.region == bounds)
+            .is_some()
+    );
+    check("denoise input cached");
+}
+
+#[test]
+fn denoised_view_pixels_are_independent_of_cache_state() {
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let (codes, recipe) = noisy_negative();
+    let frame = FrameRaster::full(recipe.composition).unwrap();
+    let neutral = original_neutral(codes.clone(), None, &recipe).unwrap();
+    let input = reconstruct_for_denoise(neutral, frame).unwrap();
+    let view = physical_view(&device.limits(), codes, None, &recipe, frame).unwrap();
+    let scope = renderer.evaluation().materializations();
+    let bounds = view.domain().finite().unwrap();
+    check_denoise_reuse(&renderer, &queue, input, view, |_, view| {
+        let image = reuse::materialize(&renderer, &queue, &scope, view, bounds);
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, image.as_buffer().unwrap())
+    });
+}
+
+#[cfg(all(feature = "export", target_os = "macos"))]
+#[test]
+fn denoised_exr_samples_are_independent_of_cache_state() {
+    use crate::export::{FileFormat, FloatPrecision, Overwrite, Plan, RenderTarget};
+    use crate::gpu_export::{self, Request};
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let (codes, recipe) = noisy_negative();
+    let input = original_neutral(codes.clone(), None, &recipe).unwrap();
+    let definition = processed_originals(&device.limits(), codes, None, &recipe).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let plan = Plan::new(
+        RenderTarget::SceneLinearAp0,
+        FileFormat::Exr(FloatPrecision::Full),
+    )
+    .unwrap();
+    check_denoise_reuse(&renderer, &queue, input, definition, |state, definition| {
+        let path = directory.path().join(format!("{state}.exr"));
+        let request = Request {
+            definition,
+            composition: recipe.composition,
+            plan,
+        };
+        gpu_export::write(
+            renderer.evaluation(),
+            &queue,
+            request,
+            &path,
+            Overwrite::Refuse,
+        )
+        .unwrap();
+        gpu_export::tests::exr_pixels(&path)
+    });
 }
 
 #[test]

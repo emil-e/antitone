@@ -1,13 +1,15 @@
 //! Bayer development on the caller's device, returning packed camera RGBG to LibRaw.
 
-use std::sync::{Mutex, OnceLock, mpsc};
+mod strips;
+
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
+use strips::{Layout, Plan, STORAGE_BUFFERS};
 use wgpu::util::DeviceExt;
 
 const TRANSFER_BYTES: u64 = 128 << 20;
 const STAGES: &[&str] = &[
     "prepare",
-    "reduce_bounds",
     "hot_ab",
     "hot_ba",
     "hot_ab",
@@ -22,15 +24,14 @@ const STAGES: &[&str] = &[
     "output",
 ];
 
-/// Shared-device Bayer acceleration. Calls serialize their bounded working storage;
+/// Shared-device Bayer reconstruction. Calls serialize their bounded working storage;
 /// pipelines survive calls, but completed frames do not retain scratch allocations.
-/// Unavailable acceleration leaves the supplied prepared image unchanged.
+/// Failure leaves the supplied prepared image unchanged.
 pub struct Demosaicer {
     device: wgpu::Device,
     queue: antitone_gpu::submission::Queue,
     working_bytes: u64,
-    execution: Mutex<()>,
-    programs: OnceLock<Result<Programs, String>>,
+    programs: Mutex<Option<Programs>>,
 }
 
 struct Programs {
@@ -38,135 +39,39 @@ struct Programs {
     pipelines: Vec<wgpu::ComputePipeline>,
 }
 
-struct Layout {
-    parameters: [u32; 8],
-    sizes: [u64; 10],
-    image_bytes: u64,
-    working_bytes: u64,
-    dispatch: [u32; 2],
-}
-
-impl Layout {
-    fn new(width: u32, height: u32, length: usize, pattern: [u8; 4]) -> Result<Self, String> {
-        if !matches!(
-            pattern,
-            [0, 1, 1, 2] | [2, 1, 1, 0] | [1, 0, 2, 1] | [1, 2, 0, 1]
-        ) {
-            return Err("demosaic requires three-colour Bayer samples".into());
-        }
-        let width = u64::from(width);
-        let height = u64::from(height);
-        if width == 0 || height == 0 || width.checked_mul(height) != Some(length as u64) {
-            return Err("invalid demosaic dimensions".into());
-        }
-        let pitch = width + 8;
-        let rows = height + 8;
-        let count = pitch
-            .checked_mul(rows)
-            .filter(|&n| n <= i32::MAX as u64)
-            .ok_or("demosaic padded image exceeds signed indexing")?;
-        let rb_pitch = pitch.div_ceil(2);
-        let gx = pitch.div_ceil(16);
-        let gy = rows.div_ceil(16);
-        let image_bytes = length as u64 * 8;
-        // The shader only reads the measured channel. Two consecutive Bayer sites
-        // share a storage word, including across row boundaries for odd widths.
-        let mosaic_bytes = (length as u64).div_ceil(2) * 4;
-        let sizes = [
-            mosaic_bytes,
-            count * 4,
-            count * 4,
-            count * 4,
-            rb_pitch * rows * 8,
-            count * 4,
-            count * 4,
-            image_bytes,
-            gx * gy * 32,
-            32,
-        ];
-        let working_bytes =
-            sizes.iter().sum::<u64>() + image_bytes + mosaic_bytes.min(TRANSFER_BYTES) + 32;
-        Ok(Self {
-            parameters: [
-                width as u32,
-                height as u32,
-                pitch as u32,
-                rows as u32,
-                pattern
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &c)| u32::from(c) << (2 * i))
-                    .sum(),
-                rb_pitch as u32,
-                gx as u32,
-                (gx * gy) as u32,
-            ],
-            sizes,
-            image_bytes,
-            working_bytes,
-            dispatch: [gx as u32, gy as u32],
-        })
-    }
-
-    fn pack_mosaic(
-        &self,
-        image: &[[u16; 4]],
-        mut first: usize,
-        samples: wgpu::WriteOnly<'_, [[u8; 2]]>,
-    ) {
-        let [width, _, _, _, pattern, ..] = self.parameters;
-        let width = width as usize;
-        let count = samples.len().min(image.len() - first);
-        let (mut remaining, mut padding) = samples.split_at(count);
-        padding.fill([0; 2]);
-
-        // A staging batch may start partway through a row. Keep division and CFA
-        // row selection outside the per-pixel loop and write directly into staging.
-        while !remaining.is_empty() {
-            let x = first % width;
-            let y = first / width;
-            let phase = pattern >> ((y & 1) * 4);
-            let n = remaining.len().min(width - x);
-            let (row, rest) = remaining.split_at(n);
-            let channels = [(phase & 3) as usize, ((phase >> 2) & 3) as usize];
-            let a = channels[x & 1];
-            let b = channels[(x + 1) & 1];
-            let (pairs, tail) = image[first..first + n].as_chunks::<2>();
-            let (out, last) = row.into_chunks::<2>();
-            for (dst, [left, right]) in out.into_iter().zip(pairs) {
-                dst.write([left[a].to_le_bytes(), right[b].to_le_bytes()]);
-            }
-            for (dst, pixel) in last.into_iter().zip(tail) {
-                dst.write(pixel[a].to_le_bytes());
-            }
-            first += n;
-            remaining = rest;
-        }
-    }
-
-    fn admit(&self, limits: &wgpu::Limits, working_bytes: u64) -> Result<(), String> {
-        if limits.max_storage_buffers_per_shader_stage < 10 {
-            return Err("demosaic needs ten storage bindings".into());
-        }
-        if self.working_bytes > working_bytes {
-            return Err("demosaic exceeds its working-memory allowance".into());
-        }
-        if self.sizes.iter().any(|&bytes| {
-            bytes > limits.max_buffer_size || bytes > limits.max_storage_buffer_binding_size
-        }) || self
-            .dispatch
-            .iter()
-            .any(|&n| n > limits.max_compute_workgroups_per_dimension)
-        {
-            return Err("demosaic exceeds device buffer or dispatch limits".into());
-        }
-        Ok(())
-    }
+struct Workspace {
+    buffers: Vec<wgpu::Buffer>,
+    group: wgpu::BindGroup,
+    readback: wgpu::Buffer,
 }
 
 impl Demosaicer {
+    /// Headless consumers without an existing host own a dedicated device.
+    pub fn standalone() -> Result<Self, String> {
+        pollster::block_on(async {
+            let adapter = antitone_gpu::instance()
+                .request_adapter(&Default::default())
+                .await
+                .map_err(|e| format!("Bayer GPU adapter: {e}"))?;
+            let limits = adapter.limits();
+            let descriptor = wgpu::DeviceDescriptor {
+                required_limits: wgpu::Limits {
+                    max_storage_buffer_binding_size: limits.max_storage_buffer_binding_size,
+                    max_buffer_size: limits.max_buffer_size,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let (device, queue) = antitone_gpu::submission::request_device(&adapter, &descriptor)
+                .await
+                .map_err(|e| format!("Bayer GPU device: {e}"))?;
+            Ok(Self::new(&device, &queue, 3 << 30))
+        })
+    }
+
     /// Handles and submission authority must belong to the same device/queue.
-    /// The allowance bounds one call's buffers, readback and input staging, not image retention.
+    /// The allowance bounds GPU buffers, readback and input staging. Multi-strip
+    /// development also assembles a host RGBG16 image before publishing.
     pub fn new(
         device: &wgpu::Device,
         queue: &antitone_gpu::submission::Queue,
@@ -176,8 +81,7 @@ impl Demosaicer {
             device: device.clone(),
             queue: queue.clone(),
             working_bytes,
-            execution: Mutex::new(()),
-            programs: OnceLock::new(),
+            programs: Mutex::new(None),
         }
     }
 
@@ -188,24 +92,37 @@ impl Demosaicer {
         height: u32,
         pattern: [u8; 4],
     ) -> Result<(), String> {
-        let layout = Layout::new(width, height, image.len(), pattern)?;
-        layout.admit(&self.device.limits(), self.working_bytes)?;
-        let _execution = self
-            .execution
+        let plan = Plan::new(
+            width,
+            height,
+            image.len(),
+            pattern,
+            &self.device.limits(),
+            self.working_bytes,
+        )?;
+        // Hold the device workspace slot through readback. A failed initialization
+        // does not turn a transient allocation error into a permanent failure.
+        let mut slot = self
+            .programs
             .lock()
             .map_err(|_| "demosaic execution failed")?;
-        let programs = self
-            .programs
-            .get_or_init(|| self.create_programs())
-            .as_ref()
-            .map_err(Clone::clone)?;
+        let programs = match &*slot {
+            Some(programs) => programs,
+            None => slot.insert(self.create_programs()?),
+        };
         let scopes = [
             wgpu::ErrorFilter::Validation,
             wgpu::ErrorFilter::OutOfMemory,
             wgpu::ErrorFilter::Internal,
         ]
         .map(|filter| self.device.push_error_scope(filter));
-        let result = self.execute(programs, &layout, image, TRANSFER_BYTES);
+        let result = self
+            .workspace(programs, &plan.layout, image, TRANSFER_BYTES)
+            .and_then(|workspace| {
+                plan.reconstruct(image, |strip| {
+                    self.execute(programs, &plan.layout, &workspace, strip, TRANSFER_BYTES)
+                })
+            });
         let mut error = None;
         for scope in scopes.into_iter().rev() {
             if let Some(found) = pollster::block_on(scope.pop()) {
@@ -215,9 +132,8 @@ impl Demosaicer {
         if let Some(error) = error {
             return Err(error);
         }
-        let frame = result?;
         // Mapping and all GPU errors are resolved before the sole write to the caller's image.
-        frame.copy_into(image)
+        result?.publish(image)
     }
 
     fn create_programs(&self) -> Result<Programs, String> {
@@ -227,7 +143,7 @@ impl Demosaicer {
             wgpu::ErrorFilter::Internal,
         ]
         .map(|filter| self.device.push_error_scope(filter));
-        let entries: Vec<_> = (0..11)
+        let entries: Vec<_> = (0..=STORAGE_BUFFERS as u32)
             .map(|binding| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::COMPUTE,
@@ -290,18 +206,18 @@ impl Demosaicer {
         }
     }
 
-    fn execute(
+    fn workspace(
         &self,
         programs: &Programs,
         layout: &Layout,
         image: &[[u16; 4]],
         transfer_bytes: u64,
-    ) -> Result<Frame, String> {
+    ) -> Result<Workspace, String> {
         let uniform = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("DHT parameters"),
-                contents: bytemuck::cast_slice(&layout.parameters),
+                contents: bytemuck::cast_slice(&layout.parameters(image)),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
         let buffers: Vec<_> = layout
@@ -342,10 +258,30 @@ impl Demosaicer {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let frame = Frame {
+        // Initialize scratch once in bounded submissions. Every pass rewrites its
+        // live region, including the padding used by neighbouring invocations.
+        for buffer in &buffers[1..] {
+            self.transfer_batches(buffer.size(), transfer_bytes, |encoder, offset, size| {
+                encoder.clear_buffer(buffer, offset, Some(size));
+                Ok(())
+            })?;
+        }
+        Ok(Workspace {
+            buffers,
+            group,
             readback,
-            mapping: false,
-        };
+        })
+    }
+
+    fn execute(
+        &self,
+        programs: &Programs,
+        layout: &Layout,
+        workspace: &Workspace,
+        image: &[[u16; 4]],
+        transfer_bytes: u64,
+    ) -> Result<Frame, String> {
+        let buffers = &workspace.buffers;
         self.transfer_batches(
             buffers[0].size(),
             transfer_bytes,
@@ -375,15 +311,6 @@ impl Demosaicer {
             },
         )?;
 
-        // The full bind group would otherwise trigger lazy initialization of all scratch
-        // buffers in the first compute submission.
-        for buffer in &buffers[1..] {
-            self.transfer_batches(buffer.size(), transfer_bytes, |encoder, offset, size| {
-                encoder.clear_buffer(buffer, offset, Some(size));
-                Ok(())
-            })?;
-        }
-
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -395,12 +322,8 @@ impl Demosaicer {
                 timestamp_writes: None,
             });
             pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &group, &[]);
-            let [x, y] = if *stage == "reduce_bounds" {
-                [1, 1]
-            } else {
-                layout.dispatch
-            };
+            pass.set_bind_group(0, &workspace.group, &[]);
+            let [x, y] = layout.dispatch;
             pass.dispatch_workgroups(x, y, 1);
         }
         self.submit_batch(encoder)?;
@@ -409,11 +332,20 @@ impl Demosaicer {
             layout.image_bytes,
             transfer_bytes,
             |encoder, offset, size| {
-                encoder.copy_buffer_to_buffer(&buffers[7], offset, &frame.readback, offset, size);
+                encoder.copy_buffer_to_buffer(
+                    &buffers[7],
+                    offset,
+                    &workspace.readback,
+                    offset,
+                    size,
+                );
                 Ok(())
             },
         )?;
-        let mut frame = frame;
+        let mut frame = Frame {
+            readback: workspace.readback.clone(),
+            mapping: false,
+        };
         let (send, receive) = mpsc::sync_channel(1);
         frame
             .readback
@@ -477,13 +409,15 @@ struct Frame {
 }
 
 impl Frame {
-    fn copy_into(&self, image: &mut [[u16; 4]]) -> Result<(), String> {
+    fn copy_rows(&self, first: usize, image: &mut [[u16; 4]]) -> Result<(), String> {
         let mapped = self
             .readback
             .slice(..)
             .get_mapped_range()
             .map_err(|e| e.to_string())?;
-        bytemuck::cast_slice_mut(image).copy_from_slice(&mapped);
+        let offset = first * 8;
+        let dst = bytemuck::cast_slice_mut(image);
+        dst.copy_from_slice(&mapped[offset..offset + dst.len()]);
         Ok(())
     }
 }

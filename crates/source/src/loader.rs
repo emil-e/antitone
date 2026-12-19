@@ -295,17 +295,26 @@ impl SourceLoader {
         self.owner.0.previews.clone()
     }
 
+    /// Header, preview and native decoding without a Bayer device. Standard
+    /// Bayer pixel requests fail rather than choosing a different algorithm.
     pub fn new() -> Self {
+        Self::with_bayer(crate::raw::demosaic::Bayer::Unavailable)
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn for_tests() -> Self {
+        Self::with_bayer(crate::raw::demosaic::Bayer::fixture())
+    }
+
+    fn with_bayer(bayer: crate::raw::demosaic::Bayer) -> Self {
         Self::start_native(
             #[cfg(test)]
             Arc::new(|_, _, _| Ok(())),
-            #[cfg(feature = "gpu")]
-            None,
+            bayer,
         )
     }
 
-    /// Allow source development to use the host's device and its matching guarded queue.
-    /// The allowance is for active GPU work, not retained pixels.
+    /// The host supplies its device, matching queue and active-work allowance.
     #[cfg(feature = "gpu")]
     pub fn with_gpu(
         device: &wgpu::Device,
@@ -313,11 +322,7 @@ impl SourceLoader {
         working_bytes: u64,
     ) -> Self {
         let demosaicer = crate::raw::demosaic::Demosaicer::new(device, queue, working_bytes);
-        Self::start_native(
-            #[cfg(test)]
-            Arc::new(|_, _, _| Ok(())),
-            Some(Arc::new(demosaicer)),
-        )
+        Self::with_bayer(crate::raw::demosaic::Bayer::Gpu(Arc::new(demosaicer)))
     }
 
     #[cfg(test)]
@@ -331,20 +336,15 @@ impl SourceLoader {
         + Sync
         + 'static,
     ) -> Self {
-        Self::start_native(
-            Arc::new(observe),
-            #[cfg(feature = "gpu")]
-            None,
-        )
+        Self::start_native(Arc::new(observe), crate::raw::demosaic::Bayer::fixture())
     }
 
     fn start_native(
         #[cfg(test)] observe: NativeObserver,
-        #[cfg(feature = "gpu")] demosaicer: Option<Arc<crate::raw::demosaic::Demosaicer>>,
+        bayer: crate::raw::demosaic::Bayer,
     ) -> Self {
         Self::start_workers(2, move |_, shared| {
-            #[cfg(feature = "gpu")]
-            let demosaicer = demosaicer.clone();
+            let bayer = bayer.clone();
             #[cfg(test)]
             let observe = observe.clone();
             // LibRaw decoded handles and SDK inspected headers stay worker-local across
@@ -364,8 +364,7 @@ impl SourceLoader {
                         Some(&input.raw.metadata()),
                     )?;
                     let mut raw = input.raw;
-                    #[cfg(feature = "gpu")]
-                    raw.set_demosaicer(demosaicer.clone());
+                    raw.set_bayer(bayer.clone());
                     raw.set_development_share(task.share.load(Ordering::Relaxed));
                     let developed =
                         DevelopedSource::from_raw(raw, task.request.development.white_balance())

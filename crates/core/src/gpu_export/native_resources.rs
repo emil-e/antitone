@@ -20,7 +20,7 @@ fn native_output_resources() {
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
+    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
     let composition = crate::geometry::Composition::with_crop(
         scan.area(),
         Default::default(),

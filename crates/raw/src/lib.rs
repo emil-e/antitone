@@ -7,7 +7,7 @@ use antitone_native_logging as _;
 pub use antitone_dng_sdk as dng;
 
 /// Increment when RAW development changes camera samples or their framing.
-pub const DEVELOPMENT_REVISION: u32 = 8;
+pub const DEVELOPMENT_REVISION: u32 = 9;
 
 pub mod lens;
 mod region;
@@ -15,7 +15,7 @@ pub use region::Rect;
 
 #[cfg(feature = "native")]
 mod raw;
-#[cfg(all(feature = "native", feature = "gpu"))]
+#[cfg(feature = "native")]
 pub use raw::demosaic;
 #[cfg(feature = "native")]
 pub use raw::{

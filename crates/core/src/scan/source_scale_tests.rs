@@ -7,7 +7,7 @@ fn digital_neutral_reference_reaches_ap1_middle_gray_at_zero_user_exposure() {
     // Black=0, white=65535; the declared WB makes all three camera channels
     // 11796 codes, within 0.3 code of 18% white. LibRaw's max-WB scale is 1/4.
     let file = fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let scan = DevelopedSource::from_raw(
+    let scan = DevelopedSource::from_fixture(
         RawFile::open_uncorrected(file.path()).unwrap(),
         Some([4., 1., 2., 1.]),
     )
@@ -39,7 +39,7 @@ fn digital_neutral_reference_reaches_ap1_middle_gray_at_zero_user_exposure() {
 #[test]
 fn sdk_developed_neutral_reaches_ap1_middle_gray() {
     let file = fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let scan = DevelopedSource::open(file.path(), Some([4., 1., 2., 1.])).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), Some([4., 1., 2., 1.])).unwrap();
     let ap1 =
         crate::processing::InputPipeline::new(InputSettings::Digital {}, scan.camera_to_ap1())
             .unwrap()

@@ -59,6 +59,7 @@ muda = { version = "=0.21.2", default-features = false }
 windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+antitone-source = { path = "../source", default-features = false, features = ["test-fixtures"] }
 exr = "=1.74.2"
 tiff = "=0.11.3"
 egui_kittest = { version = "=0.36.2", default-features = false, features = ["wgpu"] }

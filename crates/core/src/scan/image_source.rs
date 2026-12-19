@@ -113,7 +113,7 @@ mod tests {
     #[test]
     fn resolved_images_keep_their_normalization_and_identity_after_native_rebinding() {
         let file = crate::raw::fixture::bayer_dng();
-        let native = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let native = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
         let first =
             ImageSource::new(&native, InputInterpretation::Digital, Some(1.), None).unwrap();
         let before = first.sample([32, 32]).unwrap();
@@ -125,7 +125,7 @@ mod tests {
         assert!(first.identity() != second.identity());
         assert!(first.identity() == &identity);
         assert_eq!(first.sample([32, 32]).unwrap(), before);
-        let reloaded = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let reloaded = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
         let image =
             ImageSource::new(&reloaded, InputInterpretation::Digital, Some(1.), None).unwrap();
         assert!(
@@ -137,8 +137,8 @@ mod tests {
     #[test]
     fn matching_native_reload_preserves_identity_without_persistence() {
         let file = crate::raw::fixture::bayer_dng();
-        let first = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
-        let second = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let first = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
+        let second = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
         let image = ImageSource::new(&first, InputInterpretation::Digital, None, None).unwrap();
         let reloaded = ImageSource::new(&second, InputInterpretation::Digital, None, None).unwrap();
         assert!(image.identity() == reloaded.identity());
@@ -152,7 +152,7 @@ mod tests {
     fn retaining_an_image_identity_does_not_retain_native_pixels() {
         let file = crate::raw::fixture::bayer_dng();
         let (identity, native) = {
-            let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+            let scan = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
             let image = ImageSource::new(&scan, InputInterpretation::Digital, None, None).unwrap();
             (image.identity().clone(), Arc::downgrade(&scan))
         };

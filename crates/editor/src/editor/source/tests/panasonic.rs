@@ -31,7 +31,7 @@ fn switching_input_stage_preserves_corrected_rw2_geometry() {
     document.save(&project, Save::New).unwrap();
 
     let mut opened = Document::open(&project).unwrap();
-    let loader = source_loading::SourceLoader::new();
+    let loader = source_loading::SourceLoader::for_tests();
     for (input, wb) in [
         (InputSettings::default(), UNITY_WB),
         (InputSettings::Digital {}, raw.metadata().as_shot_wb()),

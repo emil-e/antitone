@@ -2,6 +2,7 @@
 use super::*;
 use antitone_gpu::allocation::DeviceAllocationExt;
 
+mod shared;
 #[cfg(test)]
 mod tests;
 
@@ -110,15 +111,19 @@ impl RecordedImage {
         let mut pending = self.pending.lock().unwrap();
         let device = self.context.device();
         let mut encoder = device.create_command_encoder(&Default::default());
-        if let Some(recorded) = pending.as_ref() {
-            recorded.encode_result(device, &mut encoder, &self.pixels)?;
-        }
+        let encoded = pending
+            .as_ref()
+            .map(|recorded| recorded.encode_result_counts(device, &mut encoder, &self.pixels))
+            .transpose()?;
         encode(&mut encoder)?;
         let complete = notification();
         queue.submit_with_completion([encoder.finish()], complete);
 
         if let Some(recorded) = pending.take() {
             recorded.submitted();
+        }
+        if let (Some(mut counts), BufferImage::Produced(image)) = (encoded, &self.pixels) {
+            counts.cost.materialize(&image.image);
         }
         self.pixels.submitted(&self.context.materializations());
         Ok(())
@@ -238,13 +243,13 @@ impl Preparation {
         };
         worker.working.admit_gpu(worker.context.device())?;
         let pixels = output_buffer(worker.context, layout.region)?;
-        Production {
+        let mut counts = Production {
             worker: *worker,
             layout,
             pixels: &pixels,
         }
         .deliver(&mut worker.executor(), plan)?;
-        Ok(ImageValue::new(pixels))
+        Ok(counts.produced(ImageValue::new(pixels)))
     }
 }
 
@@ -545,7 +550,22 @@ impl Context {
                     return Err(Error::Cancelled);
                 }
 
-                if plans.len() > 1 {
+                let worker = Worker {
+                    context: &context,
+                    queue: &queue,
+                    scope: &owned_scope,
+                    working: &working,
+                    cancelled: &cancelled,
+                    progress,
+                };
+                // Interleave worker phases only when each root already needs
+                // them. A second cache miss must not replace a compiled shader
+                // with evaluation of its constituent phases.
+                if plans.len() > 1
+                    && plans
+                        .iter()
+                        .all(|plan| matches!(plan.work, PreparedWork::Units))
+                {
                     let jobs = plans
                         .iter()
                         .map(|plan| {
@@ -560,22 +580,25 @@ impl Context {
                         })
                         .collect::<Vec<_>>();
                     let selected = jobs.iter().collect::<Vec<_>>();
-                    let worker = Worker {
-                        context: &context,
-                        queue: &queue,
-                        scope: &owned_scope,
-                        working: &working,
-                        cancelled: &cancelled,
-                        progress,
-                    };
                     if let Some(images) = worker.materialize_units_many(&selected)? {
                         working.finish_gpu()?;
                         return Ok(images);
                     }
                 }
+                let shared = if source.is_none() && plans.len() > 1 {
+                    shared::acquire(&worker, &plans)?
+                } else {
+                    None
+                };
                 let produce = |plan, cancelled: &dyn Fn() -> bool| {
                     context
-                        .produce_one(&queue, plan, source.is_some(), cancelled, progress)
+                        .produce_one(
+                            &queue,
+                            plan,
+                            source.is_some() || shared.is_some(),
+                            cancelled,
+                            progress,
+                        )
                         .map(|image| image.image)
                 };
                 // Overlap two independent traversals of a resident input without

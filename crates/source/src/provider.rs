@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn scoped_and_cacheless_providers_share_one_acquisition_contract_without_sharing_retention() {
         let file = crate::raw::fixture::bayer_dng();
-        let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let scan = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
         let development =
             Development::from_developed(&scan, crate::DevelopmentWhiteBalance::AsShot).unwrap();
         let key = SourceKey::capture(file.path(), &development).unwrap();

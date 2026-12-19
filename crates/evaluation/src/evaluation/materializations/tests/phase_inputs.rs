@@ -74,6 +74,133 @@ fn published_inputs_compete_with_other_results_under_the_same_retention_budget()
 }
 
 #[test]
+fn costly_results_survive_streaming_but_age_unless_used() {
+    let (device, _) = crate::evaluation::test_device();
+    let context = Context::new(
+        &device,
+        CachePolicy {
+            generated_bytes: 192,
+        },
+    );
+    let store = context.materializations();
+    let publish = |key, work| {
+        let input = image(&device, key, key as f32);
+        let mut cost = Cost::default();
+        cost.add(work);
+        cost.materialize(&input.image);
+        store.submitted_image(&input);
+    };
+    let present = |key: u32| {
+        !store
+            .ready::<ImageLayout>(&RetainedKey::new(key))
+            .is_empty()
+    };
+
+    publish(1, 3);
+    publish(2, 3);
+    for key in 3..=5 {
+        publish(key, 1);
+    }
+    assert!(present(1) && present(2));
+    assert!(!present(3) && !present(4));
+    assert_eq!(context.retained_bytes(), 192);
+
+    let selected = store.ready::<ImageLayout>(&RetainedKey::new(1u32));
+    store.used(&selected[0].image);
+    drop(selected);
+    publish(6, 1);
+    assert!(present(1) && present(5) && present(6));
+    assert!(!present(2), "unused expensive work eventually ages out");
+
+    let full = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 192,
+        usage: wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    });
+    drop(produce(&store, 7, full));
+    assert!(!present(1) && !present(5) && !present(6));
+    assert_eq!(context.retained_bytes(), 192, "no capacity is reserved");
+    context.set_retention_limit(0);
+    assert_eq!(context.retained_bytes(), 0);
+}
+
+#[test]
+fn evicted_live_images_can_return_only_into_spare_capacity() {
+    let (device, _) = crate::evaluation::test_device();
+    let context = Context::new(
+        &device,
+        CachePolicy {
+            generated_bytes: 128,
+        },
+    );
+    let store = context.materializations();
+    let live = image(&device, 1, 1.);
+    store.submitted_image(&live);
+    store.submitted_image(&image(&device, 2, 2.));
+    store.submitted_image(&image(&device, 3, 3.));
+
+    store.submitted_values([&live.image]);
+    store.submitted_image(&live);
+    assert_eq!(context.retained_bytes(), 128);
+    for key in [2u32, 3] {
+        assert!(
+            !store
+                .ready::<ImageLayout>(&RetainedKey::new(key))
+                .is_empty()
+        );
+    }
+    store.release_optional(&RetainedKey::new(2u32));
+    assert_eq!(context.retained_bytes(), 64);
+    store.submitted_values([&live.image]);
+    drop(live);
+    assert_eq!(context.retained_bytes(), 128);
+    assert!(
+        !store
+            .ready::<ImageLayout>(&RetainedKey::new(1u32))
+            .is_empty()
+    );
+}
+
+#[test]
+fn failed_admission_cannot_keep_evicting_around_a_recording_reservation() {
+    let (device, _) = crate::evaluation::test_device();
+    let context = Context::new(
+        &device,
+        CachePolicy {
+            generated_bytes: 128,
+        },
+    );
+    let store = context.materializations();
+    let mut layout = generated_layout();
+    layout.region.width = 5;
+    layout.domain.bounds = Some(layout.region);
+    let reservation = store
+        .generated_image(&device, &RetainedKey::new(10u32), layout, true, true)
+        .unwrap()
+        .unwrap();
+    let small = |key| {
+        let pixels = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 48,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        drop(produce(&store, key, pixels));
+    };
+    small(1);
+    let live = image(&device, 2, 2.);
+    store.submitted_image(&live);
+    assert!(!store.ready::<u32>(&RetainedKey::new(1u32)).is_empty());
+    small(3);
+    store.submitted_values([&live.image]);
+    assert!(!store.ready::<u32>(&RetainedKey::new(3u32)).is_empty());
+    drop(reservation);
+    store.submitted_values([&live.image]);
+    assert_eq!(context.retained_bytes(), 112);
+}
+
+#[test]
 fn repeated_publication_retains_one_physical_result_once() {
     let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(

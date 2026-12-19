@@ -147,7 +147,7 @@ fn immutable_programs_are_reused_without_retaining_the_native_source() {
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
+    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
     let lease = Arc::downgrade(&scan);
     let area = scan.area();
     let mut count = 0;
@@ -213,7 +213,7 @@ fn authored_native_source_and_real_grade_mtf_display_match_regional_execution() 
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
+    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
     let case = case(&device, scan, [73, 59]);
     let original = regional(&device, &queue, &renderer, &case);
     let original = crate::rendering::preview::readback::image_pixels(&device, &queue, &original);
@@ -299,7 +299,7 @@ fn native_evaluation_resource_comparison() {
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
+    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
     let case = case(&device, scan, [147, 113]);
     let peak = Arc::new(AtomicU64::new(0));
     let submissions = Arc::new(AtomicU64::new(0));

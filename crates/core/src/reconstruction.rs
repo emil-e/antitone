@@ -561,7 +561,7 @@ impl Operation for Reconstruction {
         });
         let mut reads = Vec::new();
         for slice in self.input_slices(demand, size)? {
-            if self.source_parts(slice, region).is_empty() {
+            if self.source_rows(slice, region).next().is_none() {
                 continue;
             }
             if !value::unit_description_fits(reads.len() + 1) {

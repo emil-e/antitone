@@ -5,12 +5,6 @@
 struct Parameters {
     dims: vec4u,
     config: vec4u,
-}
-struct Bounds {
-    lo: vec4u,
-    hi: vec4u,
-}
-struct Ranges {
     lo: vec4f,
     hi: vec4f,
 }
@@ -32,12 +26,6 @@ var<storage, read_write> da: array<u32>;
 var<storage, read_write> db: array<u32>;
 @group(0) @binding(8)
 var<storage, read_write> result: array<vec2u>;
-@group(0) @binding(9)
-var<storage, read_write> partials: array<Bounds>;
-@group(0) @binding(10)
-var<storage, read_write> ranges: Ranges;
-var<workgroup> lows: array<vec4u, 256>;
-var<workgroup> highs: array<vec4u, 256>;
 const HVSH = 1u;
 const HOR = 2u;
 const VER = 4u;
@@ -77,7 +65,7 @@ fn bound(v: f32, a: f32, b: f32, c: u32) -> f32 {
         let o = value - high;
         value = high + sqrt(s * (o + s)) - s;
     }
-    return clamp(value, ranges.lo[c], ranges.hi[c]);
+    return clamp(value, args.lo[c], args.hi[c]);
 }
 fn m(p: vec2i) -> f32 {
     return mb[index(p)];
@@ -90,67 +78,17 @@ fn pair(p: vec2i) -> vec2f {
 }
 
 @compute @workgroup_size(16, 16)
-fn prepare(
-    @builtin(global_invocation_id) pos: vec3u,
-    @builtin(local_invocation_index) tid: u32,
-    @builtin(workgroup_id) group: vec3u,
-) {
-    var low = vec4u(65535);
-    var high = vec4u(0);
-    if pos.x < args.dims.z && pos.y < args.dims.w {
-        let i = pos.y * args.dims.z + pos.x;
-        var value = 0.5;
-        if inside(pos.xy) {
-            let p = vec2i(pos.xy) - vec2i(4);
-            let c = colour(p);
-            let sample = real_sample(p);
-            value = max(f32(sample), 0.5);
-            low[c] = sample;
-            high[c] = sample;
-        }
-        ma[i] = value;
-        da[i] = 0u;
+fn prepare(@builtin(global_invocation_id) pos: vec3u) {
+    if pos.x >= args.dims.z || pos.y >= args.dims.w {
+        return;
     }
-    lows[tid] = low;
-    highs[tid] = high;
-    workgroupBarrier();
-    for(var step = 128u; step > 0u; step /= 2u) {
-        if tid < step {
-            lows[tid] = min(lows[tid], lows[tid + step]);
-            highs[tid] = max(highs[tid], highs[tid + step]);
-        }
-        workgroupBarrier();
+    let i = pos.y * args.dims.z + pos.x;
+    var value = 0.5;
+    if inside(pos.xy) {
+        value = max(f32(real_sample(vec2i(pos.xy) - vec2i(4))), 0.5);
     }
-    if tid == 0u {
-        partials[group.y * args.config.z + group.x] = Bounds(lows[0], highs[0]);
-    }
-}
-@compute @workgroup_size(256)
-fn reduce_bounds(@builtin(local_invocation_index) tid: u32) {
-    var low = vec4u(65535);
-    var high = vec4u(0);
-    for(var i = tid; i < args.config.w; i += 256u) {
-        low = min(low, partials[i].lo);
-        high = max(high, partials[i].hi);
-    }
-    lows[tid] = low;
-    highs[tid] = high;
-    workgroupBarrier();
-    for(var step = 128u; step > 0u; step /= 2u) {
-        if tid < step {
-            lows[tid] = min(lows[tid], lows[tid + step]);
-            highs[tid] = max(highs[tid], highs[tid + step]);
-        }
-        workgroupBarrier();
-    }
-    if tid == 0u {
-        // Match the current CPU range initialization, including first-CFA minimum bias.
-        var minimum = vec4f(0.5);
-        let c = colour(vec2i(0));
-        minimum[c] = max(f32(lows[0][c]), 0.5);
-        ranges.lo = minimum;
-        ranges.hi = max(vec4f(highs[0]), vec4f(0.5));
-    }
+    ma[i] = value;
+    da[i] = 0u;
 }
 fn hot_sample(i: u32, from_a: bool) -> f32 {
     if from_a {

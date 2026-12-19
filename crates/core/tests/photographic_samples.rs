@@ -207,7 +207,7 @@ fn photographic_tiff_pairs() {
         ("DSC04522.ARW", 0.5),
         ("DSC04524.ARW", 0.75),
     ] {
-        let scan = DevelopedSource::open(&root.join(name), Some(wb)).unwrap();
+        let scan = DevelopedSource::open_fixture(&root.join(name), Some(wb)).unwrap();
         let area = SourceRegion::from([
             scan.area().x,
             scan.area().y,

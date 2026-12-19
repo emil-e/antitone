@@ -58,7 +58,7 @@ fn poll_ticket(
 #[test]
 fn async_joined_consumers_wake_independently_and_share_frozen_pixels() {
     let file = fixture::bayer_dng();
-    let source = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
     let expected = source.clone();
     let (entered, starts) = mpsc::channel();
     let (release, resume) = mpsc::channel();
@@ -92,7 +92,7 @@ fn async_joined_consumers_wake_independently_and_share_frozen_pixels() {
 #[test]
 fn a_new_demand_during_native_retirement_starts_fresh_instead_of_receiving_retirement() {
     let file = fixture::bayer_dng();
-    let source = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
     let job = request(file.path());
     let (entered, starts) = mpsc::channel();
     let (release, resume) = mpsc::channel();
@@ -162,7 +162,7 @@ fn async_native_waiters_observe_scheduler_closure_without_waiting_for_native_ret
 #[test]
 fn native_ticket_can_be_awaited_when_completion_precedes_its_first_poll() {
     let file = fixture::bayer_dng();
-    let scheduler = SourceLoader::new();
+    let scheduler = SourceLoader::for_tests();
     let ticket = scheduler
         .submit_request(request(file.path()), Priority::Foreground)
         .unwrap();
@@ -175,7 +175,7 @@ fn native_ticket_can_be_awaited_when_completion_precedes_its_first_poll() {
 fn foreground_runs_before_the_next_background_native_phase_on_one_thread() {
     let a = fixture::bayer_dng();
     let b = fixture::bayer_dng();
-    let source = DevelopedSource::open(a.path(), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(a.path(), Some([1.; 4])).unwrap();
     let (entered, starts) = mpsc::channel();
     let (release, resume) = mpsc::channel();
     let trace = Arc::new(Mutex::new(Vec::new()));
@@ -229,7 +229,7 @@ fn selecting_the_last_eager_source_promotes_its_existing_queued_load() {
     let sources: HashMap<_, _> = [&first, &middle, &selected]
         .into_iter()
         .map(|file| {
-            let source = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+            let source = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
             (file.path().to_owned(), source)
         })
         .collect();
@@ -289,7 +289,7 @@ fn selecting_the_last_eager_source_promotes_its_existing_queued_load() {
 #[test]
 fn foreground_joins_started_work_after_thumbnail_waiter_cancels() {
     let file = fixture::bayer_dng();
-    let source = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
     let expected_source = source.clone();
     let job = request(file.path());
     let (entered, starts) = mpsc::channel();
@@ -356,9 +356,9 @@ fn closing_worker_wakes_waiters_without_starting_a_second_development() {
 #[test]
 fn actual_native_development_preserves_frozen_pixels_and_native_charge() {
     let file = fixture::bayer_dng();
-    let scheduler = SourceLoader::new();
+    let scheduler = SourceLoader::for_tests();
     let job = request(file.path());
-    let expected = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+    let expected = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
     let result = scheduler.load(job, Priority::Eager, || false).unwrap();
     assert_eq!(result.retained_bytes(), expected.retained_bytes());
     let a = expected.camera_image().unwrap();
@@ -373,9 +373,24 @@ fn actual_native_development_preserves_frozen_pixels_and_native_charge() {
     }
 }
 
+#[test]
+fn without_a_device_bayer_headers_remain_usable_but_pixels_fail() {
+    let file = crate::raw::sony_fixture::source_with_pixels(|_, _| 1024);
+    let scheduler = SourceLoader::new();
+    let job = request(file.path());
+    let error = scheduler
+        .load(job, Priority::Foreground, || false)
+        .err()
+        .expect("missing device must not select LibRaw");
+    assert!(
+        error.to_string().contains("requires a GPU demosaicer"),
+        "{error}"
+    );
+}
+
 #[cfg(feature = "gpu")]
 #[test]
-fn native_source_acquisition_uses_shared_gpu_and_falls_back_when_scratch_does_not_fit() {
+fn native_source_acquisition_uses_shared_gpu_and_reports_insufficient_scratch() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let (device, queue) = pollster::block_on(async {
@@ -388,7 +403,7 @@ fn native_source_acquisition_uses_shared_gpu_and_falls_back_when_scratch_does_no
             &adapter,
             &wgpu::DeviceDescriptor {
                 required_limits: wgpu::Limits {
-                    max_storage_buffers_per_shader_stage: 10,
+                    max_storage_buffers_per_shader_stage: 8,
                     max_storage_buffer_binding_size: supported.max_storage_buffer_binding_size,
                     max_buffer_size: supported.max_buffer_size,
                     ..Default::default()
@@ -442,12 +457,13 @@ fn native_source_acquisition_uses_shared_gpu_and_falls_back_when_scratch_does_no
     }
 
     let constrained = SourceLoader::with_gpu(&device, &queue, 0);
-    let cpu_result = constrained
+    let error = constrained
         .load(request(bayer.path()), Priority::Foreground, || false)
-        .unwrap();
-    assert_eq!(
-        cpu_result.demosaic_backend(),
-        crate::raw::DemosaicBackend::LibRaw
+        .err()
+        .expect("Bayer must not switch to LibRaw");
+    assert!(
+        error.to_string().contains("working-memory allowance"),
+        "{error}"
     );
     assert_eq!(
         submitted.load(Ordering::Relaxed),
@@ -734,7 +750,7 @@ fn composed_native_overlap_throughput_and_foreground_latency() {
 fn cancelled_queued_demand_never_runs_native_work() {
     let a = fixture::bayer_dng();
     let b = fixture::bayer_dng();
-    let source = DevelopedSource::open(a.path(), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(a.path(), Some([1.; 4])).unwrap();
     let (entered, starts) = mpsc::channel();
     let (release, resume) = mpsc::channel();
     let calls = Arc::new(AtomicUsize::new(0));
@@ -985,7 +1001,7 @@ fn sdk_steps_hold_native_execution_exclusive_so_they_keep_the_full_budget() {
 fn overlapping_owners_run_native_steps_on_separate_threads() {
     let a = fixture::bayer_dng();
     let b = fixture::bayer_dng();
-    let source = DevelopedSource::open(a.path(), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(a.path(), Some([1.; 4])).unwrap();
     let barrier = Arc::new((Mutex::new(0usize), Condvar::new()));
     let threads = Arc::new(Mutex::new(Vec::new()));
     let recorded = threads.clone();
@@ -1024,7 +1040,7 @@ fn overlapping_owners_run_native_steps_on_separate_threads() {
 fn foreground_starts_on_the_free_owner_while_a_background_step_runs() {
     let a = fixture::bayer_dng();
     let b = fixture::bayer_dng();
-    let source = DevelopedSource::open(a.path(), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(a.path(), Some([1.; 4])).unwrap();
     let expected = source.clone();
     let (entered, starts) = mpsc::channel();
     let (release, resume) = mpsc::channel();
@@ -1061,7 +1077,7 @@ fn foreground_starts_on_the_free_owner_while_a_background_step_runs() {
 fn background_work_yields_while_foreground_demand_lives() {
     let a = fixture::bayer_dng();
     let b = fixture::bayer_dng();
-    let source = DevelopedSource::open(a.path(), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(a.path(), Some([1.; 4])).unwrap();
     let (entered, starts) = mpsc::channel();
     let (release, resume) = mpsc::channel();
     let resume = Arc::new(Mutex::new(resume));
@@ -1107,13 +1123,13 @@ fn background_work_yields_while_foreground_demand_lives() {
 fn concurrent_native_development_preserves_each_sources_distinct_pixels() {
     let a = fixture::bayer_dng();
     let b = fixture::bayer_dng_with_rgb([6000, 24000, 36000]);
-    let expected_a = DevelopedSource::open(a.path(), Some([1.; 4])).unwrap();
-    let expected_b = DevelopedSource::open(b.path(), Some([1.; 4])).unwrap();
+    let expected_a = DevelopedSource::open_fixture(a.path(), Some([1.; 4])).unwrap();
+    let expected_b = DevelopedSource::open_fixture(b.path(), Some([1.; 4])).unwrap();
     assert_ne!(
         expected_a.pixel(16, 16).unwrap(),
         expected_b.pixel(16, 16).unwrap()
     );
-    let scheduler = SourceLoader::new();
+    let scheduler = SourceLoader::for_tests();
     let sa = scheduler.clone();
     let job_a = request(a.path());
     let sb = scheduler.clone();
@@ -1144,7 +1160,7 @@ fn concurrent_native_development_preserves_each_sources_distinct_pixels() {
 fn closing_the_pair_wakes_waiters_and_stops_both_owners() {
     let a = fixture::bayer_dng();
     let b = fixture::bayer_dng();
-    let source = DevelopedSource::open(a.path(), Some([1.; 4])).unwrap();
+    let source = DevelopedSource::open_fixture(a.path(), Some([1.; 4])).unwrap();
     let (entered, starts) = mpsc::channel();
     let (release, resume) = mpsc::channel();
     let resume = Arc::new(Mutex::new(resume));

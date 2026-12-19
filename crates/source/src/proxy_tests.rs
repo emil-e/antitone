@@ -1,7 +1,7 @@
 use super::*;
 
 fn authored_scan() -> Arc<DevelopedSource> {
-    DevelopedSource::open(
+    DevelopedSource::open_fixture(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/raw/patches.dng"),
         None,

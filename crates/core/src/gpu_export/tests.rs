@@ -61,7 +61,7 @@ fn renderer_exports_exact_rotated_tiff_and_both_exr_precisions_and_stops_safely(
     use crate::processing::Calibration;
 
     let (device, queue, renderer) = context();
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,

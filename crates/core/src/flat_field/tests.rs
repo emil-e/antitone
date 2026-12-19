@@ -113,6 +113,22 @@ fn malformed_geometry_and_unrepresentable_nodes_are_rejected() {
 }
 
 #[test]
+fn shared_and_independently_constructed_maps_have_exact_value_equality() {
+    fn require_eq<T: Eq>() {}
+    require_eq::<FlatField>();
+
+    let map = |last_gain| {
+        let mut gains = vec![DVec3::ONE; 4];
+        gains[3].z = last_gain;
+        Arc::new(FlatField::from_nodes([0, 0, 80, 60], [2, 2], gains).unwrap())
+    };
+    let field = map(1.);
+    assert_eq!(field, Arc::clone(&field));
+    assert_eq!(field, map(1.));
+    assert_ne!(field, map(1. + f64::EPSILON));
+}
+
+#[test]
 fn a_spatially_uniform_tinted_reference_needs_no_correction() {
     let camera = DVec3::new(0.11, 0.09, 0.13);
     let field = FlatField::estimate(

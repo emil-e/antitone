@@ -18,7 +18,7 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
+    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
     let area = scan.area();
     let pipeline = {
         let curve = SignedCurve::new(1.2, 0.15).unwrap();

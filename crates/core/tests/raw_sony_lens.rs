@@ -102,8 +102,8 @@ fn lens_bypass_preserves_the_uncorrected_camera_pixels() {
             .unwrap()
             .has_ca()
     );
-    let developed = raw.develop_camera([1.; 4]).unwrap();
-    let baseline = plain.develop_camera([1.; 4]).unwrap();
+    let developed = raw.develop_fixture([1.; 4]).unwrap();
+    let baseline = plain.develop_fixture([1.; 4]).unwrap();
     assert_eq!(
         (developed.width, developed.height),
         (baseline.width, baseline.height)
@@ -257,9 +257,9 @@ fn automatic_correction_matches_independent_bilinear_camera_samples_and_repeats(
     let header = corrected.metadata();
     assert!(header.lens_identity().unwrap().is_some());
     assert_eq!(header.source_dimensions().unwrap(), [64, 64]);
-    let baseline = original.develop_camera([1.; 4]).unwrap();
+    let baseline = original.develop_fixture([1.; 4]).unwrap();
     let samples = {
-        let image = corrected.develop_camera([1.; 4]).unwrap();
+        let image = corrected.develop_fixture([1.; 4]).unwrap();
         assert!(image.pixel_codes(10, 20).is_err());
         let mut samples = Vec::new();
         let mut moved = false;
@@ -295,7 +295,7 @@ fn automatic_correction_matches_independent_bilinear_camera_samples_and_repeats(
         );
         samples
     };
-    let repeated = corrected.develop_camera([1.; 4]).unwrap();
+    let repeated = corrected.develop_fixture([1.; 4]).unwrap();
     for ([x, y], expected) in samples {
         assert_eq!(repeated.pixel_samples(x, y).unwrap(), expected);
     }
@@ -314,7 +314,7 @@ fn foreground_and_background_reconstruction_cover_partial_row_chunks_identically
     ] {
         let mut raw = RawFile::open(file.path()).unwrap();
         raw.set_development_priority(priority);
-        let image = raw.develop_camera([1.; 4]).unwrap();
+        let image = raw.develop_fixture([1.; 4]).unwrap();
         assert_eq!([image.width, image.height], [58, 58]);
         let mut pixels = Vec::new();
         for y in 0..image.height {
@@ -335,7 +335,7 @@ fn foreground_and_background_reconstruction_cover_partial_row_chunks_identically
 #[test]
 fn original_pixel_reads_keep_continuous_developed_values() {
     let file = source(Order::Little, profile_tags(Order::Little), false, false);
-    let scan = antitone::scan::DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+    let scan = antitone::scan::DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
     let (width, height, preview) = scan.preview_source(64).unwrap();
     assert_eq!((width, height), (64, 64));
     let mut tile = vec![[0.; 4]; (width * height) as usize];
@@ -384,7 +384,7 @@ fn resampled_measurements_accept_finite_developed_samples_from_clipped_sensor_si
     let site = offset + 2 * (21 * 64 + 12);
     bytes[site..site + 2].copy_from_slice(&16383u16.to_le_bytes());
     fs::write(file.path(), bytes).unwrap();
-    let scan = antitone::scan::DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+    let scan = antitone::scan::DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
     let point = antitone::raw::Rect {
         x: 10,
         y: 20,
@@ -418,8 +418,9 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
     changed.iter_mut().find(|tag| tag.0 == 0x7037).unwrap().2 =
         Order::Little.signed(&[2, -512, -512]);
     let other_file = source(Order::Little, changed, false, false);
-    let scan = antitone::scan::DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
-    let other = antitone::scan::DevelopedSource::open(other_file.path(), Some([1.; 4])).unwrap();
+    let scan = antitone::scan::DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
+    let other =
+        antitone::scan::DevelopedSource::open_fixture(other_file.path(), Some([1.; 4])).unwrap();
     let first_development = development(&scan);
     let second_development = development(&other);
     assert_ne!(
@@ -531,7 +532,8 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
             tags.push((0x7032, 8, Order::Little.signed(&[2, 8192, 8192])));
         }
         let file = source(Order::Little, tags, false, false);
-        let scan = antitone::scan::DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let scan =
+            antitone::scan::DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
         let map = flat.then(|| {
             Arc::new(
                 FlatField::from_nodes(
@@ -720,8 +722,8 @@ fn oriented_sources_seed_composition_and_keep_native_rasters() {
                 "orientation {orientation} dng={dng}"
             );
             let wb = [1.; 4];
-            let plain = unrotated.develop_camera(wb).unwrap();
-            let upright = rotated.develop_camera(wb).unwrap();
+            let plain = unrotated.develop_fixture(wb).unwrap();
+            let upright = rotated.develop_fixture(wb).unwrap();
             assert_eq!([plain.width, plain.height], [upright.width, upright.height]);
             for y in 0..plain.height {
                 for x in 0..plain.width {

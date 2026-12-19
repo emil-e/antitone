@@ -89,7 +89,7 @@ fn regional_cancellation_observes_the_actual_submission_boundary_without_finishi
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let generation = Arc::new(AtomicU64::new(7));
     let count = Arc::new(AtomicUsize::new(0));
     let gate = queue.clone();
@@ -164,7 +164,7 @@ fn reference_output_larger_than_a_storage_binding_keeps_its_full_grid_and_places
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let composition =
         crate::geometry::Composition::new(scan.area(), Default::default(), Default::default())
             .unwrap();
@@ -250,7 +250,7 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let a = scan.area();
     let composition = Composition::with_crop(
         a,

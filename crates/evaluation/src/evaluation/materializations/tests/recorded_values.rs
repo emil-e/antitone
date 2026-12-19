@@ -276,6 +276,11 @@ fn submitted_compiler_values_share_retention_with_independent_image_demands() {
         64,
         "a submitted immutable materialization is eligible for ordinary retention"
     );
+    let external = ImageValue::host(vec![[0.; 4]; 4]);
+    assert!(
+        live.image.density() > external.density(),
+        "the recorded initializer has a production cost"
+    );
     let selected = pollster::block_on(
         context
             .materialize(

@@ -6,7 +6,7 @@ impl Reconstruction {
     // not the read rectangle, determine their contribution. Keep precise support separate
     // for content identity so unused pixels do not invalidate a reconstructed result.
     pub(super) fn source_window(&self, part: Rect, output: Rect) -> Option<Rect> {
-        self.source_parts(part, output).into_iter().reduce(|a, b| {
+        self.source_rows(part, output).reduce(|a, b| {
             let x = a.x.min(b.x);
             let y = a.y.min(b.y);
             Rect::new(
@@ -56,6 +56,22 @@ impl Reconstruction {
     }
 
     pub(super) fn source_parts(&self, part: Rect, output: Rect) -> Vec<Rect> {
+        let mut result: Vec<Rect> = Vec::new();
+        for row in self.source_rows(part, output) {
+            if let Some(previous) = result.last_mut()
+                && previous.x == row.x
+                && previous.width == row.width
+                && previous.bottom() == row.y
+            {
+                previous.height += 1;
+            } else {
+                result.push(row);
+            }
+        }
+        result
+    }
+
+    pub(super) fn source_rows(&self, part: Rect, output: Rect) -> impl Iterator<Item = Rect> {
         let corners = [
             [output.x, output.y],
             [output.right(), output.y],
@@ -72,8 +88,7 @@ impl Reconstruction {
         let complete = self
             .support
             .map(|support| support.coverage.corners().map(|point| point.0));
-        let mut result: Vec<Rect> = Vec::new();
-        for y in part.y..part.bottom() {
+        (part.y..part.bottom()).filter_map(move |y| {
             let mut low = f64::INFINITY;
             let mut high = f64::NEG_INFINITY;
             for polygon in polygons {
@@ -101,7 +116,7 @@ impl Reconstruction {
                 }
             }
             if !low.is_finite() || !high.is_finite() {
-                continue;
+                return None;
             }
             if self.support.is_none()
                 && let Some(bounds) = self.input.bounds
@@ -110,29 +125,15 @@ impl Reconstruction {
                 high = high.clamp(f64::from(bounds.x + 1), f64::from(bounds.right()));
             }
             if let Some(polygon) = complete {
-                let Some(span) = row_span(polygon, f64::from(y), f64::from(y) + 1.) else {
-                    continue;
-                };
+                let span = row_span(polygon, f64::from(y), f64::from(y) + 1.)?;
                 // Complete reconstruction's existing mask admits exact source-cell coverage.
                 low = low.max(span[0].floor());
                 high = high.min(span[1].ceil());
             }
             let first = low.floor().max(f64::from(part.x)) as i32;
             let end = high.ceil().min(f64::from(part.right())) as i32;
-            if end <= first {
-                continue;
-            }
-            if let Some(previous) = result.last_mut()
-                && previous.x == first
-                && previous.right() == end
-                && previous.bottom() == y
-            {
-                previous.height += 1;
-            } else {
-                result.push(Rect::new([first, y], [(end - first) as u32, 1]));
-            }
-        }
-        result
+            (end > first).then(|| Rect::new([first, y], [(end - first) as u32, 1]))
+        })
     }
 }
 

@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn original_and_reconstruction_definitions_own_their_value_identity() {
         let file = crate::raw::fixture::bayer_dng();
-        let scan = crate::scan::DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let scan = crate::scan::DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
         let first = camera_source(&scan).unwrap();
         let second = camera_source(&scan).unwrap();
         assert!(!first.same_capture(&second));
@@ -162,7 +162,7 @@ mod tests {
             ([4., 1., 2., 1.], ImageFormat::Rgba32Float),
         ] {
             let source = Arc::new(
-                DevelopedSource::from_raw(
+                DevelopedSource::from_fixture(
                     RawFile::open_uncorrected(file.path()).unwrap(),
                     Some(wb),
                 )

@@ -12,7 +12,7 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
     };
 
     let file = exposure_fixture::neutral_dng(1.3);
-    let source = DevelopedSource::open(file.path(), None).unwrap();
+    let source = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let (mut project, id) = fixture(&source);
     project.input = InputSettings::Digital {};
 
@@ -162,7 +162,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             Format::Tiff(OutputTarget::Srgb),
             Format::Exr(crate::export::ExrPrecision::Full),
         ] {
-            let scan = DevelopedSource::open(path.path(), None).unwrap();
+            let scan = DevelopedSource::open_fixture(path.path(), None).unwrap();
             let (mut project, id) = fixture(&scan);
             project.input = InputSettings::Digital {};
 

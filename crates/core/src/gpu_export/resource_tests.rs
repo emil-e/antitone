@@ -483,7 +483,7 @@ pub(super) fn resource_locals(
 #[cfg(feature = "ocio-reference")]
 #[test]
 fn reference_benchmark_counts_samples_and_preserves_bounded_stop_checks() {
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,

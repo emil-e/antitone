@@ -18,7 +18,7 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
     let id = project.sources[0].id;
     let source = project.source(id).unwrap();
     let white_balance = project.input.is_negative().then_some([1.; 4]);
-    let scan = crate::scan::DevelopedSource::open(&source.path, white_balance).unwrap();
+    let scan = crate::scan::DevelopedSource::open_fixture(&source.path, white_balance).unwrap();
     let scan_reference = source.starting_ev;
     assert!(
         project.input.is_negative() || scan_reference.is_some(),

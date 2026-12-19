@@ -79,7 +79,7 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
     };
     let wb = Some([1.; 4]);
     let raw = crate::raw::RawFile::open_with_wb(file.path(), wb).unwrap();
-    let developed = Arc::new(DevelopedSource::from_raw(raw, wb).unwrap());
+    let developed = Arc::new(DevelopedSource::from_fixture(raw, wb).unwrap());
     let available = reference(-2.);
     let mut project = Project {
         input: InputSettings::Digital {},

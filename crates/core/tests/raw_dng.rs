@@ -64,7 +64,7 @@ fn authored_dng_metadata_and_complete_camera_rgb_survive_development() {
     );
     assert!(metadata.camera_to_ap1().unwrap().determinant().abs() > 0.1);
     // Explicit roll-fixed WB is a supported API; DNG's unused fourth metadata gain is zero.
-    let developed = raw.develop_camera(WB).unwrap();
+    let developed = raw.develop_fixture(WB).unwrap();
     let mut codes = Vec::new();
     for y in 0..192 {
         for x in 0..256 {
@@ -85,7 +85,7 @@ fn authored_dng_metadata_and_complete_camera_rgb_survive_development() {
     // Reopen with the background policy rather than reusing the cached camera image.
     let mut background = RawFile::open_uncorrected(&path).unwrap();
     background.set_development_priority(DevelopmentPriority::Background);
-    let repeated = background.develop_camera(WB).unwrap();
+    let repeated = background.develop_fixture(WB).unwrap();
     for y in 0..192 {
         for x in 0..256 {
             assert_eq!(
@@ -122,11 +122,11 @@ fn authored_dng_automatic_wb_uses_nonunity_as_shot_gains_without_rewriting_metad
     let as_shot = [2., 1., 1., 1.];
     assert_eq!(raw.metadata().cam_mul, [2., 1., 1., 0.]);
     assert_eq!(raw.metadata().as_shot_wb(), as_shot);
-    raw.develop_camera(as_shot).unwrap();
+    raw.develop_fixture(as_shot).unwrap();
     assert_eq!(raw.metadata().cam_mul, [2., 1., 1., 0.]);
-    let automatic = DevelopedSource::open(&path, None).unwrap();
-    let explicit = DevelopedSource::open(&path, Some(as_shot)).unwrap();
-    let unity = DevelopedSource::open(&path, Some(WB)).unwrap();
+    let automatic = DevelopedSource::open_fixture(&path, None).unwrap();
+    let explicit = DevelopedSource::open_fixture(&path, Some(as_shot)).unwrap();
+    let unity = DevelopedSource::open_fixture(&path, Some(WB)).unwrap();
     assert_eq!(automatic.white_balance(), as_shot);
     let automatic_pixels = automatic.preview_source(1024).unwrap();
     assert_eq!(automatic_pixels, explicit.preview_source(1024).unwrap());
@@ -137,16 +137,16 @@ fn authored_dng_automatic_wb_uses_nonunity_as_shot_gains_without_rewriting_metad
 fn authored_dng_explicit_wb_overrides_as_shot_with_the_backend_sample_scale() {
     let path = fixture();
     let mut raw = RawFile::open(&path).unwrap();
-    let automatic = DevelopedSource::open(&path, None).unwrap();
+    let automatic = DevelopedSource::open_fixture(&path, None).unwrap();
     // LibRaw divides these gains by their maximum (2); source light restores that
     // factor relative to green (1). SDK development already uses the source scale.
     let (custom, native_to_source) = match automatic.demosaic_backend() {
         antitone::raw::DemosaicBackend::DngSdk => ([2., 1., 1.5, 1.], 1.),
         _ => ([2., 1., 1.5, 0.75], 2.),
     };
-    let custom_scan = DevelopedSource::open(&path, Some(custom)).unwrap();
+    let custom_scan = DevelopedSource::open_fixture(&path, Some(custom)).unwrap();
     assert_eq!(custom_scan.white_balance(), custom);
-    let direct = raw.develop_camera(custom).unwrap();
+    let direct = raw.develop_fixture(custom).unwrap();
     for [x, y] in [[32, 32], [224, 32], [32, 96], [96, 96]] {
         assert_eq!(
             custom_scan.pixel(x, y).unwrap(),
@@ -173,25 +173,25 @@ fn authored_dng_invalid_explicit_wb_rejects_without_replacing_the_last_developed
         }
         pixels
     };
-    raw.develop_camera(WB).unwrap();
+    raw.develop_fixture(WB).unwrap();
     let before = pixels(&raw);
     for channel in 0..4 {
         for value in [0., -1., f64::NAN, f64::INFINITY, f64::MAX] {
             let mut invalid = WB;
             invalid[channel] = value;
-            assert!(raw.develop_camera(invalid).is_err());
+            assert!(raw.develop_fixture(invalid).is_err());
             assert!(
                 pixels(&raw) == before,
                 "invalid gain {value} in channel {channel} changed the developed image"
             );
         }
     }
-    assert!(DevelopedSource::open(&path, Some([1., 1., 1., 0.])).is_err());
+    assert!(DevelopedSource::open_fixture(&path, Some([1., 1., 1., 0.])).is_err());
 }
 
 #[test]
 fn authored_dng_scan_keeps_crop_proxy_centres_and_original_reference_values() {
-    let scan = DevelopedSource::open(&fixture(), Some(WB)).unwrap();
+    let scan = DevelopedSource::open_fixture(&fixture(), Some(WB)).unwrap();
     assert_eq!(scan.dimensions().unwrap(), (256, 192));
     assert_eq!(
         scan.area(),
@@ -253,7 +253,7 @@ fn authored_dng_scan_keeps_crop_proxy_centres_and_original_reference_values() {
 #[test]
 fn authored_raw_uses_measured_dmin_and_keeps_libraw_matrix_agreement() {
     use antitone::processing::{Calibration, Inversion, NegativeInput, Response};
-    let scan = DevelopedSource::open(&fixture(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(&fixture(), None).unwrap();
     let calibration = Calibration {
         dmin: antitone::sampling::camera::reference(
             &scan,
@@ -298,7 +298,7 @@ fn authored_raw_uses_measured_dmin_and_keeps_libraw_matrix_agreement() {
     let mut raw = RawFile::open_uncorrected(&fixture()).unwrap();
     let matrix = raw.metadata().camera_to_srgb();
     let area = raw.metadata().image_area().unwrap();
-    let image = raw.develop_camera(WB).unwrap();
+    let image = raw.develop_fixture(WB).unwrap();
     let mut points = Vec::new();
     for y in area.y..area.y + area.height {
         for x in area.x..area.x + area.width {
@@ -348,7 +348,7 @@ fn authored_measurements_accept_sensor_white_but_reject_unusable_black_without_m
         }
         let path = directory.path().join(format!("{code}.dng"));
         fs::write(&path, &bytes).unwrap();
-        let scan = DevelopedSource::open(&path, None).unwrap();
+        let scan = DevelopedSource::open_fixture(&path, None).unwrap();
         let before = scan.preview_source(60).unwrap();
         let inner = Rect::from([24, 24, 16, 16]);
         let measured = antitone::sampling::camera::reference(&scan, None, inner);
@@ -369,7 +369,7 @@ fn authored_export_image() -> (antitone::export::ImageSize, Vec<DVec3>) {
         export::ImageSize,
         processing::{Calibration, InputSettings, Pipeline},
     };
-    let scan = DevelopedSource::open(&fixture(), Some(WB)).unwrap();
+    let scan = DevelopedSource::open_fixture(&fixture(), Some(WB)).unwrap();
     let calibration = Calibration {
         dmin: antitone::sampling::camera::reference(
             &scan,

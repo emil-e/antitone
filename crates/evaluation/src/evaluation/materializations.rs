@@ -78,6 +78,7 @@ impl PartialEq for ImageStorage {
 impl Eq for ImageStorage {}
 pub struct ImageValue {
     pub(super) storage: ImageStorage,
+    pub(super) density: std::sync::OnceLock<u64>,
 }
 impl std::fmt::Debug for ImageValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -95,7 +96,10 @@ impl Eq for ImageValue {}
 
 impl ImageValue {
     fn stored(storage: ImageStorage) -> Arc<Self> {
-        Arc::new(Self { storage })
+        Arc::new(Self {
+            storage,
+            density: Default::default(),
+        })
     }
     pub fn texture(texture: wgpu::Texture) -> Arc<Self> {
         Self::stored(ImageStorage::Texture(texture))
@@ -133,7 +137,7 @@ impl ImageValue {
         }
     }
 
-    fn bytes(&self) -> Option<u64> {
+    pub(super) fn bytes(&self) -> Option<u64> {
         match &self.storage {
             ImageStorage::Host(pixels) => Some(pixels.len() as u64 * 16),
             ImageStorage::Buffer(pixels) => pixels
@@ -354,6 +358,7 @@ struct Entry {
     value: EntryState,
 
     retain: bool,
+    priority: Option<u64>,
     retained: Option<Arc<ImageValue>>,
     lease: Option<Arc<cache::Lease>>,
     initializer: Option<Weak<cache::RetainedBuffer>>,
@@ -460,12 +465,8 @@ impl Materializations {
     pub(crate) fn set_retention_limit(&self, bytes: u64) {
         let mut entries = self.0.entries.lock().unwrap();
         self.0.retention.set_limit(bytes);
-        for entry in entries.iter_mut() {
-            if self.0.retention.bytes() <= bytes {
-                break;
-            }
-            entry.retained = None;
-            entry.lease = None;
+        if self.0.retention.bytes() > bytes {
+            entries.evict_for(&self.0.retention, 0);
         }
         sweep(&mut entries);
     }
@@ -601,7 +602,7 @@ impl Materializations {
         sweep(&mut entries);
     }
 
-    fn reserve(&self, entries: &mut Entries, bytes: u64) -> Option<Arc<cache::Lease>> {
+    fn reserve(&self, entries: &mut Entries, bytes: u64, fresh: bool) -> Option<Arc<cache::Lease>> {
         if !self
             .0
             .retention_enabled
@@ -611,16 +612,20 @@ impl Materializations {
         {
             return None;
         }
-        loop {
-            if let Some(lease) = self.0.retention.acquire(bytes) {
-                return Some(Arc::new(lease));
+        let retention = &self.0.retention;
+        let lease = retention.acquire(bytes).or_else(|| {
+            // An evicted image can remain live through many submissions. Restoring it
+            // must not repeatedly displace the images that took its place.
+            if !fresh {
+                return None;
             }
-            let victim = entries.iter_mut().find(|entry| entry.retained.is_some())?;
-            victim.retained = None;
-            victim.lease = None;
+            let lease = entries.evict_for(retention, bytes);
             sweep(entries);
-        }
+            lease
+        });
+        lease.map(Arc::new)
     }
+
     fn completed(
         &self,
         entries: &mut Entries,
@@ -632,7 +637,7 @@ impl Materializations {
         if !entry.retain {
             entry.lease = None;
         } else if entry.lease.is_none() {
-            entry.lease = self.reserve(entries, bytes);
+            entry.lease = self.reserve(entries, bytes, entry.priority.is_none());
         }
         entry.retained = entry.lease.as_ref().map(|_| image.clone());
         entries.push_back(entry);
@@ -665,6 +670,7 @@ impl Materializations {
                 value: EntryState::Complete(Arc::downgrade(&image.image)),
 
                 retain: false,
+                priority: None,
                 retained: None,
                 lease: None,
                 initializer: None,
@@ -829,6 +835,7 @@ impl Materializations {
             },
 
             retain: policy.retain,
+            priority: None,
             retained: None,
             lease: None,
             initializer: None,
@@ -952,7 +959,7 @@ impl Materializations {
         let lease = if !retain {
             None
         } else {
-            self.reserve(&mut entries, bytes)
+            self.reserve(&mut entries, bytes, true)
         };
         if lease.is_none() && !required {
             return Ok(None);
@@ -986,6 +993,7 @@ impl Materializations {
                 },
 
                 retain,
+                priority: None,
                 retained: None,
                 lease,
                 initializer: None,

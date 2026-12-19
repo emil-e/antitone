@@ -13,7 +13,7 @@ pub(crate) const MAX_UNIT_VALUES: usize = 16_384;
 pub(in crate::evaluation) struct FunctionGraph {
     root: Id,
     nodes: Nodes,
-    input: Option<(Value, CellRegion)>,
+    pub(in crate::evaluation) input: Option<(Value, CellRegion)>,
     regions: HashMap<Id, CellRegion>,
 }
 impl FunctionGraph {
@@ -154,13 +154,8 @@ impl FunctionGraph {
     pub(in crate::evaluation) fn emit(
         self,
         fragment: &mut Fragment,
-        mut source: impl FnMut(&Value, CellRegion, &mut Fragment) -> Result<Sampled, Error>,
+        input: Option<Sampled>,
     ) -> Result<Sampled, Error> {
-        let input = self
-            .input
-            .as_ref()
-            .map(|(value, region)| source(value, *region, fragment))
-            .transpose()?;
         let mut functions = HashMap::<Id, Sampled>::new();
         for node in self.nodes.iter().rev() {
             let primitive = node.primitive().unwrap();

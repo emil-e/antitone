@@ -13,9 +13,11 @@ fn source_reads_restore_green_scale_without_rewriting_native_rgb16() {
         ([0.5, 1., 0.25, 1.], Some(1.)),
         ([1., 1., 0.5, 3.5], Some(3.5)),
     ] {
-        let scan =
-            DevelopedSource::from_raw(RawFile::open_uncorrected(file.path()).unwrap(), Some(wb))
-                .unwrap();
+        let scan = DevelopedSource::from_fixture(
+            RawFile::open_uncorrected(file.path()).unwrap(),
+            Some(wb),
+        )
+        .unwrap();
         let native = scan.raw.camera_image().unwrap();
         let codes = native.pixel_codes(32, 32).unwrap();
         if let Some(gain) = normalization_gain {
@@ -45,7 +47,7 @@ fn source_reads_restore_green_scale_without_rewriting_native_rgb16() {
 #[test]
 fn normalized_source_samples_preserve_above_one_headroom() {
     let file = fixture::bayer_dng_with_rgb([64000; 3]);
-    let scan = DevelopedSource::from_raw(
+    let scan = DevelopedSource::from_fixture(
         RawFile::open_uncorrected(file.path()).unwrap(),
         Some([4., 1., 2., 1.]),
     )
@@ -69,7 +71,7 @@ fn source_normalization_scales_continuous_lens_samples() {
     use crate::raw::sony_fixture as sony;
     let order = sony::Order::Little;
     let file = sony::source_with_as_shot(order, sony::profile_tags(order), [4, 1, 2]);
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     assert!(scan.metadata().lens_identity().unwrap().is_some());
     let native = scan.raw.camera_image().unwrap();
     assert!(native.is_continuous());
@@ -82,7 +84,7 @@ fn source_normalization_scales_continuous_lens_samples() {
 #[test]
 fn sdk_developed_samples_are_not_rescaled_by_the_libraw_gain() {
     let file = fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let scan = DevelopedSource::open(file.path(), Some([4., 1., 2., 1.])).unwrap();
+    let scan = DevelopedSource::open_fixture(file.path(), Some([4., 1., 2., 1.])).unwrap();
     let native = scan.raw.camera_image().unwrap();
     let view = scan.camera_image().unwrap();
     assert_eq!(

@@ -16,7 +16,7 @@ fn cold_job_retains_one_look_across_source_sizes_and_releases_it_on_success_or_s
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open(fixture.path(), None).unwrap();
+    let scan = DevelopedSource::open_fixture(fixture.path(), None).unwrap();
     let area = scan.area();
     let composition = Composition::with_crop(
         area,

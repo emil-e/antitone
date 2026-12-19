@@ -24,7 +24,7 @@ use std::{path::Path, sync::Arc};
 fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene_linear_exr_precisions()
  {
     let (device, queue, renderer) = context();
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,
@@ -172,7 +172,7 @@ fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene
 fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
     use std::sync::atomic::AtomicU64;
     let (device, queue, renderer) = context();
-    let scan = DevelopedSource::open(
+    let scan = DevelopedSource::open_fixture(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
         None,
