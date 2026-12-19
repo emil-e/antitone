@@ -85,8 +85,9 @@ fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, b
                     composition,
                     1.,
                 );
+                let capture = editor.canvas_calculation(ImageMode::Photograph);
                 editor
-                    .canvas_image(ui, geometry.view(), ImageMode::Photograph, cx)
+                    .canvas_image(ui, geometry.view(), ImageMode::Photograph, capture, cx)
                     .unwrap();
                 let paint = editor
                     .canvas_frame
@@ -139,7 +140,8 @@ fn source_sampling_demand_uses_acquired_pixels_while_the_cached_proxy_is_still_s
                         composition,
                         1.,
                     );
-                    editor.canvas_image(ui, layout.view(), ImageMode::SourceSample, cx);
+                    let capture = editor.canvas_calculation(ImageMode::SourceSample);
+                    editor.canvas_image(ui, layout.view(), ImageMode::SourceSample, capture, cx);
                 });
             });
             output.textures_delta.clear();

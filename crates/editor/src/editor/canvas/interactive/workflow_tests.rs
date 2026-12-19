@@ -354,11 +354,7 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
         .exposure = 0.5;
     let preview = editor.renderer.clone().unwrap();
     preview.evaluation().set_retention_limit(128 << 20);
-    let recipe = Arc::new(
-        editor
-            .view_recipe(editor.input(), editor.photo_settings())
-            .unwrap(),
-    );
+    let recipe = Arc::new(editor.document.photograph().unwrap());
     let mut frame = FrameRaster::full(recipe.composition).unwrap();
     frame.output = [32, 24];
     let requested = demand(
@@ -479,9 +475,7 @@ fn authored_donor_change_replaces_the_rendered_repair() {
             [0, 32],
         )
         .unwrap();
-    let recipe = editor
-        .view_recipe(editor.input(), editor.photo_settings())
-        .unwrap();
+    let recipe = editor.document.photograph().unwrap();
     assert_eq!(recipe.repairs.len(), 1);
     let area = recipe.composition.area();
     let local = |position| FramePoint([position - f64::from(area.x), position - f64::from(area.y)]);
@@ -888,11 +882,7 @@ fn repaired_previews_preserve_constant_light_across_pans_between_repairs() {
                 )
                 .unwrap();
         }
-        let recipe = Arc::new(
-            editor
-                .view_recipe(editor.input(), editor.photo_settings())
-                .unwrap(),
-        );
+        let recipe = Arc::new(editor.document.photograph().unwrap());
         assert_eq!(recipe.repairs.len(), 2);
         let mut full = FrameRaster::full(recipe.composition).unwrap();
         full.output = [384, 256];
@@ -1007,11 +997,7 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
                 )
                 .unwrap();
         }
-        let recipe = Arc::new(
-            editor
-                .view_recipe(editor.input(), editor.photo_settings())
-                .unwrap(),
-        );
+        let recipe = Arc::new(editor.document.photograph().unwrap());
         assert_eq!(recipe.repairs.len(), usize::from(repaired));
         let mut frame = FrameRaster::full(recipe.composition).unwrap();
         frame.output = [384, 256];

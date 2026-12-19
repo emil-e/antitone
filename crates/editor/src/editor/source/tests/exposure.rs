@@ -241,21 +241,18 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         editor.document.state.fixture_area(offscreen.id),
     )
     .unwrap();
-    let normalized = editor
-        .positive_recipe_for_source(
-            InputSettings::Digital {},
-            &offscreen,
-            editor.photo_settings(),
-        )
+    let before = editor.document.state.project.clone();
+    let mut candidate = editor.document.capture();
+    candidate.project.source_mut(id).unwrap().adjustment_layers = offscreen.adjustment_layers;
+    let normalized = candidate
+        .image_recipe(id)
         .unwrap()
         .neutral
         .processing_transform()
         .unwrap()
         .1;
     assert!(((normalized.x_axis.length() / native.x_axis.length()).log2() - 2.25).abs() < 0.03);
-    let before = editor.document.state.project.clone();
-    let mut candidate = editor.document.capture();
-    candidate.project.source_mut(id).unwrap().adjustment_layers = offscreen.adjustment_layers;
+
     crate::editor::tests::photograph(&candidate, id, &device.limits()).unwrap();
     assert_eq!(editor.document.state.project, before);
     assert!(editor.document.visit.canvas.ready.is_none());

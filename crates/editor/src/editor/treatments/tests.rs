@@ -716,11 +716,7 @@ fn loaded_menu_names_are_unique_without_relabelling_the_accepted_assets() {
 #[test]
 fn positive_input_adopts_look_but_source_inspection_cannot() {
     let (mut editor, _, _) = pollster::block_on(crate::editor::processing::tests::fixture());
-    let capture = |editor: &Editor| {
-        editor
-            .positive_recipe(editor.input(), editor.photo_settings())
-            .unwrap()
-    };
+    let capture = |editor: &Editor| editor.document.photograph().unwrap();
     let unlooked = capture(&editor);
     let look = identity_asset();
     editor.document.project.rendering.lut = Some(look.clone());

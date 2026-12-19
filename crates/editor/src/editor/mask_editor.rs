@@ -1,6 +1,5 @@
 use super::*;
 
-use crate::processing::InputSettings;
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     geometry::SourcePoint,
@@ -130,6 +129,18 @@ impl MaskEdit {
             mask,
             drag,
         });
+    }
+
+    fn preview_source(&self, source: &Source) -> Option<Source> {
+        if self.creating() || !self.dragging() {
+            return None;
+        }
+        let mut source = source.clone();
+        self.apply(source.adjustment_layers.as_mut()?, None, || {
+            unreachable!("a mask preview edits an existing layer")
+        })
+        .ok()?;
+        Some(source)
     }
 
     fn apply(
@@ -296,23 +307,6 @@ impl Editor {
         self.mask_edit().and_then(|edit| edit.borrow().target)
     }
 
-    fn mask_source(&self) -> Result<Source, Error> {
-        let mut source = self
-            .document
-            .project
-            .source(
-                self.document
-                    .visit
-                    .current_source
-                    .ok_or(Error::InvalidParameter("no selected source"))?,
-            )?
-            .clone();
-        self.overlay_adjustment_layer_settings(&mut source, self.photo_settings())?;
-        source.orientation = Some(self.photo_orientation());
-        source.crop = self.photo_crop();
-        Ok(source)
-    }
-
     fn selected_mask(&self) -> Option<AdjustmentLayer> {
         let adjustment_layers::Target::Layer(id) = self.adjustment_layer_target() else {
             return None;
@@ -348,7 +342,13 @@ impl Editor {
             return;
         }
         let result = (|| {
-            let source = self.mask_source()?;
+            let project = self.document.project_snapshot();
+            let source = project.source(
+                self.document
+                    .visit
+                    .current_source
+                    .ok_or(Error::InvalidParameter("no selected source"))?,
+            )?;
             let mask = id
                 .map(|id| {
                     source
@@ -443,38 +443,14 @@ impl Editor {
         Ok(accepted.expect("mask applied"))
     }
 
+    #[cfg(test)]
     pub(super) fn mask_preview_source(&self) -> Option<Source> {
         if self.inspector_tab != crate::editor::ui::InspectorTab::Photo {
             return None;
         }
-        let active = self.mask_edit()?;
-        let edit = active.borrow();
-        if edit.creating() || !edit.dragging() {
-            return None;
-        }
-        let mut source = self.mask_source().ok()?;
-        edit.apply(
-            source
-                .adjustment_layers
-                .get_or_insert_with(Default::default),
-            None,
-            || unreachable!("a mask preview edits an existing layer"),
-        )
-        .ok()?;
-        Some(source)
-    }
-
-    pub(super) fn view_recipe(
-        &self,
-        input: impl Into<InputSettings>,
-        photo: GradeSettings,
-    ) -> Result<crate::image_recipe::ImageRecipe, Error> {
-        let input = input.into();
-        if let Some(source) = self.mask_preview_source() {
-            self.positive_recipe_for_source(input, &source, photo)
-        } else {
-            self.positive_recipe(input, photo)
-        }
+        let project = self.document.project_snapshot();
+        let source = project.source(self.document.visit.current_source?).ok()?;
+        self.mask_edit()?.borrow().preview_source(source)
     }
 
     #[cfg(test)]

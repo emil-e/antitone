@@ -8,7 +8,7 @@ mod roll_changes;
 mod snapshot_tests;
 
 fn capture(e: &Editor) -> crate::image_recipe::ImageRecipe {
-    e.positive_recipe(e.input(), e.photo_settings()).unwrap()
+    e.document.dust_preview().unwrap()
 }
 
 fn paint(app: &mut TestApplication<'_, Editor>) {

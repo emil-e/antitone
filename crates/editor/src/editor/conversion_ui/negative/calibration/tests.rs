@@ -153,9 +153,7 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
                 crate::raw::SourceWhiteBalance::AsShot
             );
             assert_eq!(editor.source_exposure, 2.);
-            editor
-                .prepared_positive_recipe(editor.input(), editor.photo_settings())
-                .unwrap();
+            editor.prepared_positive_recipe().unwrap();
         });
         app.enter(|editor, cx| {
             editor.restore_history(Direction::Undo, cx);

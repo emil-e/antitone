@@ -15,6 +15,20 @@ impl MaskTool {
         Self { edit }
     }
 
+    fn photograph(
+        &self,
+        document: &DocumentScope,
+    ) -> Result<crate::image_recipe::ImageRecipe, Error> {
+        let mut recipe = document.photograph()?;
+        let project = document.project_snapshot();
+        if let Some(id) = document.visit.current_source
+            && let Some(source) = self.edit.borrow().preview_source(project.source(id)?)
+        {
+            recipe.grade = source.grade_snapshot().with_project_grade(project.grade)?;
+        }
+        Ok(recipe)
+    }
+
     fn identity(&self) -> ui::ToolIdentity<'static> {
         let edit = self.edit.borrow();
         ui::ToolIdentity {
@@ -210,8 +224,9 @@ impl tool::Tool for MaskTool {
                     self.finish(editor);
                 }
             }
-            editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx);
             if active {
+                let photograph = self.photograph(&editor.document);
+                editor.paint_photograph(canvas, layout.view(), photograph, cx);
                 self.edit.borrow().paint(
                     canvas.ui,
                     layout,
@@ -221,6 +236,8 @@ impl tool::Tool for MaskTool {
                 if interested && !panning && !space && canvas.response.hovered() {
                     canvas.ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
                 }
+            } else {
+                editor.paint_canvas(canvas, layout.view(), canvas::ImageMode::Photograph, cx);
             }
             Some(layout)
         })

@@ -103,7 +103,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
             *e.document = e.document.save(&path, crate::project::Save::New).unwrap();
             e.document.state.project = crate::project::Project::load(&path).unwrap().into();
 
-            let capture = e.positive_recipe(e.input(), e.photo_settings()).unwrap();
+            let capture = e.document.dust_preview().unwrap();
             let demand = e.document.visit.canvas.original.wanted.clone();
             e.begin_dust_mask(Some(RepairId(1)));
             assert_eq!(
@@ -115,10 +115,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
             assert!(!e.document.dirty());
             assert!(e.document.visit.canvas.original.wanted == demand);
             assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].mask, support);
-            assert_eq!(
-                e.positive_recipe(e.input(), e.photo_settings()).unwrap(),
-                capture
-            );
+            assert_eq!(e.document.dust_preview().unwrap(), capture);
         });
     });
 }

@@ -20,7 +20,9 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
             .clone();
         record.path = path.clone();
         let area = document.fixture_area(record.id);
-        let reference = document.register(record).unwrap();
+        let reference = document
+            .register_with_development(record, area, [1.; 4])
+            .unwrap();
         let record = document.project.source(reference).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::ONE; 4]).unwrap(),
@@ -30,6 +32,9 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
         reference
     });
     assert_eq!(editor.document.project, before);
+    let draft = editor.document.photograph_for(reference).unwrap();
+    assert!(draft.neutral.correction.is_some());
+    assert!(editor.document.state.image_recipe(reference).is_err());
     std::fs::remove_file(&path).unwrap();
     editor.commit_document(edit).unwrap();
     assert!(editor.document.project.contains_source(reference));
@@ -229,10 +234,7 @@ fn project_draft_drives_recipes_without_changing_accepted_or_saved_values() {
         project.input.film_baseline_mut().unwrap().exposure = 1.;
         project.rendering.grain.amount = 0.12;
     });
-    let current = editor.document.project_snapshot();
-    let recipe = editor
-        .positive_recipe(&current.input, editor.photo_settings())
-        .unwrap();
+    let recipe = editor.document.photograph().unwrap();
     assert_eq!(recipe.baseline.exposure, 1.);
     assert_eq!(recipe.grain.amount, 0.12);
     assert_eq!(editor.document.state.project, accepted);
@@ -241,10 +243,7 @@ fn project_draft_drives_recipes_without_changing_accepted_or_saved_values() {
     drop(edit);
     assert!(!observer.active());
     assert!(!editor.editing());
-    let current = editor.document.project_snapshot();
-    let recipe = editor
-        .positive_recipe(&current.input, editor.photo_settings())
-        .unwrap();
+    let recipe = editor.document.photograph().unwrap();
     assert_eq!(recipe.baseline, accepted.input.film_baseline());
     assert_eq!(recipe.grain, accepted.rendering.grain);
 }
@@ -279,6 +278,8 @@ fn photo_project_draft_contains_layer_strength_and_grade_and_retires_with_the_vi
         .records()[0];
     assert_eq!(record.adjustment.grade.exposure, 0.75);
     assert_eq!(record.adjustment.strength, 0.4);
+    let recipe = editor.document.photograph().unwrap();
+    assert_eq!(recipe.grade.layers()[0], record.adjustment);
     assert_eq!(editor.photo_settings().exposure, 0.75);
     assert_eq!(editor.document.project, accepted);
     assert!(!editor.document_command_available());

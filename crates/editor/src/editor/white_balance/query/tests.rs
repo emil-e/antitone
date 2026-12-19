@@ -109,9 +109,7 @@ fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_lat
         height: area.height / 3,
     });
     let input = |enabled, invert, strength| {
-        let mut recipe = editor
-            .positive_recipe(InputSettings::Digital {}, GradeSettings::default())
-            .unwrap();
+        let mut recipe = editor.document.photograph().unwrap();
         recipe.grade = GradingSnapshot::new(vec![AdjustmentLayer {
             enabled,
             invert,
@@ -203,10 +201,12 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
 
     for input in [InputSettings::Digital {}, negative] {
         let editor = crate::editor::tests::authored_fixture(&[path]);
-        let editor = if !input.is_negative() {
-            crate::editor::tests::accepted_input(editor, input.clone())
-        } else {
+        let editor = if input.is_negative() {
+            let mut editor = editor;
+            editor.load_input(input.clone());
             editor
+        } else {
+            crate::editor::tests::accepted_input(editor, input.clone())
         };
         let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
         let context = editor.source_context().unwrap();
@@ -233,9 +233,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
             }
         }
         assert!(black && lit_sum.max_element() > 0.);
-        let recipe = editor
-            .positive_recipe(&input, GradeSettings::default())
-            .unwrap();
+        let recipe = editor.document.photograph().unwrap();
         let roll_balance = baseline(
             gpu,
             &scan,
@@ -322,9 +320,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
                 "the recorded exposure must exercise HDR light: {working:?}"
             );
         }
-        let mut recipe = editor
-            .positive_recipe(InputSettings::Digital {}, GradeSettings::default())
-            .unwrap();
+        let mut recipe = editor.document.photograph().unwrap();
         recipe.neutral.reference = scan_reference.clone();
         let roll_balance = baseline(
             gpu,

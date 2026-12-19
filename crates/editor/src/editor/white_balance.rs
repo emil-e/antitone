@@ -25,7 +25,8 @@ pub(super) const LAYER: Display = Display {
 
 fn film_wb_input(editor: &Editor) -> Result<crate::image_recipe::ImageRecipe, String> {
     let mut recipe = editor
-        .positive_recipe(editor.input(), editor.photo_settings())
+        .document
+        .photograph()
         .map_err(|error| error.to_string())?;
     recipe.baseline.wb = Balance::default();
     Ok(recipe)
@@ -45,7 +46,8 @@ impl LayerInput {
         let project = editor.document.project_snapshot();
         let source = project.source(photo).map_err(|error| error.to_string())?;
         let recipe = editor
-            .positive_recipe_for_source(editor.input(), source, editor.photo_settings())
+            .document
+            .photograph_for(photo)
             .map_err(|error| error.to_string())?;
         let Target::Layer(id) = editor.adjustment_layer_target() else {
             return Err("Select an adjustment layer for WB".into());

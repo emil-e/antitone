@@ -557,9 +557,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
             let view = scope_binding.view().clone();
             assert!(Arc::ptr_eq(&view, displayed));
             if film {
-                let recipe = editor
-                    .view_recipe(editor.input(), editor.photo_settings())
-                    .unwrap();
+                let recipe = editor.document.photograph().unwrap();
                 assert_eq!(view.capture().recipe().unwrap().as_ref(), &recipe);
             }
         });

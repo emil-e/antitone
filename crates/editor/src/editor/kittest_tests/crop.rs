@@ -430,7 +430,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
         let Some(painted) = &e.canvas_frame.displayed else {
             return false;
         };
-        let Ok(expected) = e.view_recipe(e.input(), e.photo_settings()) else {
+        let Ok(expected) = e.document.photograph() else {
             return false;
         };
         expected.repairs.len() == 1

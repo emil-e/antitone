@@ -157,6 +157,21 @@ pub(super) fn with_registered_photo(editor: &mut Editor) {
         .unwrap();
 }
 
+impl Editor {
+    /// Expected viewer intent, independent of the actual request submitted during paint.
+    pub(super) fn expected_preview(&self) -> Result<crate::image_recipe::ImageRecipe, Error> {
+        if let Some(source) = self.mask_preview_source() {
+            let project = self.document.project_snapshot();
+            return document::registered_recipe(
+                &project,
+                &source,
+                &self.document.photo_facts(&source),
+            );
+        }
+        self.document.dust_preview()
+    }
+}
+
 pub(super) fn fixture() -> Editor {
     let mut editor = Editor::state();
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));

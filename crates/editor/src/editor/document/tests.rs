@@ -146,6 +146,34 @@ fn fixture(directory: &Path) -> Document {
 }
 
 #[test]
+fn a_working_project_captures_the_requested_photo_without_selection_or_a_viewer() {
+    let directory = tempfile::tempdir().unwrap();
+    let document = fixture(directory.path());
+    let id = document.project.sources[1].id;
+    let mut working = document.project.clone();
+    working.input.film_baseline_mut().unwrap().exposure = 0.5;
+    let layers = working
+        .source_mut(id)
+        .unwrap()
+        .adjustment_layers
+        .as_mut()
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 1.25)
+        .unwrap();
+    working.sources.reverse();
+
+    let recipe = document.image_recipe_in(&working, id).unwrap();
+    drop(working);
+    assert_eq!(recipe.baseline.exposure, 0.5);
+    assert_eq!(recipe.grade.layers()[0].grade.exposure, 1.25);
+    let accepted = document.image_recipe(id).unwrap();
+    assert_eq!(recipe.neutral.binding, accepted.neutral.binding);
+    assert_eq!(accepted.baseline.exposure, 0.);
+    assert_eq!(accepted.grade.layers()[0].grade.exposure, 0.);
+}
+
+#[test]
 fn stage_wb_policy_selects_unity_for_negative_and_as_shot_for_digital() {
     let original = std::fs::read(
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))

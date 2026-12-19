@@ -40,7 +40,7 @@ impl State {
 
 impl DustTool {
     pub(super) fn update_feedback(&mut self, editor: &Editor, cx: &UiContext<'_, Editor>) {
-        let Ok(recipe) = editor.positive_recipe(editor.input(), editor.photo_settings()) else {
+        let Ok(recipe) = self.interaction.photograph(&editor.document) else {
             return;
         };
         let wanted = Request::new(&recipe);
@@ -167,9 +167,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        let recipe = editor
-            .positive_recipe(editor.input(), editor.photo_settings())
-            .unwrap();
+        let recipe = editor.document.photograph().unwrap();
         let state = State {
             request: Some(Request::new(&recipe)),
             results: vec![RepairFeedback::Failed, RepairFeedback::Ready],

@@ -381,7 +381,7 @@ fn settle_view(harness: &mut Harness<'_, Editor>) {
         if e.document.visit.working_view.revision().is_none() {
             return false;
         }
-        let expected = e.view_recipe(e.input(), e.photo_settings()).unwrap();
+        let expected = e.expected_preview().unwrap();
         !e.document.visit.working_view.updating
             && e.document
                 .visit

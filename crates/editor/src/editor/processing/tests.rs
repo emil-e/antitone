@@ -137,9 +137,7 @@ fn local(exposure: f64) -> AdjustmentLayer {
 }
 
 fn positive(editor: &Editor) -> ImageRecipe {
-    editor
-        .positive_recipe(&editor.document.project.input, editor.photo_settings())
-        .unwrap()
+    editor.document.photograph().unwrap()
 }
 
 fn frame(editor: &mut impl crate::editor::tests::UiFixture, context: &egui::Context) {
@@ -287,9 +285,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
         crate::editor::tests::photograph(&editor.document.capture(), second, &device.limits())
             .unwrap();
         let source = editor.document.project.source(second).unwrap();
-        let actual = editor
-            .positive_recipe_for_source(editor.input(), source, GradeSettings::default())
-            .unwrap();
+        let actual = editor.document.photograph_for(second).unwrap();
         let document_recipe = editor.document.capture().image_recipe(second).unwrap();
         assert_eq!(actual.neutral, document_recipe.neutral);
         assert_eq!(actual.neutral.input.calibration(), Some(calibration));
@@ -334,7 +330,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
             crate::flat_field::FlatFieldSettings::new(source.path.clone(), field.clone());
         *editor.document.project.input.flat_field_mut().unwrap() = Some(settings);
         pollster::block_on(editor.correction().wait_until_ready()).unwrap();
-        let accepted_input = editor.input();
+        let accepted = editor.document.capture();
         let mut corrected = positive(&editor);
         assert_eq!(corrected.neutral.correction.take(), Some(field.clone()));
         assert_eq!(
@@ -356,17 +352,15 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
             .document
             .state
             .record_development(id, digital_development);
-        let digital = editor
-            .positive_recipe(InputSettings::Digital {}, editor.photo_settings())
-            .unwrap();
+        let mut digital = editor.document.capture();
+        digital.project.input = InputSettings::Digital {};
+        let digital = digital.image_recipe(id).unwrap();
         assert!(digital.neutral.correction.is_none());
 
         *editor.document.project.input.flat_field_mut().unwrap() = None;
         editor.document.correction = None.into();
         assert_eq!(positive(&editor), first);
-        let captured = editor
-            .positive_recipe(accepted_input, editor.photo_settings())
-            .unwrap();
+        let captured = accepted.image_recipe(id).unwrap();
         assert_eq!(captured.neutral.correction, Some(field));
         editor
             .document
@@ -423,9 +417,7 @@ fn offscreen_extreme_mask_does_not_veto_reference_edits() {
         }
         calibration::set_dmin(&mut editor, dmin).unwrap();
         assert_eq!(editor.document.state.project, expected);
-        editor
-            .prepared_positive_recipe(editor.input(), editor.photo_settings())
-            .unwrap();
+        editor.prepared_positive_recipe().unwrap();
     });
 }
 
@@ -577,9 +569,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
         let observe = |editor: &mut Editor| {
             let layout = editor.document.visit.canvas.last_layout.unwrap().0;
             let frame = layout.physical_frame_raster(1.);
-            let recipe = editor
-                .positive_recipe(editor.input(), editor.photo_settings())
-                .unwrap();
+            let recipe = editor.document.photograph().unwrap();
             let target = editor.document.target();
             let source = editor.source_context().unwrap().source;
             editor
@@ -623,9 +613,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
             observe(&mut editor);
             let latest = editor.document.visit.canvas.original.request().unwrap();
             let latest_recipe = track_recipe(&latest);
-            let expected = editor
-                .positive_recipe(editor.input(), editor.photo_settings())
-                .unwrap();
+            let expected = editor.document.photograph().unwrap();
             assert_eq!(*latest_recipe.upgrade().unwrap(), expected);
             requested.push(latest_recipe.clone());
             assert!(held_recipe.upgrade().is_some());
@@ -667,7 +655,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
 fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
     pollster::block_on(async {
         let (mut editor, _, _) = fixture().await;
-        let calibration = editor.calibration().unwrap();
+
         let record = editor
             .document
             .project
@@ -690,12 +678,7 @@ fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
                 .state
                 .register_resolved(source, development.clone())
                 .unwrap();
-            let source = editor.document.project.source(id).unwrap();
-            let input = Arc::new(
-                editor
-                    .positive_recipe_for_source(calibration, source, editor.photo_settings())
-                    .unwrap(),
-            );
+            let input = Arc::new(editor.document.photograph_for(id).unwrap());
             tracked.push(Arc::downgrade(&input));
             if i == 35 {
                 held = Some(input);
@@ -747,10 +730,6 @@ fn document_replacement_leaves_a_held_painted_frame_usable() {
         );
 
         editor.document.visit.current_source = id;
-        assert!(
-            editor
-                .positive_recipe(editor.input(), editor.photo_settings())
-                .is_ok()
-        );
+        assert!(editor.document.photograph().is_ok());
     });
 }

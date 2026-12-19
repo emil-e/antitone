@@ -139,9 +139,7 @@ impl Image {
 
 impl Editor {
     pub(in crate::editor) fn dust_images(&self) -> Vec<Arc<Image>> {
-        let capture = self
-            .positive_recipe(self.input(), self.photo_settings())
-            .unwrap();
+        let capture = self.document.dust_preview().unwrap();
         let Some(completed) = self
             .document
             .visit

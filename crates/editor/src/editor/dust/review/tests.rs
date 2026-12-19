@@ -138,7 +138,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
         let (mut review, recipe, native, renderer) = app.enter(|e, cx| {
             (
                 Review::start(e, cx).unwrap(),
-                e.positive_recipe(e.input(), e.photo_settings()).unwrap(),
+                e.document.photograph().unwrap(),
                 e.active_canvas()
                     .input
                     .ready
