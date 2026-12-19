@@ -290,7 +290,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             }
         }
         assert_eq!(editor.document.dirty(), dirty);
-        let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+        let area = editor.document.visit.source.ready.as_ref().unwrap().area();
         let border = editor
             .document
             .project
@@ -390,7 +390,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             );
         }
         let before = directory.path().join("repaired.tif");
-        let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+        let area = editor.document.visit.source.ready.as_ref().unwrap().area();
         let repairs = &mut editor
             .document
             .state

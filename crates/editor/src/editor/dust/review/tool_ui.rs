@@ -52,7 +52,7 @@ impl tool::Tool for Review {
         viewer.show(editor, |canvas, selected, editor| {
             let composition = selected?;
             let rect = canvas.response.rect;
-            let viewport = &mut editor.active_canvas_mut().viewport;
+            let viewport = &mut editor.document.visit.viewport;
             self.inspect(viewport, composition);
             let layout = canvas.layout(viewport, composition);
             let mut phase = self.phase.borrow_mut();

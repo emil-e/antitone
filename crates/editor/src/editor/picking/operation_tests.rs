@@ -167,12 +167,7 @@ fn one_caller_can_await_two_pickers_in_sequence_without_an_intervening_yield() {
 fn apply_returns_coverage_and_keeps_the_view_without_starting_an_activity() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     with_application(editor, |app| {
-        let before = app.read(|editor| {
-            (
-                editor.document.source,
-                editor.document.visit.canvas.viewport,
-            )
-        });
+        let before = app.read(|editor| (editor.document.source, editor.document.visit.viewport));
         let cx = app.access();
         let mut selection = Box::pin(pick(&cx, Display::sample("Region only")));
         assert!(
@@ -186,10 +181,7 @@ fn apply_returns_coverage_and_keeps_the_view_without_starting_an_activity() {
             assert!(!editor.has_hosted_tool());
             assert!(!editor.interaction_blocked() && editor.activities.view().is_none());
             assert_eq!(
-                (
-                    editor.document.source,
-                    editor.document.visit.canvas.viewport
-                ),
+                (editor.document.source, editor.document.visit.viewport),
                 before
             );
         });
@@ -380,7 +372,7 @@ fn retirement_withdraws_running_work_without_releasing_its_physical_inputs() {
             assert!(source.upgrade().is_some());
             assert_eq!(resumed.get(), !drop_caller);
             app.update(|editor| {
-                editor.document.visit.canvas.ready = None;
+                editor.document.visit.source.ready = None;
                 editor.begin_crop();
             });
             let completed = call.completed.clone();

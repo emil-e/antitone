@@ -181,7 +181,7 @@ impl tool::Tool for MaskTool {
                 editor.status = "Mask gesture cancelled".into();
             }
             let captured = self.edit.borrow().dragging();
-            let layout = canvas.layout(&mut editor.active_canvas_mut().viewport, composition);
+            let layout = canvas.layout(&mut editor.document.visit.viewport, composition);
             let interested = allowed && {
                 let edit = self.edit.borrow();
                 captured
@@ -192,7 +192,7 @@ impl tool::Tool for MaskTool {
                             .is_some_and(|layer| hits(layer.mask, layout, point))
                     })
             };
-            let viewport = &mut editor.active_canvas_mut().viewport;
+            let viewport = &mut editor.document.visit.viewport;
             let (layout, panning) = if interested {
                 canvas.navigate_explicit(viewport, layout)
             } else {

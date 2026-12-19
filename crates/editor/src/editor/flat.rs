@@ -428,7 +428,6 @@ impl Change {
                     editor.commit_document(self.edit).expect("current document edit");
                     editor.document.correction = correction.into();
                     editor.status = "Project ready. Flat-field changes keep Dmin RGB; re-pick film base for this setup.".into();
-                    editor.start_working_preview(cx);
                 }
                 Err(error) => {
                     editor.status = error.clone();

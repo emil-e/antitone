@@ -102,14 +102,14 @@ impl Editor {
             })
         {
             self.document.visit.pending_preview = None;
-            self.document.visit.preview.fallback.clear();
+            self.document.visit.preview.clear();
         }
     }
 
     pub(super) fn selected_canvas_area(&self) -> Option<Rect> {
         let visit = &self.document.visit;
         visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .map(|ready| ready.area())

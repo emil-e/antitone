@@ -170,7 +170,7 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
     let source = editor
         .document
         .visit
-        .canvas
+        .source
         .ready
         .as_ref()
         .unwrap()
@@ -188,7 +188,7 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
                 &editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -206,7 +206,7 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
                 &editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -250,12 +250,12 @@ fn installing_same_document_preserves_visit_but_opening_the_same_data_replaces_i
                 if replace {
                     assert!(view.upgrade().is_none());
                     assert!(
-                        editor.document.visit.canvas.ready.is_none(),
+                        editor.document.visit.source.ready.is_none(),
                         "fixture has no source services"
                     );
                 } else {
                     assert!(view.upgrade().is_some());
-                    assert!(editor.document.visit.canvas.ready.is_some());
+                    assert!(editor.document.visit.source.ready.is_some());
                 }
                 assert_eq!(store.upgrade().is_none(), replace);
                 assert_eq!(

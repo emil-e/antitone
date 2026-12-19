@@ -255,7 +255,7 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
 
     crate::editor::tests::photograph(&candidate, id, &device.limits()).unwrap();
     assert_eq!(editor.document.state.project, before);
-    assert!(editor.document.visit.canvas.ready.is_none());
+    assert!(editor.document.visit.source.ready.is_none());
 }
 
 #[test]

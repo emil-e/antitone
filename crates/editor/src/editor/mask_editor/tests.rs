@@ -138,7 +138,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
             .records()[0]
             .id;
         editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
-        let layout = editor.document.visit.canvas.last_layout.unwrap().0;
+        let layout = editor.canvas_frame.layout.unwrap().0;
         editor.begin_linear_mask(Some(id));
         let context = egui::Context::default();
         for invert in [false, true] {
@@ -223,7 +223,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
         editor.document.visit.adjustment_layers.show_coverage = true;
         let before = editor.document.state.project.clone();
         let input = editor.prepared_positive_recipe().unwrap();
-        let layout = editor.document.visit.canvas.last_layout.unwrap().0;
+        let layout = editor.canvas_frame.layout.unwrap().0;
         editor.begin_linear_mask(Some(id));
         editor.test_mask_preview(AdjustmentLayerCoverage::Linear {
             start: SourcePoint([122., 75.]),
@@ -287,14 +287,14 @@ fn creation_draft_keeps_ids_and_navigation_until_accepted() {
         });
         assert!(draft.borrow().valid());
         assert_eq!(editor.document.state.project, before);
-        editor.document.visit.canvas.viewport.zoom = Some(3.);
-        let viewport = editor.document.visit.canvas.viewport;
+        editor.document.visit.viewport.zoom = Some(3.);
+        let viewport = editor.document.visit.viewport;
         let retired = Rc::downgrade(&draft);
         drop(draft);
         editor.end_tool();
         assert!(retired.upgrade().is_none());
         assert!(!editor.masking());
-        assert_eq!(editor.document.visit.canvas.viewport, viewport);
+        assert_eq!(editor.document.visit.viewport, viewport);
         assert_eq!(editor.document.state.project, before);
     });
 }

@@ -39,7 +39,7 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
             |editor, cx| editor.add_raws(paths.clone(), cx),
         );
         assert!(
-            editor.document.visit.canvas.ready.is_some(),
+            editor.document.visit.source.ready.is_some(),
             "{}",
             editor.status
         );

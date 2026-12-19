@@ -36,7 +36,7 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
             tint: 0.2,
         }
     });
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     let region = crate::coverage::Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -59,7 +59,7 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
         &editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()
@@ -67,7 +67,7 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
         editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()
@@ -158,7 +158,7 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
         .unwrap()
         .adjustment_layers = Some(layers);
     editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(selected));
-    let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+    let ready = editor.document.visit.source.ready.as_ref().unwrap();
     let region = Coverage::rectangle(Rect {
         x: ready.area().x + ready.area().width / 3,
         y: ready.area().y + ready.area().height / 3,
@@ -219,7 +219,7 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
         InputSettings::Digital {},
     );
     let source = editor.document.visit.current_source.unwrap();
-    let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+    let ready = editor.document.visit.source.ready.as_ref().unwrap();
     let developed = ready.developed.clone();
     let patch = Rect {
         x: ready.area().x + ready.area().width / 3,
@@ -302,7 +302,7 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
                 &editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -310,7 +310,7 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -391,7 +391,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     let region = Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -427,7 +427,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
                     &editor
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .unwrap()
@@ -435,7 +435,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
                     editor
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .unwrap()
@@ -638,7 +638,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
         .add("Other".into(), AdjustmentLayer::global(second_settings))
         .unwrap();
     editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(first));
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     let region = Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -651,7 +651,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
             &editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -659,7 +659,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
             editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -770,7 +770,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
                 &editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -778,7 +778,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -867,7 +867,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
         .set(baseline.clone())
         .unwrap();
     editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
-    let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+    let ready = editor.document.visit.source.ready.as_ref().unwrap();
     let scan = ready.developed.clone();
     let scan_reference = Some(baseline);
     let patch = Rect {
@@ -935,7 +935,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     editor
         .document
         .visit
-        .canvas
+        .source
         .ready
         .as_mut()
         .unwrap()

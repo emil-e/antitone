@@ -170,13 +170,13 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
     let (mut editor, _directory) = super::tests::fixture();
     let accepted = Crop::from_region([200, 150, 100, 90].into());
     *editor.photo_crop_mut() = Some(accepted);
-    editor.document.visit.canvas.viewport.zoom = Some(1.5);
+    editor.document.visit.viewport.zoom = Some(1.5);
 
     let project = editor.document.state.project.clone();
-    let viewport = editor.document.visit.canvas.viewport;
+    let viewport = editor.document.visit.viewport;
     editor.begin_auto_crop_review(editor.document.project.source_ids().collect::<Vec<_>>());
     assert!(editor.auto_crop_context());
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     let composition = editor.canvas_composition(area);
     assert_eq!(
         composition.crop(),
@@ -188,7 +188,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         composition,
         1.,
     );
-    editor.document.visit.canvas.last_layout = Some((layout, 1.));
+    editor.canvas_frame.layout = Some((layout, 1.));
     let outline = editor.auto_crop_outline(layout).unwrap();
     editor.adjust_auto_crop_margin(2.);
     assert_ne!(editor.auto_crop_outline(layout).unwrap(), outline);
@@ -197,7 +197,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         composition,
         "moving the outline does not reframe the displayed source"
     );
-    assert_eq!(editor.document.visit.canvas.viewport, viewport);
+    assert_eq!(editor.document.visit.viewport, viewport);
     assert_eq!(editor.document.state.project, project);
     editor
         .document
@@ -220,7 +220,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         accepted,
         "normal viewing uses accepted framing after retirement"
     );
-    assert_eq!(editor.document.visit.canvas.viewport, viewport);
+    assert_eq!(editor.document.visit.viewport, viewport);
     assert_eq!(editor.document.state.project, project);
 
     editor.begin_auto_crop_review(editor.document.project.source_ids().collect::<Vec<_>>());

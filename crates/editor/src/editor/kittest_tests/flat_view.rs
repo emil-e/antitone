@@ -42,7 +42,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
 fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts() {
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             assert!(editor.document.project.sources.is_empty());
             editor
                 .document
@@ -66,7 +66,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
             workflow::wait_settled(&mut harness);
             harness.read(|editor| {
                 assert!(
-                    editor.document.visit.canvas.ready.is_none(),
+                    editor.document.visit.source.ready.is_none(),
                     "reference is not installed into the photograph"
                 );
                 let state = editor.document.flat_edit().unwrap();

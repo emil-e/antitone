@@ -11,7 +11,7 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
             "{:?}",
             e.document.visit.preview.working.error()
         );
-        let Some(ready) = &e.document.visit.canvas.ready else {
+        let Some(ready) = &e.document.visit.source.ready else {
             return false;
         };
         !e.document.visit.preview.working.updating
@@ -37,10 +37,10 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
     h.render().unwrap();
     assert!(timing.ready_was_painted());
     h.read(|e| {
-        let layout = e.active_canvas().last_layout.unwrap().0;
+        let layout = e.canvas_frame.layout.unwrap().0;
         assert_eq!(
             layout.composition.crop(),
-            Crop::from_region(e.document.visit.canvas.ready.as_ref().unwrap().area())
+            Crop::from_region(e.document.visit.source.ready.as_ref().unwrap().area())
         );
         let scope_binding = e.scope_request().unwrap();
         let view = scope_binding.view().clone();
@@ -97,11 +97,11 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             wait_context(&mut h);
             workflow::wait_settled(&mut h);
             assert_lifecycle(&h, size);
-            let layout = h.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+            let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
             let outline = h.read(|editor| editor.auto_crop_outline(layout).unwrap());
             assert!(outline.iter().all(|p| layout.image.contains(*p)));
             assert!(egui::Rect::from_points(&outline).width() < layout.image.width());
-            let viewport = h.read(|editor| editor.document.visit.canvas.viewport);
+            let viewport = h.read(|editor| editor.document.visit.viewport);
             let image = h.read(|editor| {
                 editor
                     .document
@@ -129,13 +129,8 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             h.read(|editor| assert_eq!(editor.document.state.project, before));
             h.read(|editor| assert!(!editor.document.dirty()));
             h.read(|editor| assert_eq!(editor.photo_crop(), None));
-            h.read(|editor| assert_eq!(editor.document.visit.canvas.viewport, viewport));
-            h.read(|editor| {
-                assert_eq!(
-                    editor.active_canvas().last_layout.unwrap().0.image,
-                    layout.image
-                )
-            });
+            h.read(|editor| assert_eq!(editor.document.visit.viewport, viewport));
+            h.read(|editor| assert_eq!(editor.canvas_frame.layout.unwrap().0.image, layout.image));
             h.read(|editor| {
                 assert!(editor.document.visit.preview.revision() == demand);
             });
@@ -209,7 +204,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 }
                 h.step();
                 wait_for(&mut h, |e| {
-                    !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
+                    !e.interaction_blocked() && e.document.visit.source.ready.is_some()
                 });
                 wait_context(&mut h);
                 h.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[index])));
@@ -217,7 +212,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 h.read(|editor| {
                     assert_eq!(
                         editor
-                            .auto_crop_outline(editor.active_canvas().last_layout.unwrap().0)
+                            .auto_crop_outline(editor.canvas_frame.layout.unwrap().0)
                             .is_some(),
                         index == 2
                     )
@@ -243,7 +238,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             h.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[1])));
             h.read(|editor| assert_eq!(editor.photo_crop(), None));
             let full = h.read(|editor| {
-                Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area())
+                Crop::from_region(editor.document.visit.source.ready.as_ref().unwrap().area())
             });
             wait_crop(&mut h, full);
             let persisted =
@@ -255,13 +250,13 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             h.get_by_label("crop-0.dng").click();
             h.step();
             wait_for(&mut h, |e| {
-                !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
+                !e.interaction_blocked() && e.document.visit.source.ready.is_some()
             });
             let crop = expected.source(ids[0]).unwrap().crop.unwrap();
             wait_crop(&mut h, crop);
             let composition = h.read(|editor| {
                 Composition::with_crop(
-                    editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+                    editor.document.visit.source.ready.as_ref().unwrap().area(),
                     editor.document.project.input.scan_orientation(),
                     editor.photo_orientation(),
                     Some(crop),
@@ -367,7 +362,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
             proposed.turn_clockwise();
             let reply = editor.program_photo_turns();
             let before = editor.document.project.clone();
-            let area = editor.active_canvas().ready.as_ref().unwrap().area();
+            let area = editor.document.visit.source.ready.as_ref().unwrap().area();
             let composition =
                 Composition::new(area, before.input.scan_orientation(), proposed).unwrap();
             assert_ne!(editor.normal_canvas_composition(area).unwrap(), composition);
@@ -446,7 +441,7 @@ fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or
         h.step();
         assert!(!egui::Popup::is_any_open(&h.ctx));
         h.read(|editor| assert!(editor.document.auto_crop.reviewing()));
-        let layout = h.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+        let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
         let q = h.read(|editor| editor.auto_crop_outline(layout).unwrap());
         let end = q[0] + (q[2] - q[0]) * 0.1;
         for checkbox in [false, true] {

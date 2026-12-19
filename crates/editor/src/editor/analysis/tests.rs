@@ -26,7 +26,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             },
         );
         assert!(
-            editor.document.visit.canvas.ready.is_some(),
+            editor.document.visit.source.ready.is_some(),
             "{}",
             editor.status
         );
@@ -154,7 +154,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         assert!(!editor.interaction_blocked());
         assert_eq!(editor.status, "Analysis cancelled");
         assert_eq!(editor.document.state.project, before_cancel);
-        assert!(editor.document.visit.canvas.ready.is_some());
+        assert!(editor.document.visit.source.ready.is_some());
     });
 }
 
@@ -374,7 +374,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .register_with_development(second, [12, 12, 800, 600], [1.; 4])
         .unwrap();
     let before = editor.document.state.project.clone();
-    editor.document.visit.canvas.viewport.zoom = Some(1.7);
+    editor.document.visit.viewport.zoom = Some(1.7);
     let area = rect([12, 12, 800, 600]);
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
     let frame = crate::frame_raster::FrameRaster::full(composition).unwrap();
@@ -388,7 +388,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .preview
         .working
         .observe(frame, inspection, target);
-    assert!(editor.document.visit.preview.working.revision().is_some());
+    let revision = editor.document.visit.preview.revision().unwrap();
 
     let request = capture_request(&editor);
     let result = outcome(&request.document);
@@ -470,9 +470,13 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         assert_eq!(&after, prior);
     }
 
-    assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.7));
+    assert_eq!(editor.document.visit.viewport.zoom, Some(1.7));
     assert!(!editor.document.source);
-    assert!(editor.document.visit.preview.working.revision().is_none());
+    assert_eq!(
+        editor.document.visit.preview.revision(),
+        Some(revision),
+        "accepting a grade leaves the last paint request alone"
+    );
     assert!(editor.document.visit.preview.working.displayed.is_none());
 
     assert!(editor.document.dirty());
@@ -724,7 +728,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             |editor, cx| editor.add_raws(paths, cx),
         );
         assert!(
-            editor.document.visit.canvas.ready.is_some(),
+            editor.document.visit.source.ready.is_some(),
             "{}",
             editor.status
         );

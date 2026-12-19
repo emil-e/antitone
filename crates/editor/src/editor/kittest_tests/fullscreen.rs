@@ -80,9 +80,8 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 harness.step();
                 let preferences = harness.read(|editor| editor.preferences.clone());
                 let project = harness.read(|editor| editor.document.state.project.clone());
-                let viewport = harness.read(|editor| editor.document.visit.canvas.viewport);
-                let workspace =
-                    harness.read(|editor| editor.active_canvas().last_layout.unwrap().0.canvas);
+                let viewport = harness.read(|editor| editor.document.visit.viewport);
+                let workspace = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
                 harness.get_by_label("Fullscreen viewing").click();
                 harness.step();
                 harness.read(|editor| assert!(editor.fullscreen.is_some()));
@@ -103,8 +102,7 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                         "fullscreen hides {label}"
                     );
                 }
-                let canvas =
-                    harness.read(|editor| editor.active_canvas().last_layout.unwrap().0.canvas);
+                let canvas = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
                 assert_eq!(canvas, egui::Rect::from_min_size(egui::Pos2::ZERO, size));
                 assert!(canvas.width() > workspace.width() && canvas.height() > workspace.height());
                 let exit = harness.get_by_label("Exit fullscreen").rect();
@@ -151,7 +149,7 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 harness.read(|editor| assert!(editor.fullscreen.is_none()));
                 assert!(harness.query_by_label("Scopes").is_some());
                 assert!(harness.query_by_label("patches.dng").is_some());
-                harness.read(|editor| assert_eq!(editor.document.visit.canvas.viewport, viewport));
+                harness.read(|editor| assert_eq!(editor.document.visit.viewport, viewport));
                 harness.read(|editor| assert_eq!(editor.preferences, preferences));
                 harness.read(|editor| assert_eq!(editor.document.state.project, project));
                 harness.read(|editor| {
@@ -161,10 +159,7 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                     )
                 });
                 harness.read(|editor| {
-                    assert_eq!(
-                        editor.active_canvas().last_layout.unwrap().0.canvas,
-                        workspace
-                    )
+                    assert_eq!(editor.canvas_frame.layout.unwrap().0.canvas, workspace)
                 });
             });
         }

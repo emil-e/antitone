@@ -15,7 +15,7 @@ fn z_fits_without_text_focus_but_does_not_intercept_numeric_text() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     let context = egui::Context::default();
-    editor.document.visit.canvas.viewport.zoom = Some(1.);
+    editor.document.visit.viewport.zoom = Some(1.);
     app_frame(&mut editor, &context, vec![]);
     let key = |pressed| egui::Event::Key {
         key: egui::Key::Z,
@@ -25,7 +25,7 @@ fn z_fits_without_text_focus_but_does_not_intercept_numeric_text() {
         modifiers: egui::Modifiers::NONE,
     };
     app_frame(&mut editor, &context, vec![key(true), key(false)]);
-    assert!(editor.document.visit.canvas.viewport.zoom.is_none());
+    assert!(editor.document.visit.viewport.zoom.is_none());
 
     let focus = egui::Id::new("numeric");
     context.memory_mut(|memory| memory.request_focus(focus));
@@ -41,7 +41,7 @@ fn z_fits_without_text_focus_but_does_not_intercept_numeric_text() {
         },
     );
     output.textures_delta.clear();
-    assert!(editor.document.visit.canvas.viewport.zoom.is_none());
+    assert!(editor.document.visit.viewport.zoom.is_none());
     assert_eq!(text, "z");
 }
 
@@ -70,40 +70,40 @@ pub(super) fn pending_correction(
 fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, bool) {
     let context = egui::Context::default();
     let mut result = None;
-    let mut output =
-        context.run_ui(Default::default(), |ui| {
-            app.enter(|editor, cx| {
-                let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
-                let composition = editor.canvas_composition(ready.area());
-                let size = composition.size();
-                let canvas = egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(size[0] as f32, size[1] as f32),
-                );
-                let geometry = editor.document.visit.canvas.viewport.layout_composition(
-                    canvas,
-                    composition,
-                    1.,
-                );
+    let mut output = context.run_ui(Default::default(), |ui| {
+        app.enter(|editor, cx| {
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
+            let composition = editor.canvas_composition(ready.area());
+            let size = composition.size();
+            let canvas = egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(size[0] as f32, size[1] as f32),
+            );
+            let geometry =
+                editor
+                    .document
+                    .visit
+                    .viewport
+                    .layout_composition(canvas, composition, 1.);
 
-                let response = ui.allocate_rect(canvas, egui::Sense::hover());
-                assert!(editor.paint_canvas(
-                    &mut Canvas::new(ui, &response, None),
-                    geometry.view(),
-                    cx
-                ));
-                let paint = editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
-                    .expect("canvas presents a frame");
-                result = Some((
-                    paint.mapping(),
-                    paint.view().frame(),
-                    editor.document.visit.preview.working.displayed.is_some(),
-                ));
-            });
+            let response = ui.allocate_rect(canvas, egui::Sense::hover());
+            assert!(editor.paint_canvas(
+                &mut Canvas::new(ui, &response, None),
+                geometry.view(),
+                cx
+            ));
+            let paint = editor
+                .canvas_frame
+                .displayed
+                .as_ref()
+                .expect("canvas presents a frame");
+            result = Some((
+                paint.mapping(),
+                paint.view().frame(),
+                editor.document.visit.preview.working.displayed.is_some(),
+            ));
         });
+    });
     output.textures_delta.clear();
     result.unwrap()
 }
@@ -166,7 +166,7 @@ fn an_uninitialized_viewer_does_not_paint_through_an_alternate_proxy_renderer() 
 #[test]
 fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_selected() {
     let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
-    let ready = editor.active_canvas_mut().ready.take().unwrap();
+    let ready = editor.document.visit.source.ready.take().unwrap();
     let area = ready.area();
     let id = editor.document.visit.current_source.unwrap();
     editor.document.thumbnails = editor.thumbnails_without_disk();
@@ -193,11 +193,12 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
                     assert_eq!(composition.area(), area);
                     let canvas =
                         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.));
-                    let layout = editor.active_canvas_mut().viewport.layout_composition(
-                        canvas,
-                        composition,
-                        1.,
-                    );
+                    let layout =
+                        editor
+                            .document
+                            .visit
+                            .viewport
+                            .layout_composition(canvas, composition, 1.);
 
                     let response = ui.allocate_rect(canvas, egui::Sense::hover());
                     editor.paint_inspection(
@@ -222,7 +223,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
             )
         });
 
-        app.update(|editor| editor.active_canvas_mut().ready = Some(ready));
+        app.update(|editor| editor.document.visit.source.ready = Some(ready));
         paint_sample();
         app.read(|editor| {
             assert!(editor.document.visit.pending_preview.is_some());
@@ -397,9 +398,7 @@ fn hold_proxy(
 
     cx: &UiContext<'_, Editor>,
     target: OutputTarget,
-) -> canvas_view::HeldDelivery {
-    let canvas = editor.active_canvas();
-
+) -> fallback::HeldDelivery {
     let proxy = editor
         .document
         .visit
@@ -407,7 +406,11 @@ fn hold_proxy(
         .developed_proxy()
         .cloned()
         .unwrap();
-    let frame = preview_frame(canvas.last_layout.unwrap().0.composition, proxy.size()).unwrap();
+    let frame = preview_frame(
+        editor.canvas_frame.layout.unwrap().0.composition,
+        proxy.size(),
+    )
+    .unwrap();
     let capture = PhotographRequest::Inspection(
         InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap(),
         None,
@@ -415,7 +418,7 @@ fn hold_proxy(
     let renderer = editor.document.visit.preview.working.renderer.clone();
     let preview = &mut editor.document.visit.preview.fallback;
     let held = preview.hold_next_delivery();
-    let demand = canvas_view::PreviewDemand {
+    let demand = fallback::Demand {
         proxy,
         frame,
         capture,
@@ -495,8 +498,8 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
     let preview = editor.display.renderer.as_ref().unwrap();
     let device = preview.evaluation().device().clone();
     let queue = preview.queue().clone();
-    let canvas = &mut editor.document.visit.canvas;
-    let photo = canvas.ready.as_ref().unwrap();
+    let visit = &mut editor.document.visit;
+    let photo = visit.source.ready.as_ref().unwrap();
     let proxy = preview
         .camera_proxy(
             &photo.developed.camera_proxy().unwrap(),
@@ -504,7 +507,7 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         )
         .unwrap();
 
-    let layout = canvas.viewport.layout(
+    let layout = visit.viewport.layout(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
         photo.area(),
         1.,
@@ -521,7 +524,7 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         let (preview, _, output) = editor.preview_parts(&cx);
         preview
             .preview_paint(
-                canvas_view::PreviewDemand {
+                fallback::Demand {
                     proxy: proxy.clone(),
                     frame: preview_frame(layout.composition, proxy.size()).unwrap(),
                     capture: capture.clone(),

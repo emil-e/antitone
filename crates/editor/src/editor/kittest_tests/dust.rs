@@ -7,16 +7,7 @@ use crate::{dust_repair::RepairId, editor::history::Direction};
 mod persistence;
 
 fn click(h: &mut Harness<'_, Editor>, p: egui::Pos2, modifiers: egui::Modifiers) {
-    let at = h.read(|editor| {
-        editor
-            .document
-            .visit
-            .canvas
-            .last_layout
-            .unwrap()
-            .0
-            .screen_point(p)
-    });
+    let at = h.read(|editor| editor.canvas_frame.layout.unwrap().0.screen_point(p));
     h.hover_at(at);
     for pressed in [true, false] {
         h.event(egui::Event::PointerButton {
@@ -230,7 +221,7 @@ fn exposure_precision_drag_owns_the_cursor_over_the_dust_canvas() {
             editor.document.visit.preview.working.idle() && editor.dusting()
         });
         let slider = h.get_by_role_and_label(role, "Exposure").rect();
-        let image = h.read(|editor| editor.active_canvas().last_layout.unwrap().0.image);
+        let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
         let initial = h.read(|editor| editor.photo_settings().exposure);
         let start = slider.left_center() + egui::vec2(slider.width() / 4., 0.);
         let end = image.right_center() - egui::vec2(20., 0.);
@@ -302,19 +293,9 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
                 .accesskit_node()
                 .is_disabled()
         );
-        let view = h.read(|editor| editor.document.visit.canvas.viewport);
+        let view = h.read(|editor| editor.document.visit.viewport);
         let diameter = h.read(|editor| editor.document.visit.dust.brush_size);
-        let hover = h.read(|editor| {
-            editor
-                .document
-                .visit
-                .canvas
-                .last_layout
-                .unwrap()
-                .0
-                .image
-                .center()
-        });
+        let hover = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
         h.hover_at(hover);
         h.event(egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
@@ -324,13 +305,22 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         });
         for _ in 0..4 {
             h.step();
-            h.read(|editor| assert_eq!(editor.document.visit.canvas.viewport, view));
+            h.read(|editor| assert_eq!(editor.document.visit.viewport, view));
         }
         h.read(|editor| assert!(editor.document.visit.dust.brush_size > diameter));
         wait_for(&mut h, |editor| {
             editor.document.visit.preview.working.idle()
         });
-        let developed = h.read(|e| e.active_canvas().ready.as_ref().unwrap().developed.clone());
+        let developed = h.read(|e| {
+            e.document
+                .visit
+                .source
+                .ready
+                .as_ref()
+                .unwrap()
+                .developed
+                .clone()
+        });
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         ready(&mut h, 1);
         let sig = h.read(|editor| editor.dust_signature().unwrap());
@@ -346,7 +336,7 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
                 .clone()
         });
         assert!(initial.matches_camera(&developed));
-        let layout = h.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+        let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
         let target = layout.screen_point(egui::pos2(96., 32.));
         h.hover_at(target);
         h.step();
@@ -453,10 +443,10 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
                 initial.capture().recipe().unwrap().repairs
             );
         });
-        let viewport = h.read(|editor| editor.document.visit.canvas.viewport);
+        let viewport = h.read(|editor| editor.document.visit.viewport);
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         h.read(|editor| assert_eq!(editor.selected_dust_repair(), Some(RepairId(1))));
-        h.read(|editor| assert_eq!(editor.document.visit.canvas.viewport, viewport));
+        h.read(|editor| assert_eq!(editor.document.visit.viewport, viewport));
         h.read(|editor| assert!(editor.test_pick().is_none()));
         h.update(|editor| editor.document.visit.dust.brush_size = 2);
         let before = h.read(|editor| pixels(editor, source, RepairId(1)));
@@ -483,7 +473,7 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
             point[0] as f32 + offset[0] as f32 + 0.5,
             point[1] as f32 + offset[1] as f32 + 0.5,
         );
-        let layout = h.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+        let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
         let desired = [50, 50];
         drag(
             &mut h,
@@ -507,10 +497,8 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         let selected = region.mask.selected_points().next().unwrap();
         let donor = h.read(|editor| {
             editor
-                .document
-                .visit
-                .canvas
-                .last_layout
+                .canvas_frame
+                .layout
                 .unwrap()
                 .0
                 .screen_point(egui::pos2(
@@ -531,7 +519,7 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         h.read(|editor| assert!(same.same_definition(&editor.dust_images()[0])));
         h.read(|e| {
             assert!(Arc::ptr_eq(
-                &e.active_canvas().ready.as_ref().unwrap().developed,
+                &e.document.visit.source.ready.as_ref().unwrap().developed,
                 &developed
             ))
         });
@@ -622,7 +610,9 @@ fn accepted_repairs_remain_in_the_painted_image_after_crop_replaces_dust() {
                 let repairs = &view.capture().recipe().unwrap().repairs;
                 assert_eq!(repairs.len(), 1);
                 assert_eq!(&repairs[0].mask, evaluated.mask());
-                assert!(view.matches_camera(&e.active_canvas().ready.as_ref().unwrap().developed));
+                assert!(
+                    view.matches_camera(&e.document.visit.source.ready.as_ref().unwrap().developed)
+                );
                 assert!(Arc::ptr_eq(
                     e.canvas_frame.displayed.as_ref().unwrap().view(),
                     view
@@ -632,7 +622,7 @@ fn accepted_repairs_remain_in_the_painted_image_after_crop_replaces_dust() {
                     e.dust_images()[0].same_definition(&evaluated),
                     "tool replacement preserves the healing calculation"
                 );
-                e.active_canvas().last_layout.unwrap().0.canvas
+                e.canvas_frame.layout.unwrap().0.canvas
             });
             assert!(
                 h.output().shapes.iter().any(|shape| {
@@ -712,7 +702,7 @@ fn fullscreen_adds_dust_repairs_and_keeps_them_after_exit_and_done() {
             (
                 editor.document.state.project.clone(),
                 editor.history_label(Direction::Undo).map(str::to_owned),
-                editor.document.visit.canvas.viewport,
+                editor.document.visit.viewport,
             )
         });
         for source_view in [true, false] {
@@ -734,7 +724,7 @@ fn fullscreen_adds_dust_repairs_and_keeps_them_after_exit_and_done() {
                 assert!(editor.dusting());
                 assert_eq!(editor.document.state.project, project);
                 assert_eq!(editor.history_label(Direction::Undo), history.as_deref());
-                assert_eq!(editor.document.visit.canvas.viewport, viewport);
+                assert_eq!(editor.document.visit.viewport, viewport);
                 let repairs = editor.dust_repairs(source).unwrap().repairs();
                 assert_eq!(repairs.len(), 1);
                 assert_eq!(repairs[0], first);
@@ -787,7 +777,7 @@ fn navigating_back_to_a_repaired_photo_keeps_inactive_dust_artwork_hidden() {
             },
             |ui| {
                 h.enter(|editor, cx| {
-                    let layout = editor.active_canvas().last_layout.unwrap().0;
+                    let layout = editor.canvas_frame.layout.unwrap().0;
                     let response = ui.interact(
                         layout.canvas,
                         ui.id().with("artwork-probe"),

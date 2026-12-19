@@ -51,7 +51,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
     let mut editor = Editor::state();
     editor.document = document.into();
     editor.document.visit.current_source = Some(selected);
-    editor.document.visit.canvas.viewport.zoom = Some(2.25);
+    editor.document.visit.viewport.zoom = Some(2.25);
     assert!(editor.source_backend.is_none());
     assert!(editor.document.visit.preview.working.device().is_none());
     with_application(editor, |app| {
@@ -77,7 +77,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
                     .is_identity()
             );
             assert_eq!(editor.document.visit.current_source, Some(selected));
-            assert!(editor.document.visit.canvas.viewport.zoom.is_none());
+            assert!(editor.document.visit.viewport.zoom.is_none());
             assert!(editor.document.project.input.flat_field().is_none());
             assert!(!editor.editing());
             assert_eq!(
@@ -98,7 +98,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
             !editor.document.visit.source.pending()
         });
         app.enter(|editor, cx| {
-            editor.document.visit.canvas.viewport.zoom = Some(3.);
+            editor.document.visit.viewport.zoom = Some(3.);
             editor.restore_history(history::Direction::Undo, cx);
         });
         app.run_until(Duration::from_secs(5), |editor| {
@@ -107,12 +107,12 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
         app.read(|editor| {
             assert_eq!(editor.document.project, before);
             assert_eq!(editor.document.visit.current_source, Some(selected));
-            assert!(editor.document.visit.canvas.viewport.zoom.is_none());
+            assert!(editor.document.visit.viewport.zoom.is_none());
             assert!(!editor.document.dirty());
             assert!(editor.history_label(history::Direction::Undo).is_none());
         });
         app.enter(|editor, cx| {
-            editor.document.visit.canvas.viewport.zoom = Some(3.);
+            editor.document.visit.viewport.zoom = Some(3.);
             editor.restore_history(history::Direction::Redo, cx);
         });
         app.run_until(Duration::from_secs(5), |editor| {
@@ -122,7 +122,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
             assert_eq!(editor.document.project.input, InputSettings::Digital {});
             assert_eq!(editor.document.project.sources, before.sources);
             assert_eq!(editor.document.visit.current_source, Some(selected));
-            assert!(editor.document.visit.canvas.viewport.zoom.is_none());
+            assert!(editor.document.visit.viewport.zoom.is_none());
         });
     });
 }
@@ -352,7 +352,7 @@ fn input_accepts_while_old_acquisition_delivery_is_held_and_only_the_new_wb_can_
             let ready = editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .expect("new interpretation");
@@ -404,7 +404,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
             editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -418,7 +418,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
             });
             app.read(|editor| {
                 assert!(
-                    editor.document.visit.canvas.ready.is_none(),
+                    editor.document.visit.source.ready.is_none(),
                     "{}",
                     path.display()
                 );
@@ -439,7 +439,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
             !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert_eq!(ready.developed.white_balance(), crate::source::UNITY_WB);
             assert!(editor.document.project.input.is_negative());
         });
@@ -448,7 +448,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
             !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert!(
                 Arc::ptr_eq(&pixels, &ready.developed),
                 "compatible live cache inputs remain reusable after other photos fail"

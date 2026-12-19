@@ -207,7 +207,7 @@ impl Editor {
                 }
                 self.document.visit.adjustment_layers = AdjustmentLayerEditor::default();
                 self.document.source = false;
-                self.document.visit.preview.clear_working();
+
                 let calibration = match outcome.base_source {
                     BaseSource::Rebate => "Adjust normally; re-pick Dmin if needed.",
                     BaseSource::PictureShadows => {
@@ -307,7 +307,7 @@ impl tool::Tool for AnalyzeTool {
         if self.review.is_some() {
             &mut editor.document.visit.analysis_view.viewport
         } else {
-            &mut editor.document.visit.canvas.viewport
+            &mut editor.document.visit.viewport
         }
     }
     fn canvas(
@@ -880,7 +880,6 @@ async fn fit_and_accept(
     cx.update(|editor| {
         editor.finish_analysis_work();
         editor.accept_analysis(&request, result, cancelled.is_cancelled(), cx);
-        editor.start_working_preview(cx);
         editor.document.set_analysis_operation(None);
     });
 }

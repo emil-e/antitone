@@ -112,7 +112,7 @@ fn a_new_mask_remains_in_the_same_editor_for_grading_and_refinement() {
         for radial in [false, true] {
             arm(&mut h, radial);
             let owner = h.read(|editor| Rc::downgrade(&editor.mask_edit().unwrap()));
-            let image = h.read(|editor| editor.active_canvas().last_layout.unwrap().0.image);
+            let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
             let before = h.read(adjustment_layers::layers);
             drag(
                 &mut h,

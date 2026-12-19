@@ -58,7 +58,7 @@ fn ordinary_photo_loading_retains_the_native_lease_in_the_fresh_document_cache()
             let ready = e
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .expect("opened source ready");
@@ -84,7 +84,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
         let (accepted, selected, visit) = app.read(|e| {
-            assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);
+            assert!(e.document.visit.source.ready.is_some(), "{}", e.status);
             assert_eq!(e.document.state.project.sources.len(), 1);
             assert!(e.document.dirty());
             (
@@ -113,7 +113,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
                 e.status,
                 e.history_label(crate::editor::history::Direction::Undo)
             );
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
         });
         app.enter(|e, access| {
             e.restore_history(crate::editor::history::Direction::Redo, access);
@@ -125,7 +125,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         });
         app.read(|e| {
             assert_eq!(e.document.state.project, accepted);
-            assert!(e.document.visit.canvas.ready.is_some());
+            assert!(e.document.visit.source.ready.is_some());
         });
         let cache = app.read(|e| Arc::downgrade(&e.document.cache));
         app.enter(|e, _| {
@@ -135,7 +135,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         app.read(|e| {
             assert_eq!(e.document.state.project, crate::project::Project::default());
             assert!(!e.document.dirty());
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
             assert!(
                 e.history_label(crate::editor::history::Direction::Undo)
                     .is_none()
@@ -242,7 +242,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
         app.enter(|e, cx| {
-            assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);
+            assert!(e.document.visit.source.ready.is_some(), "{}", e.status);
             e.set_dmin(Some(glam::DVec3::splat(0.6)));
             e.document.source = false;
 
@@ -299,7 +299,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         let corrected_pixels = app.read(|e| {
             digital_proxy_pixels(
                 e,
-                e.document.visit.canvas.ready.as_ref().unwrap(),
+                e.document.visit.source.ready.as_ref().unwrap(),
                 e.document.visit.preview.developed_proxy().unwrap(),
                 e.correction().prepared().cloned(),
             )
@@ -344,7 +344,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             );
             let actual = digital_proxy_pixels(
                 e,
-                e.document.visit.canvas.ready.as_ref().unwrap(),
+                e.document.visit.source.ready.as_ref().unwrap(),
                 e.document.visit.preview.developed_proxy().unwrap(),
                 e.correction().prepared().cloned(),
             );
@@ -492,7 +492,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
                 e.visit_lifetime(),
                 e.document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -511,7 +511,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
             assert_eq!(e.document.state.project, snapshot);
             assert!(visit.upgrade().is_some());
             assert!(Arc::ptr_eq(
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed,
+                &e.document.visit.source.ready.as_ref().unwrap().developed,
                 &native
             ));
             assert!(Arc::ptr_eq(&store, &e.document.cache));
@@ -548,7 +548,7 @@ fn queued_import_is_retired_by_document_replacement() {
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(e.document.state.project.sources.is_empty());
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
             assert_eq!(e.status, "Project ready");
         });
     });
@@ -577,7 +577,7 @@ fn replacing_an_accepted_import_retires_its_pending_photo_delivery() {
                 e.history_label(history::Direction::Undo),
                 Some("Import photos")
             );
-            assert!(e.document.visit.canvas.ready.is_none() && !e.interaction_blocked());
+            assert!(e.document.visit.source.ready.is_none() && !e.interaction_blocked());
         });
         app.enter(|e, _| e.new_project());
         app.run_until(Duration::from_secs(15), |_| request.is_retired());
@@ -590,7 +590,7 @@ fn replacing_an_accepted_import_retires_its_pending_photo_delivery() {
             assert!(!e.interaction_blocked());
             assert!(
                 e.document.state.project.sources.is_empty()
-                    && e.document.visit.canvas.ready.is_none()
+                    && e.document.visit.source.ready.is_none()
             );
         });
     });

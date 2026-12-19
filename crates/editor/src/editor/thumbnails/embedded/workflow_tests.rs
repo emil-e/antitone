@@ -90,7 +90,7 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
                     .unwrap();
                 assert_eq!(texture.size(), [8, 16]);
             }
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             assert!(!editor.document.thumbnails.embedded.pending());
         });
     });
@@ -340,7 +340,7 @@ fn composed_modal_keeps_camera_demand_and_textures_at_normal_and_narrow_sizes() 
                 assert!(editor.document.visit.current_source.is_none());
                 assert_eq!(editor.document.active_index(), None);
                 assert!(
-                    editor.document.visit.canvas.ready.is_none()
+                    editor.document.visit.source.ready.is_none()
                         && editor.document.visit.pending_preview.is_none()
                 );
             });

@@ -109,7 +109,7 @@ pub(super) trait Tool: Any {
         normal
     }
     fn viewport<'a>(&'a mut self, editor: &'a mut Editor) -> &'a mut Viewport {
-        &mut editor.active_canvas_mut().viewport
+        &mut editor.document.visit.viewport
     }
     fn drawer(
         &mut self,
@@ -270,7 +270,6 @@ impl Editor {
     pub(super) fn retire_hosted_tool(&mut self) {
         self.document.clear_hosted_tools();
         self.canvas_frame = Default::default();
-        self.document.visit.canvas.last_layout = None;
     }
     pub(super) fn end_tool(&mut self) {
         self.cancel_active_tool();
@@ -286,7 +285,7 @@ impl Editor {
 
     pub(super) fn with_tool_viewport<R>(&mut self, body: impl FnOnce(&mut Viewport) -> R) -> R {
         if self.current_tool().is_none() {
-            return body(&mut self.active_canvas_mut().viewport);
+            return body(&mut self.document.visit.viewport);
         }
         self.with_current_tool(|tool, editor| body(tool.viewport(editor)))
             .expect("viewport access cannot recursively invoke the executing tool")

@@ -192,8 +192,8 @@ fn construction_seeds_the_draft_and_projection_keeps_the_draft_and_navigation_un
     )
     .unwrap();
     let mut editor = Editor::state();
-    editor.document.visit.canvas.viewport.zoom = Some(1.75);
-    let before = editor.document.visit.canvas.viewport;
+    editor.document.visit.viewport.zoom = Some(1.75);
+    let before = editor.document.visit.viewport;
     let mut crop = CropTool::new(base);
     assert_eq!(crop.edit.borrow().draft, base.crop());
     assert_eq!(tool::Tool::composition(&crop, base), base);
@@ -215,7 +215,7 @@ fn construction_seeds_the_draft_and_projection_keeps_the_draft_and_navigation_un
         );
         assert_eq!(tool::Tool::composition(&crop, base).crop(), changed);
         assert_eq!(tool::Tool::viewport(&mut crop, &mut editor).zoom, Some(2.5));
-        assert_eq!(editor.document.visit.canvas.viewport, before);
+        assert_eq!(editor.document.visit.viewport, before);
     }
 }
 
@@ -225,7 +225,7 @@ fn crop_can_accept_its_draft_before_any_projection_query_or_paint() {
     crate::editor::tests::add_ready_fixture(&mut editor);
 
     let source = editor.document.visit.current_source.unwrap();
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     let draft = Crop {
         size: [area.width / 2, area.height / 2],
         ..Crop::from_region(area)
@@ -247,8 +247,8 @@ fn crop_can_accept_its_draft_before_any_projection_query_or_paint() {
 #[test]
 fn photo_scope_drop_discards_crop_navigation_without_copying_it_into_the_next_visit() {
     let mut h = Harness::new(Default::default(), Orientation::default(), None);
-    h.editor.document.visit.canvas.viewport.zoom = Some(3.5);
-    let normal = h.editor.document.visit.canvas.viewport;
+    h.editor.document.visit.viewport.zoom = Some(3.5);
+    let normal = h.editor.document.visit.viewport;
     h.frame(vec![]);
     assert_ne!(*h.editor.document.crop_viewport_mut().unwrap(), normal);
     let project = h.editor.document.state.project.clone();
@@ -256,7 +256,7 @@ fn photo_scope_drop_discards_crop_navigation_without_copying_it_into_the_next_vi
     h.editor
         .replace_photo_scope(h.editor.document.visit.current_source);
     assert!(h.editor.document.crop_edit().is_none());
-    assert_eq!(h.editor.document.visit.canvas.viewport, normal);
+    assert_eq!(h.editor.document.visit.viewport, normal);
     assert!(h.editor.photo_crop().is_none());
     assert_eq!(h.editor.document.state.project, project);
     assert_eq!(
@@ -1044,7 +1044,7 @@ fn crop_omits_shared_navigation_during_its_drag_and_resumes_it_afterward() {
     let mut editor = Editor::state();
     crate::editor::tests::add_ready_fixture(&mut editor);
     editor.begin_crop();
-    let normal = editor.document.visit.canvas.viewport;
+    let normal = editor.document.visit.viewport;
     crate::application::test_support::with_application(editor, |app| {
         let context = egui::Context::default();
         ui::configure_fonts(&context);
@@ -1089,6 +1089,6 @@ fn crop_omits_shared_navigation_during_its_drag_and_resumes_it_afterward() {
         app.update(|editor| editor.document.crop_edit_mut().unwrap().drag = None);
         let released = render(vec![egui::Event::Zoom(1.5)]);
         assert!((released.scale - before.scale * 1.5).abs() < 1e-5);
-        app.read(|editor| assert_eq!(editor.document.visit.canvas.viewport, normal));
+        app.read(|editor| assert_eq!(editor.document.visit.viewport, normal));
     });
 }

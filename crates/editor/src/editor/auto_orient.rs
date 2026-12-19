@@ -142,7 +142,7 @@ impl Editor {
                 return;
             }
             if changed_visit {
-                self.fit_photo_view();
+                self.document.visit.viewport.fit();
             }
         }
         self.status = match (count, skipped) {

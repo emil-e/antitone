@@ -293,7 +293,7 @@ fn gamma_pivot_is_on_by_default_and_can_be_bypassed_without_a_project_edit() {
 
 fn roll_colour(h: &Harness<'_, Editor>, patch: Rect) -> DVec3 {
     h.read(|editor| {
-        let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+        let ready = editor.document.visit.source.ready.as_ref().unwrap();
         let coverage = crate::coverage::Coverage::rectangle(patch);
         let source = editor.document.find_source(ready.key.path()).unwrap();
         let developed = &ready.developed;
@@ -340,7 +340,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
             editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .is_some_and(|ready| ready.key.path().file_name().unwrap() == "patches.dng")
@@ -392,7 +392,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
         h.step();
         let request = held.wait_in(&mut h.application, Duration::from_secs(15));
         h.read(|editor| {
-            assert!(!editor.interaction_blocked() && editor.document.visit.canvas.ready.is_none())
+            assert!(!editor.interaction_blocked() && editor.document.visit.source.ready.is_none())
         });
         solve.run();
         wait_gamma(&mut h);
@@ -454,7 +454,7 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
             editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .is_some_and(|ready| ready.key.path().file_name().unwrap() == "patches.dng")
@@ -480,7 +480,7 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
             editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .is_some_and(|ready| ready.key.path() == second)

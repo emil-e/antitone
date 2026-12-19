@@ -7,7 +7,7 @@ use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage};
 use crate::image_recipe::ImageRecipe;
 
 fn reinterpret_fixture(editor: &mut Editor) {
-    let ready = editor.document.visit.canvas.ready.take();
+    let ready = editor.document.visit.source.ready.take();
     editor.reinterpret_photo();
     if let Some(ready) = ready {
         crate::editor::source::testing::complete(editor, Ok(ready));
@@ -52,7 +52,7 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
         let development = editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()
@@ -442,7 +442,7 @@ fn input_switch_keeps_the_photo_and_accepted_layers_but_resets_its_workspace() {
                 editor.select_adjustment_layer(Target::Layer(layers[0]));
                 assert_eq!(editor.adjustment_layer_target(), Target::Layer(layers[0]));
                 editor.document.visit.adjustment_layers.show_coverage = true;
-                editor.document.visit.canvas.viewport.zoom = Some(2.);
+                editor.document.visit.viewport.zoom = Some(2.);
                 let accepted = editor.document.state.project.sources.clone();
                 let source = editor.document.visit.current_source;
                 let drag = begin_reorder(editor, layers[0]);
@@ -461,7 +461,7 @@ fn input_switch_keeps_the_photo_and_accepted_layers_but_resets_its_workspace() {
                     crate::processing::InputSettings::Digital {}
                 );
                 assert_eq!(editor.document.visit.current_source, source);
-                assert_eq!(editor.document.visit.canvas.viewport, Viewport::default());
+                assert_eq!(editor.document.visit.viewport, Viewport::default());
                 assert_eq!(editor.adjustment_layer_target(), Target::Layer(fallback));
                 assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
                 apply_drop(editor, drag, DropPosition::Above(fallback));
@@ -542,7 +542,7 @@ fn malformed_mask_edit_preserves_grade_view_revision_and_allocator() {
         let accepted = editor.prepared_positive_recipe().unwrap();
         let before = editor.document.state.project.clone();
         let demand = editor.document.visit.preview.revision();
-        let viewport = editor.document.visit.canvas.viewport;
+        let viewport = editor.document.visit.viewport;
         let result = editor.edit_adjustment_layers(|layers| {
             let mut adjustment = layers.records()[0].adjustment;
             adjustment.grade.exposure = 16.;
@@ -563,7 +563,7 @@ fn malformed_mask_edit_preserves_grade_view_revision_and_allocator() {
         assert!(result.is_err());
         assert_eq!(editor.document.state.project, before);
         assert!(editor.document.visit.preview.revision() == demand);
-        assert_eq!(editor.document.visit.canvas.viewport, viewport);
+        assert_eq!(editor.document.visit.viewport, viewport);
         let current = editor.prepared_positive_recipe().unwrap();
         assert_eq!(accepted.clone(), current.clone());
     });
@@ -635,7 +635,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
                 .prepared_positive_recipe()
                 .unwrap_or_else(|error| panic!("accepted fixture reorder={reorder}: {error}"));
             let before = editor.document.state.project.clone();
-            let viewport = editor.document.visit.canvas.viewport;
+            let viewport = editor.document.visit.viewport;
             if reorder {
                 let first = ids(&editor)[0];
                 reorder_layer(&mut editor, subject, DropPosition::Below(first));
@@ -665,7 +665,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
                         .enabled
                 );
             }
-            assert_eq!(editor.document.visit.canvas.viewport, viewport);
+            assert_eq!(editor.document.visit.viewport, viewport);
             let current = editor.prepared_positive_recipe().unwrap();
             assert_ne!(accepted, current);
         }
@@ -707,7 +707,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
         let allocator = editor.document.state.ids.next_layer(source);
         editor.select_adjustment_layer(Target::Layer(subject));
         let before = editor.prepared_positive_recipe().unwrap();
-        let viewport = editor.document.visit.canvas.viewport;
+        let viewport = editor.document.visit.viewport;
         editor.set_layer_enabled(subject, true);
         let layers = editor
             .document
@@ -732,7 +732,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
             .unwrap();
         assert_eq!(editor.document.state.ids.next_layer(source), allocator);
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(subject));
-        assert_eq!(editor.document.visit.canvas.viewport, viewport);
+        assert_eq!(editor.document.visit.viewport, viewport);
         let current = editor.prepared_positive_recipe().unwrap();
         assert_ne!(before.clone(), current.clone());
     });

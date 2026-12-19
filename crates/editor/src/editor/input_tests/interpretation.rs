@@ -27,7 +27,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
             !editor.document.visit.source.pending()
         });
         let before = app.update(|editor| {
-            editor.document.visit.canvas.viewport.zoom = Some(1.75);
+            editor.document.visit.viewport.zoom = Some(1.75);
             editor.document.visit.adjustment_layers.show_coverage = true;
             editor.document.capture()
         });
@@ -39,13 +39,13 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
             assert!(editor.document.project.input.is_negative());
             assert_eq!(editor.document.project.sources.len(), 2);
             assert_eq!(editor.document.visit.current_source, Some(selected));
-            assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.75));
+            assert_eq!(editor.document.visit.viewport.zoom, Some(1.75));
             assert!(editor.document.visit.adjustment_layers.show_coverage);
             assert_eq!(
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -70,7 +70,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -299,7 +299,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
         );
         app.read(|editor| {
             assert!(editor.document.visit.current_source.is_none());
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             let record = editor.document.project.source(id).unwrap();
             assert_eq!(
                 editor

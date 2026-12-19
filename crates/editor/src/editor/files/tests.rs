@@ -710,7 +710,7 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
             &editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -1125,7 +1125,7 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
                 .unwrap();
             let before = editor.document.state.project.clone();
             editor.document.source = false;
-            editor.document.visit.canvas.viewport.zoom = Some(2.);
+            editor.document.visit.viewport.zoom = Some(2.);
             editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
                 x: 12,
                 y: 12,

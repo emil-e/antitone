@@ -112,7 +112,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 });
             }
             let request = harness.read(|editor| editor.visit_lifetime());
-            let viewport = harness.read(|editor| editor.document.visit.canvas.viewport);
+            let viewport = harness.read(|editor| editor.document.visit.viewport);
             harness.key_press_modifiers(
                 egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
                 egui::Key::A,
@@ -123,7 +123,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 request.upgrade().is_some(),
                 "shortcut does not dispatch a reload"
             );
-            harness.read(|editor| assert_eq!(editor.document.visit.canvas.viewport, viewport));
+            harness.read(|editor| assert_eq!(editor.document.visit.viewport, viewport));
             assert_eq!(
                 harness
                     .get_by_label("photo-0.dng")
@@ -229,7 +229,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.read(|editor| assert_eq!(editor.document.state.project, expected));
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_none()
+                editor.document.visit.source.ready.is_none()
                     && editor.document.visit.current_source.is_none()
             )
         });
@@ -251,7 +251,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.read(|editor| assert!(editor.correction().prepared().is_some()));
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_none()
+                editor.document.visit.source.ready.is_none()
                     && editor.document.visit.current_source.is_none()
             )
         });
@@ -287,7 +287,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             );
             assert_eq!(editor.photo_settings().exposure, 0.);
         });
-        harness.read(|editor| assert!(editor.document.visit.canvas.ready.is_some()));
+        harness.read(|editor| assert!(editor.document.visit.source.ready.is_some()));
         for (path, bytes) in paths.iter().zip(originals) {
             assert_eq!(
                 std::fs::read(path).unwrap(),
@@ -542,17 +542,7 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
                 Some(crop)
             );
             assert!(e.document.visit.pending_preview.is_some());
-            assert_eq!(
-                e.document
-                    .visit
-                    .canvas
-                    .last_layout
-                    .unwrap()
-                    .0
-                    .composition
-                    .crop(),
-                crop
-            );
+            assert_eq!(e.canvas_frame.layout.unwrap().0.composition.crop(), crop);
         });
         held.release();
         wait_for(&mut h, |e| {

@@ -190,7 +190,7 @@ impl Editor {
             *crop = (draft != Crop::from_region(area)).then_some(draft);
             Ok(())
         })?;
-        self.fit_photo_view();
+        self.document.visit.viewport.fit();
         Ok(())
     }
 }

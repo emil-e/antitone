@@ -121,7 +121,7 @@ fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
             assert!(!editor.document.dirty());
             assert!(editor.history_label(history::Direction::Undo).is_none());
             assert!(editor.history_label(history::Direction::Redo).is_none());
-            assert!(editor.document.visit.canvas.ready.is_none());
+            assert!(editor.document.visit.source.ready.is_none());
             assert!(!editor.interaction_blocked());
             let copy = directory.path().join("grade-copy.antitone");
             editor.document.state.save(&copy, Save::New).unwrap();
@@ -157,7 +157,7 @@ fn reopened_edits_bind_to_the_current_decoder_rectangle() {
             let ready = editor
                 .document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .expect(&editor.status);
@@ -191,7 +191,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
         .unwrap()
         .exposure = 0.625;
     editor.record_edit(before, "Old exposure", None);
-    editor.document.visit.canvas.viewport.zoom = Some(1.375);
+    editor.document.visit.viewport.zoom = Some(1.375);
     let mut invalid = serde_json::to_value(&editor.document.project).unwrap();
     invalid["schema"] = serde_json::json!(u32::MAX);
     std::fs::write(&unsupported, serde_json::to_vec(&invalid).unwrap()).unwrap();
@@ -204,7 +204,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
     let native = editor
         .document
         .visit
-        .canvas
+        .source
         .ready
         .as_ref()
         .unwrap()
@@ -231,12 +231,12 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
                 editor.dialogs.answer_for_test("OK");
                 assert_eq!(editor.document.state.project, accepted);
                 assert!(visit.upgrade().is_some());
-                assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.375));
+                assert_eq!(editor.document.visit.viewport.zoom, Some(1.375));
                 assert!(Arc::ptr_eq(
                     &editor
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .unwrap()
@@ -285,7 +285,7 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                     assert_eq!(editor.document.state.project, saved.project);
                     assert!(!editor.document.dirty() && !editor.document.files.opening());
                     assert!(editor.document.visit.source.pending());
-                    assert!(editor.document.visit.canvas.ready.is_none());
+                    assert!(editor.document.visit.source.ready.is_none());
                     assert!(!editor.interaction_blocked());
                     editor.visit_lifetime()
                 });
@@ -314,12 +314,12 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                     assert_eq!(editor.document.state.project, accepted);
                     if retire {
                         assert!(visit.upgrade().is_none());
-                        assert!(editor.document.visit.canvas.ready.is_none());
+                        assert!(editor.document.visit.source.ready.is_none());
                         assert!(editor.document.project.sources.is_empty());
                     } else {
                         assert!(visit.upgrade().is_some());
                         assert!(
-                            editor.document.visit.canvas.ready.is_some(),
+                            editor.document.visit.source.ready.is_some(),
                             "{}",
                             editor.status
                         );
@@ -368,7 +368,7 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
                 assert_eq!(editor.document.state.project, saved.project);
                 assert_eq!(editor.document.visit.current_source, Some(first));
                 assert_eq!(
-                    editor.document.visit.canvas.ready.is_some(),
+                    editor.document.visit.source.ready.is_some(),
                     failure == "incompatible"
                 );
                 assert!(editor.selected_area().is_none());
@@ -388,7 +388,7 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
             app.read(|editor| {
                 assert_eq!(editor.document.visit.current_source, Some(second));
                 assert!(
-                    editor.document.visit.canvas.ready.is_some(),
+                    editor.document.visit.source.ready.is_some(),
                     "{}",
                     editor.status
                 );
@@ -433,7 +433,7 @@ fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_pai
             assert!(e.selected_area().is_some());
             e.document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -450,7 +450,7 @@ fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_pai
         app.read(|e| {
             assert_eq!(e.photo_crop(), incompatible);
             assert!(Arc::ptr_eq(
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed,
+                &e.document.visit.source.ready.as_ref().unwrap().developed,
                 &raw
             ));
             assert!(e.canvas_frame.layout.is_none());
@@ -508,7 +508,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
             assert_eq!(editor.document.project.input.flat_field(), Some(&settings));
             assert!(editor.correction().prepared().is_none());
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             );

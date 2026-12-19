@@ -180,7 +180,7 @@ fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_t
         });
         app.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "actual native acquisition must complete before releasing the write"
             );
             assert!(editor.document.write.pending() && editor.interaction_blocked());

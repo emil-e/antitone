@@ -177,7 +177,7 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
             assert!(editor.document.visit.source.pending());
             assert!(
                 !editor.interaction_blocked()
-                    && editor.document.visit.canvas.ready.is_none()
+                    && editor.document.visit.source.ready.is_none()
                     && editor.document.visit.pending_preview.is_none()
             );
             let before = editor.document.state.project.clone();
@@ -194,14 +194,14 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
             );
             selected_outline(&output, point(&output, name), true);
             assert!(
-                editor.document.visit.canvas.ready.is_none()
+                editor.document.visit.source.ready.is_none()
                     && editor.document.visit.pending_preview.is_none()
             );
             assert_eq!(editor.document.state.project, before);
             crate::editor::source::testing::complete(editor, Err("RAW unavailable".into()));
             assert!(
                 !editor.interaction_blocked()
-                    && editor.document.visit.canvas.ready.is_none()
+                    && editor.document.visit.source.ready.is_none()
                     && editor.document.visit.pending_preview.is_none()
             );
             let output = frame(editor, &context, vec![], cx);
@@ -418,7 +418,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 (
                     editor.document.state.project.clone(),
                     editor.document.visit.current_source,
-                    editor.document.visit.canvas.viewport,
+                    editor.document.visit.viewport,
                 )
             });
             app.enter(|editor, cx| editor.begin_test_picker(pick, cx));
@@ -427,7 +427,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 assert_eq!(editor.test_pick(), Some(pick.display()));
                 editor.finish_pick(cx);
                 assert_eq!(editor.document.visit.current_source, working);
-                assert_eq!(editor.document.visit.canvas.viewport, viewport);
+                assert_eq!(editor.document.visit.viewport, viewport);
                 assert!(editor.test_pick().is_none());
                 assert_eq!(editor.document.state.project, before);
             });
@@ -509,7 +509,7 @@ fn pending_photo_loading_accepts_mouse_and_keyboard_replacement_and_ignores_old_
                 assert_eq!(editor.document.visit.current_source, Some(second));
                 assert_eq!(editor.document.active_index(), Some(1));
                 assert!(
-                    !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_none()
+                    !editor.interaction_blocked() && editor.document.visit.source.ready.is_none()
                 );
                 assert!(original.upgrade().is_none());
                 assert!(editor.document.visit.source.pending());
@@ -522,7 +522,7 @@ fn pending_photo_loading_accepts_mouse_and_keyboard_replacement_and_ignores_old_
                 editor.begin_crop();
                 assert!(editor.cropping());
                 assert!(editor.document.visit.source.pending());
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
             });
             app.pump();
             app.read(|editor| {

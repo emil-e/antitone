@@ -302,7 +302,7 @@ fn external_session_import_history_and_departure(
             if let Some(held) = &held {
                 assert!(!held.is_retired(), "the selected request remains live");
                 assert!(editor.document.visit.source.pending());
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
                 assert!(
                     editor
                         .activities
@@ -410,7 +410,7 @@ fn external_session_import_history_and_departure(
                 assert!(editor.document.project.sources.is_empty());
                 assert!(editor.document.external_edit.session.is_none());
                 assert!(!editor.document.visit.source.pending());
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
                 assert!(editor.canvas_frame.displayed.is_none());
             });
         }

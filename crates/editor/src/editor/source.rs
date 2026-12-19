@@ -29,7 +29,7 @@ impl Editor {
         let area = self
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .map(NativePhoto::area)
@@ -46,7 +46,7 @@ impl Editor {
         &self,
     ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {
         let correction = self.correction();
-        let photo = match &self.active_canvas().ready {
+        let photo = match &self.document.visit.source.ready {
             Some(ready) => {
                 futures_util::future::Either::Left(std::future::ready(Ok((ready.clone(), None))))
             }
@@ -81,7 +81,7 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn source_context(&self) -> Option<Context> {
-        let ready = self.document.visit.canvas.ready.as_ref()?;
+        let ready = self.document.visit.source.ready.as_ref()?;
         let correction = self.correction();
         Some(Context {
             source: ready.developed.clone(),
@@ -119,6 +119,7 @@ struct Demand {
 
 #[derive(Default)]
 pub(super) struct State {
+    pub ready: Option<NativePhoto>,
     // The visit keeps its requested source even when the acquisition fails.
     demand: Option<Demand>,
     task: Option<crate::application::Task<()>>,
@@ -177,7 +178,7 @@ impl Editor {
                 .reconcile(&self.document.state.project, None);
             self.document.thumbnails.release_selected();
             self.document.thumbnails.clear_visible();
-            self.document.visit.canvas.viewport.fit();
+            self.document.visit.viewport.fit();
             self.status = "No photos in this roll. Add scans to continue.".into();
             return;
         };
@@ -193,7 +194,7 @@ impl Editor {
             return;
         }
         self.activate_photo(Some(selected), cx);
-        self.document.visit.canvas.viewport.fit();
+        self.document.visit.viewport.fit();
         self.document.source =
             !self.document.project.input.ready() || self.correction().error().is_some();
     }
@@ -205,10 +206,7 @@ impl Editor {
             &self.document.state.project,
             self.document.visit.current_source,
         );
-        self.document.visit.canvas.last_layout = None;
 
-        self.document.visit.return_notice = None;
-        self.document.visit.canvas.ready = None;
         self.document.visit.selection_timing =
             Some(Arc::new(SelectionTiming::new(Some(selected), started)));
         self.status = self
@@ -316,7 +314,7 @@ impl Editor {
                 if let Some(notice) = self.document.visit.return_notice.take() {
                     self.status = notice;
                 }
-                self.document.visit.canvas.ready = Some(ready);
+                self.document.visit.source.ready = Some(ready);
             }
             Err(error) => {
                 log::warn!(

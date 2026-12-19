@@ -93,7 +93,7 @@ fn flat_resolves_the_chosen_locator_on_demand_and_keeps_its_name_when_reusing_a_
         let photo = app.read(|e| {
             e.document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -213,9 +213,9 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
             !e.document.visit.preview.preparing_proxy()
         });
         let (before, visit, camera) = app.update(|e| {
-            let camera = e.document.visit.canvas.ready.as_ref().unwrap().clone();
+            let camera = e.document.visit.source.ready.as_ref().unwrap().clone();
             let proxy = e.document.visit.preview.developed_proxy().cloned().unwrap();
-            e.document.visit.canvas.viewport.zoom = Some(1.375);
+            e.document.visit.viewport.zoom = Some(1.375);
             (e.history_snapshot(), e.visit_lifetime(), (camera, proxy))
         });
         begin(app, "bare-light.dng");
@@ -236,14 +236,14 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
                 e.document.state.project.source_ids().collect::<Vec<_>>(),
                 before.source_ids().collect::<Vec<_>>()
             );
-            assert_eq!(e.document.visit.canvas.viewport.zoom, Some(1.375));
+            assert_eq!(e.document.visit.viewport.zoom, Some(1.375));
             assert_eq!(e.document.state.project.dmin(), before.dmin());
             assert_eq!(
-                e.document.visit.canvas.ready.as_ref().unwrap().key.path(),
+                e.document.visit.source.ready.as_ref().unwrap().key.path(),
                 path("illuminated-patches.dng")
             );
             assert!(visit.upgrade().is_some());
-            let ready = e.document.visit.canvas.ready.as_ref().unwrap();
+            let ready = e.document.visit.source.ready.as_ref().unwrap();
             assert!(Arc::ptr_eq(&camera.0.developed, &ready.developed));
             assert!(
                 camera
@@ -265,7 +265,7 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
         let current = app.read(|e| {
             e.document
                 .visit
-                .canvas
+                .source
                 .ready
                 .as_ref()
                 .unwrap()
@@ -278,7 +278,7 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
             assert_eq!(e.document.state.project, accepted);
             assert!(Arc::ptr_eq(
                 &current,
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed
+                &e.document.visit.source.ready.as_ref().unwrap().developed
             ));
             assert_eq!(
                 e.dialogs.message().unwrap().title,
@@ -444,7 +444,7 @@ fn input_rejects_an_owned_correction_without_retiring_its_work_or_visit() {
                 e.history_snapshot(),
                 e.document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -462,7 +462,7 @@ fn input_rejects_an_owned_correction_without_retiring_its_work_or_visit() {
         app.enter(|e, cx| e.request_input(crate::processing::InputSettings::Digital {}, cx));
         app.read(|e| {
             assert!(e.document.flat_edit().is_none());
-            assert!(e.document.visit.canvas.ready.is_some());
+            assert!(e.document.visit.source.ready.is_some());
 
             assert!(e.document.flat_correction.is_some());
             assert!(!e.dialogs.is_open());
@@ -476,7 +476,7 @@ fn input_rejects_an_owned_correction_without_retiring_its_work_or_visit() {
             assert!(e.document.flat_edit().is_none() && e.correction().prepared().is_some());
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed
+                &e.document.visit.source.ready.as_ref().unwrap().developed
             ));
             assert!(visit.upgrade().is_some());
             assert_eq!(
@@ -511,7 +511,7 @@ fn departed_reference_waiter_cannot_publish_into_a_new_setup_for_the_same_source
         wait(app);
         app.read(|e| {
             assert!(e.document.flat_edit().unwrap().view.ready.is_some());
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
             assert!(e.document.state.project.input.flat_field().is_none());
         });
     });
@@ -524,7 +524,7 @@ fn reference_session_keeps_its_prepared_input_when_the_display_visit_retires() {
         wait(app);
         app.update(|e| {
             e.replace_photo_scope(e.document.visit.current_source);
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
             assert!(e.document.flat_edit().unwrap().view.ready.is_some());
         });
         apply(app);
@@ -667,18 +667,18 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
     with_application(editor(), |app| {
         import(app);
         let (before, pixels, viewport, source) = app.update(|e| {
-            e.document.visit.canvas.viewport.zoom = Some(1.375);
+            e.document.visit.viewport.zoom = Some(1.375);
             (
                 e.history_snapshot(),
                 e.document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
                     .developed
                     .clone(),
-                e.document.visit.canvas.viewport,
+                e.document.visit.viewport,
                 e.document.source,
             )
         });
@@ -687,7 +687,7 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
         app.read(|e| {
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed
+                &e.document.visit.source.ready.as_ref().unwrap().developed
             ))
         });
         let hold = crate::background::testing::pause();
@@ -712,7 +712,7 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
                 before.source_ids().collect::<Vec<_>>()
             );
             assert_eq!(e.document.state.project.dmin(), before.dmin());
-            assert_eq!(e.document.visit.canvas.viewport, viewport);
+            assert_eq!(e.document.visit.viewport, viewport);
             assert_eq!(e.document.source, source);
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),
@@ -731,13 +731,13 @@ fn reference_failure_after_a_visit_change_finishes_its_own_preparation_activity(
                 e.document.state.project.clone(),
                 e.document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
                     .developed
                     .clone(),
-                e.document.visit.canvas.viewport,
+                e.document.visit.viewport,
                 e.document.source,
             )
         });
@@ -745,7 +745,7 @@ fn reference_failure_after_a_visit_change_finishes_its_own_preparation_activity(
         app.read(|e| {
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed
+                &e.document.visit.source.ready.as_ref().unwrap().developed
             ))
         });
         app.update(|e| {
@@ -759,9 +759,9 @@ fn reference_failure_after_a_visit_change_finishes_its_own_preparation_activity(
                 FailureCase::FlatReference.title()
             );
             assert_eq!(e.document.state.project, before);
-            assert_eq!(e.document.visit.canvas.viewport, viewport);
+            assert_eq!(e.document.visit.viewport, viewport);
             assert_eq!(e.document.source, source);
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
         });
     });
 }
@@ -905,7 +905,7 @@ fn missing_reference_services_finish_activity_and_preserve_accepted_state() {
     let pixels = e
         .document
         .visit
-        .canvas
+        .source
         .ready
         .as_ref()
         .unwrap()
@@ -928,7 +928,7 @@ fn missing_reference_services_finish_activity_and_preserve_accepted_state() {
             );
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed
+                &e.document.visit.source.ready.as_ref().unwrap().developed
             ));
         });
     });
@@ -939,18 +939,18 @@ fn ending_setup_while_waiting_for_support_leaves_the_working_view_and_allows_a_n
     with_application(editor(), |app| {
         import(app);
         let (before, pixels, viewport, source) = app.update(|e| {
-            e.document.visit.canvas.viewport.zoom = Some(1.375);
+            e.document.visit.viewport.zoom = Some(1.375);
             (
                 e.history_snapshot(),
                 e.document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
                     .developed
                     .clone(),
-                e.document.visit.canvas.viewport,
+                e.document.visit.viewport,
                 e.document.source,
             )
         });
@@ -969,11 +969,11 @@ fn ending_setup_while_waiting_for_support_leaves_the_working_view_and_allows_a_n
                     && e.activities.view().is_none()
             );
             assert_eq!(e.document.state.project, before);
-            assert_eq!(e.document.visit.canvas.viewport, viewport);
+            assert_eq!(e.document.visit.viewport, viewport);
             assert_eq!(e.document.source, source);
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed
+                &e.document.visit.source.ready.as_ref().unwrap().developed
             ));
         });
         begin(app, "bare-light.dng");
@@ -1055,7 +1055,7 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
             !e.document.visit.source.pending()
         });
         app.read(|e| {
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
             assert!(e.document.project.input.flat_field().is_none());
         });
         begin(app, "bare-light.dng");
@@ -1072,7 +1072,7 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
                 assert_eq!(e.preview_bypasses_flat_field(), bypass);
                 assert_eq!(e.document.project, accepted);
                 assert!(e.correction().prepared().is_some(), "{}", e.status);
-                assert!(e.document.visit.canvas.ready.is_none());
+                assert!(e.document.visit.source.ready.is_none());
                 assert!(!e.document.visit.source.pending());
                 assert_eq!(e.document.visit.current_source, Some(selected));
                 assert!(visit.upgrade().is_some());
@@ -1085,7 +1085,7 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
             *cleared.input.flat_field_mut().unwrap() = None;
             assert_eq!(e.document.project, cleared, "{}", e.status);
             assert!(e.correction().prepared().is_none());
-            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.document.visit.source.ready.is_none());
             assert!(!e.document.visit.source.pending());
             assert_eq!(e.document.visit.current_source, Some(selected));
             assert!(visit.upgrade().is_some());
@@ -1291,11 +1291,11 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 frame(app, &context, vec![]);
             }
             let (before, selected, viewport, source) = app.update(|e| {
-                e.document.visit.canvas.viewport.zoom = Some(1.375);
+                e.document.visit.viewport.zoom = Some(1.375);
                 (
                     e.history_snapshot(),
                     e.document.visit.current_source,
-                    e.document.visit.canvas.viewport,
+                    e.document.visit.viewport,
                     e.document.source,
                 )
             });
@@ -1355,7 +1355,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 assert!(e.correction().prepared().is_some(), "{}", e.status);
                 assert!(e.document.flat_edit().is_none());
                 assert_eq!(e.document.visit.current_source, selected);
-                assert_eq!(e.document.visit.canvas.viewport, viewport);
+                assert_eq!(e.document.visit.viewport, viewport);
                 assert_eq!(e.document.source, source);
                 assert_eq!(
                     e.document.state.project.source_ids().collect::<Vec<_>>(),
@@ -1363,7 +1363,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 );
                 assert_eq!(e.document.state.project.dmin(), before.dmin());
                 assert_eq!(
-                    e.document.visit.canvas.ready.as_ref().unwrap().key.path(),
+                    e.document.visit.source.ready.as_ref().unwrap().key.path(),
                     path("illuminated-patches.dng")
                 );
                 assert!(
@@ -1383,7 +1383,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 assert!(e.document.flat_edit().is_none() && !e.interaction_blocked());
                 assert_eq!(e.document.state.project, accepted);
                 assert_eq!(e.document.visit.current_source, selected);
-                assert_eq!(e.document.visit.canvas.viewport, viewport);
+                assert_eq!(e.document.visit.viewport, viewport);
                 assert_eq!(e.document.source, source);
             });
         });

@@ -18,7 +18,7 @@ fn held_preparation(photos: usize, load_limit: usize) -> (Editor, HeldSources, t
         e.add_raws(paths, cx)
     });
     assert!(
-        editor.document.visit.canvas.ready.is_some(),
+        editor.document.visit.source.ready.is_some(),
         "{}",
         editor.status
     );

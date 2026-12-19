@@ -85,10 +85,10 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         h.get_by_label("frame10.dng").click();
         h.step();
         assert!(h.get_by_label("frame10.dng").is_focused());
-        h.read(|e| assert!(e.active_canvas().viewport.zoom.is_some()));
+        h.read(|e| assert!(e.document.visit.viewport.zoom.is_some()));
         h.key_press(egui::Key::Z);
         h.step();
-        h.read(|e| assert!(e.active_canvas().viewport.zoom.is_none()));
+        h.read(|e| assert!(e.document.visit.viewport.zoom.is_none()));
 
         h.key_press(egui::Key::ArrowLeft);
         h.step();

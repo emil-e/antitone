@@ -112,7 +112,7 @@ fn fixture_editor_gpu<R>(
             editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx)
         });
         wait_for(&mut harness, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
+            !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
         });
         harness.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
@@ -671,17 +671,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
 fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restores_pixels() {
     fn pixels(harness: &Harness<'_, Editor>, capture: &Rc<RefCell<FloatCapture>>) -> Vec<[f32; 4]> {
         let positions = [
-            harness.read(|editor| {
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .last_layout
-                    .unwrap()
-                    .0
-                    .image
-                    .center()
-            }),
+            harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center()),
             harness.get_by_label("roll-0.dng").rect().center(),
             harness.get_by_label("roll-1.dng").rect().center(),
         ];
@@ -698,7 +688,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
     fixture_editor(|mut harness, capture| {
         let source = harness.read(|editor| editor.document.visit.current_source.unwrap());
         let area =
-            harness.read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area());
+            harness.read(|editor| editor.document.visit.source.ready.as_ref().unwrap().area());
         let repair = harness.update(|editor| {
             editor
                 .document
@@ -947,7 +937,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
             reopened.run();
             open_project(&mut reopened, path.clone());
             wait_for(&mut reopened, |editor| {
-                !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
+                !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
             });
             reopened.read(|editor| assert!(!editor.dialogs.is_open()));
             reopened.read(|editor| assert_eq!(editor.treatments.loaded.len(), 1));
@@ -957,7 +947,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
             reopened.read(|editor| assert!(!editor.document.dirty()));
             open_project(&mut harness, path);
             wait_for(&mut harness, |editor| {
-                !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
+                !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
             });
             harness.read(|editor| assert!(!editor.dialogs.is_open()));
             harness.read(|editor| assert_eq!(editor.treatments.loaded.len(), 2));
@@ -1088,7 +1078,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                 harness.read(|editor| assert!(!editor.document.dirty()));
                 open_project(&mut reopened, path);
                 wait_for(&mut reopened, |editor| {
-                    !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
+                    !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
                 });
                 reopened.read(|editor| assert!(!editor.dialogs.is_open()));
                 reopened
@@ -1299,8 +1289,8 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                             .unwrap()
                             .view()
                             .clone(),
-                        editor.active_canvas().last_layout.unwrap().0.composition,
-                        editor.document.visit.canvas.viewport,
+                        editor.canvas_frame.layout.unwrap().0.composition,
+                        editor.document.visit.viewport,
                         editor.document.visit.preview.working.revision(),
                     )
                 });
@@ -1316,10 +1306,10 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                     ));
                     assert_eq!(editor.document.visit.preview.working.revision(), revision);
                     assert_eq!(
-                        editor.active_canvas().last_layout.unwrap().0.composition,
+                        editor.canvas_frame.layout.unwrap().0.composition,
                         composition
                     );
-                    assert_eq!(editor.document.visit.canvas.viewport, viewport);
+                    assert_eq!(editor.document.visit.viewport, viewport);
                 });
                 h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel")
                     .click();

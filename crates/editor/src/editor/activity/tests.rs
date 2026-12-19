@@ -309,7 +309,7 @@ fn matching_success_retires_source_and_measurement_activity() {
             let mut source_completion = None;
             app.enter(|editor, access| match operation {
                 0 => {
-                    let ready = editor.document.visit.canvas.ready.take().unwrap();
+                    let ready = editor.document.visit.source.ready.take().unwrap();
                     let id = editor.document.visit.current_source.unwrap();
                     editor.start_source_acquisition(id, access);
                     assert!(editor.document.visit.source.pending());
@@ -319,7 +319,7 @@ fn matching_success_retires_source_and_measurement_activity() {
                     let source = editor
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .unwrap()
@@ -374,7 +374,7 @@ fn reference_failure_finishes_preparation_and_restores_the_view() {
     let previous_visit = editor.visit_lifetime();
     let before = (
         editor.document.visit.current_source,
-        editor.document.visit.canvas.viewport,
+        editor.document.visit.viewport,
         editor.document.source,
     );
     crate::application::test_support::with_application(editor, |app| {
@@ -389,7 +389,7 @@ fn reference_failure_finishes_preparation_and_restores_the_view() {
             assert_eq!(
                 (
                     e.document.visit.current_source,
-                    e.document.visit.canvas.viewport,
+                    e.document.visit.viewport,
                     e.document.source
                 ),
                 before
@@ -407,25 +407,19 @@ fn activity_keeps_viewer_geometry_stable_and_never_covers_an_acknowledged_failur
             let context = egui::Context::default();
             app_frame(editor, &context, vec![]);
             app_frame(editor, &context, vec![]);
-            let canvas = editor.document.visit.canvas.last_layout.unwrap().0.canvas;
+            let canvas = editor.canvas_frame.layout.unwrap().0.canvas;
             let export = editor
                 .activities
                 .start(ActivityOptions::new("Exporting…").modal());
             app_frame(editor, &context, vec![]);
-            assert_eq!(
-                editor.document.visit.canvas.last_layout.unwrap().0.canvas,
-                canvas
-            );
+            assert_eq!(editor.canvas_frame.layout.unwrap().0.canvas, canvas);
             editor.begin_analysis(cx);
             assert!(
                 editor.document.analysis_operation().is_none(),
                 "blocking work rejects tool activation"
             );
             app_frame(editor, &context, vec![]);
-            assert_eq!(
-                editor.document.visit.canvas.last_layout.unwrap().0.canvas,
-                canvas
-            );
+            assert_eq!(editor.canvas_frame.layout.unwrap().0.canvas, canvas);
             drop(export);
             let _save = editor
                 .activities

@@ -18,15 +18,11 @@ fn review_inputs(editor: &Editor) -> Inputs<'_> {
     let selected = scope.visit.current_source.map(|id| SelectedPhoto {
         id,
         effective_crop: editor.photo_crop(),
-        loaded: editor
-            .active_canvas()
-            .ready
-            .as_ref()
-            .map(|ready| LoadedPhoto {
-                file: ready.key.file(),
-                development: ready.key.development(),
-                area: ready.area(),
-            }),
+        loaded: scope.visit.source.ready.as_ref().map(|ready| LoadedPhoto {
+            file: ready.key.file(),
+            development: ready.key.development(),
+            area: ready.area(),
+        }),
     });
     Inputs::new(scope, selected)
 }
@@ -153,7 +149,7 @@ impl tool::Tool for AutoCropTool {
         if self.review.borrow().is_some() {
             &mut editor.document.visit.auto_crop_view.viewport
         } else {
-            &mut editor.active_canvas_mut().viewport
+            &mut editor.document.visit.viewport
         }
     }
 
@@ -262,7 +258,7 @@ impl tool::Tool for AutoCropTool {
                 }
                 match apply_review(editor, &snapshot) {
                     Ok(()) => {
-                        editor.fit_photo_view();
+                        editor.document.visit.viewport.fit();
                         editor.status =
                             format!("Auto-crop applied to {} photos", snapshot.entries.len());
                         editor.end_tool();

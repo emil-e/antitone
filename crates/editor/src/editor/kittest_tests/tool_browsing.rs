@@ -85,8 +85,7 @@ fn filmstrip_and_arrows_retire_real_picker_callers_without_measuring_or_acceptin
                     let history = harness.read(|editor| editor.history_label(Direction::Undo));
                     picking::open(&mut harness, kind);
                     harness.read(|editor| assert_eq!(editor.test_pick(), Some(kind.display())));
-                    let image =
-                        harness.read(|editor| editor.active_canvas().last_layout.unwrap().0.image);
+                    let image = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
                     drag(
                         &mut harness,
                         image.center() - egui::vec2(10., 10.),
@@ -158,7 +157,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                     editor
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .unwrap()

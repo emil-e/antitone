@@ -1,4 +1,3 @@
-use crate::editor::{Editor, NativePhoto, Viewport};
 use crate::{
     Error,
     application::{Executor, Task},
@@ -13,14 +12,14 @@ use std::{panic::AssertUnwindSafe, sync::Arc};
 use std::rc::Rc;
 
 #[derive(Clone)]
-pub(in crate::editor) struct PreviewDemand {
+pub(in crate::editor) struct Demand {
     pub proxy: GpuProxy,
     pub frame: FrameRaster,
     pub capture: PhotographRequest,
     pub target: OutputTarget,
 }
 
-impl PreviewDemand {
+impl Demand {
     fn matches(&self, other: &Self) -> bool {
         self.proxy.same_source(&other.proxy)
             && self.frame == other.frame
@@ -32,7 +31,7 @@ impl PreviewDemand {
 /// The fallback owns only its current request. Replacing it drops any pending production wait.
 #[derive(Default)]
 pub(in crate::editor) struct Preview {
-    current: Option<(PreviewDemand, Task<FrameOutcome>)>,
+    current: Option<(Demand, Task<FrameOutcome>)>,
     #[cfg(test)]
     hold_delivery: Option<HeldDeliveryWait>,
 }
@@ -97,7 +96,7 @@ impl Preview {
     }
 
     #[cfg(test)]
-    pub fn demand(&self) -> Option<&PreviewDemand> {
+    pub fn demand(&self) -> Option<&Demand> {
         self.current.as_ref().map(|(demand, _)| demand)
     }
 
@@ -112,9 +111,9 @@ impl Preview {
         HeldDelivery { produced, release }
     }
 
-    pub fn request_frame(
+    pub(super) fn request_frame(
         &mut self,
-        demand: PreviewDemand,
+        demand: Demand,
         renderer: Option<Arc<PreviewRenderer>>,
         cx: &Executor<'_>,
     ) -> Option<Arc<DisplayFrame>> {
@@ -142,7 +141,7 @@ impl Preview {
     }
 
     fn start(
-        demand: &PreviewDemand,
+        demand: &Demand,
         renderer: Arc<PreviewRenderer>,
         cx: &Executor<'_>,
         #[cfg(test)] hold_delivery: Option<HeldDeliveryWait>,
@@ -193,32 +192,5 @@ impl Preview {
 fn report_failure(outcome: &FrameOutcome) {
     if let Err(error) = outcome {
         log::warn!(error = error.to_string(); "proxy_preview_failed");
-    }
-}
-
-/// The selected source and ordinary navigation are independent of preview production.
-#[derive(Default)]
-pub(in crate::editor) struct CanvasView {
-    pub viewport: Viewport,
-    pub ready: Option<NativePhoto>,
-    pub last_layout: Option<(crate::viewport::CanvasLayout, f32)>,
-}
-
-impl Editor {
-    pub(in crate::editor) fn active_canvas(&self) -> &CanvasView {
-        &self.document.visit.canvas
-    }
-
-    pub(in crate::editor) fn active_canvas_mut(&mut self) -> &mut CanvasView {
-        &mut self.document.visit.canvas
-    }
-
-    /// Fit the photograph's view, not the viewport of a temporary tool.
-    pub(in crate::editor) fn fit_photo_view(&mut self) {
-        self.active_canvas_mut().viewport.fit();
-    }
-
-    pub(in crate::editor) fn canvas_inspection(&self) -> bool {
-        self.document.source
     }
 }

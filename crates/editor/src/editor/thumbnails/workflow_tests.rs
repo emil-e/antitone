@@ -381,7 +381,7 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
                     2
                 );
                 assert!(
-                    editor.document.visit.canvas.ready.is_none()
+                    editor.document.visit.source.ready.is_none()
                         && editor.document.visit.pending_preview.is_none()
                 );
             });

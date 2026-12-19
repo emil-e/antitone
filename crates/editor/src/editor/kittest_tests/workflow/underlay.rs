@@ -5,7 +5,7 @@ use crate::editor::kittest_tests::scope_binding::{assert_full_scope, painted_sco
 fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
     calibrated_workflow(|mut harness, _, _| {
         wait_settled(&mut harness);
-        harness.update(|editor| editor.document.visit.canvas.viewport.zoom = Some(4.));
+        harness.update(|editor| editor.document.visit.viewport.zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |editor| {
             let working = &editor.document.visit.preview.working;
@@ -25,11 +25,10 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         let acquisition = crate::background::testing::pause();
         let pan = |harness: &mut Harness<'_, Editor>, delta| {
             harness.update(|editor| {
-                let (layout, density) = editor.active_canvas().last_layout.unwrap();
+                let (layout, density) = editor.canvas_frame.layout.unwrap();
                 editor
                     .document
                     .visit
-                    .canvas
                     .viewport
                     .pan(layout, density, egui::vec2(delta, 0.));
             });
@@ -124,7 +123,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
  {
     calibrated_workflow(|mut harness, _, _directory| {
         wait_settled(&mut harness);
-        harness.update(|editor| editor.document.visit.canvas.viewport.zoom = Some(4.));
+        harness.update(|editor| editor.document.visit.viewport.zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |e| {
             e.document.visit.preview.working.support_ready()
@@ -173,8 +172,8 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
         .into_iter()
         .enumerate()
         {
-            let layout = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
-            harness.update(|editor| editor.document.visit.canvas.viewport.pan(layout, 1., delta));
+            let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            harness.update(|editor| editor.document.visit.viewport.pan(layout, 1., delta));
             harness.step();
             if index == 1 {
                 stage(&mut harness, "Rendering");
@@ -275,7 +274,16 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
                 .unwrap();
             assert_ne!(acquired.frame(), retained.frame());
             assert!(
-                acquired.matches_camera(&editor.active_canvas().ready.as_ref().unwrap().developed)
+                acquired.matches_camera(
+                    &editor
+                        .document
+                        .visit
+                        .source
+                        .ready
+                        .as_ref()
+                        .unwrap()
+                        .developed
+                )
             );
             assert!(
                 Arc::ptr_eq(
@@ -292,7 +300,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
 fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_latest_grade() {
     calibrated_workflow(|mut harness, _, _directory| {
         wait_settled(&mut harness);
-        harness.update(|editor| editor.document.visit.canvas.viewport.zoom = Some(4.));
+        harness.update(|editor| editor.document.visit.viewport.zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |editor| {
             editor.document.visit.preview.working.support_ready()
@@ -311,12 +319,11 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
             assert_eq!(renderer.evaluation().retained_bytes(), 0);
         });
         let hold = crate::background::testing::pause();
-        let layout = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+        let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
         harness.update(|editor| {
             editor
                 .document
                 .visit
-                .canvas
                 .viewport
                 .pan(layout, 1., egui::vec2(500., 0.))
         });

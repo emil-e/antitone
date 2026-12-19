@@ -61,7 +61,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     let proxy = renderer
         .camera_proxy(&pixels, key.development().layout.active_area)
         .unwrap();
-    editor.document.visit.canvas.ready = Some(NativePhoto {
+    editor.document.visit.source.ready = Some(NativePhoto {
         reference: None,
         developed: crate::editor::tests::developed_fixture(),
         key,
@@ -105,10 +105,10 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .unwrap()
         .adjustment_layers = Some(layers);
     editor.document.seed_fixture_ids(id);
-    editor.document.visit.canvas.last_layout = Some((
-        editor.document.visit.canvas.viewport.layout(
+    editor.canvas_frame.layout = Some((
+        editor.document.visit.viewport.layout(
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
-            editor.document.visit.canvas.ready.as_ref().unwrap().area(),
+            editor.document.visit.source.ready.as_ref().unwrap().area(),
             1.,
         ),
         1.,
@@ -182,7 +182,7 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
             .rename(layers.records()[0].id, "Renamed".into())
             .unwrap();
         editor.source_exposure = 2.;
-        editor.document.visit.canvas.viewport.zoom = Some(3.);
+        editor.document.visit.viewport.zoom = Some(3.);
         editor.document.set_target(OutputTarget::Srgb);
         let renamed = positive(&editor);
         assert_eq!(first.clone(), renamed.clone());
@@ -257,7 +257,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
         let development = editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()
@@ -460,7 +460,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
         let accepted = app.read(capture);
         let before = paint(app, &accepted);
         let request = app.read(|editor| {
-            let layout = editor.document.visit.canvas.last_layout.unwrap().0;
+            let layout = editor.canvas_frame.layout.unwrap().0;
             let raster = layout.physical_frame_raster(1.);
             Arc::new(original_view::Demand {
                 capture: accepted.clone(),
@@ -557,7 +557,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
 
         let mut original = original_view::OriginalView::default();
         let observe = |editor: &Editor, original: &mut original_view::OriginalView| {
-            let layout = editor.document.visit.canvas.last_layout.unwrap().0;
+            let layout = editor.canvas_frame.layout.unwrap().0;
             let frame = layout.physical_frame_raster(1.);
             let recipe = editor.document.photograph().unwrap();
             let target = editor.document.target();

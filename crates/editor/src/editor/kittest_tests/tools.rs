@@ -13,7 +13,7 @@ pub(super) fn calibrated_harness_with_thumbnails<R>(
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             )
@@ -38,7 +38,7 @@ pub(super) fn calibrated_harness_with_thumbnails<R>(
 fn drag_patch(harness: &mut Harness<'_, Editor>, point: egui::Pos2) {
     harness.get_by_label("Fit").click();
     harness.step();
-    let layout = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+    let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
     let center = layout.screen_point(point);
     let half_side = egui::Vec2::splat(16. * layout.scale);
     let patch = egui::Rect::from_center_size(center, half_side * 2.);
@@ -141,7 +141,7 @@ pub(super) fn crop_draft(harness: &mut Harness<'_, Editor>) -> Crop {
     harness.read(|editor| {
         assert_ne!(
             draft,
-            Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area())
+            Crop::from_region(editor.document.visit.source.ready.as_ref().unwrap().area())
         )
     });
     draft
@@ -154,7 +154,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             h.enter(|e, cx| e.add_raws(vec![fixture("patches.dng")], cx));
             wait_for(&mut h, |e| {
                 !e.interaction_blocked()
-                    && e.document.visit.canvas.ready.is_some()
+                    && e.document.visit.source.ready.is_some()
                     && !e.document.visit.preview.preparing_proxy()
             });
             h.update(|e| {
@@ -177,7 +177,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
 
                 // A uniform placeholder cannot supply the authored native patch colours.
                 let preview = e.display.renderer.as_ref().unwrap();
-                let ready = e.document.visit.canvas.ready.as_ref().unwrap();
+                let ready = e.document.visit.source.ready.as_ref().unwrap();
                 let pixels = crate::scan::CameraPixels::from_cached(
                     [2, 2],
                     vec![[8192., 8192., 8192., 0.]; 4],
@@ -215,14 +215,14 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 let matrix = e
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
                     .developed
                     .camera_to_ap1();
                 (
-                    e.active_canvas().last_layout.unwrap().0,
+                    e.canvas_frame.layout.unwrap().0,
                     e.document.target(),
                     matrix,
                     matches!(kind, PickerCase::Wb).then(|| {
@@ -493,7 +493,7 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                 harness
                     .update(|editor| editor.set_test_pick_region(initial.map(Coverage::rectangle)));
                 harness.step();
-                let geometry = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+                let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
                 let start = geometry.screen_point(start);
                 let end = geometry.screen_point(end);
                 assert!(start.distance(end) > 8.);
@@ -514,7 +514,7 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                 harness.read(|editor| {
                     assert_eq!(
                         editor.test_pick_region().unwrap().exact_rectangle(
-                            editor.document.visit.canvas.ready.as_ref().unwrap().area()
+                            editor.document.visit.source.ready.as_ref().unwrap().area()
                         ),
                         Some(expected),
                         "oriented={oriented}, initial={initial:?}"
@@ -529,10 +529,7 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                 });
                 harness.step();
                 harness.read(|editor| {
-                    assert_eq!(
-                        editor.active_canvas().last_layout.unwrap().0.image,
-                        geometry.image
-                    )
+                    assert_eq!(editor.canvas_frame.layout.unwrap().0.image, geometry.image)
                 });
                 harness.read(|editor| assert_eq!(editor.test_pick_region(), selection));
                 harness.read(|editor| assert_eq!(editor.document.state.project, before));
@@ -552,7 +549,7 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.canvas.ready.is_some(),
+                editor.document.visit.source.ready.is_some(),
                 "{}",
                 editor.status
             )

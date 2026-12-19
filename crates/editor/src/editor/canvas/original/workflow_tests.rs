@@ -215,7 +215,7 @@ fn replacing_an_original_request_does_not_dispatch_its_unpolled_correction() {
 fn working_view_can_complete_while_the_reference_view_is_active() {
     let mut e = editor();
     crate::editor::tests::add_ready_fixture(&mut e);
-    let reference = e.document.visit.canvas.ready.as_ref().unwrap().clone();
+    let reference = e.document.visit.source.ready.as_ref().unwrap().clone();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
         app.enter(working_demand);
@@ -239,7 +239,7 @@ fn working_view_can_complete_while_the_reference_view_is_active() {
 fn ending_reference_view_retires_its_reconstruction_but_keeps_working_demand() {
     let mut e = editor();
     crate::editor::tests::add_ready_fixture(&mut e);
-    let reference = e.document.visit.canvas.ready.as_ref().unwrap().clone();
+    let reference = e.document.visit.source.ready.as_ref().unwrap().clone();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
         let working = app.enter(working_demand);
@@ -269,7 +269,7 @@ fn working_view_and_flat_reconstruction_complete_and_request_repaint_without_pai
 
     let mut e = editor();
     crate::editor::tests::add_ready_fixture(&mut e);
-    let reference = e.document.visit.canvas.ready.as_ref().unwrap().clone();
+    let reference = e.document.visit.source.ready.as_ref().unwrap().clone();
     crate::editor::tests::paused_reference_fixture(&mut e, reference, None);
 
     // Both requests already own their native samples.

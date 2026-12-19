@@ -81,7 +81,7 @@ use adjustment_layers::AdjustmentLayerEditor;
 mod white_balance;
 #[cfg(test)]
 use canvas::interactive::{self as working_view, WorkingView};
-use canvas::{controls as viewer_ui, original as original_view, state as canvas_view};
+use canvas::{controls as viewer_ui, original as original_view};
 mod selected_preview;
 use selected_preview::{SelectionPaint, SelectionTiming};
 mod scopes;
@@ -559,7 +559,7 @@ impl host::App for Editor {
     }
 
     fn on_exit(&mut self) {
-        self.document.visit.preview.clear_working();
+        self.document.visit.preview.clear();
         if let Some(loader) = &self.source_loader {
             loader.close();
         }

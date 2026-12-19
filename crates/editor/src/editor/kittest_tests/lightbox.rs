@@ -153,7 +153,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         h.step();
         wait_for(&mut h, |e| {
             e.document.visit.current_source == Some(order[13])
-                && e.document.visit.canvas.ready.is_some()
+                && e.document.visit.source.ready.is_some()
                 && !e.document.visit.source.pending()
         });
         let active = tile_rect(&h, "Frame 14.dng").center();
@@ -339,7 +339,7 @@ fn switching_views_uses_the_selected_toolbar_and_only_photo_handles_zoom() {
             h.key_press(egui::Key::Z);
             h.step();
             let zoomed = h.read(|editor| {
-                let viewport = editor.active_canvas().viewport;
+                let viewport = editor.document.visit.viewport;
                 assert_eq!(viewport.zoom, Some(1.));
                 viewport
             });
@@ -356,7 +356,7 @@ fn switching_views_uses_the_selected_toolbar_and_only_photo_handles_zoom() {
             h.read(|editor| {
                 assert!(editor.showing_lightbox());
                 assert!(editor.canvas_frame.layout.is_none());
-                assert_eq!(editor.active_canvas().viewport, zoomed);
+                assert_eq!(editor.document.visit.viewport, zoomed);
             });
 
             h.get_by_role_and_label(Role::RadioButton, "Single photo")
@@ -368,7 +368,7 @@ fn switching_views_uses_the_selected_toolbar_and_only_photo_handles_zoom() {
             h.step();
             h.read(|editor| {
                 assert!(!editor.showing_lightbox());
-                assert!(editor.active_canvas().viewport.zoom.is_none());
+                assert!(editor.document.visit.viewport.zoom.is_none());
                 assert_eq!(editor.fullscreen.is_some(), fullscreen);
             });
         }

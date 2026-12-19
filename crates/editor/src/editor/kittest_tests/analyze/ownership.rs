@@ -180,7 +180,7 @@ fn fullscreen_keeps_recovery_editing_and_its_navigation() {
             let (draft, normal, project, preferences) = harness.read(|editor| {
                 (
                     editor.test_pick_region().unwrap(),
-                    editor.document.visit.canvas.viewport,
+                    editor.document.visit.viewport,
                     editor.document.project.clone(),
                     editor.preferences.clone(),
                 )
@@ -242,7 +242,7 @@ fn fullscreen_keeps_recovery_editing_and_its_navigation() {
                 assert!(editor.fullscreen.is_none());
                 assert_eq!(editor.test_pick_region(), Some(edited));
                 assert!(editor.document.visit.analysis_view.viewport.zoom.is_none());
-                assert_eq!(editor.document.visit.canvas.viewport, normal);
+                assert_eq!(editor.document.visit.viewport, normal);
                 assert_eq!(editor.document.project, project);
                 assert_eq!(editor.preferences, preferences);
             });
@@ -371,7 +371,7 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
                 wait_for(&mut harness, |_| other.is_retired());
             }
             wait_for(&mut harness, |editor| {
-                !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
+                !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
             });
             harness.read(|editor| {
                 assert_eq!(editor.document.visit.current_source, Some(ids[1]));

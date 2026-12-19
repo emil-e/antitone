@@ -167,7 +167,7 @@ mod tests {
         let source = &editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()

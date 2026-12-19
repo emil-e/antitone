@@ -34,7 +34,7 @@ fn pending_stroke_shows_no_donor_and_accepts_one_result_after_real_search() {
             assert!(e.document_command_available());
         });
         let (canvas, marked) = h.read(|e| {
-            let geometry = e.active_canvas().last_layout.unwrap().0;
+            let geometry = e.canvas_frame.layout.unwrap().0;
             let stroke = &e.pending_dust_strokes()[0];
             let [x, y] = stroke.mask.origin();
             let [width, height] = stroke.mask.size();
@@ -288,7 +288,9 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
                     view.capture()
                         .recipe()
                         .is_some_and(|recipe| recipe.repairs.len() == 1)
-                        && view.matches_camera(&e.active_canvas().ready.as_ref().unwrap().developed)
+                        && view.matches_camera(
+                            &e.document.visit.source.ready.as_ref().unwrap().developed,
+                        )
                 })
         });
         h.step();
@@ -326,7 +328,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_dust() {
                 == 1
         });
         let source = h.read(|editor| editor.document.visit.current_source.unwrap());
-        let area = h.read(|editor| editor.document.visit.canvas.ready.as_ref().unwrap().area());
+        let area = h.read(|editor| editor.document.visit.source.ready.as_ref().unwrap().area());
         // A support touching the source edge cannot satisfy the biharmonic
         // exterior, so this is an evaluation failure rather than mask rejection.
         let repair = h.update(|editor| {
@@ -418,7 +420,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_dust() {
 
 fn failed_repair_outline(h: &Harness<'_, Editor>) -> bool {
     let color = h.ctx.global_style().visuals.error_fg_color;
-    let canvas = h.read(|editor| editor.document.visit.canvas.last_layout.unwrap().0.canvas);
+    let canvas = h.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
     h.output().shapes.iter().any(|shape| {
         matches!(
             &shape.shape,
@@ -510,7 +512,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
             point[0] as f32 + offset[0] as f32 + 0.5,
             point[1] as f32 + offset[1] as f32 + 0.5,
         );
-        let layout = h.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+        let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
         drag(
             &mut h,
             layout.screen_point(start),

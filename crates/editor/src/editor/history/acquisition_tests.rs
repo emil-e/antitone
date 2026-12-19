@@ -34,17 +34,17 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
                 .unwrap()
                 .exposure = 0.75;
             editor.record_edit(before, "Roll exposure", None);
-            editor.document.visit.canvas.viewport.zoom = Some(1.75);
+            editor.document.visit.viewport.zoom = Some(1.75);
         });
         let photo = held.wait_in(app, Duration::from_secs(15));
         held.allow_future();
         app.enter(|editor, cx| {
             let view = editor.visit_lifetime();
-            let viewport = editor.document.visit.canvas.viewport;
+            let viewport = editor.document.visit.viewport;
             editor.restore_history(Direction::Undo, cx);
             assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
             assert!(view.upgrade().is_some());
-            assert_eq!(editor.document.visit.canvas.viewport, viewport);
+            assert_eq!(editor.document.visit.viewport, viewport);
             assert!(editor.document.visit.source.pending());
             assert!(!editor.interaction_blocked());
             assert_eq!(editor.history_label(Direction::Redo), Some("Roll exposure"));
@@ -64,7 +64,7 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -94,7 +94,7 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
                 .unwrap()
                 .exposure = 0.75;
             editor.record_edit(before, "Roll exposure", None);
-            editor.document.visit.canvas.viewport.zoom = Some(1.75);
+            editor.document.visit.viewport.zoom = Some(1.75);
             (id, editor.visit_lifetime())
         });
         let failed = held.wait_in(app, Duration::from_secs(15));
@@ -106,8 +106,8 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
         });
         let viewport = app.read(|editor| {
             assert!(editor.status.contains(&message), "{}", editor.status);
-            assert!(editor.document.visit.canvas.ready.is_none());
-            editor.document.visit.canvas.viewport
+            assert!(editor.document.visit.source.ready.is_none());
+            editor.document.visit.viewport
         });
 
         for (direction, exposure) in [(Direction::Undo, 0.), (Direction::Redo, 0.75)] {
@@ -123,9 +123,9 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
                     visit.upgrade().is_some(),
                     "unchanged source keeps its visit"
                 );
-                assert_eq!(editor.document.visit.canvas.viewport, viewport);
+                assert_eq!(editor.document.visit.viewport, viewport);
                 assert!(!editor.document.visit.source.pending());
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert!(editor.document.visit.source.ready.is_none());
             });
             assert!(
                 held.take().is_none(),
@@ -163,7 +163,7 @@ fn undoing_the_input_mode_requests_a_different_development_for_the_same_photo() 
         app.read(|editor| {
             assert_eq!(editor.document.visit.current_source, Some(id));
             assert!(editor.document.project.input.is_negative());
-            let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert_eq!(ready.key.development().mode, Unity);
         });
     });
@@ -194,7 +194,7 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -218,7 +218,7 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
                 editor
                     .document
                     .visit
-                    .canvas
+                    .source
                     .ready
                     .as_ref()
                     .unwrap()
@@ -273,7 +273,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                         editor
                             .document
                             .visit
-                            .canvas
+                            .source
                             .ready
                             .as_ref()
                             .unwrap()
@@ -312,7 +312,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                     editor
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .unwrap()
@@ -339,7 +339,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                     editor
                         .document
                         .visit
-                        .canvas
+                        .source
                         .ready
                         .as_ref()
                         .unwrap()

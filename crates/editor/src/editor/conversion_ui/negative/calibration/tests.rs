@@ -21,7 +21,7 @@ fn setup(path: &str) -> Editor {
 }
 
 fn patch(editor: &Editor) -> crate::coverage::Coverage {
-    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area();
+    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     crate::coverage::Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -43,7 +43,7 @@ fn measured_reference(editor: &Editor, region: crate::coverage::Coverage) -> DVe
         &editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()
@@ -77,7 +77,7 @@ fn reference_accepts_positive_camera_light_below_one_code_but_not_zero() {
         let source = &editor
             .document
             .visit
-            .canvas
+            .source
             .ready
             .as_ref()
             .unwrap()

@@ -946,10 +946,10 @@ fn retiring_a_photo_discards_its_crop_consumer_but_keeps_shared_regions_for_the_
         });
         app.pump();
         app.update(|editor| {
-            let ready = editor.document.visit.canvas.ready.clone().unwrap();
+            let ready = editor.document.visit.source.ready.clone().unwrap();
             editor.replace_photo_scope(editor.document.visit.current_source);
             assert!(editor.document.spatial_preparing.is_some());
-            editor.document.visit.canvas.ready = Some(ready);
+            editor.document.visit.source.ready = Some(ready);
             editor.begin_crop();
             assert!(
                 !editor.cropping(),

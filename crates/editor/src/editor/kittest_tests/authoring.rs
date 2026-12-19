@@ -109,7 +109,7 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
                 );
                 adjustment_layers::show_layers(&mut h);
                 adjustment_layers::click(&mut h, "Add linear");
-                let image = h.read(|editor| editor.active_canvas().last_layout.unwrap().0.image);
+                let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
                 masks::pointer(&mut h, image.center() - egui::vec2(30., 20.), true);
                 masks::pointer(&mut h, image.center() + egui::vec2(30., 20.), false);
                 h.read(|editor| {
