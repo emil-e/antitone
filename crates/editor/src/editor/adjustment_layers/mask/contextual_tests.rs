@@ -27,6 +27,36 @@ fn start(editor: &mut Editor) -> AdjustmentLayerId {
 }
 
 #[test]
+fn rejected_mask_activation_and_late_cancellation_preserve_the_current_tool() {
+    pollster::block_on(async {
+        let (editor, _, _) = processing::tests::fixture().await;
+        let stack = &editor.document.visit.adjustment_layers.stack;
+        let host = tool::ToolHost::<dyn tool::Tool>::default();
+        let tools = host.handle();
+        let status = editor.status.handle();
+        let mut first = MaskEditor::default();
+        let mut next = MaskEditor::default();
+
+        assert!(first.begin(stack, &tools, Kind::Linear, None, &status));
+        let original = first.active().unwrap();
+        let document = editor.document.accepted();
+        let source = document.project.source(stack.id().unwrap()).unwrap();
+        let layers = source.adjustment_layers.as_ref().unwrap();
+        let linear = layers.records()[0].id;
+        assert!(!next.begin(stack, &tools, Kind::Radial, Some(linear), &status));
+        assert!(Rc::ptr_eq(&original, &first.active().unwrap()));
+
+        assert!(next.begin(stack, &tools, Kind::Linear, Some(linear), &status));
+        assert!(first.active().is_none());
+        first.cancel();
+        assert_eq!(next.target(), Some(linear));
+        assert_eq!(stack.target(), Target::Layer(linear));
+        next.cancel();
+        assert!(tools.vacant());
+    });
+}
+
+#[test]
 fn gradient_refinement_does_not_require_an_executable_image() {
     pollster::block_on(async {
         for bad_calibration in [true, false] {

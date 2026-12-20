@@ -89,10 +89,7 @@ impl Editor {
         } else if let Some(selection) = next {
             self.select_reproduction(Some(selection));
         } else if let Some((response, print)) = contrast
-            && let Some(mut edit) = self.begin_control(
-                response,
-                crate::editor::editing::ControlScope::Project("Contrast filter"),
-            )
+            && let Some(mut edit) = self.begin_control(response, "Contrast filter")
         {
             match edit.update(|project| {
                 project.rendering.reproduction =

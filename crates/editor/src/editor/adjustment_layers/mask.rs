@@ -1,9 +1,13 @@
-use super::*;
-
+use super::{Stack, Target};
+#[cfg(test)]
+use crate::editor::*;
+use crate::editor::{canvas, context, status, tool, ui};
 use crate::{
+    Error,
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     geometry::SourcePoint,
-    project::{AdjustmentLayerId, AdjustmentLayers},
+    grade::GradeSettings,
+    project::{AdjustmentLayerId, AdjustmentLayers, Source},
     viewport::CanvasLayout,
 };
 use glam::DVec2;
@@ -17,12 +21,43 @@ pub(super) const DEFAULT_RADIAL_FEATHER: f64 = 0.8;
 mod hosted;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Kind {
+pub(super) enum Kind {
     Linear,
     Radial,
 }
 
 impl Kind {
+    fn of(mask: AdjustmentLayerCoverage) -> Option<Self> {
+        match mask {
+            AdjustmentLayerCoverage::Linear { .. } => Some(Self::Linear),
+            AdjustmentLayerCoverage::Radial { .. } => Some(Self::Radial),
+            AdjustmentLayerCoverage::Global {} => None,
+        }
+    }
+
+    fn validate(self, stack: &Stack, id: Option<AdjustmentLayerId>) -> Result<(), Error> {
+        let project = stack.effective()?;
+        let source_id = stack
+            .id()
+            .ok_or(Error::InvalidParameter("no selected source"))?;
+        let source = project.source(source_id)?;
+        let Some(id) = id else {
+            return Ok(());
+        };
+        let layer = source
+            .adjustment_layers
+            .as_ref()
+            .and_then(|layers| layers.get(id))
+            .ok_or(Error::InvalidParameter("unknown adjustment-layer ID"))?;
+        let actual = Self::of(layer.adjustment.mask).ok_or(Error::InvalidParameter(
+            "global layers have no editable mask",
+        ))?;
+        if actual != self {
+            return Err(Error::InvalidParameter("mask and tool differ"));
+        }
+        Ok(())
+    }
+
     fn title(self) -> &'static str {
         match self {
             Self::Linear => "Linear gradient",
@@ -57,7 +92,7 @@ impl MaskDrag {
 }
 
 /// The tool's target and unfinished gesture; accepted geometry stays in the layer.
-pub(super) struct MaskEdit {
+pub(in crate::editor) struct MaskEdit {
     target: Option<AdjustmentLayerId>,
     kind: Kind,
     gesture: Option<MaskGesture>,
@@ -85,19 +120,19 @@ struct LinearDrag {
 }
 
 impl MaskEdit {
-    pub(super) fn creating(&self) -> bool {
+    pub(in crate::editor) fn creating(&self) -> bool {
         self.target.is_none()
     }
 
     #[cfg(test)]
-    pub(super) fn valid(&self) -> bool {
+    pub(in crate::editor) fn valid(&self) -> bool {
         self.gesture
             .as_ref()
             .and_then(|gesture| gesture.mask)
             .is_some_and(|mask| mask.validate().is_ok())
     }
 
-    pub(super) fn dragging(&self) -> bool {
+    pub(in crate::editor) fn dragging(&self) -> bool {
         self.gesture.is_some()
     }
 
@@ -141,6 +176,22 @@ impl MaskEdit {
         })
         .ok()?;
         Some(source)
+    }
+
+    fn accept(&self, stack: &Stack) -> Result<AdjustmentLayerId, Error> {
+        let above = match stack.target() {
+            Target::Layer(id) => Some(id),
+            Target::None => None,
+        };
+        let source = stack
+            .id()
+            .ok_or(Error::InvalidParameter("no selected photo"))?;
+        let document = stack.accepted()?;
+        stack.edit("Adjustment layers", |layers| {
+            self.apply(layers, above, || {
+                document.ids.layer(document.project.source(source)?)
+            })
+        })
     }
 
     fn apply(
@@ -272,223 +323,21 @@ fn hits(mask: AdjustmentLayerCoverage, layout: CanvasLayout, point: egui::Pos2) 
     }
 }
 
-impl Editor {
-    pub(super) fn mask_edit(&self) -> Option<Rc<RefCell<MaskEdit>>> {
-        self.document.visit.masks.active()
-    }
-
-    #[cfg(test)]
-    pub(super) fn mask_creation(&self) -> Option<Rc<RefCell<MaskEdit>>> {
-        self.mask_edit().filter(|edit| edit.borrow().creating())
-    }
-
-    #[cfg(test)]
-    pub(super) fn creating_mask(&self) -> bool {
-        self.mask_edit()
-            .is_some_and(|edit| edit.borrow().creating())
-    }
-
-    pub(super) fn masking(&self) -> bool {
-        self.mask_edit().is_some()
-    }
-
-    #[cfg(test)]
-    pub(super) fn mask_dragging(&self) -> bool {
-        self.mask_edit()
-            .is_some_and(|edit| edit.borrow().dragging())
-    }
-
-    pub(super) fn mask_target(&self) -> Option<AdjustmentLayerId> {
-        self.mask_edit().and_then(|edit| edit.borrow().target)
-    }
-
-    fn selected_mask(&self) -> Option<AdjustmentLayer> {
-        let adjustment_layers::Target::Layer(id) = self.adjustment_layer_target() else {
-            return None;
-        };
-        self.document
-            .accepted()
-            .project
-            .source(self.document.viewer.id()?)
-            .ok()?
-            .adjustment_layers
-            .as_ref()?
-            .get(id)
-            .map(|record| record.adjustment)
-            .filter(|layer| layer.mask != (AdjustmentLayerCoverage::Global {}))
-    }
-
-    pub(super) fn begin_linear_mask(&mut self, id: Option<AdjustmentLayerId>) {
-        self.begin_mask(Kind::Linear, id);
-    }
-
-    pub(super) fn begin_radial_mask(&mut self, id: Option<AdjustmentLayerId>) {
-        self.begin_mask(Kind::Radial, id);
-    }
-
-    pub(super) fn mask_tool_available(&self) -> bool {
-        self.tool_start_available()
-            && self.document.viewer.area().is_some()
-            && self.document.accepted().project.input.ready()
-    }
-
-    fn begin_mask(&mut self, kind: Kind, id: Option<AdjustmentLayerId>) {
-        if !self.mask_tool_available() {
-            return;
-        }
-        let result = (|| {
-            let project = self.document.project_snapshot();
-            let source = project.source(
-                self.document
-                    .viewer
-                    .id()
-                    .ok_or(Error::InvalidParameter("no selected source"))?,
-            )?;
-            let mask = id
-                .map(|id| {
-                    source
-                        .adjustment_layers
-                        .as_ref()
-                        .and_then(|layers| layers.get(id))
-                        .map(|record| record.adjustment.mask)
-                        .ok_or(Error::InvalidParameter("unknown adjustment-layer ID"))
-                })
-                .transpose()?;
-            if let Some(mask) = mask {
-                let actual = match mask {
-                    AdjustmentLayerCoverage::Linear { .. } => Kind::Linear,
-                    AdjustmentLayerCoverage::Radial { .. } => Kind::Radial,
-                    AdjustmentLayerCoverage::Global {} => {
-                        return Err(Error::InvalidParameter(
-                            "global layers have no editable mask",
-                        ));
-                    }
-                };
-                if actual != kind {
-                    return Err(Error::InvalidParameter("mask and tool differ"));
-                }
-            }
-            Ok(mask)
-        })();
-        if let Err(error) = result {
-            self.status.set(format!("Mask unavailable: {error}"));
-            return;
-        }
-        if !self.prepare_tool() {
-            return;
-        }
-        self.document.source = false;
-        if self.inspector_tab != crate::editor::ui::InspectorTab::Photo {
-            self.reveal_adjustment_layers();
-        }
-        let edit = Rc::new(RefCell::new(MaskEdit {
-            target: id,
-            kind,
-            gesture: None,
-            error: None,
-        }));
-        self.document.visit.masks.installation = self
-            .document
-            .visit
-            .tools
-            .install(MaskTool::new(edit.clone()));
-        self.document.visit.masks.active = Rc::downgrade(&edit);
-        if let Some(id) = id {
-            self.select_adjustment_layer(adjustment_layers::Target::Layer(id));
-        }
-        self.status.set(if id.is_some() {
-            format!("Edit {} · Done to finish", kind.title().to_lowercase())
-        } else {
-            format!("Draw {} · Escape cancels", kind.title().to_lowercase())
-        });
-    }
-
-    pub(super) fn cancel_mask(&mut self) {
-        if self.masking() {
-            self.end_tool();
-        }
-    }
-
-    #[cfg(test)]
-    pub(super) fn finish_mask(&mut self, accept: bool) {
-        if !accept {
-            self.cancel_mask();
-        } else if let Some(edit) = self.mask_edit() {
-            hosted::finish(&edit, self);
-        }
-    }
-
-    fn accept_mask(&mut self, edit: &MaskEdit) -> Result<AdjustmentLayerId, Error> {
-        let above = match self.adjustment_layer_target() {
-            adjustment_layers::Target::Layer(id) => Some(id),
-            adjustment_layers::Target::None => None,
-        };
-        let source = self
-            .document
-            .viewer
-            .id()
-            .ok_or(Error::InvalidParameter("no selected photo"))?;
-        let document = self.document.accepted();
-        let mut accepted = None;
-        self.edit_adjustment_layers(|layers| {
-            accepted = Some(edit.apply(layers, above, || {
-                document.ids.layer(document.project.source(source)?)
-            })?);
-            Ok(())
-        })?;
-        Ok(accepted.expect("mask applied"))
-    }
-
-    #[cfg(test)]
-    pub(super) fn mask_preview_source(&self) -> Option<Source> {
-        if self.inspector_tab != crate::editor::ui::InspectorTab::Photo {
-            return None;
-        }
-        let project = self.document.project_snapshot();
-        let source = project.source(self.document.viewer.id()?).ok()?;
-        self.mask_edit()?.borrow().preview_source(source)
-    }
-
-    #[cfg(test)]
-    pub(super) fn test_mask_preview(&mut self, mask: AdjustmentLayerCoverage) {
-        let active = self.mask_edit().expect("active mask tool");
-        let composition = Composition::with_crop(
-            self.document.viewer.area().expect("source area"),
-            self.document.accepted().project.input.scan_orientation(),
-            self.photo_orientation(),
-            self.photo_crop(),
-        )
-        .unwrap();
-        let layout = Viewport::default().layout_composition(
-            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
-            composition,
-            1.,
-        );
-        let original = self.selected_mask().map(|layer| layer.mask);
-        let mut edit = active.borrow_mut();
-        edit.begin_drag(layout, layout.image.center(), original);
-        edit.propose(mask);
-    }
-
-    #[cfg(test)]
-    pub(super) fn mask_preview_geometry(&self) -> Option<AdjustmentLayerCoverage> {
-        self.mask_edit()?.borrow().gesture.as_ref()?.mask
-    }
-
-    #[cfg(test)]
-    pub(super) fn paint_mask(&self, ui: &egui::Ui, layout: CanvasLayout) {
-        if self.document.source || self.inspector_tab != crate::editor::ui::InspectorTab::Photo {
-            return;
-        }
-        if let Some(edit) = self.mask_edit() {
-            edit.borrow().paint(
-                ui,
-                layout,
-                self.selected_mask(),
-                self.document.visit.adjustment_layers.show_coverage,
-            );
-        }
-    }
+fn selected_mask(stack: &Stack) -> Option<AdjustmentLayer> {
+    let Target::Layer(id) = stack.target() else {
+        return None;
+    };
+    stack
+        .accepted()
+        .ok()?
+        .project
+        .source(stack.id()?)
+        .ok()?
+        .adjustment_layers
+        .as_ref()?
+        .get(id)
+        .map(|record| record.adjustment)
+        .filter(|layer| Kind::of(layer.mask).is_some())
 }
 
 fn paint_geometry(
@@ -611,23 +460,88 @@ fn paint_coverage(
 }
 
 /// Weak observation of the photo-owned tool; leaving the tool releases its unfinished mask.
-#[derive(Default)]
-pub(super) struct MaskEditor {
-    installation: tool::Installation,
+pub(super) struct MaskEditor<T: ?Sized + tool::Surface> {
+    installation: tool::Installation<T>,
     active: Weak<RefCell<MaskEdit>>,
 }
 
-impl MaskEditor {
+impl<T: ?Sized + tool::Surface> Drop for MaskEditor<T> {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+impl<T: ?Sized + tool::Surface> Default for MaskEditor<T> {
+    fn default() -> Self {
+        Self {
+            installation: Default::default(),
+            active: Weak::new(),
+        }
+    }
+}
+
+impl<T: ?Sized + tool::Surface> MaskEditor<T> {
     pub(super) fn active(&self) -> Option<Rc<RefCell<MaskEdit>>> {
         if !self.installation.is_active() {
             return None;
         }
         self.active.upgrade()
     }
+
+    pub(super) fn target(&self) -> Option<AdjustmentLayerId> {
+        self.active()?.borrow().target
+    }
+
+    pub(super) fn cancel(&self) {
+        self.installation.dismiss();
+    }
+
+    pub(super) fn begin(
+        &mut self,
+        stack: &Rc<Stack>,
+        tools: &tool::Tools<T>,
+        kind: Kind,
+        id: Option<AdjustmentLayerId>,
+        status: &status::Handle,
+    ) -> bool {
+        if let Err(error) = kind.validate(stack, id) {
+            status.set(format!("Mask unavailable: {error}"));
+            return false;
+        }
+        let edit = Rc::new(RefCell::new(MaskEdit {
+            target: id,
+            kind,
+            gesture: None,
+            error: None,
+        }));
+        let tool = Rc::new(RefCell::new(MaskTool {
+            stack: stack.clone(),
+            edit: edit.clone(),
+            installation: Default::default(),
+        }));
+        let Some(installation) = T::install_tool(tools, tool.clone()) else {
+            return false;
+        };
+        tool.borrow_mut().installation = installation.clone();
+        self.installation = installation;
+        self.active = Rc::downgrade(&edit);
+
+        if let Some(id) = id {
+            stack.select(Target::Layer(id));
+        }
+        status.set(if id.is_some() {
+            format!("Edit {} · Done to finish", kind.title().to_lowercase())
+        } else {
+            format!("Draw {} · Escape cancels", kind.title().to_lowercase())
+        });
+        true
+    }
 }
 
-struct MaskTool {
+struct MaskTool<T: ?Sized> {
+    stack: Rc<Stack>,
     edit: Rc<RefCell<MaskEdit>>,
+    installation: tool::Installation<T>,
 }
 
 impl MaskEdit {
@@ -970,5 +884,7 @@ mod contextual_tests;
 mod radial_tests;
 #[cfg(test)]
 mod save_tests;
+#[cfg(test)]
+mod testing;
 #[cfg(test)]
 mod tests;

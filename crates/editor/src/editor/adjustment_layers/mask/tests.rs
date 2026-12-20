@@ -190,7 +190,11 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
             assert_eq!(arrow[0], expected_tip);
         }
         let input = editor.prepared_positive_recipe().unwrap();
-        editor.document.visit.adjustment_layers.show_coverage = true;
+        editor
+            .document
+            .visit
+            .adjustment_layers
+            .set_show_coverage(true);
         let mut output = context.run_ui(Default::default(), |ui| editor.paint_mask(ui, layout));
         output.textures_delta.clear();
         assert!(
@@ -223,7 +227,11 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
             .records()[0]
             .id;
         editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
-        editor.document.visit.adjustment_layers.show_coverage = true;
+        editor
+            .document
+            .visit
+            .adjustment_layers
+            .set_show_coverage(true);
         let before = editor.document.accepted().project.clone();
         let input = editor.prepared_positive_recipe().unwrap();
         let layout = editor.canvas_frame.layout.unwrap().0;

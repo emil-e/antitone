@@ -1,4 +1,4 @@
-use super::CONTROL_SCOPE;
+use super::CONTROL_LABEL;
 use crate::editor::{
     Editor,
     ui::{self, SectionHeader},
@@ -60,7 +60,7 @@ impl Editor {
     }
 
     fn apply_texture_preset(&mut self, response: ui::ControlResponse, preset: GrainPreset) {
-        let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
+        let Some(mut edit) = self.begin_control(response, CONTROL_LABEL) else {
             return;
         };
         match edit.update(|project| {
@@ -150,7 +150,7 @@ impl Editor {
         response: ui::ControlResponse,
         write: impl FnOnce(&mut HalationSettings),
     ) {
-        let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
+        let Some(mut edit) = self.begin_control(response, CONTROL_LABEL) else {
             return;
         };
         let result = edit.try_update(|project| {
@@ -246,7 +246,7 @@ impl Editor {
         response: ui::ControlResponse,
         write: impl FnOnce(&mut GrainSettings),
     ) {
-        let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
+        let Some(mut edit) = self.begin_control(response, CONTROL_LABEL) else {
             return;
         };
         let result = edit.try_update(|project| {

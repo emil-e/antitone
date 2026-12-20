@@ -58,7 +58,11 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
                 .records()[0]
                 .id;
             editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(id));
-            editor.document.visit.adjustment_layers.show_coverage = true;
+            editor
+                .document
+                .visit
+                .adjustment_layers
+                .set_show_coverage(true);
             if radial {
                 editor.begin_radial_mask(None);
             } else {
@@ -71,7 +75,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
                 .map(str::to_owned);
             editor.replace_photo_scope(editor.document.viewer.id());
             assert!(!editor.masking());
-            assert!(!editor.document.visit.adjustment_layers.show_coverage);
+            assert!(!editor.document.visit.adjustment_layers.show_coverage());
             assert_eq!(
                 editor.adjustment_layer_target(),
                 crate::editor::adjustment_layers::Target::Layer(id)

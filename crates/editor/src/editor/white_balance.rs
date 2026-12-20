@@ -18,10 +18,7 @@ mod query;
 mod tests;
 
 pub(super) const FILM_BASELINE: Display = Display::sample("Film WB neutral");
-pub(super) const LAYER: Display = Display {
-    lock_layer_selection: true,
-    ..Display::sample("WB neutral")
-};
+pub(super) const LAYER: Display = Display::sample("WB neutral");
 
 fn film_wb_input(
     viewer: &super::viewer::Handle,
@@ -141,7 +138,7 @@ pub(super) async fn pick_film_baseline(cx: UiContext<'_, Editor>) {
 struct LayerPick {
     viewer: super::viewer::Handle,
     reader: super::editing::session::Reader,
-    selection: super::adjustment_layers::LayerSelection,
+    selection: super::adjustment_layers::HeldSelection,
 }
 
 impl LayerPick {
@@ -149,26 +146,27 @@ impl LayerPick {
         Self {
             viewer: editor.document.viewer.handle(),
             reader: editor.document.editing.reader(),
-            selection: editor.document.visit.adjustment_layers.selection(),
+            selection: editor.document.visit.adjustment_layers.hold_selection(),
         }
     }
 
     fn capture(&self) -> Result<(LayerInput, (SourceId, Target)), String> {
         let photo = self.viewer.id().ok_or("No selected source")?;
-        let accepted = self.reader.accepted().map_err(|error| error.to_string())?;
-        let target = self.selection.target(photo, &accepted);
+        let target = self.selection.target();
         let input = LayerInput::for_target(&self.reader, photo, target)?;
         Ok((input, (photo, target)))
     }
 }
 
 pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
-    let (picker, ui, source, layer) = cx.read(|editor| {
+    let (picker, ui, source, layer, writer, visit) = cx.read(|editor| {
         (
             editor.document.visit.picker.clone(),
             editor.context(&cx),
             editor.source_capture(),
             LayerPick::new(editor),
+            editor.document.editing.writer(),
+            editor.document.viewer.lifetime(),
         )
     });
     let Some((region, captured)) = picker
@@ -218,11 +216,10 @@ pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
     else {
         return;
     };
-    cx.update(|editor| {
-        if let Err(error) = set_layer(editor, value, target) {
-            editor.status.set(error);
-        }
-    });
+    match apply_layer_balance(&writer, visit, value, target) {
+        Ok(()) => ui.status("Wb neutral correction applied"),
+        Err(error) => ui.status(error),
+    }
 }
 
 pub(super) fn set_film_white_balance(writer: &Writer, value: Balance) -> Result<(), String> {
@@ -248,22 +245,40 @@ pub(super) fn set_film_white_balance(writer: &Writer, value: Balance) -> Result<
     writer.commit(draft).map_err(|error| error.to_string())
 }
 
+#[cfg(test)]
 pub(super) fn set_layer(
     editor: &mut Editor,
     value: Balance,
     target: (SourceId, Target),
 ) -> Result<(), String> {
-    if editor.document.viewer.id() != Some(target.0) {
-        return Err("WB pick source is no longer selected".into());
-    }
-    let Target::Layer(id) = target.1 else {
+    apply_layer_balance(
+        &editor.document.editing.writer(),
+        editor.document.viewer.lifetime(),
+        value,
+        target,
+    )
+}
+
+fn apply_layer_balance(
+    writer: &Writer,
+    visit: std::sync::Weak<()>,
+    value: Balance,
+    (photo, target): (SourceId, Target),
+) -> Result<(), String> {
+    let Target::Layer(id) = target else {
         return Err("WB pick has no target layer".into());
     };
-    editor
-        .edit_adjustment_layers_named("Calibration pick", |layers| {
-            layers.edit(id, |layer| layer.grade.wb = value)
-        })
+    let mut edit = writer
+        .edit_photo("Calibration pick", photo, visit)
         .map_err(|error| format!("Pick rejected: {error}"))?;
-    editor.status.set("Wb neutral correction applied");
-    Ok(())
+    edit.try_update(|project| {
+        project
+            .source_mut(photo)?
+            .adjustment_layers
+            .as_mut()
+            .ok_or(Error::InvalidParameter("selected layer is unavailable"))?
+            .edit(id, |layer| layer.grade.wb = value)
+    })
+    .and_then(|()| writer.commit(edit))
+    .map_err(|error| format!("Pick rejected: {error}"))
 }

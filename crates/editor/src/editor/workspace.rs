@@ -5,6 +5,31 @@ use crate::platform::menu::Action;
 use std::time::Duration;
 
 impl Editor {
+    pub(in crate::editor) fn begin_control_pass(&mut self, interrupted: bool) {
+        self.document.control.begin_pass(interrupted);
+        self.document.visit.grade_control.begin_pass(interrupted);
+        self.document
+            .visit
+            .adjustment_layers
+            .begin_pass(interrupted);
+        self.begin_gamma_pass(interrupted);
+    }
+
+    pub(in crate::editor) fn end_control_pass(&mut self, released: bool) {
+        let writer = self.document.editing.writer();
+        let status = self.status.handle();
+        self.document.control.end_pass(released, &writer, &status);
+        self.document
+            .visit
+            .grade_control
+            .end_pass(released, &writer, &status);
+        self.document
+            .visit
+            .adjustment_layers
+            .end_pass(released, &status);
+        self.end_gamma_pass(released);
+    }
+
     pub(super) fn draw_ui(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let context = ui.ctx().clone();
         self.activities.set_context(&context);
@@ -251,11 +276,49 @@ impl Editor {
             .inner
     }
 
+    pub(super) fn update_mask_access(&self) {
+        let reason = if self.inspector_tab != ui::InspectorTab::Photo {
+            Some("Return to Photo to edit the gradient.")
+        } else if self.document.source {
+            Some("Switch to the positive view to edit the gradient.")
+        } else {
+            None
+        };
+        self.document
+            .visit
+            .adjustment_layers
+            .set_mask_blocker(reason);
+    }
+
+    pub(super) fn enter_mask_view(&mut self) {
+        self.enter_tool_view();
+        self.document.source = false;
+        self.inspector_tab = ui::InspectorTab::Photo;
+    }
+
+    pub(super) fn adjustment_layer_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &UiContext<'_, Self>,
+    ) {
+        let context = self.context(cx);
+        if self
+            .document
+            .visit
+            .adjustment_layers
+            .show(ui, &context, &self.workspace_input)
+        {
+            self.enter_mask_view();
+        }
+        self.photo_grade_controls(ui, cx);
+    }
+
     pub(super) fn inspector_contents(
         &mut self,
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
     ) -> Option<ScopeSlot> {
+        self.update_mask_access();
         ui::inspector_spacing(ui);
         // The inspector column width is authoritative; content must not widen the panel.
         let inspector_width = ui.available_width();

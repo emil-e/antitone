@@ -1,9 +1,12 @@
-use super::{Editor, Error, SourceId, Target, UiContext, controls::LayerControls, ui};
+use super::{Layers, Target, mask::Kind};
 use crate::{
+    Error,
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
-    grade::GradeSettings,
-    project::{AdjustmentLayerId, AdjustmentLayerRecord},
+    editor::{context::Context, status, tool, ui, workspace_input::WorkspaceInput},
+    project::{AdjustmentLayerId, AdjustmentLayerRecord, AdjustmentLayers, SourceId},
 };
+
+const EDIT_LABEL: &str = "Adjustment layers";
 
 fn layer_label(record: &AdjustmentLayerRecord) -> &str {
     if record.name.trim().is_empty() {
@@ -43,7 +46,7 @@ pub(super) enum DropPosition {
 impl DropPosition {
     fn move_layer(
         self,
-        layers: &mut crate::project::AdjustmentLayers,
+        layers: &mut AdjustmentLayers,
         dragged: AdjustmentLayerId,
     ) -> Result<(), Error> {
         let (target, above) = match self {
@@ -54,19 +57,6 @@ impl DropPosition {
     }
 }
 
-pub(super) fn apply_drop(editor: &mut Editor, key: OrderKey, position: DropPosition) {
-    if editor.document.visit.adjustment_layers.reorder.0.take() == Some(key)
-        && editor.inspector_tab == crate::editor::ui::InspectorTab::Photo
-        && editor.adjustment_layer_actions_available()
-        && let Err(error) =
-            editor.edit_adjustment_layers(|layers| position.move_layer(layers, key.0))
-    {
-        editor
-            .status
-            .set(format!("Adjustment edit rejected: {error}"));
-    }
-}
-
 #[derive(Clone, Copy)]
 enum AddLayer {
     Global,
@@ -74,29 +64,36 @@ enum AddLayer {
     Radial,
 }
 
-impl Editor {
-    pub(super) fn layers_section(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        let available = self.adjustment_layer_actions_available() && ui.is_enabled();
-        self.document
-            .visit
-            .adjustment_layers
-            .reorder
-            .update(ui.ctx(), available);
-        let source = self.document.viewer.id();
-        let target = self.adjustment_layer_target();
-        let project = self.document.project_snapshot();
+impl<T: ?Sized + tool::Surface> Layers<T> {
+    pub(super) fn list_available(&self, input: &WorkspaceInput) -> bool {
+        self.stack.id().is_some() && !input.is_blocked()
+    }
+
+    /// Returns whether a mask tool was installed in this pass.
+    pub(in crate::editor) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &Context<'_>,
+        input: &WorkspaceInput,
+    ) -> bool {
+        let source = self.stack.id();
+        let available = self.list_available(input) && ui.is_enabled();
+        self.reorder.update(ui.ctx(), available);
+        let Ok(project) = self.stack.effective() else {
+            return false;
+        };
+        let target = self.stack.target();
         let rows = source
             .and_then(|id| project.source(id).ok())
             .and_then(|source| source.adjustment_layers.as_ref())
-            .map_or(&[][..], crate::project::AdjustmentLayers::records);
+            .map_or(&[][..], AdjustmentLayers::records);
         let selected = rows.iter().find(|row| target == Target::Layer(row.id));
         let title = selected.map_or_else(
             || "Layers".into(),
             |row| format!("Layers: {}", layer_label(row)),
         );
 
-        let gradients =
-            self.tool_start_available() && self.document.accepted().project.input.ready();
+        let gradients = available && self.mask_available();
         let tools = [
             (
                 ui::SectionTool {
@@ -128,9 +125,10 @@ impl Editor {
         ];
 
         // Keep list widget identities separate from the photographic controls.
+        let mut installed = false;
         let (body, action) = ui
             .push_id("adjustment-layers", |ui| {
-                if std::mem::take(&mut self.document.visit.adjustment_layers.reveal) {
+                if self.stack.reveal.take() {
                     ui.scroll_to_cursor(Some(egui::Align::Min));
                 }
                 ui::section_with_trailing_tools(
@@ -152,12 +150,13 @@ impl Editor {
                                 if rows.is_empty() {
                                     ui.weak("Add a layer to adjust this photo.");
                                 }
-                                let target = self.adjustment_layer_target();
+
                                 for record in rows.iter().rev() {
                                     ui.push_id((source, record.id), |ui| {
-                                        self.layer_row(
+                                        installed |= self.layer_row(
                                             ui,
                                             cx,
+                                            input,
                                             record,
                                             target == Target::Layer(record.id),
                                         );
@@ -165,49 +164,50 @@ impl Editor {
                                 }
                             });
                         });
-                        LayerControls::selected(self).mask(self, body, available);
+                        self.mask_controls(body, available, cx);
                     },
                 )
             })
             .inner;
 
         if let Some(add) = action.trailing_tool {
-            self.focus_layer_list(ui);
+            self.focus_layer_list(ui, cx);
+            let status = cx.status_handle();
             match add {
-                AddLayer::Global => self.add_global_layer(),
-                AddLayer::Linear => self.begin_linear_mask(None),
-                AddLayer::Radial => self.begin_radial_mask(None),
+                AddLayer::Global => {
+                    if let Err(error) = self.add_global_layer() {
+                        status.set(format!("Adjustment edit rejected: {error}"));
+                    }
+                }
+                AddLayer::Linear => installed |= self.begin_mask(Kind::Linear, None, &status),
+                AddLayer::Radial => installed |= self.begin_mask(Kind::Radial, None, &status),
             }
         }
         if body.is_none() || ui.input(|input| input.pointer.any_released()) {
-            self.document
-                .visit
-                .adjustment_layers
-                .reorder
-                .cancel(ui.ctx());
+            self.reorder.cancel(ui.ctx());
         }
+        installed
     }
 
     fn layer_row(
         &mut self,
         ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
+        cx: &Context<'_>,
+        input: &WorkspaceInput,
         record: &AdjustmentLayerRecord,
         selected: bool,
-    ) {
+    ) -> bool {
         let id = record.id;
-        if self
-            .document
-            .visit
-            .adjustment_layers
+        let source = self.stack.id();
+        let renaming = self
+            .stack
             .rename
+            .borrow()
             .as_ref()
-            .is_some_and(|(source, layer, _)| {
-                Some(*source) == self.document.viewer.id() && *layer == id
-            })
-        {
-            self.layer_rename_field(ui);
-            return;
+            .is_some_and(|(photo, layer, _)| Some(*photo) == source && *layer == id);
+        if renaming {
+            self.layer_rename_field(ui, cx);
+            return false;
         }
 
         let target = Target::Layer(id);
@@ -225,7 +225,7 @@ impl Editor {
                 },
                 editing,
             )
-            .enabled(editing || self.mask_tool_available())
+            .enabled(editing || self.mask_available())
         });
         let (row, toggle, edit) = ui::draggable_icon_row(
             ui,
@@ -238,29 +238,27 @@ impl Editor {
         let drop_rect = toggle
             .as_ref()
             .map_or(row.rect, |toggle| row.rect.union(toggle.rect));
-        self.layer_reorder_row(ui, id, &row, drop_rect);
+        self.layer_reorder_row(ui, id, &row, drop_rect, cx);
 
         if edit.is_some_and(|response| response.clicked()) {
-            self.focus_layer_list(ui);
-            self.edit_layer_mask(record);
+            self.focus_layer_list(ui, cx);
+            return self.edit_layer_mask(record, &cx.status_handle());
         } else if toggle.is_some_and(|response| response.changed()) {
-            self.focus_layer_list(ui);
-            self.set_layer_enabled(id, enabled);
+            self.focus_layer_list(ui, cx);
+            self.set_layer_enabled(id, enabled, &cx.status_handle());
         } else if row.double_clicked() {
-            self.focus_layer_list(ui);
+            self.focus_layer_list(ui, cx);
             self.begin_layer_rename(id);
         } else if row.clicked() {
-            self.finish_layer_rename();
+            self.finish_layer_rename(cx);
             row.request_focus();
-            self.select_layer_from_list(target);
+            self.select(target);
             ui.ctx().request_repaint();
-        } else if selected
-            && self.document.visit.adjustment_layers.reorder.0.is_none()
-            && ui::focused_delete(&row, &self.workspace_input)
-        {
-            self.focus_layer_list(ui);
+        } else if selected && self.reorder.0.is_none() && ui::focused_delete(&row, input) {
+            self.focus_layer_list(ui, cx);
             self.delete_layer(id, cx);
         }
+        false
     }
 
     fn layer_reorder_row(
@@ -269,18 +267,19 @@ impl Editor {
         id: AdjustmentLayerId,
         row: &egui::Response,
         rect: egui::Rect,
+        cx: &Context<'_>,
     ) {
         let key = OrderKey(id);
         row.dnd_set_drag_payload(key);
         if row.drag_started() {
-            self.focus_layer_list(ui);
-            self.document.visit.adjustment_layers.reorder.0 = Some(key);
+            self.focus_layer_list(ui, cx);
+            self.reorder.0 = Some(key);
         }
 
         let destination = ui.interact(rect, row.id.with("drop"), egui::Sense::hover());
         if ui.is_enabled()
             && let Some(payload) = destination.dnd_hover_payload::<OrderKey>()
-            && self.document.visit.adjustment_layers.reorder.0 == Some(*payload)
+            && self.reorder.0 == Some(*payload)
         {
             let below = ui.input(|input| {
                 input
@@ -298,159 +297,163 @@ impl Editor {
                 ui.visuals().selection.stroke,
             );
             if let Some(payload) = destination.dnd_release_payload::<OrderKey>() {
-                apply_drop(self, *payload, position);
+                self.apply_drop(*payload, position, &cx.status_handle());
                 ui.ctx().request_repaint();
             }
         }
     }
 
-    fn layer_rename_field(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn apply_drop(
+        &mut self,
+        key: OrderKey,
+        position: DropPosition,
+        status: &status::Handle,
+    ) {
+        if self.reorder.0.take() == Some(key)
+            && let Err(error) = self
+                .stack
+                .edit(EDIT_LABEL, |layers| position.move_layer(layers, key.0))
+        {
+            status.set(format!("Adjustment edit rejected: {error}"));
+        }
+    }
+
+    fn layer_rename_field(&mut self, ui: &mut egui::Ui, cx: &Context<'_>) {
         let rename_id = ui.make_persistent_id("rename-input");
         // Escape can clear egui focus before widgets run.
         let cancel = ui
             .memory(|memory| memory.has_focus(rename_id) || memory.had_focus_last_frame(rename_id))
             && !egui::Popup::is_any_open(ui.ctx())
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        let state = &mut self.document.visit.adjustment_layers;
-        let Some((_, _, text)) = &mut state.rename else {
+        let Some((source, id, mut text)) = self.stack.rename.take() else {
             return;
         };
         let response = ui
             .add_sized(
                 [ui.available_width(), ui::INSPECTOR_ROW_HEIGHT],
-                egui::TextEdit::singleline(text)
+                egui::TextEdit::singleline(&mut text)
                     .id(rename_id)
                     .hint_text("Adjustment name"),
             )
             .on_hover_text("Enter or focus loss renames; Escape cancels.");
-        if std::mem::take(&mut state.rename_focus) {
+        if self.stack.rename_focus.take() {
             response.request_focus();
         }
         if cancel {
-            state.rename = None;
             ui.ctx().request_repaint();
-        } else if response.lost_focus() {
-            self.finish_layer_rename();
+            return;
+        }
+        self.stack.rename.replace(Some((source, id, text)));
+        if response.lost_focus() {
+            self.finish_layer_rename(cx);
             ui.ctx().request_repaint();
         }
     }
 
-    pub(super) fn focus_layer_list(&mut self, ui: &egui::Ui) {
-        self.finish_layer_rename();
+    pub(super) fn focus_layer_list(&mut self, ui: &egui::Ui, cx: &Context<'_>) {
+        self.finish_layer_rename(cx);
         ui::surrender_keyboard_focus(ui.ctx());
         ui.ctx().request_repaint();
     }
 
-    fn layer_list_active(&self) -> bool {
-        self.inspector_tab == crate::editor::ui::InspectorTab::Photo
-            && self.adjustment_layer_actions_available()
-    }
-
-    pub(in crate::editor) fn select_layer_from_list(&mut self, target: Target) {
-        if self.layer_list_active() && self.document.viewer.id().is_some() {
-            self.select_adjustment_layer(target);
-        }
-    }
-
-    fn add_global_layer(&mut self) {
-        let Some(source) = self.document.viewer.id() else {
-            return;
+    fn add_global_layer(&mut self) -> Result<(), Error> {
+        let source = self
+            .stack
+            .id()
+            .ok_or(Error::InvalidParameter("no selected source"))?;
+        let document = self.stack.accepted()?;
+        let id = document.ids.layer(document.project.source(source)?)?;
+        let record = AdjustmentLayerRecord {
+            id,
+            name: format!("Global {}", id.0),
+            adjustment: AdjustmentLayer::global(Default::default()),
         };
-        let above = match self.adjustment_layer_target() {
+        let above = match self.stack.target() {
             Target::Layer(id) => Some(id),
             Target::None => None,
         };
-        let result = (|| {
-            let document = self.document.accepted();
-            let id = document.ids.layer(document.project.source(source)?)?;
-            let record = AdjustmentLayerRecord {
-                id,
-                name: format!("Global {}", id.0),
-                adjustment: AdjustmentLayer::global(GradeSettings::default()),
-            };
-            self.edit_adjustment_layers(|layers| layers.insert_above(above, record))?;
-            Ok::<_, Error>(id)
-        })();
-        match result {
-            Ok(id) => self.select_adjustment_layer(Target::Layer(id)),
-            Err(error) => self
-                .status
-                .set(format!("Adjustment edit rejected: {error}")),
-        }
+        self.stack
+            .edit(EDIT_LABEL, |layers| layers.insert_above(above, record))?;
+        self.select(Target::Layer(id));
+        Ok(())
     }
 
-    fn edit_layer_mask(&mut self, record: &AdjustmentLayerRecord) {
+    fn edit_layer_mask(&mut self, record: &AdjustmentLayerRecord, status: &status::Handle) -> bool {
         if self.mask_target() == Some(record.id) {
             self.cancel_mask();
-            self.status.set("Mask editing finished");
-            return;
+            status.set("Mask editing finished");
+            return false;
         }
-        match record.adjustment.mask {
-            AdjustmentLayerCoverage::Linear { .. } => self.begin_linear_mask(Some(record.id)),
-            AdjustmentLayerCoverage::Radial { .. } => self.begin_radial_mask(Some(record.id)),
-            AdjustmentLayerCoverage::Global {} => {
-                self.status.set("This layer has no editable mask")
-            }
-        }
+        let kind = match record.adjustment.mask {
+            AdjustmentLayerCoverage::Linear { .. } => Kind::Linear,
+            AdjustmentLayerCoverage::Radial { .. } => Kind::Radial,
+            AdjustmentLayerCoverage::Global {} => return false,
+        };
+        self.begin_mask(kind, Some(record.id), status)
     }
 
     pub(super) fn begin_layer_rename(&mut self, id: AdjustmentLayerId) {
-        if !self.layer_list_active() {
-            return;
-        }
-        let Some(source) = self.document.viewer.id() else {
+        let Some(source) = self.stack.id() else {
             return;
         };
-        self.select_layer_from_list(Target::Layer(id));
-        let rename = self
-            .document
-            .accepted()
-            .project
-            .source(source)
-            .ok()
-            .and_then(|source| source.adjustment_layers.as_ref())
-            .and_then(|layers| layers.get(id))
-            .map(|record| (source, id, record.name.clone()));
-        self.document.visit.adjustment_layers.rename_focus = rename.is_some();
-        self.document.visit.adjustment_layers.rename = rename;
+        self.select(Target::Layer(id));
+        let rename = self.stack.accepted().ok().and_then(|document| {
+            let layers = document
+                .project
+                .source(source)
+                .ok()?
+                .adjustment_layers
+                .as_ref()?;
+            Some((source, id, layers.get(id)?.name.clone()))
+        });
+        self.stack.rename_focus.set(rename.is_some());
+        self.stack.rename.replace(rename);
     }
 
-    fn finish_layer_rename(&mut self) {
-        let Some((source, id, name)) = self.document.visit.adjustment_layers.rename.clone() else {
+    fn finish_layer_rename(&mut self, cx: &Context<'_>) {
+        let Some((source, id, name)) = self.stack.rename.borrow().clone() else {
             return;
         };
-        if !self.layer_list_active() || Some(source) != self.document.viewer.id() {
-            return;
-        }
-        self.rename_layer(id, name);
-    }
-
-    pub(super) fn rename_layer(&mut self, id: AdjustmentLayerId, name: String) {
-        match self.edit_adjustment_layers(|layers| layers.rename(id, name)) {
-            Ok(()) => self.document.visit.adjustment_layers.rename = None,
-            Err(error) => self
-                .status
-                .set(format!("Adjustment edit rejected: {error}")),
+        if cx.input_available() && Some(source) == self.stack.id() {
+            self.rename_layer(id, name, &cx.status_handle());
         }
     }
 
-    pub(super) fn set_layer_enabled(&mut self, id: AdjustmentLayerId, enabled: bool) {
-        if self.layer_list_active()
-            && let Err(error) = self
-                .edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.enabled = enabled))
+    pub(super) fn rename_layer(
+        &mut self,
+        id: AdjustmentLayerId,
+        name: String,
+        status: &status::Handle,
+    ) {
+        match self
+            .stack
+            .edit(EDIT_LABEL, |layers| layers.rename(id, name))
         {
-            self.status
-                .set(format!("Adjustment edit rejected: {error}"));
+            Ok(()) => {
+                self.stack.rename.take();
+            }
+            Err(error) => status.set(format!("Adjustment edit rejected: {error}")),
         }
     }
 
-    pub(super) fn delete_layer(&mut self, id: AdjustmentLayerId, cx: &UiContext<'_, Self>) {
-        if self.layer_list_active()
-            && let Some(source) = self.document.viewer.id()
+    pub(super) fn set_layer_enabled(
+        &mut self,
+        id: AdjustmentLayerId,
+        enabled: bool,
+        status: &status::Handle,
+    ) {
+        if let Err(error) = self.stack.edit(EDIT_LABEL, |layers| {
+            layers.edit(id, |layer| layer.enabled = enabled)
+        }) {
+            status.set(format!("Adjustment edit rejected: {error}"));
+        }
+    }
+
+    pub(super) fn delete_layer(&mut self, id: AdjustmentLayerId, cx: &Context<'_>) {
+        if let Some(source) = self.stack.id()
             && let Err(error) = self.request_adjustment_layer_deletion(source, id, cx)
         {
-            self.status
-                .set(format!("Adjustment edit rejected: {error}"));
+            cx.status(format!("Adjustment edit rejected: {error}"));
         }
     }
 
@@ -458,45 +461,45 @@ impl Editor {
         &mut self,
         source: SourceId,
         id: AdjustmentLayerId,
-        cx: &UiContext<'_, Self>,
+        cx: &Context<'_>,
     ) -> Result<(), Error> {
-        let source = self.document.accepted().project.source(source)?.clone();
+        let source = self.stack.accepted()?.project.source(source)?.clone();
         let record = source
             .adjustment_layers
             .as_ref()
             .and_then(|layers| layers.get(id))
             .ok_or(Error::InvalidParameter("unknown adjustment-layer ID"))?;
         let title = format!("Delete {}?", layer_label(record));
-        let response = self.dialogs.show(move |context, dialog, escape| {
-            ui::DecisionDialog::new(&title,
+        let response = cx.dialog(move |context, dialog, escape| {
+            ui::DecisionDialog::new(
+                &title,
                 "This removes the layer and its coverage. Other layers and the RAW file are unchanged.",
-                "Delete layer").destructive().show(context, dialog, escape)
+                "Delete layer",
+            )
+            .destructive()
+            .show(context, dialog, escape)
         });
-        self.document.visit.interaction_action = cx.spawn(move |cx| async move {
+        let stack = std::rc::Rc::downgrade(&self.stack);
+        self.deletion = cx.spawn(async move |cx| {
             if response.await != Ok(ui::DialogChoice::Confirm) {
                 return;
             }
-            cx.update(|editor| {
-                if editor.document.viewer.id() != Some(source.id)
-                    || editor.document.accepted().project.source(source.id).ok() != Some(&source)
-                {
-                    editor.status.set("Adjustment changed; deletion cancelled");
-                    return;
+            let Some(stack) = stack.upgrade() else { return };
+            if stack.id() != Some(source.id)
+                || !stack
+                    .accepted()
+                    .is_ok_and(|document| document.project.source(source.id).ok() == Some(&source))
+            {
+                cx.status("Adjustment changed; deletion cancelled");
+                return;
+            }
+            match stack.edit(EDIT_LABEL, |layers| layers.remove(id)) {
+                Ok(()) => {
+                    stack.removed();
+                    cx.request_repaint();
                 }
-                match editor.edit_adjustment_layers(|layers| layers.remove(id)) {
-                    Ok(()) => {
-                        if editor.adjustment_layer_target() == Target::None
-                            && editor.inspector_tab == crate::editor::ui::InspectorTab::Photo
-                        {
-                            editor.reveal_adjustment_layers();
-                        }
-                        editor.document.visit.adjustment_layers.rename = None;
-                    }
-                    Err(error) => editor
-                        .status
-                        .set(format!("Adjustment deletion rejected: {error}")),
-                }
-            });
+                Err(error) => cx.status(format!("Adjustment deletion rejected: {error}")),
+            }
         });
         Ok(())
     }

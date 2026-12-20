@@ -2,13 +2,13 @@ use super::{
     Editor, Error, UiContext,
     ui::{self, SectionHeader},
 };
-use crate::editor::editing::ControlScope;
+
 use crate::processing::{FilmBaseline, FilmNoiseReduction, InputSettings};
 
 mod geometry;
 pub(super) mod negative;
 
-const CONTROL_SCOPE: ControlScope = ControlScope::Project("Conversion settings");
+const CONTROL_LABEL: &str = "Conversion settings";
 
 impl Editor {
     pub(super) fn conversion_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
@@ -66,7 +66,7 @@ impl Editor {
         response: ui::ControlResponse,
         write: impl FnOnce(&mut FilmBaseline),
     ) {
-        let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
+        let Some(mut edit) = self.begin_control(response, CONTROL_LABEL) else {
             return;
         };
         let result = edit.try_update(|project| {
@@ -214,7 +214,7 @@ fn edit_noise_reduction(
     response: ui::ControlResponse,
     write: impl FnOnce(&mut FilmNoiseReduction),
 ) {
-    let Some(mut edit) = editor.begin_control(response, CONTROL_SCOPE) else {
+    let Some(mut edit) = editor.begin_control(response, CONTROL_LABEL) else {
         return;
     };
     let result = edit.try_update(|project| {

@@ -1,4 +1,4 @@
-use super::{Editor, editing::ControlScope, ui};
+use super::{Editor, ui};
 
 impl Editor {
     pub(super) fn project_grade_controls(&mut self, ui: &mut egui::Ui) {
@@ -10,9 +10,7 @@ impl Editor {
             picker: None,
         };
         controls.show(ui, |response, change| {
-            let Some(mut edit) =
-                self.begin_control(response, ControlScope::Project("Project grade"))
-            else {
+            let Some(mut edit) = self.begin_control(response, "Project grade") else {
                 return;
             };
             let result = edit.try_update(|project| {
