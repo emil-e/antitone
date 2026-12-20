@@ -9,7 +9,7 @@ pub(super) struct LayerControls {
 impl LayerControls {
     pub(super) fn selected(editor: &Editor) -> Self {
         let target = editor.adjustment_layer_target();
-        let adjustment = match (editor.document.visit.current_source, target) {
+        let adjustment = match (editor.document.viewer.id(), target) {
             (Some(source), Target::Layer(id)) => editor
                 .document
                 .project_snapshot()
@@ -32,11 +32,7 @@ impl LayerControls {
         let (Target::Layer(id), Some(adjustment)) = (self.target, self.adjustment) else {
             return;
         };
-        let control_id = (
-            "mask-input",
-            editor.document.visit.current_source,
-            self.target,
-        );
+        let control_id = ("mask-input", editor.document.viewer.id(), self.target);
         body.parameters(|ui| {
             ui.push_id(control_id, |ui| {
                 let mut strength = adjustment.strength;
@@ -129,7 +125,7 @@ impl LayerControls {
                 effective && editor.photo_pick_available(),
             )),
         };
-        let id = (editor.document.visit.current_source, self.target);
+        let id = (editor.document.viewer.id(), self.target);
         let pick = ui
             .push_id(id, |ui| {
                 controls.show(ui, |response, change| {

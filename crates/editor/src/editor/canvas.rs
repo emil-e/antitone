@@ -74,9 +74,9 @@ impl Editor {
             } else if !self.has_hosted_tool() {
                 let message = if self.interaction_blocked() {
                     "Working…"
-                } else if self.document.visit.source.pending() {
+                } else if self.document.viewer.loading() {
                     "Loading photo…"
-                } else if self.document.visit.current_source.is_some() {
+                } else if self.document.viewer.id().is_some() {
                     "Photo unavailable"
                 } else {
                     "No photo selected"
@@ -137,35 +137,9 @@ fn preview_mapping(image: egui::Rect, draw: egui::Rect) -> crate::geometry::Text
 }
 
 impl Editor {
-    pub(super) fn prepare_selected_proxy(
-        &mut self,
-        cached: Option<Arc<crate::scan::CameraPixels>>,
-        cx: &UiContext<'_, Self>,
-    ) {
-        self.validate_pending_preview();
-        let visit = &mut self.document.visit;
-        let Some(ready) = &visit.source.ready else {
-            return;
-        };
-        if let Some(preview) = &visit.pending_preview {
-            visit.preview.set_proxy(preview.proxy.clone());
-            return;
-        }
-        let key = ready.key.clone();
-        let cx = cx.clone();
-        visit.preview.prepare_proxy(
-            ready.developed.clone(),
-            cached,
-            &cx.executor(),
-            move |pixels| {
-                cx.update(|editor| editor.document.thumbnails.seed_proxy(key, pixels));
-            },
-        );
-    }
-
     pub(super) fn preview_status(&self) -> Option<(ui::ContextualStatus, Error)> {
         if let Some((status, error)) = self.preview_failure_status() {
-            return Some((status, error.clone()));
+            return Some((status, error));
         }
         let issue = match &self.canvas_frame.displayed {
             Some(frame) => self.display.renderer.as_ref()?.preview_issue(frame.view()),
@@ -178,9 +152,9 @@ impl Editor {
         ))
     }
 
-    pub(super) fn preview_failure_status(&self) -> Option<(ui::ContextualStatus, &Error)> {
+    pub(super) fn preview_failure_status(&self) -> Option<(ui::ContextualStatus, Error)> {
         let displayed = self.canvas_frame.displayed.is_some();
-        let error = self.document.visit.preview.failure(displayed)?;
+        let error = self.document.viewer.failure(displayed)?;
         let preview = if displayed {
             "Preview not updated — showing previous image"
         } else {
@@ -261,12 +235,12 @@ impl Editor {
         source: &Source,
         area: crate::geometry::SourceRegion,
     ) -> Result<Composition, Error> {
-        let photo_orientation = if self.document.visit.current_source == Some(source.id) {
+        let photo_orientation = if self.document.viewer.id() == Some(source.id) {
             self.photo_orientation()
         } else {
             self.document.accepted().photo_orientation_for(source)
         };
-        let crop = if self.document.visit.current_source == Some(source.id) {
+        let crop = if self.document.viewer.id() == Some(source.id) {
             self.photo_crop()
         } else {
             source.crop
@@ -279,18 +253,9 @@ impl Editor {
         )
     }
 
-    pub(super) fn normal_canvas_composition(&self, area: Rect) -> Result<Composition, Error> {
-        Composition::with_crop(
-            area,
-            self.document.project_snapshot().input.scan_orientation(),
-            self.photo_orientation(),
-            self.photo_crop(),
-        )
-    }
-
     fn selected_composition(&self) -> Result<Option<Composition>, Error> {
         self.selected_canvas_area()
-            .map(|area| self.normal_canvas_composition(area))
+            .map(|area| self.document.viewer.framing(area))
             .transpose()
     }
 
@@ -300,9 +265,7 @@ impl Editor {
         composition: Composition,
         cx: &UiContext<'_, Self>,
     ) -> CanvasLayout {
-        let viewport = &mut self.document.visit.viewport;
-        let layout = canvas.layout(viewport, composition);
-        let (layout, _) = canvas.navigate(viewport, layout);
+        let layout = self.document.viewer.navigate(canvas, composition);
         self.paint_canvas(canvas, layout.view(), cx);
         layout
     }
@@ -370,13 +333,24 @@ impl Editor {
         let capture = match capture {
             Ok(capture) => capture,
             Err(error) => {
-                self.document.visit.preview.clear();
+                self.document.viewer.clear();
                 preview_error(canvas.ui, view.layout.canvas, subject, &error);
                 return false;
             }
         };
-        let (preview, pixels, output) = self.preview_parts(cx);
-        let result = preview.image(canvas.ui.ctx(), view, pixels, capture, output);
+        let output = self
+            .display
+            .output(self.document.target(), self.allow_close, cx.executor());
+        let cached = self
+            .document
+            .visit
+            .pending_preview
+            .as_ref()
+            .map(|pending| &pending.proxy);
+        let result = self
+            .document
+            .viewer
+            .image(canvas.ui.ctx(), view, cached, capture, output);
         self.canvas_frame.displayed = match result {
             Ok(Some(drawable)) => {
                 let cached = drawable.cached_proxy;
@@ -390,13 +364,11 @@ impl Editor {
             }
             Ok(None) => {
                 if view.visible().is_positive() {
-                    canvas
-                        .ui
-                        .label(if self.document.visit.preview.updating(false) {
-                            "Loading preview…"
-                        } else {
-                            "Preview unavailable"
-                        });
+                    canvas.ui.label(if self.document.viewer.updating(false) {
+                        "Loading preview…"
+                    } else {
+                        "Preview unavailable"
+                    });
                 }
                 None
             }
@@ -406,25 +378,6 @@ impl Editor {
             }
         };
         self.canvas_frame.displayed.is_some()
-    }
-
-    pub(super) fn preview_parts<'a, 'scope>(
-        &'a mut self,
-        cx: &UiContext<'scope, Self>,
-    ) -> (
-        &'a mut preview::PhotoPreview,
-        preview::Pixels<'a>,
-        preview::Output<'a, 'scope>,
-    ) {
-        let output = self
-            .display
-            .output(self.document.target(), self.allow_close, cx.executor());
-        let visit = &mut self.document.visit;
-        let pixels = preview::Pixels {
-            native: visit.source.ready.as_ref().map(|photo| &photo.developed),
-            cached: visit.pending_preview.as_ref().map(|pending| &pending.proxy),
-        };
-        (&mut visit.preview, pixels, output)
     }
 
     fn empty_viewer(&mut self, ui: &mut egui::Ui, canvas: egui::Rect, cx: &UiContext<'_, Self>) {

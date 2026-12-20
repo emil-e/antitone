@@ -110,7 +110,7 @@ impl Editor {
         };
         self.document
             .roll_selection
-            .reconcile(&document.project, self.document.visit.current_source);
+            .reconcile(&document.project, self.document.viewer.id());
         let active = if modifiers.matches_any(RANGE_CLICK) {
             let anchor = self.document.roll_selection.anchor.unwrap_or(id);
             let start = order
@@ -128,7 +128,7 @@ impl Editor {
                     .roll_selection
                     .ids
                     .retain(|candidate| *candidate != id);
-                if self.document.visit.current_source == Some(id) {
+                if self.document.viewer.id() == Some(id) {
                     // Prefer a selected successor, then the final selected predecessor.
                     order[index..]
                         .iter()
@@ -142,14 +142,11 @@ impl Editor {
                         .copied()
                         .expect("remaining selection")
                 } else {
-                    self.document
-                        .visit
-                        .current_source
-                        .expect("active selected photo")
+                    self.document.viewer.id().expect("active selected photo")
                 }
             } else {
                 self.document.roll_selection.ids.push(id);
-                self.document.visit.current_source.unwrap_or(id)
+                self.document.viewer.id().unwrap_or(id)
             }
         } else {
             if !self.document.roll_selection.contains(id) {
@@ -193,8 +190,8 @@ impl Editor {
     pub(super) fn select_active_photo_only(&mut self) {
         if let Some(id) = self
             .document
-            .visit
-            .current_source
+            .viewer
+            .id()
             .filter(|id| self.document.accepted().project.contains_source(*id))
         {
             self.document.roll_selection.only(id);
@@ -208,7 +205,7 @@ impl Editor {
         let document = self.document.accepted();
         self.document
             .roll_selection
-            .reconcile(&document.project, self.document.visit.current_source);
+            .reconcile(&document.project, self.document.viewer.id());
         let ids: Vec<_> = document
             .project
             .source_ids()

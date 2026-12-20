@@ -153,7 +153,9 @@ impl Editor {
                 state.enabled.insert(Export);
             }
         }
-        if self.selected_area().is_some() && !self.interaction_blocked() && !self.showing_lightbox()
+        if self.document.viewer.area().is_some()
+            && !self.interaction_blocked()
+            && !self.showing_lightbox()
         {
             state.enabled.extend([Fit, ActualSize, ZoomIn, ZoomOut]);
         }

@@ -91,9 +91,6 @@ impl Editor {
         self.document.source = !self.document.accepted().project.input.ready();
         self.retire_input_mode();
         self.document.retain_source_evidence();
-        self.reinterpret_photo();
-        if let Some(id) = self.document.visit.current_source {
-            self.start_source_acquisition(id, cx);
-        }
+        self.reload_photo(cx);
     }
 }

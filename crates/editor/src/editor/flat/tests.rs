@@ -160,22 +160,14 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
-    let pixels = editor
-        .document
-        .visit
-        .source
-        .ready
-        .as_ref()
-        .unwrap()
-        .developed
-        .clone();
+    let pixels = editor.document.viewer.loaded().unwrap().developed.clone();
     let reference = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/bare-light.dng");
     with_application(editor, |app| {
         app.enter(|e, cx| e.begin_flat_edit(reference, None, cx));
         app.run_until(Duration::from_secs(10), |e| !e.interaction_blocked());
         app.enter(|e, cx| {
-            let area = e.document.visit.source.ready.as_ref().unwrap().area();
+            let area = e.document.viewer.loaded().unwrap().area();
             e.set_test_pick_region(Some(Coverage::rectangle(Rect {
                 x: area.x,
                 y: area.y,
@@ -191,7 +183,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
             assert_eq!(e.document.accepted().project, original);
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.visit.source.ready.as_ref().unwrap().developed
+                &e.document.viewer.loaded().unwrap().developed
             ));
             assert!(!e.document.source);
             assert_eq!(
@@ -235,9 +227,9 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
         size: [300, 200],
         angle: 0.2,
     });
-    editor.document.visit.viewport.zoom = Some(1.375);
+    editor.document.viewer.viewport_mut().zoom = Some(1.375);
     let composition = Composition::with_crop(
-        editor.document.visit.source.ready.as_ref().unwrap().area(),
+        editor.document.viewer.loaded().unwrap().area(),
         editor.document.accepted().project.input.scan_orientation(),
         editor.photo_orientation(),
         editor.photo_crop(),
@@ -246,21 +238,22 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(180., 120.));
     let layout = editor
         .document
-        .visit
-        .viewport
+        .viewer
+        .viewport_mut()
         .layout_composition(canvas, composition, 1.);
     editor
         .document
-        .visit
-        .viewport
+        .viewer
+        .viewport_mut()
         .pan(layout, 1., egui::vec2(24., -13.));
     let original = editor.document.accepted().project.clone();
-    let working_layout = editor
-        .document
-        .visit
-        .viewport
-        .layout_composition(canvas, composition, 1.);
-    let viewport = editor.document.visit.viewport;
+    let working_layout =
+        editor
+            .document
+            .viewer
+            .viewport_mut()
+            .layout_composition(canvas, composition, 1.);
+    let viewport = editor.document.viewer.viewport();
     let reference = crate::dng_fixture::Fixture {
         side: 640,
         orientation: 6,
@@ -301,7 +294,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     );
     output.textures_delta.clear();
     let layout = editor.canvas_frame.layout.unwrap().0;
-    let mut ordinary = editor.document.visit.viewport;
+    let mut ordinary = editor.document.viewer.viewport();
     let restored = ordinary.layout_composition(canvas, composition, 1.);
     assert_eq!(restored.image, working_layout.image);
     assert_eq!(restored.scale, working_layout.scale);
@@ -334,7 +327,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
             assert_eq!(
                 e.photo_crop(),
                 original
-                    .source(e.document.visit.current_source.unwrap())
+                    .source(e.document.viewer.id().unwrap())
                     .unwrap()
                     .crop
             );
@@ -342,11 +335,11 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
                 e.document.accepted().project.input.scan_orientation(),
                 original.input.scan_orientation()
             );
-            assert_eq!(e.document.visit.viewport, viewport);
+            assert_eq!(e.document.viewer.viewport(), viewport);
             assert!(!e.document.source && e.document.flat_edit().is_none());
-            let working_area = e.document.visit.source.ready.as_ref().unwrap().area();
+            let working_area = e.document.viewer.loaded().unwrap().area();
             assert_eq!(
-                e.normal_canvas_composition(working_area).unwrap(),
+                e.document.viewer.framing(working_area).unwrap(),
                 composition
             );
             assert!(
@@ -383,10 +376,10 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
         with_application(editor, |app| {
             app.enter(|e, cx| e.add_raws(vec![root.join("illuminated-patches.dng")], cx));
             app.run_until(Duration::from_secs(60), |e| {
-                !e.interaction_blocked() && !e.document.visit.source.pending()
+                !e.interaction_blocked() && !e.document.viewer.loading()
             });
-            assert!(app.read(|e| e.document.visit.source.ready.is_some()));
-            let selected = app.read(|e| e.document.visit.current_source);
+            assert!(app.read(|e| e.document.viewer.loaded().is_some()));
+            let selected = app.read(|e| e.document.viewer.id());
             let scan = DevelopedSource::open(&root.join("illuminated-patches.dng"), None).unwrap();
             let (rgb, original, selected_layer) = app.update(|e| {
                 e.set_dmin(Some(
@@ -421,7 +414,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                         }),
                     )
                     .unwrap();
-                let id = e.document.visit.current_source.unwrap();
+                let id = e.document.viewer.id().unwrap();
                 e.document
                     .fixture()
                     .project
@@ -450,7 +443,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 assert!(e.test_pick_region().is_some());
                 e.end_tool();
                 assert_eq!(e.document.accepted().project, original);
-                assert_eq!(e.document.visit.current_source, selected);
+                assert_eq!(e.document.viewer.id(), selected);
                 assert_eq!(
                     e.adjustment_layer_target(),
                     adjustment_layers::Target::Layer(selected_layer)
@@ -487,7 +480,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     original.source_ids().collect::<Vec<_>>()
                 );
                 assert_eq!(e.dmin(), rgb);
-                assert_eq!(e.document.visit.current_source, selected);
+                assert_eq!(e.document.viewer.id(), selected);
                 let settings = e
                     .document
                     .accepted()
@@ -535,8 +528,8 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 assert!(e.status.get().contains("open"), "{}", e.status);
                 assert!(e.document.flat_edit().is_none() && e.test_pick().is_none());
                 assert_eq!(e.document.accepted().project, accepted);
-                assert_eq!(e.document.visit.current_source, selected);
-                assert!(e.document.visit.source.ready.is_some());
+                assert_eq!(e.document.viewer.id(), selected);
+                assert!(e.document.viewer.loaded().is_some());
             });
             let path = directory.path().join("authored-correction.antitone.json");
             app.enter(|e, cx| e.save_project(path.clone(), crate::project::Save::New, None, cx));
@@ -550,7 +543,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 }
                 !e.document.files.opening()
                     && !e.correction().pending()
-                    && !e.document.visit.source.pending()
+                    && !e.document.viewer.loading()
             });
             app.read(|e| {
                 assert_eq!(e.document.accepted().project, persisted);
@@ -577,7 +570,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 }
                 !e.document.files.opening()
                     && !e.correction().pending()
-                    && !e.document.visit.source.pending()
+                    && !e.document.viewer.loading()
             });
             app.read(|e| {
                 assert_eq!(e.document.accepted().project, missing);
@@ -585,7 +578,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     e.correction().prepared().unwrap().field().clone(),
                     settings.map
                 );
-                assert!(e.document.visit.source.ready.is_some(), "{}", e.status);
+                assert!(e.document.viewer.loaded().is_some(), "{}", e.status);
             });
         });
     });

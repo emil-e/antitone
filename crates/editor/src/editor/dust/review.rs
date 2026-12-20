@@ -99,10 +99,7 @@ pub(super) struct Review {
 }
 impl Review {
     fn same_frame(&self, editor: &Editor) -> bool {
-        editor
-            .selected_area()
-            .and_then(|area| editor.normal_canvas_composition(area).ok())
-            == Some(self.composition)
+        editor.document.viewer.composition() == Some(self.composition)
     }
 
     fn checked(
@@ -156,11 +153,7 @@ impl Review {
         if !editor.find_dust_supported() {
             return Err("Find dust is only available for film negatives".into());
         }
-        let source = editor
-            .document
-            .visit
-            .current_source
-            .ok_or("No selected scan")?;
+        let source = editor.document.viewer.id().ok_or("No selected scan")?;
         enum NativeSource {
             Acquired(Arc<crate::scan::DevelopedSource>),
             Load {
@@ -170,11 +163,8 @@ impl Review {
         }
 
         let document = editor.document.accepted();
-        let (area, native) = if let Some(ready) = &editor.document.visit.source.ready {
-            (
-                ready.area(),
-                NativeSource::Acquired(ready.developed.clone()),
-            )
+        let (area, native) = if let Some(ready) = editor.document.viewer.loaded() {
+            (ready.area(), NativeSource::Acquired(ready.developed))
         } else {
             // With no resident lease, the same resolved development supplies the
             // framing grid and the provider's pixel request.
@@ -186,7 +176,9 @@ impl Review {
             (area, NativeSource::Load { key, provider })
         };
         let composition = editor
-            .normal_canvas_composition(area)
+            .document
+            .viewer
+            .framing(area)
             .map_err(|error| error.to_string())?;
         let masks = document
             .dust_repairs(source)
@@ -425,12 +417,12 @@ impl Review {
         cx: &UiContext<'_, Editor>,
         selected: Vec<(usize, [u32; 2], Option<RepairMask>)>,
     ) -> Result<(), String> {
-        let source = editor
+        let source = editor.document.viewer.id().ok_or("No selected scan")?;
+        let active = editor
             .document
-            .visit
-            .current_source
-            .ok_or("No selected scan")?;
-        let active = editor.selected_area().ok_or("Missing source geometry")?;
+            .viewer
+            .area()
+            .ok_or("Missing source geometry")?;
 
         if !editor.input().ready() {
             return Err("Measure the film base before creating dust repairs".into());
@@ -522,7 +514,7 @@ impl Review {
                             .accepted()
                             .image_recipe(source)
                             .map_err(|e| e.to_string())?;
-                        if editor.document.visit.current_source != Some(source)
+                        if editor.document.viewer.id() != Some(source)
                             || current.neutral != snapshot.neutral
                             || current.repairs != snapshot.repairs
                             || current.composition != snapshot.composition

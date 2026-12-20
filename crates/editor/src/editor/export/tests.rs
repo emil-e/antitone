@@ -24,7 +24,7 @@ impl Editor {
                 "finish or cancel the current edit before exporting",
             ));
         }
-        if self.document.visit.source.ready.is_none() {
+        if self.document.viewer.loaded().is_none() {
             return Ok(None);
         }
         if !self.document.accepted().project.input.ready() {
@@ -32,8 +32,8 @@ impl Editor {
         }
         let id = self
             .document
-            .visit
-            .current_source
+            .viewer
+            .id()
             .ok_or_else(|| Error::Project("no accepted source for export".into()))?;
         self.capture_output_photo(id, path).map(Some)
     }
@@ -51,7 +51,7 @@ impl Editor {
             return Ok(None);
         };
         let recipe = photo.test_recipe()?;
-        let ready = self.document.visit.source.ready.as_ref().unwrap();
+        let ready = self.document.viewer.loaded().unwrap();
         debug_assert_eq!(recipe.composition.area(), ready.area());
         Ok(Some(PhotoRequest {
             source: input.clone(),
@@ -172,7 +172,7 @@ fn fixture() -> Editor {
             )
         });
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+        let area = editor.document.viewer.loaded().unwrap().area();
         *editor.photo_crop_mut() = Some(Crop {
             center: [
                 f64::from(area.x) + f64::from(area.width) / 2.,
@@ -327,16 +327,7 @@ fn replacing_the_export_owner_discards_old_output_and_publishes_the_captured_rep
 fn application_retirement_signals_stop_but_keeps_the_export_source_until_cleanup() {
     let mut editor = fixture();
     let (starts, release) = hold_first_write(&mut editor);
-    let source = Arc::downgrade(
-        &editor
-            .document
-            .visit
-            .source
-            .ready
-            .as_ref()
-            .unwrap()
-            .developed,
-    );
+    let source = Arc::downgrade(&editor.document.viewer.loaded().unwrap().developed);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("retired.tif");
     with_application(editor, |app| {
@@ -566,16 +557,7 @@ fn document_retirement_releases_queued_export_inputs_before_dispatch() {
     for polled in [false, true] {
         let editor = fixture();
         editor.document.cache.set_budget(0);
-        let source = Arc::downgrade(
-            &editor
-                .document
-                .visit
-                .source
-                .ready
-                .as_ref()
-                .unwrap()
-                .developed,
-        );
+        let source = Arc::downgrade(&editor.document.viewer.loaded().unwrap().developed);
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("queued.tif");
         let paused = crate::background::testing::pause();
@@ -659,16 +641,7 @@ fn captured_service_writes_after_ui_ownership_ends_and_preserves_destinations_on
 fn document_retirement_cancels_export_while_the_physical_call_keeps_its_inputs() {
     let mut editor = fixture();
     let (starts, release) = hold_first_write(&mut editor);
-    let source = Arc::downgrade(
-        &editor
-            .document
-            .visit
-            .source
-            .ready
-            .as_ref()
-            .unwrap()
-            .developed,
-    );
+    let source = Arc::downgrade(&editor.document.viewer.loaded().unwrap().developed);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("retired-document.tif");
     with_application(editor, |app| {
@@ -782,8 +755,8 @@ fn scene_export_publishes_an_exr_without_canvas_demand() {
     assert!(
         editor
             .document
-            .visit
-            .preview
+            .viewer
+            .preview()
             .working
             .completed_capture()
             .is_none()

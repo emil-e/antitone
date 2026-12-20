@@ -2,7 +2,7 @@ use super::*;
 
 fn start(editor: &mut Editor) -> AdjustmentLayerId {
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-    let source = editor.document.visit.current_source.unwrap();
+    let source = editor.document.viewer.id().unwrap();
     let id = editor
         .document
         .accepted()
@@ -31,7 +31,7 @@ fn gradient_refinement_does_not_require_an_executable_image() {
     pollster::block_on(async {
         for bad_calibration in [true, false] {
             let (mut editor, _, _) = processing::tests::fixture().await;
-            let source = editor.document.visit.current_source.unwrap();
+            let source = editor.document.viewer.id().unwrap();
             if bad_calibration {
                 if let InputSettings::Film {
                     interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
@@ -91,7 +91,7 @@ fn visit_retirement_and_layer_selection_discard_only_the_unfinished_refinement()
             let history = editor.history_label(history::Direction::Undo);
             start(&mut editor);
             if depart {
-                editor.replace_photo_scope(editor.document.visit.current_source);
+                editor.replace_photo_scope(editor.document.viewer.id());
             } else {
                 editor.select_adjustment_layer(adjustment_layers::Target::None);
             }
@@ -113,7 +113,7 @@ fn refinement_changes_only_geometry_and_preserves_later_accepted_controls() {
             .edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.grade.exposure = 0.75))
             .unwrap();
         let graded = editor.document.accepted().project.clone();
-        let source = editor.document.visit.current_source.unwrap();
+        let source = editor.document.viewer.id().unwrap();
         assert_eq!(
             graded
                 .source(source)
@@ -176,7 +176,7 @@ fn history_retains_refinement_and_release_applies_only_mask_geometry_to_restored
     pollster::block_on(async {
         for changed_source in [false, true] {
             let (mut editor, _, _) = processing::tests::fixture().await;
-            let source = editor.document.visit.current_source.unwrap();
+            let source = editor.document.viewer.id().unwrap();
             let mut edit = editor.edit_photo("Before gesture").unwrap();
             edit.update(|project| {
                 if changed_source {

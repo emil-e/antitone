@@ -172,10 +172,7 @@ fn reframe_crop(
 
 impl Editor {
     pub(super) fn begin_crop(&mut self) {
-        let Some(area) = self.selected_area() else {
-            return;
-        };
-        let Ok(base) = self.normal_canvas_composition(area) else {
+        let Some(base) = self.document.viewer.composition() else {
             return;
         };
         self.open_crop(base);
@@ -201,13 +198,15 @@ impl Editor {
 
     pub(super) fn accept_crop(&mut self, draft: Crop) -> Result<(), Error> {
         let area = self
-            .selected_area()
+            .document
+            .viewer
+            .area()
             .ok_or(Error::InvalidParameter("Crop source is unavailable"))?;
         self.edit_photo_geometry("Crop", |_, crop| {
             *crop = (draft != Crop::from_region(area)).then_some(draft);
             Ok(())
         })?;
-        self.document.visit.viewport.fit();
+        self.document.viewer.fit();
         Ok(())
     }
 }
@@ -715,7 +714,7 @@ impl tool::Tool for CropTool {
 
     fn roll_preview(&self, editor: &Editor) -> tool::RollPreview {
         let mut preview = tool::RollPreview::default();
-        if let Some(id) = editor.document.visit.current_source
+        if let Some(id) = editor.document.viewer.id()
             && let Some(problem) = &self.edit.borrow().auto_problem
         {
             preview.warnings.push((id, problem.clone()));
@@ -745,7 +744,7 @@ impl tool::Tool for CropTool {
             },
         );
         body.controls(|ui| self.controls(ui, reset.clicked(), &editor.status.handle()));
-        if propose && let Some(photo) = editor.document.visit.current_source {
+        if propose && let Some(photo) = editor.document.viewer.id() {
             self.request_auto_crop(editor, photo, cx);
         }
     }

@@ -14,7 +14,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         });
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked()
-                && editor.document.visit.source.ready.is_some()
+                && editor.document.viewer.loaded().is_some()
                 && editor.document.accepted().project.sources.len() == 2
         });
         h.enter(|editor, cx| {
@@ -28,7 +28,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         let (first, second, second_label) = h.read(|e| {
             assert!(e.document.accepted().project.input.is_negative());
             let project = &e.document.accepted().project;
-            let first = e.document.visit.current_source.unwrap();
+            let first = e.document.viewer.id().unwrap();
             let second = project
                 .source_ids()
                 .find(|&source| source != first)
@@ -93,7 +93,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         use super::super::history::Direction;
         h.enter(|e, cx| e.restore_history(Direction::Undo, cx));
         wait_for(&mut h, |e| shows_settings(e, second, Some(settings)));
-        h.read(|e| assert_eq!(e.document.visit.current_source, Some(second)));
+        h.read(|e| assert_eq!(e.document.viewer.id(), Some(second)));
         h.enter(|e, cx| e.restore_history(Direction::Redo, cx));
         wait_for(&mut h, |e| shows_settings(e, second, None));
 
@@ -102,7 +102,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
             .click();
         h.step();
         wait_for(&mut h, |e| {
-            e.document.accepted().project.input.is_negative() && !e.document.visit.source.pending()
+            e.document.accepted().project.input.is_negative() && !e.document.viewer.loading()
         });
         h.read(|e| {
             assert_eq!(
@@ -208,11 +208,11 @@ fn shows_settings(editor: &Editor, source: SourceId, settings: Option<FilmNoiseR
         return false;
     };
     let file = editor.document.accepted().file_key(&path);
-    editor.document.visit.current_source == Some(source)
+    editor.document.viewer.id() == Some(source)
         && editor
             .document
-            .visit
-            .preview
+            .viewer
+            .preview()
             .working
             .displayed
             .as_ref()

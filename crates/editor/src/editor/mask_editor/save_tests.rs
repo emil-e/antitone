@@ -24,7 +24,7 @@ fn relative_editor() -> (Editor, tempfile::TempDir, PathBuf) {
     );
     editor.document.source = false;
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-    let source = editor.document.visit.current_source.unwrap();
+    let source = editor.document.viewer.id().unwrap();
     {
         let mut document = editor.document.fixture();
         document.path = Some(old.join("grade.antitone"));
@@ -35,7 +35,7 @@ fn relative_editor() -> (Editor, tempfile::TempDir, PathBuf) {
 }
 
 fn geometry(editor: &Editor, radial: bool) -> AdjustmentLayerCoverage {
-    let area = editor.selected_area().unwrap();
+    let area = editor.document.viewer.area().unwrap();
     let point = |x: f64, y: f64| {
         SourcePoint([
             f64::from(area.x) + f64::from(area.width) * x,
@@ -62,7 +62,7 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
     for creating in [false, true] {
         for radial in [false, true] {
             let (mut editor, _directory, destination) = relative_editor();
-            let source = editor.document.visit.current_source.unwrap();
+            let source = editor.document.viewer.id().unwrap();
             let id = editor
                 .document
                 .accepted()
@@ -186,7 +186,7 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
 fn creation_allocates_against_current_layers_after_history_without_reinstalling_a_snapshot() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
-        let source = editor.document.visit.current_source.unwrap();
+        let source = editor.document.viewer.id().unwrap();
         let original = editor.document.accepted();
         let id = original
             .ids

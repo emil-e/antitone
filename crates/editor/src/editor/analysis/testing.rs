@@ -198,12 +198,11 @@ impl DocumentScope {
     }
 
     pub(in crate::editor) fn analysis_region(&self) -> Option<Coverage> {
-        self.active_analysis()?
-            .selected_region(self.visit.current_source?)
+        self.active_analysis()?.selected_region(self.viewer.id()?)
     }
 
     pub(in crate::editor) fn set_analysis_region(&self, region: Coverage) {
-        if let (Some(operation), Some(id)) = (self.active_analysis(), self.visit.current_source) {
+        if let (Some(operation), Some(id)) = (self.active_analysis(), self.viewer.id()) {
             operation.edit_region(id, region).unwrap();
         }
     }

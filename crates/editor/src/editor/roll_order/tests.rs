@@ -108,7 +108,7 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
     document.save(&before, crate::project::Save::New).unwrap();
     let mut editor = editor_with_source_provider();
     editor.document.install(Document::open(&before).unwrap());
-    editor.document.visit.current_source = Some(old);
+    editor.document.viewer.set_id(Some(old));
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     let saved = directory.path().join("sorted.antitone");
     crate::application::test_support::with_application(editor, |app| {
@@ -138,7 +138,7 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
             );
             assert!(document.known_development(old).is_err());
             assert_eq!(e.export_ids(Scope::Selected), [old, missing]);
-            assert_eq!(e.document.visit.current_source, Some(old));
+            assert_eq!(e.document.viewer.id(), Some(old));
             assert_eq!(
                 e.history_label(Direction::Undo),
                 Some("Sort by capture time")
@@ -157,13 +157,13 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
             assert_eq!(e.history_label(Direction::Undo), None);
             assert!(!e.document.dirty());
             assert!(visit.upgrade().is_some());
-            assert!(!e.document.visit.source.pending());
+            assert!(!e.document.viewer.loading());
         });
         app.enter(|e, cx| e.restore_history(Direction::Redo, cx));
         app.read(|e| {
             assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]);
             assert!(visit.upgrade().is_some());
-            assert!(!e.document.visit.source.pending());
+            assert!(!e.document.viewer.loading());
         });
     });
 
@@ -323,7 +323,7 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
     else {
         panic!("four photos")
     };
-    editor.document.visit.current_source = Some(a);
+    editor.document.viewer.set_id(Some(a));
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -353,7 +353,7 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
                 [b, d, a, c]
             );
             assert_eq!(editor.export_ids(Scope::Selected), [d, a]);
-            assert_eq!(editor.document.visit.current_source, Some(a));
+            assert_eq!(editor.document.viewer.id(), Some(a));
             assert!(visit.upgrade().is_some());
             let names: Vec<_> = export
                 .photos
@@ -376,10 +376,10 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
                     .collect::<Vec<_>>(),
                 [d, b, c, a]
             );
-            assert_eq!(editor.document.visit.current_source, Some(a));
+            assert_eq!(editor.document.viewer.id(), Some(a));
             assert_eq!(editor.export_ids(Scope::Selected), [d, a]);
             assert!(visit.upgrade().is_some());
-            assert!(!editor.document.visit.source.pending());
+            assert!(!editor.document.viewer.loading());
 
             editor.restore_history(Direction::Redo, cx);
             assert_eq!(

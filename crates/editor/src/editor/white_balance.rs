@@ -24,11 +24,10 @@ pub(super) const LAYER: Display = Display {
     ..Display::sample("WB neutral")
 };
 
-fn film_wb_input(editor: &Editor) -> Result<crate::image_recipe::ImageRecipe, String> {
-    let mut recipe = editor
-        .document
-        .photograph()
-        .map_err(|error| error.to_string())?;
+fn film_wb_input(
+    viewer: &super::viewer::Handle,
+) -> Result<crate::image_recipe::ImageRecipe, String> {
+    let mut recipe = viewer.photograph().map_err(|error| error.to_string())?;
     recipe.baseline.wb = Balance::default();
     Ok(recipe)
 }
@@ -41,7 +40,7 @@ pub(super) struct LayerInput {
 impl LayerInput {
     pub fn capture(editor: &Editor) -> Result<Self, String> {
         let photo =
-            editor.document.visit.current_source.ok_or_else(|| {
+            editor.document.viewer.id().ok_or_else(|| {
                 Error::UnusableSample("no photographic source selected").to_string()
             })?;
         let project = editor.document.project_snapshot();
@@ -75,8 +74,9 @@ impl LayerInput {
 }
 
 pub(super) async fn pick_film_baseline(cx: UiContext<'_, Editor>) {
-    let Some((region, captured)) = picking::pick_with(&cx, FILM_BASELINE, |editor| {
-        Ok::<_, String>((editor.capture_source_context()?, film_wb_input(editor)?))
+    let viewer = cx.read(|editor| editor.document.viewer.handle());
+    let Some((region, captured)) = picking::pick_with(&cx, FILM_BASELINE, move |editor| {
+        Ok::<_, String>((editor.capture_source_context()?, film_wb_input(&viewer)?))
     })
     .await
     else {
@@ -138,11 +138,7 @@ pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
             editor.capture_source_context()?,
             LayerInput::capture(editor)?,
             (
-                editor
-                    .document
-                    .visit
-                    .current_source
-                    .ok_or("No selected source")?,
+                editor.document.viewer.id().ok_or("No selected source")?,
                 editor.adjustment_layer_target(),
             ),
         ))
@@ -223,7 +219,7 @@ pub(super) fn set_layer(
     value: Balance,
     target: (SourceId, Target),
 ) -> Result<(), String> {
-    if editor.document.visit.current_source != Some(target.0) {
+    if editor.document.viewer.id() != Some(target.0) {
         return Err("WB pick source is no longer selected".into());
     }
     let Target::Layer(id) = target.1 else {

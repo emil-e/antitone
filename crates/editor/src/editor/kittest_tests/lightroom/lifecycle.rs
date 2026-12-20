@@ -4,7 +4,7 @@ fn calibrated(h: &mut Harness<'_, Editor>) {
     wait_for(h, |editor| !editor.interaction_blocked());
     h.update(|editor| {
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        let current = editor.document.visit.current_source.unwrap();
+        let current = editor.document.viewer.id().unwrap();
         editor
             .document
             .fixture()
@@ -241,7 +241,7 @@ fn lightroom_retirement_signals_a_return_waiting_on_cold_source_before_publicati
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.enter(|editor, cx| editor.select_roll_photo(1, egui::Modifiers::NONE, cx));
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && !editor.document.visit.source.pending()
+            !editor.interaction_blocked() && !editor.document.viewer.loading()
         });
         let backend = h.read(|editor| editor.source_backend.clone().unwrap());
         let target = paths[0].clone();
@@ -343,7 +343,7 @@ fn lightroom_return_captures_accepted_gamma_pair_without_waiting_for_its_proposa
         h.enter(|editor, cx| editor.open_external(input, cx));
         calibrated(&mut h);
         h.update(|editor| {
-            let current = editor.document.visit.current_source.unwrap();
+            let current = editor.document.viewer.id().unwrap();
             editor
                 .document
                 .fixture()

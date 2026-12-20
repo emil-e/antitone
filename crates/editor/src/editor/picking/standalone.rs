@@ -13,8 +13,12 @@ impl View for Swatch {
         false
     }
 
-    fn navigation(&mut self) -> &mut Viewport {
-        &mut self.viewport
+    fn viewport(&self) -> Viewport {
+        self.viewport
+    }
+
+    fn set_viewport(&mut self, viewport: Viewport) {
+        self.viewport = viewport;
     }
 
     fn paint(&mut self, canvas: &mut Canvas<'_>, layout: CanvasLayout, _: &UiContext<'_, Self>) {

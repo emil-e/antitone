@@ -22,7 +22,7 @@ fn drawer_apply_uses_the_previewed_margin_not_unconfirmed_text() {
         stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
-        let source = h.read(|editor| editor.document.visit.current_source.unwrap());
+        let source = h.read(|editor| editor.document.viewer.id().unwrap());
         let expected = expected_crop(&h, source, 3.5);
         let initial = h.read(|editor| editor.auto_crop_preview(source));
         assert_ne!(initial, Some(Some(expected)));
@@ -57,18 +57,18 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
             stage(&mut h, "Conversion");
             click_action(&mut h, "Auto-crop roll");
             overlay::wait_context(&mut h);
-            let source = h.read(|editor| editor.document.visit.current_source.unwrap());
+            let source = h.read(|editor| editor.document.viewer.id().unwrap());
             let before = h.read(|editor| editor.document.accepted().project.clone());
             h.get_by_label("100%").click();
             h.step();
             overlay::wait_context(&mut h);
             let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
-            let viewport = h.read(|editor| editor.document.visit.viewport);
+            let viewport = h.read(|editor| editor.document.viewer.viewport());
             let image = h.read(|editor| {
                 editor
                     .document
-                    .visit
-                    .preview
+                    .viewer
+                    .preview()
                     .working
                     .displayed
                     .clone()
@@ -136,14 +136,14 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
             });
             overlay::wait_context(&mut h);
             h.read(|editor| assert_eq!(editor.canvas_frame.layout.unwrap().0.image, layout.image));
-            h.read(|editor| assert_eq!(editor.document.visit.viewport, viewport));
+            h.read(|editor| assert_eq!(editor.document.viewer.viewport(), viewport));
             h.read(|editor| {
                 assert!(Arc::ptr_eq(
                     image.texture(),
                     editor
                         .document
-                        .visit
-                        .preview
+                        .viewer
+                        .preview()
                         .working
                         .displayed
                         .as_ref()

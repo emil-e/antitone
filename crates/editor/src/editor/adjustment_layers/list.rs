@@ -82,7 +82,7 @@ impl Editor {
             .adjustment_layers
             .reorder
             .update(ui.ctx(), available);
-        let source = self.document.visit.current_source;
+        let source = self.document.viewer.id();
         let target = self.adjustment_layer_target();
         let project = self.document.project_snapshot();
         let rows = source
@@ -203,7 +203,7 @@ impl Editor {
             .rename
             .as_ref()
             .is_some_and(|(source, layer, _)| {
-                Some(*source) == self.document.visit.current_source && *layer == id
+                Some(*source) == self.document.viewer.id() && *layer == id
             })
         {
             self.layer_rename_field(ui);
@@ -347,13 +347,13 @@ impl Editor {
     }
 
     pub(in crate::editor) fn select_layer_from_list(&mut self, target: Target) {
-        if self.layer_list_active() && self.document.visit.current_source.is_some() {
+        if self.layer_list_active() && self.document.viewer.id().is_some() {
             self.select_adjustment_layer(target);
         }
     }
 
     fn add_global_layer(&mut self) {
-        let Some(source) = self.document.visit.current_source else {
+        let Some(source) = self.document.viewer.id() else {
             return;
         };
         let above = match self.adjustment_layer_target() {
@@ -398,7 +398,7 @@ impl Editor {
         if !self.layer_list_active() {
             return;
         }
-        let Some(source) = self.document.visit.current_source else {
+        let Some(source) = self.document.viewer.id() else {
             return;
         };
         self.select_layer_from_list(Target::Layer(id));
@@ -419,7 +419,7 @@ impl Editor {
         let Some((source, id, name)) = self.document.visit.adjustment_layers.rename.clone() else {
             return;
         };
-        if !self.layer_list_active() || Some(source) != self.document.visit.current_source {
+        if !self.layer_list_active() || Some(source) != self.document.viewer.id() {
             return;
         }
         self.rename_layer(id, name);
@@ -446,7 +446,7 @@ impl Editor {
 
     pub(super) fn delete_layer(&mut self, id: AdjustmentLayerId, cx: &UiContext<'_, Self>) {
         if self.layer_list_active()
-            && let Some(source) = self.document.visit.current_source
+            && let Some(source) = self.document.viewer.id()
             && let Err(error) = self.request_adjustment_layer_deletion(source, id, cx)
         {
             self.status
@@ -477,7 +477,7 @@ impl Editor {
                 return;
             }
             cx.update(|editor| {
-                if editor.document.visit.current_source != Some(source.id)
+                if editor.document.viewer.id() != Some(source.id)
                     || editor.document.accepted().project.source(source.id).ok() != Some(&source)
                 {
                     editor.status.set("Adjustment changed; deletion cancelled");

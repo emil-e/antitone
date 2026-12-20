@@ -142,19 +142,21 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
 fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs() {
     for foreign in [false, true] {
         let (mut editor, directory) = super::tests::fixture();
-        let id = editor.document.visit.current_source.unwrap();
+        let id = editor.document.viewer.id().unwrap();
         let path = editor.document.accepted().source_path(id).unwrap();
         let alias = directory.path().join("alias");
         std::fs::create_dir(&alias).unwrap();
         let locator = alias.join("..").join(path.file_name().unwrap());
         std::fs::remove_dir(&alias).unwrap();
-        let ready = editor.document.visit.source.ready.as_mut().unwrap();
-        let file = if foreign {
-            thumbnails::FileKey::from_locator(&directory.path().join("foreign.ARW"))
-        } else {
-            ready.key.file().clone()
-        };
-        ready.key = crate::source::SourceKey::for_load(&locator, file, ready.key.development());
+        {
+            let mut ready = editor.document.viewer.loaded_mut().unwrap();
+            let file = if foreign {
+                thumbnails::FileKey::from_locator(&directory.path().join("foreign.ARW"))
+            } else {
+                ready.key.file().clone()
+            };
+            ready.key = crate::source::SourceKey::for_load(&locator, file, ready.key.development());
+        }
         let before = editor.document.accepted().project.clone();
         editor.begin_auto_crop_review(vec![id]);
         if foreign {

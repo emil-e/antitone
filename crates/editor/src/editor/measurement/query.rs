@@ -164,14 +164,7 @@ mod tests {
         let file = crate::raw_fixture::bayer_dng_with_rgb([65535; 3]);
         let editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
         let gpu = editor.gpu.as_ref().unwrap();
-        let source = &editor
-            .document
-            .visit
-            .source
-            .ready
-            .as_ref()
-            .unwrap()
-            .developed;
+        let source = &editor.document.viewer.loaded().unwrap().developed;
         let coverage = Coverage::rectangle(source.area());
         let samples = Samples::new(gpu, source, None, coverage, &|| false).unwrap();
         assert_eq!(

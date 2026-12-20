@@ -87,7 +87,7 @@ impl Editor {
         self.canvas_frame = Default::default();
         if mode == Mode::Lightbox {
             self.document.lightbox.enter();
-            self.document.visit.preview.clear();
+            self.document.viewer.clear();
         }
     }
 
@@ -95,7 +95,7 @@ impl Editor {
         &self,
         exposure: f64,
     ) -> Result<ProcessingParameters, Error> {
-        if let Some(ready) = &self.document.visit.source.ready {
+        if let Some(ready) = self.document.viewer.loaded() {
             return self.source_preview_parameters(
                 ready
                     .developed
@@ -107,8 +107,8 @@ impl Editor {
         let document = self.document.accepted();
         let source = self
             .document
-            .visit
-            .current_source
+            .viewer
+            .id()
             .and_then(|id| document.project.source(id).ok())
             .or_else(|| document.project.sources.first());
         match source {
@@ -252,11 +252,9 @@ impl Editor {
             .map(|tool| tool.controls(self.interaction_blocked()));
 
         let warning = hosted.and_then(|tool| tool.warning.as_deref());
-        let visit = &self.document.visit;
-        let view_pending = visit.source.pending()
-            || visit
-                .preview
-                .updating(self.canvas_frame.displayed.is_some());
+        let viewer = &self.document.viewer;
+        let view_pending =
+            viewer.loading() || viewer.updating(self.canvas_frame.displayed.is_some());
 
         const SPINNER_SIZE: f32 = 16.;
         let trailing_width = tool_group.map_or(SPINNER_SIZE, |group| group.width_actions(ui));

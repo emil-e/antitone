@@ -60,7 +60,7 @@ impl Editor {
                 "Set film base, gamma balance, white balance and exposure from the roll. If clear film is scarce, estimate Dmin from picture shadows.",
             )
         };
-        let enabled = self.tool_start_available() && self.document.visit.current_source.is_some();
+        let enabled = self.tool_start_available() && self.document.viewer.id().is_some();
         let manual = (!active).then_some(ui::SectionTool {
             icon: ui::Icon::Edit,
             name: "Set picture area for roll",

@@ -17,7 +17,7 @@ fn photo_proposal_state_is_not_redirected_to_supersession_and_releases_without_c
                 editor.begin_crop();
                 let state = editor.document.crop_state().unwrap();
                 let (reply, metadata) = hold_preparation(editor);
-                request_auto_crop(editor.document.visit.current_source.unwrap(), editor, cx);
+                request_auto_crop(editor.document.viewer.id().unwrap(), editor, cx);
                 assert!(editor.document.crop_auto_crop_pending());
                 (reply, metadata, state)
             });
@@ -64,7 +64,7 @@ fn photo_proposal_state_is_not_redirected_to_supersession_and_releases_without_c
 
             // Positive control: the successor can request and accept its own proposal.
             app.enter(|editor, cx| {
-                request_auto_crop(editor.document.visit.current_source.unwrap(), editor, cx);
+                request_auto_crop(editor.document.viewer.id().unwrap(), editor, cx);
                 assert!(editor.document.crop_auto_crop_pending());
             });
             app.run_until(LIMIT, |editor| !editor.document.crop_auto_crop_pending());
@@ -97,7 +97,7 @@ fn request(app: &mut TestApplication<'_, Editor>) {
 #[test]
 fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop() {
     let (mut editor, _files) = unprepared_fixture();
-    let current = editor.document.visit.current_source.unwrap();
+    let current = editor.document.viewer.id().unwrap();
     let photo = editor.document.accepted().project.sources[1].id;
     assert_ne!(photo, current);
     let document = editor.document.accepted();
@@ -117,7 +117,7 @@ fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop()
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.update(|editor| {
             assert!(editor.document.crop_edit().is_none());
-            assert_eq!(editor.document.visit.current_source, Some(current));
+            assert_eq!(editor.document.viewer.id(), Some(current));
             let review = editor.document.auto_crop.snapshot().unwrap();
             assert_eq!(review.entries.len(), 1);
             assert_eq!(review.entries[0].source, photo);
@@ -160,7 +160,7 @@ fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop()
 fn a_photo_proposal_only_seeds_its_own_existing_crop_without_accepting_an_edit() {
     let (mut editor, _files) = unprepared_fixture();
     editor.begin_crop();
-    let current = editor.document.visit.current_source.unwrap();
+    let current = editor.document.viewer.id().unwrap();
     let other = editor.document.accepted().project.sources[1].id;
     let before = editor.document.crop_edit().unwrap().draft;
     let accepted = editor.document.accepted().project.clone();

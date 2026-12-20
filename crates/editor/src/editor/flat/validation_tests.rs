@@ -118,7 +118,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
     document.project = before.clone();
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
-    editor.document.visit.preview.working =
+    editor.document.viewer.preview_mut().working =
         super::super::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
     editor.document.correction = resources.into();
     with_application(editor, |app| {
@@ -190,7 +190,7 @@ fn map_upload_failure_preserves_the_previous_correction_and_history() {
     let before = document.project.clone();
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
-    editor.document.visit.preview.working =
+    editor.document.viewer.preview_mut().working =
         super::super::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
     editor.document.correction = resources.into();
     with_application(editor, |app| {
@@ -221,7 +221,13 @@ fn map_upload_failure_preserves_the_previous_correction_and_history() {
 #[test]
 fn preparing_and_reusing_a_map_are_independent_of_photo_camera_descriptors() {
     let editor = crate::editor::tests::authored_fixture(&[]);
-    let device = editor.document.visit.preview.working.device().unwrap();
+    let device = editor
+        .display
+        .renderer
+        .as_ref()
+        .unwrap()
+        .evaluation()
+        .device();
     let mut document = document();
     let cache = editor.correction_cache().unwrap();
     let resources = cache.prepare(Some(&document.project.input.flat_field().unwrap().map));
@@ -262,8 +268,8 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     let device = editor
         .document
-        .visit
-        .preview
+        .viewer
+        .preview()
         .working
         .device()
         .unwrap()
@@ -296,7 +302,7 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     let expected = candidate.project.clone();
     let before = document.project.clone();
     editor.document = document.into();
-    editor.document.visit.preview.working =
+    editor.document.viewer.preview_mut().working =
         super::super::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
     editor.document.correction = resources.into();
     with_application(editor, |app| {

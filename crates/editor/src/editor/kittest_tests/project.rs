@@ -137,7 +137,7 @@ fn unsupported_project_open_requires_acknowledgement_without_discarding_edits() 
             assert!(editor.document_command_available());
             assert_eq!(editor.document.accepted().project, edited);
             assert_eq!(editor.document.accepted().path.as_ref(), Some(&current));
-            assert_eq!(editor.document.visit.current_source, Some(selected));
+            assert_eq!(editor.document.viewer.id(), Some(selected));
             assert!(editor.document.dirty());
             assert!(
                 editor
@@ -158,9 +158,9 @@ fn lossless_linear_dng_import_paints_a_developed_photo() {
         harness.enter(|editor, cx| editor.add_raws(vec![file.path().to_path_buf()], cx));
         wait_opened_photo(&mut harness);
         let timing = harness.read(|editor| {
-            let visit = &editor.document.visit;
-            assert!(visit.source.ready.is_some(), "{}", editor.status);
-            Arc::new(SelectionTiming::new(visit.current_source, Instant::now()))
+            let viewer = &editor.document.viewer;
+            assert!(viewer.loaded().is_some(), "{}", editor.status);
+            Arc::new(SelectionTiming::new(viewer.id(), Instant::now()))
         });
         wait_settled(&mut harness);
         harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
@@ -235,7 +235,7 @@ fn dropping_scans_on_welcome_adds_the_raw_paths_as_one_undoable_batch() {
                 .collect();
             assert_eq!(paths, [first, second]);
             assert_eq!(
-                editor.document.visit.current_source,
+                editor.document.viewer.id(),
                 document.project.source_ids().next()
             );
             assert!(!editor.welcome);
@@ -405,7 +405,7 @@ fn empty_viewer_add_scans_respects_modal_input_and_imports_the_first_photo() {
         harness.read(|editor| {
             assert!(editor.document.dirty());
             assert_eq!(editor.document.accepted().project.sources.len(), 1);
-            assert!(editor.document.visit.current_source.is_some());
+            assert!(editor.document.viewer.id().is_some());
         });
         assert_eq!(harness.query_all_by_role_and_label(role, label).count(), 1);
     });
@@ -426,17 +426,9 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
         harness.try_run_realtime().unwrap();
         let (selected, view, pixels) = harness.read(|editor| {
             (
-                editor.document.visit.current_source,
+                editor.document.viewer.id(),
                 editor.visit_lifetime(),
-                editor
-                    .document
-                    .visit
-                    .source
-                    .ready
-                    .as_ref()
-                    .unwrap()
-                    .developed
-                    .clone(),
+                editor.document.viewer.loaded().unwrap().developed,
             )
         });
         let chosen = vec![first.clone(), added.clone(), added.clone()];
@@ -450,17 +442,10 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
         harness.try_run_realtime().unwrap();
         harness.read(|editor| {
             assert_eq!(editor.document.accepted().project.sources.len(), 2);
-            assert_eq!(editor.document.visit.current_source, selected);
+            assert_eq!(editor.document.viewer.id(), selected);
             assert!(view.upgrade().is_some());
             assert!(Arc::ptr_eq(
-                &editor
-                    .document
-                    .visit
-                    .source
-                    .ready
-                    .as_ref()
-                    .unwrap()
-                    .developed,
+                &editor.document.viewer.loaded().unwrap().developed,
                 &pixels
             ));
         });
@@ -485,7 +470,7 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
                 1,
                 "duplicate-only import must not create an undo entry"
             );
-            assert_eq!(editor.document.visit.current_source, selected);
+            assert_eq!(editor.document.viewer.id(), selected);
         });
         assert!(harness.query_by_label("added.dng").is_none());
     });
@@ -494,7 +479,7 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
 fn working_pixel(harness: &Harness<'_, Editor>) -> DVec3 {
     let (path, wb, input, roll, snapshot) = harness.read(|editor| {
         let document = editor.document.accepted();
-        let id = editor.document.visit.current_source.unwrap();
+        let id = editor.document.viewer.id().unwrap();
         (
             document.source_path(id).unwrap(),
             document.project.acquisition_wb(),
@@ -666,7 +651,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.source.ready.is_some(),
+                editor.document.viewer.loaded().is_some(),
                 "{}",
                 editor.status
             );
@@ -717,7 +702,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         harness.get_by_label("working.dng").click();
         harness.step();
         wait_for(&mut harness, |e| !e.interaction_blocked());
-        harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[1])));
+        harness.read(|editor| assert_eq!(editor.document.viewer.id(), Some(ids[1])));
         stage(&mut harness, "Photo");
         enter_numeric(&mut harness, "Exposure", "7.123456789012345");
         harness.read(|editor| assert_eq!(editor.photo_settings().exposure, 7.123456789012345));
@@ -780,17 +765,15 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         native_file_action(&mut harness, crate::platform::menu::Action::New);
         wait_for(&mut harness, |e| !e.interaction_blocked());
         harness.read(|editor| assert!(editor.document.accepted().project.sources.is_empty()));
-        harness.read(|editor| assert!(editor.document.visit.source.ready.is_none()));
+        harness.read(|editor| assert!(editor.document.viewer.loaded().is_none()));
         harness.enter(|editor, cx| editor.add_raws(vec![paths[0].clone()], cx));
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert_eq!(
                 editor
                     .document
-                    .visit
-                    .source
-                    .ready
-                    .as_ref()
+                    .viewer
+                    .loaded()
                     .unwrap()
                     .developed
                     .white_balance(),
@@ -810,15 +793,13 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         wait_opened_photo(&mut harness);
         harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         harness.read(|editor| assert!(!editor.document.dirty()));
-        harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[1])));
+        harness.read(|editor| assert_eq!(editor.document.viewer.id(), Some(ids[1])));
         harness.read(|editor| {
             assert_eq!(
                 editor
                     .document
-                    .visit
-                    .source
-                    .ready
-                    .as_ref()
+                    .viewer
+                    .loaded()
                     .unwrap()
                     .developed
                     .white_balance(),
@@ -833,7 +814,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             wait_settled(&mut harness);
             let timing = harness.read(|editor| {
                 Arc::new(SelectionTiming::new(
-                    editor.document.visit.current_source,
+                    editor.document.viewer.id(),
                     Instant::now(),
                 ))
             });
@@ -879,15 +860,15 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         harness.read(|editor| assert!(!editor.document.dirty()));
         wait_settled(&mut harness);
         assert_eq!(working_pixel(&harness), adjusted_pixel_edited);
-        let selected = harness.read(|editor| editor.document.visit.current_source);
+        let selected = harness.read(|editor| editor.document.viewer.id());
         wait_for(&mut harness, |editor| {
-            !editor.document.visit.preview.preparing_proxy()
+            !editor.document.viewer.preview().preparing_proxy()
         });
         let ready = harness.read(|editor| {
             editor
                 .document
-                .visit
-                .preview
+                .viewer
+                .preview()
                 .developed_proxy()
                 .cloned()
                 .unwrap()
@@ -909,13 +890,13 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             harness.get_by_label("OK").click();
             wait_for(&mut harness, Editor::document_command_available);
             harness.read(|editor| assert_eq!(editor.document.accepted().project, adjusted));
-            harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
+            harness.read(|editor| assert_eq!(editor.document.viewer.id(), selected));
             harness.read(|editor| {
                 assert!(
                     editor
                         .document
-                        .visit
-                        .preview
+                        .viewer
+                        .preview()
                         .developed_proxy()
                         .unwrap()
                         .same_source(&ready)
@@ -950,7 +931,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         harness.read(|editor| assert_eq!(editor.document.accepted().project, dirty));
         harness.read(|editor| assert!(editor.document.dirty()));
         harness.read(|editor| assert!(editor.document.files.pending()));
-        harness.read(|editor| assert!(editor.document.visit.source.ready.is_some()));
+        harness.read(|editor| assert!(editor.document.viewer.loaded().is_some()));
         harness.read(|editor| {
             assert_eq!(
                 editor.dialogs.message().unwrap().title,
@@ -1090,17 +1071,15 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
             assert_eq!(
                 editor
                     .document
-                    .visit
-                    .source
-                    .ready
-                    .as_ref()
+                    .viewer
+                    .loaded()
                     .unwrap()
                     .developed
                     .white_balance(),
                 [2., 1., 3., 1.]
             );
             (
-                editor.document.visit.current_source,
+                editor.document.viewer.id(),
                 editor.document.accepted().project.sources.clone(),
             )
         });
@@ -1127,13 +1106,13 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
             .click();
         harness.step();
         wait_for(&mut harness, |editor| {
-            editor.document.input_change.is_none() && !editor.document.visit.source.pending()
+            editor.document.input_change.is_none() && !editor.document.viewer.loading()
         });
         harness.read(|editor| {
             assert!(editor.document.accepted().project.input.is_negative());
             assert_eq!(editor.document.accepted().project.sources, records);
-            assert_eq!(editor.document.visit.current_source, source);
-            assert!(editor.document.visit.source.ready.is_none());
+            assert_eq!(editor.document.viewer.id(), source);
+            assert!(editor.document.viewer.loaded().is_none());
         });
         harness.try_run_realtime().unwrap();
         assert!(harness.output().shapes.iter().any(|shape| matches!(

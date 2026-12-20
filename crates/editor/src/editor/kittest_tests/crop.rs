@@ -8,13 +8,13 @@ fn assert_crop_patch_pixels(harness: &mut Harness<'_, Editor>, capture: &RefCell
     harness.step();
     harness.render().unwrap();
     let (layout, pipeline, target) = harness.read(|editor| {
-        let ready = editor.document.visit.source.ready.as_ref().unwrap();
+        let ready = editor.document.viewer.loaded().unwrap();
         (
             editor.document.crop_edit().unwrap().layout.unwrap(),
             editor
                 .document
                 .project_snapshot()
-                .source(editor.document.visit.current_source.unwrap())
+                .source(editor.document.viewer.id().unwrap())
                 .map(|source| source.grade_snapshot())
                 .and_then(|layers| {
                     crate::adjustment_layers::AdjustmentLayerPipeline::new(
@@ -133,18 +133,18 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
         });
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
+            !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
         });
         stage(&mut h, "Photo");
         for exit in ["Cancel", "Dust repair", "Escape while dragging"] {
             h.get_by_label("patches.dng").click();
             h.step();
             wait_for(&mut h, |editor| {
-                !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
+                !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
             });
             h.update(|editor| {
                 let (layout, density) = editor.canvas_frame.layout.unwrap();
-                let viewport = &mut editor.document.visit.viewport;
+                let mut viewport = editor.document.viewer.viewport_mut();
                 viewport.zoom_at(
                     layout,
                     density,
@@ -158,7 +158,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
             h.step();
             let (normal, project, undo) = h.read(|editor| {
                 (
-                    editor.document.visit.viewport,
+                    editor.document.viewer.viewport(),
                     editor.document.accepted().project.clone(),
                     editor
                         .history_label(super::super::history::Direction::Undo)
@@ -196,7 +196,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
                     editor.document.crop_edit().unwrap().draft,
                     initial.composition.crop()
                 );
-                assert_eq!(editor.document.visit.viewport, normal);
+                assert_eq!(editor.document.viewer.viewport(), normal);
                 let selected = editor.document.crop_viewport();
                 assert_ne!(
                     selected, normal,
@@ -221,7 +221,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
             wait_for(&mut h, |editor| {
                 !editor.interaction_blocked()
                     && editor.document.crop_edit().is_none()
-                    && editor.document.visit.source.ready.is_some()
+                    && editor.document.viewer.loaded().is_some()
             });
             h.read(|editor| {
                 assert_eq!(editor.document.accepted().project, project);
@@ -231,7 +231,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
                         .map(str::to_owned),
                     undo
                 );
-                assert_eq!(editor.document.visit.viewport, normal);
+                assert_eq!(editor.document.viewer.viewport(), normal);
                 let (layout, _) = editor.canvas_frame.layout.unwrap();
                 assert_eq!(
                     layout.composition.crop(),
@@ -250,7 +250,8 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
                 drag(&mut h, center, center + egui::vec2(20., 12.));
                 h.read(|editor| {
                     assert_ne!(
-                        editor.document.visit.viewport, normal,
+                        editor.document.viewer.viewport(),
+                        normal,
                         "a fresh normal-view drag must still pan"
                     )
                 });
@@ -264,7 +265,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
         h.get_by_label("patches.dng").click();
         h.step();
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
+            !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
         });
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Crop & straighten")
             .click();
@@ -324,7 +325,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
         });
         h.enter(|e, cx| e.add_raws(vec![damaged], cx));
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && e.document.visit.source.ready.is_some()
+            !e.interaction_blocked() && e.document.viewer.loaded().is_some()
         });
         h.update(|e| {
             e.document.source = false;
@@ -332,13 +333,13 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
             e.photo_orientation_mut().turn_clockwise();
             e.photo_orientation_mut().flip_vertical = true;
         });
-        wait_for(&mut h, |e| e.document.visit.preview.working.idle());
+        wait_for(&mut h, |e| e.document.viewer.preview().working.idle());
         h.event(egui::Event::PointerGone);
         h.step();
         h.render().unwrap();
         let damaged_value = sampled_patch(&mut h, &capture, false);
         h.update(|e| {
-            let id = e.document.visit.current_source.unwrap();
+            let id = e.document.viewer.id().unwrap();
             e.document
                 .fixture()
                 .project
@@ -372,7 +373,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
             assert_eq!(
                 e.document
                     .accepted()
-                    .dust_repairs(e.document.visit.current_source.unwrap())
+                    .dust_repairs(e.document.viewer.id().unwrap())
                     .unwrap()
                     .repairs()
                     .len(),
@@ -419,7 +420,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
         let Some(painted) = &e.canvas_frame.displayed else {
             return false;
         };
-        let Ok(expected) = e.document.photograph() else {
+        let Ok(expected) = e.document.viewer.photograph() else {
             return false;
         };
         expected.repairs.len() == 1
@@ -429,7 +430,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 .recipe()
                 .is_some_and(|recipe| recipe.as_ref() == &expected)
             && !painted.view().in_flight()
-            && e.document.visit.preview.working.idle()
+            && e.document.viewer.preview().working.idle()
     }
 
     fn sampled_patch(
@@ -450,12 +451,12 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 layout.image.shrink(8.).contains(position)
                     && layout.canvas.shrink(8.).contains(position)
             );
-            let ready = e.document.visit.source.ready.as_ref().unwrap();
+            let ready = e.document.viewer.loaded().unwrap();
             (
                 position,
                 e.document
                     .project_snapshot()
-                    .source(e.document.visit.current_source.unwrap())
+                    .source(e.document.viewer.id().unwrap())
                     .map(|source| source.grade_snapshot())
                     .and_then(|layers| {
                         crate::adjustment_layers::AdjustmentLayerPipeline::new(
@@ -470,13 +471,14 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
             )
         });
         let diagnostic = h.read(|e| {
+            let working = &e.document.viewer.preview().working;
             format!(
                 "crop={} idle={} updating={} evaluations={:?} displayed_repairs={:?} painted_repairs={:?} painted_frame={:?} status={}",
                 e.document.crop_edit().is_some(),
-                e.document.visit.preview.working.idle(),
-                e.document.visit.preview.working.updating,
+                working.idle(),
+                working.updating,
                 e.dust_signature().map(|_| e.dust_images().len()),
-                e.document.visit.preview.working.displayed.as_ref().and_then(|v| v.capture().recipe()).map(|recipe| recipe.repairs.len()),
+                working.displayed.as_ref().and_then(|v| v.capture().recipe()).map(|recipe| recipe.repairs.len()),
                 e.canvas_frame.displayed.as_ref().and_then(|p| p.view().capture().recipe()).map(|recipe| recipe.repairs.len()),
                 e.canvas_frame.displayed.as_ref().map(|p| p.view().frame()),
                 e.status,
@@ -525,7 +527,7 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
             wait_opened_photo(&mut harness);
             harness.update(|editor| {
                 assert!(
-                    editor.document.visit.source.ready.is_some(),
+                    editor.document.viewer.loaded().is_some(),
                     "{}",
                     editor.status
                 );
@@ -649,7 +651,7 @@ fn accepted_grading_survives_crop_apply_cancel_and_tool_replacement() {
             });
             h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
             wait_for(&mut h, |editor| {
-                !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
+                !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
             });
             stage(&mut h, "Photo");
             workflow::enter_numeric(&mut h, "Exposure", "0.75");
@@ -695,7 +697,7 @@ fn accepted_grading_survives_crop_apply_cancel_and_tool_replacement() {
             workflow::enter_numeric(&mut h, "Exposure", "0.5");
             h.read(|editor| assert_eq!(editor.document.crop_edit().unwrap().draft, draft));
             let mut expected = h.read(|editor| editor.document.accepted().project.clone());
-            let source = h.read(|editor| editor.document.visit.current_source.unwrap());
+            let source = h.read(|editor| editor.document.viewer.id().unwrap());
             if exit == "Apply" {
                 expected.source_mut(source).unwrap().crop = Some(draft);
             }
@@ -768,7 +770,7 @@ fn resize_modifiers_and_continuous_camera_compose_with_navigation_and_apply() {
         });
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
+            !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
         });
         stage(&mut h, "Photo");
         for modifiers in [
@@ -959,7 +961,7 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
             });
             h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
             wait_for(&mut h, |editor| {
-                !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
+                !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
             });
             h.update(|editor| {
                 editor.document.source = false;
@@ -979,7 +981,7 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
                 )
             });
             let (accepted, normal, draft, source_point) = h.update(|editor| {
-                let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+                let area = editor.document.viewer.loaded().unwrap().area();
                 let draft = Crop {
                     size: [area.width * 3 / 5, area.height * 3 / 5],
                     angle: 0.17,
@@ -991,7 +993,7 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
                 editor.document.with_crop_viewport(Viewport::fit);
                 (
                     editor.document.accepted().project.clone(),
-                    editor.document.visit.viewport,
+                    editor.document.viewer.viewport(),
                     draft,
                     egui::pos2(draft.center[0] as f32, draft.center[1] as f32),
                 )
@@ -1065,7 +1067,7 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
             }
             h.read(|editor| {
                 assert_eq!(editor.document.accepted().project, accepted);
-                assert_eq!(editor.document.visit.viewport, normal);
+                assert_eq!(editor.document.viewer.viewport(), normal);
             });
             if density == 1. {
                 h.update(|editor| {

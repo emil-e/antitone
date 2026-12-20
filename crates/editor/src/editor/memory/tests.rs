@@ -24,7 +24,7 @@ fn pressure_scales_both_optional_retention_budgets() {
 #[test]
 fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let ready = editor.document.visit.source.ready.clone().unwrap();
+    let ready = editor.document.viewer.loaded().unwrap();
     let key = ready.key.clone();
     let limits = CacheLimits {
         cpu_bytes: 37 << 20,
@@ -69,14 +69,14 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.memory_watch = cx.spawn(move |cx| pressure_changes(receive, cx));
-            let id = editor.document.visit.current_source.unwrap();
+            let id = editor.document.viewer.id().unwrap();
             let composition = editor
                 .source_composition(
                     editor.document.accepted().project.source(id).unwrap(),
                     editor.document.source_area(id).unwrap(),
                 )
                 .unwrap();
-            let layout = editor.document.visit.viewport.layout_composition(
+            let layout = editor.document.viewer.viewport_mut().layout_composition(
                 egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600., 400.)),
                 composition,
                 1.,

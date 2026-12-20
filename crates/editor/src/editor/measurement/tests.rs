@@ -18,7 +18,7 @@ fn fixture(name: &str) -> std::path::PathBuf {
 fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_and_document_departure()
  {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+    let area = editor.document.viewer.loaded().unwrap().area();
     let gains = DVec3::new(1.1, 0.9, 1.05);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -145,9 +145,9 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
             evaluation: renderers.evaluation().clone(),
             queue,
         });
-        editor.document.visit.current_source = Some(id);
+        editor.document.viewer.set_id(Some(id));
         editor.set_dmin(Some(expected * 1.05));
-        editor.document.visit.source.ready = Some(ready);
+        editor.document.viewer.set_loaded(Some(ready));
 
         editor.document.cache.set_budget(0);
         drop(scan);
@@ -163,7 +163,7 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
                     !editor.picking(),
                     "Apply ends selection before measurement begins"
                 );
-                editor.document.visit.source.ready = None;
+                editor.document.viewer.set_loaded(None);
             });
             std::fs::write(&path, b"replaced after the operation captured its input").unwrap();
             assert!(lease.upgrade().is_some());
@@ -202,16 +202,7 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
 fn cancelling_an_unpolled_measurement_releases_its_input_without_admission() {
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::add_ready_fixture(&mut editor);
-    let source = Arc::downgrade(
-        &editor
-            .document
-            .visit
-            .source
-            .ready
-            .as_ref()
-            .unwrap()
-            .developed,
-    );
+    let source = Arc::downgrade(&editor.document.viewer.loaded().unwrap().developed);
     let before = editor.document.accepted().project.clone();
     crate::application::test_support::with_application(editor, |app| {
         let tasks = app.access();
@@ -219,14 +210,14 @@ fn cancelling_an_unpolled_measurement_releases_its_input_without_admission() {
         app.pump();
         app.update(|editor| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.source.ready.as_ref().unwrap().area(),
+                editor.document.viewer.loaded().unwrap().area(),
             )));
             editor.apply_pick(&tasks);
             assert!(!editor.picking());
         });
         app.update(|editor| {
             editor.document.visit.interaction_action = None;
-            editor.document.visit.source.ready = None;
+            editor.document.viewer.set_loaded(None);
         });
         app.pump();
         app.read(|editor| {
@@ -287,16 +278,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
         let mut editor =
             crate::editor::tests::with_document_services(crate::editor::tests::fixture());
         crate::editor::tests::add_ready_fixture(&mut editor);
-        let source = Arc::downgrade(
-            &editor
-                .document
-                .visit
-                .source
-                .ready
-                .as_ref()
-                .unwrap()
-                .developed,
-        );
+        let source = Arc::downgrade(&editor.document.viewer.loaded().unwrap().developed);
         let replacement_path = fixture("patches.dng");
         let (provider, held) =
             ProviderFixture::holding(editor.source_backend.clone().unwrap(), move |key, _| {
@@ -327,10 +309,10 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
             app.enter(|editor, cx| {
                 if replace {
                     editor.browse_photo(replacement, cx);
-                    assert!(editor.document.visit.source.pending());
+                    assert!(editor.document.viewer.loading());
                 } else {
                     editor.activities.view().unwrap().request_cancel();
-                    editor.document.visit.source.ready = None;
+                    editor.document.viewer.set_loaded(None);
                 }
             });
             let replacement = if replace {
@@ -364,10 +346,10 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
                 held.allow_future();
                 assert!(replacement.resume());
                 app.run_until(Duration::from_secs(10), |editor| {
-                    !editor.interaction_blocked() && !editor.document.visit.source.pending()
+                    !editor.interaction_blocked() && !editor.document.viewer.loading()
                 });
                 app.read(|editor| {
-                    let ready = editor.document.visit.source.ready.as_ref().unwrap();
+                    let ready = editor.document.viewer.loaded().unwrap();
                     assert_eq!(ready.key.path(), fixture("patches.dng"));
                 });
             }
@@ -379,16 +361,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
 fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.document.cache.set_budget(0);
-    let source = Arc::downgrade(
-        &editor
-            .document
-            .visit
-            .source
-            .ready
-            .as_ref()
-            .unwrap()
-            .developed,
-    );
+    let source = Arc::downgrade(&editor.document.viewer.loaded().unwrap().developed);
     let before = editor.document.accepted().project.clone();
     let gate = testing::Gate::install(&mut editor);
     crate::application::test_support::with_application(editor, |app| {
@@ -396,14 +369,14 @@ fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() 
         app.pump();
         app.enter(|editor, cx| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.visit.source.ready.as_ref().unwrap().area(),
+                editor.document.viewer.loaded().unwrap().area(),
             )));
             editor.apply_pick(cx);
         });
         let call = gate.next(app);
         app.update(|editor| {
             editor.document.visit.interaction_action = None;
-            editor.document.visit.source.ready = None;
+            editor.document.viewer.set_loaded(None);
         });
         app.pump();
         assert!(call.cancelled.is_cancelled());
@@ -541,10 +514,10 @@ fn pending_source_acquisition_does_not_block_independent_work() {
         crate::sampling::camera::reference_coverage(&context.source, None, region).unwrap();
     drop(context);
 
-    let id = editor.document.visit.current_source.unwrap();
+    let id = editor.document.viewer.id().unwrap();
     let key = editor.document.accepted().source_key(id).unwrap();
     editor.document.cache.set_budget(0);
-    editor.document.visit.source.ready = None;
+    editor.document.viewer.set_loaded(None);
     assert!(
         editor.document.cache.get(&key).is_none(),
         "exercise a cold acquisition"

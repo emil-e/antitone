@@ -13,7 +13,8 @@ fn menu_and_viewer_buttons_step_zoom_from_actual_size() {
         harness.update(host::App::native_menu_installed);
         harness.step();
 
-        let zoom = |h: &Harness<'_, Editor>| h.read(|editor| editor.document.visit.viewport.zoom);
+        let zoom =
+            |h: &Harness<'_, Editor>| h.read(|editor| editor.document.viewer.viewport().zoom);
         for (action, label, expected) in [
             (Action::ZoomIn, "Zoom in", 1.25),
             (Action::ZoomOut, "Zoom out", 0.8),

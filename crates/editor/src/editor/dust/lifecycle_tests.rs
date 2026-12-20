@@ -35,7 +35,7 @@ fn editor() -> Editor {
     super::super::tests::add_ready_fixture(&mut editor);
     editor.document.source = false;
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-    let source = editor.document.visit.current_source.unwrap();
+    let source = editor.document.viewer.id().unwrap();
     let id = {
         let document = editor.document.accepted();
         document
@@ -54,7 +54,7 @@ fn editor() -> Editor {
         .unwrap();
     editor.select_dust_repair(id);
     editor.document.dust.search_worker = Some(search_testing::Search::Geometry(
-        editor.document.visit.source.ready.as_ref().unwrap().area(),
+        editor.document.viewer.loaded().unwrap().area(),
     ));
     editor
 }
@@ -62,7 +62,7 @@ fn editor() -> Editor {
 #[test]
 fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_other_photo_intent() {
     let mut e = editor();
-    let source = e.document.visit.current_source.unwrap();
+    let source = e.document.viewer.id().unwrap();
     let mut other = e
         .document
         .accepted()
@@ -168,7 +168,7 @@ fn held_dust_stroke_keeps_painting_past_512_source_pixels_until_primary_release(
     let e = editor();
     crate::application::test_support::with_application(e, |app| {
         let (source, project) = app.enter(|e, cx| {
-            let source = e.document.visit.current_source.unwrap();
+            let source = e.document.viewer.id().unwrap();
             e.reset_dust_repairs(source);
             e.begin_dust_cleanup();
             e.document.visit.dust.brush_size = 8;
@@ -251,7 +251,7 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
         let e = editor();
         crate::application::test_support::with_application(e, |app| {
             app.enter(|e, cx| {
-                let source = e.document.visit.current_source.unwrap();
+                let source = e.document.viewer.id().unwrap();
                 if !edit_existing {
                     e.reset_dust_repairs(source);
                 }
@@ -365,14 +365,14 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
 fn dust_cursor_matches_selection_paint_and_donor_action_precedence() {
     let mut e = editor();
     e.begin_dust_cleanup();
-    let source = e.document.visit.current_source.unwrap();
+    let source = e.document.viewer.id().unwrap();
     let composition = Composition::new(
-        e.document.visit.source.ready.as_ref().unwrap().area(),
+        e.document.viewer.loaded().unwrap().area(),
         Default::default(),
         Default::default(),
     )
     .unwrap();
-    let geometry = e.document.visit.viewport.layout_composition(
+    let geometry = e.document.viewer.viewport_mut().layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1728., 1152.)),
         composition,
         1.,
@@ -445,7 +445,7 @@ fn dust_cursor_matches_selection_paint_and_donor_action_precedence() {
 
 #[test]
 fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
-    let mut e = editor();
+    let e = editor();
     let support = RepairMask::new(
         [50, 50],
         [7, 5],
@@ -461,7 +461,7 @@ fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
         QuarterTurns::Three,
     ] {
         let composition = Composition::with_crop(
-            e.document.visit.source.ready.as_ref().unwrap().area(),
+            e.document.viewer.loaded().unwrap().area(),
             Orientation {
                 turns,
                 ..Default::default()
@@ -479,8 +479,8 @@ fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
         )
         .unwrap();
         for zoom in [None, Some(2.)] {
-            e.document.visit.viewport.zoom = zoom;
-            let geometry = e.document.visit.viewport.layout_composition(
+            e.document.viewer.viewport_mut().zoom = zoom;
+            let geometry = e.document.viewer.viewport_mut().layout_composition(
                 egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 600.)),
                 composition,
                 1.,
@@ -519,7 +519,7 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
     let e = editor();
     crate::application::test_support::with_application(e, |app| {
         app.enter(|e, _cx| {
-            let source = e.document.visit.current_source.unwrap();
+            let source = e.document.viewer.id().unwrap();
             let repairs = e.document.accepted().dust_repairs(source).unwrap().clone();
             e.edit_adjustment_layers(|layers| {
                 layers
@@ -567,7 +567,7 @@ fn photo_widget_accepts_exposure_edits_without_discarding_authored_repairs() {
         crate::application::test_support::with_application(e, |app| {
             app.enter(|e, cx| {
                 e.set_gamma(gamma);
-                let source = e.document.visit.current_source.unwrap();
+                let source = e.document.viewer.id().unwrap();
                 let repair = e
                     .document
                     .accepted()
@@ -643,7 +643,7 @@ fn photo_widget_accepts_exposure_edits_without_discarding_authored_repairs() {
 #[test]
 fn disconnected_supports_share_the_stored_translation_before_evaluation_and_after_drag() {
     let mut e = editor();
-    let source = e.document.visit.current_source.unwrap();
+    let source = e.document.viewer.id().unwrap();
     let support = RepairMask::new(
         [50, 50],
         [31, 3],
@@ -665,12 +665,12 @@ fn disconnected_supports_share_the_stored_translation_before_evaluation_and_afte
         .collect::<BTreeSet<_>>();
     assert_eq!(presented, support.selected_points().collect());
     let composition = Composition::new(
-        e.document.visit.source.ready.as_ref().unwrap().area(),
+        e.document.viewer.loaded().unwrap().area(),
         Default::default(),
         Default::default(),
     )
     .unwrap();
-    let geometry = e.document.visit.viewport.layout_composition(
+    let geometry = e.document.viewer.viewport_mut().layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(864., 576.)),
         composition,
         1.,
@@ -736,7 +736,7 @@ fn repair_identity_excludes_roll_photo_grades_but_tracks_negative_interpretation
         }
     });
     e.document.set_target(OutputTarget::Srgb);
-    e.document.visit.viewport.zoom = Some(2.);
+    e.document.viewer.viewport_mut().zoom = Some(2.);
     assert_eq!(e.dust_signature().as_ref(), Some(&before));
     e.set_gamma(0.8);
     assert_ne!(e.dust_signature().as_ref(), Some(&before));
@@ -752,7 +752,7 @@ fn repair_identity_excludes_roll_photo_grades_but_tracks_negative_interpretation
 fn input_keeps_repair_instructions_and_new_retires_them() {
     for switch_first in [false, true] {
         crate::application::test_support::with_application(editor(), |app| {
-            let source = app.read(|e| e.document.visit.current_source.unwrap());
+            let source = app.read(|e| e.document.viewer.id().unwrap());
             if switch_first {
                 app.enter(|e, cx| {
                     e.request_input(crate::processing::InputSettings::Digital {}, cx);
@@ -784,8 +784,8 @@ fn input_keeps_repair_instructions_and_new_retires_them() {
                 assert!(e.document.accepted().dust_repairs(source).is_none());
                 assert!(
                     e.document
-                        .visit
-                        .preview
+                        .viewer
+                        .preview()
                         .working
                         .completed_capture()
                         .is_none()

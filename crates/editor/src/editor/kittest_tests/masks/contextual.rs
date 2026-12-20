@@ -157,7 +157,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
         let wanted = h.read(|editor| {
             assert!(editor.mask_dragging());
             assert_eq!(editor.document.accepted().project, before);
-            let source = editor.document.visit.current_source.unwrap();
+            let source = editor.document.viewer.id().unwrap();
             let candidate = editor
                 .mask_preview_source()
                 .unwrap()
@@ -184,7 +184,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
                 candidate, accepted,
                 "the held gesture must actually change its geometry"
             );
-            let base = editor.document.photograph().unwrap();
+            let base = editor.document.viewer.photograph().unwrap();
             assert_eq!(base.grade.layers().last().unwrap().mask, accepted);
             let recipe = editor.expected_preview().unwrap();
             assert_eq!(
@@ -194,7 +194,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
             );
             let wanted = crate::rendering::preview::PhotographRequest::Recipe(Arc::new(recipe));
             assert!(
-                editor.document.visit.preview.working.capture() == Some(&wanted),
+                editor.document.viewer.preview().working.capture() == Some(&wanted),
                 "the drag frame must request the draft before another paint"
             );
             wanted
@@ -232,7 +232,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
         let before = h.read(|editor| editor.document.accepted().project.clone());
         let before_history =
             h.read(|editor| editor.history_label(crate::editor::history::Direction::Undo));
-        let first = h.read(|editor| editor.document.visit.current_source.unwrap());
+        let first = h.read(|editor| editor.document.viewer.id().unwrap());
         let start = h.read(handle);
         let end = start + egui::vec2(25., -10.);
         hold_drag(&mut h, start, end);
@@ -243,10 +243,10 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
         h.enter(|editor, cx| editor.browse_photo(next, cx));
         pointer(&mut h, end, false);
         wait_for(&mut h, |editor| {
-            !editor.document.visit.source.pending() && editor.canvas_frame.layout.is_some()
+            !editor.document.viewer.loading() && editor.canvas_frame.layout.is_some()
         });
         h.read(|editor| {
-            assert_ne!(editor.document.visit.current_source, Some(first));
+            assert_ne!(editor.document.viewer.id(), Some(first));
             assert!(!editor.masking());
             assert_eq!(editor.document.accepted().project, before);
             assert_eq!(
@@ -257,7 +257,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
         h.get_by_label("working-photo.dng").click();
         h.step();
         wait_for(&mut h, |editor| {
-            !editor.document.visit.source.pending() && editor.canvas_frame.layout.is_some()
+            !editor.document.viewer.loading() && editor.canvas_frame.layout.is_some()
         });
         adjustment_layers::show_layers(&mut h);
         let name = h.read(|editor| {

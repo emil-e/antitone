@@ -19,8 +19,8 @@ fn native_save_and_export_capture_accepted_crop_without_closing_or_applying_the_
             h.try_run_realtime().unwrap();
             save_initial(&mut h, directory.path());
             let accepted = h.read(|editor| editor.document.accepted().project.clone());
-            let source = h.read(|editor| editor.document.visit.current_source.unwrap());
-            let area = h.read(|editor| editor.selected_area().unwrap());
+            let source = h.read(|editor| editor.document.viewer.id().unwrap());
+            let area = h.read(|editor| editor.document.viewer.area().unwrap());
             let draft = tools::crop_draft(&mut h);
             assert_ne!(draft.size, [area.width, area.height]);
             h.update(crate::editor::tests::inspect_fixture_headers);
@@ -139,7 +139,7 @@ fn save_and_cancelled_export_leave_armed_mask_creation_ready_for_an_ordinary_dra
                     "{}",
                     editor.status
                 );
-                let source = editor.document.visit.current_source.unwrap();
+                let source = editor.document.viewer.id().unwrap();
                 assert_eq!(
                     editor
                         .document

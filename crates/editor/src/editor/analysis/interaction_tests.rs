@@ -108,7 +108,7 @@ fn changing_input_from_review_retires_its_projection_even_without_a_source_provi
                 );
                 assert_eq!(editor.document.accepted().project.sources, before.sources);
                 if fail {
-                    assert!(editor.document.visit.source.ready.is_none());
+                    assert!(editor.document.viewer.loaded().is_none());
                     assert!(editor.status.get().contains("Source services unavailable"));
                 }
             });
@@ -322,7 +322,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
         let sources = source_loading::SourceLoader::new();
         let mut editor = fixture(sources.clone());
         editor.document.source = source;
-        let id = editor.document.visit.current_source.unwrap();
+        let id = editor.document.viewer.id().unwrap();
         let area = editor.document.source_area(id).unwrap();
         let mut roll = Orientation::default();
         roll.turn_clockwise();
@@ -340,9 +340,9 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
             height: area.height - 8,
         }));
         let uncropped = Composition::new(area, roll, editor.photo_orientation()).unwrap();
-        assert_ne!(editor.normal_canvas_composition(area).unwrap(), uncropped);
-        editor.document.visit.viewport.zoom = Some(1.75);
-        let normal_viewport = editor.document.visit.viewport;
+        assert_ne!(editor.document.viewer.framing(area).unwrap(), uncropped);
+        editor.document.viewer.viewport_mut().zoom = Some(1.75);
+        let normal_viewport = editor.document.viewer.viewport();
         let before = editor.document.accepted().project.clone();
         with_application(editor, |app| {
             app.enter(|editor, cx| editor.request_manual_analysis(cx));
@@ -368,7 +368,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 );
                 assert_eq!(editor.test_pick_region(), Some(region));
                 assert_eq!(editor.document.visit.analysis_view.viewport, draft_viewport);
-                assert_eq!(editor.document.visit.viewport, normal_viewport);
+                assert_eq!(editor.document.viewer.viewport(), normal_viewport);
                 assert_eq!(editor.document.source, source);
                 assert_eq!(editor.document.accepted().project, before);
                 let cancellation = editor
@@ -380,7 +380,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 editor.end_tool();
                 assert!(cancellation.is_cancelled());
                 assert!(!editor.has_hosted_tool());
-                assert_eq!(editor.document.visit.viewport, normal_viewport);
+                assert_eq!(editor.document.viewer.viewport(), normal_viewport);
                 assert_eq!(editor.document.source, source);
                 assert_eq!(editor.document.accepted().project, before);
                 assert!(editor.history_label(Direction::Undo).is_none());

@@ -44,7 +44,7 @@ fn edge_border(area: Rect) -> RepairMask {
 fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    let id = editor.document.visit.current_source.unwrap();
+    let id = editor.document.viewer.id().unwrap();
     let area = editor.document.accepted().fixture_area(id);
     let area = Rect {
         x: area[0],
@@ -168,7 +168,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             Arc::new(crate::colour_treatments::Lut3D::new(2, [-2.; 3], [2.; 3], nodes).unwrap()),
         ));
         editor.document.fixture().project.rendering.lut = Some(look.clone());
-        let id = editor.document.visit.current_source.unwrap();
+        let id = editor.document.viewer.id().unwrap();
         editor
             .document
             .fixture()
@@ -200,7 +200,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             Duration::from_secs(30),
             |editor, cx| editor.open_project(saved, cx),
         );
-        let id = editor.document.visit.current_source.unwrap();
+        let id = editor.document.viewer.id().unwrap();
         let dirty = editor.document.dirty();
         let recipe = editor.document.accepted().image_recipe(id).unwrap();
         let scan = DevelopedSource::open(
@@ -248,8 +248,8 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             assert!(
                 editor
                     .document
-                    .visit
-                    .preview
+                    .viewer
+                    .preview()
                     .working
                     .completed_capture()
                     .is_none(),
@@ -294,7 +294,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             }
         }
         assert_eq!(editor.document.dirty(), dirty);
-        let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+        let area = editor.document.viewer.loaded().unwrap().area();
         let border = editor
             .document
             .fixture()
@@ -397,7 +397,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             );
         }
         let before = directory.path().join("repaired.tif");
-        let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+        let area = editor.document.viewer.loaded().unwrap().area();
         {
             let mut document = editor.document.fixture();
             let repairs = &mut document.project.source_mut(id).unwrap().repairs;

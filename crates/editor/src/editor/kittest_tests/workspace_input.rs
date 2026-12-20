@@ -30,8 +30,8 @@ fn scoped_input_blocks_pointer_keyboard_and_native_commands_without_a_feature_ca
                 .click_modifiers(egui::Modifiers::COMMAND);
             harness.step();
             let before = harness.read(|editor| editor.document.accepted().project.clone());
-            let zoom = harness.read(|editor| editor.document.visit.viewport.zoom);
-            let selected = harness.read(|editor| editor.document.visit.current_source);
+            let zoom = harness.read(|editor| editor.document.viewer.viewport().zoom);
+            let selected = harness.read(|editor| editor.document.viewer.id());
             let selection =
                 harness.read(|editor| editor.export_ids(crate::editor::export::Scope::Selected));
             assert_eq!(selection.len(), 2);
@@ -82,8 +82,8 @@ fn scoped_input_blocks_pointer_keyboard_and_native_commands_without_a_feature_ca
             harness.read(|editor| {
                 assert!(!editor.cropping());
                 assert!(editor.panel.is_none() && editor.fullscreen.is_none());
-                assert_eq!(editor.document.visit.viewport.zoom, zoom);
-                assert_eq!(editor.document.visit.current_source, selected);
+                assert_eq!(editor.document.viewer.viewport().zoom, zoom);
+                assert_eq!(editor.document.viewer.id(), selected);
                 assert_eq!(
                     editor.export_ids(crate::editor::export::Scope::Selected),
                     selection
@@ -120,11 +120,11 @@ fn scoped_input_blocks_pointer_keyboard_and_native_commands_without_a_feature_ca
             harness.read(|editor| {
                 assert!(!editor.cropping());
                 assert!(editor.panel.is_none() && editor.fullscreen.is_none());
-                assert_eq!(editor.document.visit.viewport.zoom, zoom);
+                assert_eq!(editor.document.viewer.viewport().zoom, zoom);
             });
             harness.key_press(egui::Key::Z);
             harness.step();
-            harness.read(|editor| assert_ne!(editor.document.visit.viewport.zoom, zoom));
+            harness.read(|editor| assert_ne!(editor.document.viewer.viewport().zoom, zoom));
             harness.key_press_modifiers(
                 egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
                 egui::Key::A,

@@ -25,37 +25,16 @@ pub(super) struct Context {
 }
 
 impl Editor {
-    pub(super) fn selected_area(&self) -> Option<crate::raw::Rect> {
-        let area = self
-            .document
-            .visit
-            .source
-            .ready
-            .as_ref()
-            .map(NativePhoto::area)
-            .or_else(|| {
-                self.document
-                    .source_area(self.document.visit.current_source?)
-                    .ok()
-            })?;
-        self.normal_canvas_composition(area).ok()?;
-        Some(area)
-    }
-
     pub(super) fn capture_source_context(
         &self,
     ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {
         let correction = self.correction();
-        let photo = match &self.document.visit.source.ready {
+        let photo = match self.document.viewer.loaded() {
             Some(ready) => {
-                futures_util::future::Either::Left(std::future::ready(Ok((ready.clone(), None))))
+                futures_util::future::Either::Left(std::future::ready(Ok((ready, None))))
             }
             None => {
-                let id = self
-                    .document
-                    .visit
-                    .current_source
-                    .ok_or("No selected photo")?;
+                let id = self.document.viewer.id().ok_or("No selected photo")?;
                 let provider = self
                     .source_provider()
                     .ok_or("Source services unavailable")?;
@@ -82,11 +61,11 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn source_context(&self) -> Option<Context> {
-        let ready = self.document.visit.source.ready.as_ref()?;
+        let ready = self.document.viewer.loaded()?;
         let correction = self.correction();
         Some(Context {
-            source: ready.developed.clone(),
-            reference: ready.reference.clone(),
+            source: ready.developed,
+            reference: ready.reference,
             correction: if correction.error().is_some() {
                 Default::default()
             } else {
@@ -96,6 +75,8 @@ impl Editor {
     }
 }
 
+pub(super) type Completion<'a> =
+    Result<(&'a NativePhoto, Option<Arc<crate::scan::CameraPixels>>), String>;
 type NativeResult = Result<(NativePhoto, Option<Arc<crate::scan::CameraPixels>>), Error>;
 
 pub(super) fn acquire(
@@ -120,47 +101,100 @@ struct Demand {
 
 #[derive(Default)]
 pub(super) struct State {
-    pub ready: Option<NativePhoto>,
-    // The visit keeps its requested source even when the acquisition fails.
     demand: Option<Demand>,
-    task: Option<crate::application::Task<()>>,
-    // A cached preview may arrive only while the native request is outstanding.
-    preview: Option<crate::application::Task<()>>,
+    task: Option<crate::application::Task<Option<NativePhoto>>>,
+}
+
+fn demand(document: &Document, id: super::SourceId) -> Option<Demand> {
+    let source = document.project.source(id).ok()?;
+    Some(Demand {
+        file: document.photo_facts(source).file.clone(),
+        development: crate::photo_acquisition::development_request(&document.project.input),
+    })
 }
 
 impl State {
-    pub fn pending(&self) -> bool {
-        self.task.is_some()
+    pub(super) fn pending(&self) -> bool {
+        self.task.as_ref().is_some_and(|task| task.get().is_none())
     }
 
-    #[cfg(test)]
+    pub(super) fn loaded(&self) -> Option<&NativePhoto> {
+        self.task.as_ref()?.get()?.as_ref()
+    }
+
+    pub(super) fn matches(&self, document: &Document, id: super::SourceId) -> bool {
+        self.demand == demand(document, id)
+    }
+
+    pub(super) fn start<'scope>(
+        document: &Document,
+        id: super::SourceId,
+        provider: Option<Arc<dyn source_loading::SourceProvider>>,
+        executor: &crate::application::Executor<'scope>,
+        complete: impl FnOnce(Completion<'_>) + 'scope,
+    ) -> Result<Self, Error> {
+        let load = provider
+            .ok_or_else(|| "Source services unavailable".to_owned())
+            .and_then(|provider| {
+                acquire(document, id, provider).map_err(|error| error.to_string())
+            });
+        let repaint = executor.clone();
+        let task = executor.spawn(async move {
+            let started = std::time::Instant::now();
+            let result = match load {
+                Ok(load) => load.await.map_err(|error| error.to_string()),
+                Err(error) => Err(error),
+            };
+            log::debug!(development_seconds = started.elapsed().as_secs_f64(); "selected_source");
+            let photo = match result {
+                Ok((ready, proxy)) => {
+                    complete(Ok((&ready, proxy)));
+                    Some(ready)
+                }
+                Err(error) => {
+                    complete(Err(error));
+                    None
+                }
+            };
+            repaint.request_repaint();
+            photo
+        });
+        Ok(Self {
+            demand: demand(document, id),
+            task: Some(task.ok_or(Error::Cancelled)?),
+        })
+    }
+}
+
+#[cfg(test)]
+impl State {
     pub(super) fn requested_file(&self) -> Option<&source_loading::FileKey> {
         self.demand.as_ref().map(|demand| &demand.file)
+    }
+
+    pub(super) fn install(&mut self, photo: Option<NativePhoto>) {
+        self.task = photo.map(|photo| crate::application::Task::completed(Some(photo)));
+    }
+
+    pub(super) fn loaded_mut(&mut self) -> Option<&mut NativePhoto> {
+        self.task.as_mut()?.get_mut()?.as_mut()
+    }
+
+    pub(super) fn take_loaded(&mut self) -> Option<NativePhoto> {
+        self.task.take()?.get_mut()?.take()
     }
 }
 
 impl Editor {
-    fn source_demand(&self, id: crate::project::SourceId) -> Option<Demand> {
-        let document = self.document.accepted();
-        let source = document.project.source(id).ok()?;
-        Some(Demand {
-            file: document.photo_facts(source).file.clone(),
-            development: crate::photo_acquisition::development_request(&document.project.input),
-        })
-    }
-
     pub(super) fn reconcile_source_visit(
         &mut self,
         selected: Option<crate::project::SourceId>,
         cx: &UiContext<'_, Self>,
     ) {
-        if self.document.visit.current_source != selected {
+        if self.document.viewer.id() != selected {
             self.activate_photo(selected, cx);
-        } else if let Some(id) = selected
-            && self.document.visit.source.demand != self.source_demand(id)
-        {
-            self.reinterpret_photo();
-            self.start_source_acquisition(id, cx);
+        } else if selected.is_some() && !self.document.viewer.matches_source() {
+            self.reload_photo(cx);
         }
     }
 
@@ -169,19 +203,19 @@ impl Editor {
         selected: Option<crate::project::SourceId>,
         cx: &UiContext<'_, Self>,
     ) {
-        if self.document.visit.current_source == selected {
+        if self.document.viewer.id() == selected {
             return;
         }
         let Some(selected) = selected else {
             self.set_view_mode(super::viewer_ui::Mode::Photo);
-            self.replace_photo_scope(None);
+            self.clear_photo();
             let document = self.document.accepted();
             self.document
                 .roll_selection
                 .reconcile(&document.project, None);
             self.document.thumbnails.release_selected();
             self.document.thumbnails.clear_visible();
-            self.document.visit.viewport.fit();
+
             self.status
                 .set("No photos in this roll. Add scans to continue.");
             return;
@@ -194,24 +228,23 @@ impl Editor {
         selected: crate::project::SourceId,
         cx: &UiContext<'_, Self>,
     ) {
-        if self.document.visit.current_source == Some(selected) {
+        if self.document.viewer.id() == Some(selected) {
             return;
         }
         self.activate_photo(Some(selected), cx);
-        self.document.visit.viewport.fit();
+        self.document.viewer.fit();
         self.document.source =
             !self.document.accepted().project.input.ready() || self.correction().error().is_some();
     }
 
     fn load_photo(&mut self, selected: crate::project::SourceId, cx: &UiContext<'_, Self>) {
         let started = std::time::Instant::now();
-        self.replace_photo_scope(Some(selected));
+        let viewport = self.document.viewer.viewport();
         let document = self.document.accepted();
         self.document
             .roll_selection
-            .reconcile(&document.project, self.document.visit.current_source);
-        self.document.visit.selection_timing =
-            Some(Arc::new(SelectionTiming::new(Some(selected), started)));
+            .reconcile(&document.project, Some(selected));
+
         self.status.set(
             document
                 .project
@@ -222,6 +255,13 @@ impl Editor {
         );
 
         self.start_source_acquisition(selected, cx);
+        self.document.viewer.set_viewport(viewport);
+        if !self.document.viewer.loading() {
+            return;
+        }
+        self.document.visit.selection_timing =
+            Some(Arc::new(SelectionTiming::new(Some(selected), started)));
+
         log::debug!(
             source_id = selected.0,
             cache_hit = self.document.visit.pending_preview.is_some(),
@@ -231,52 +271,63 @@ impl Editor {
         );
     }
 
+    pub(super) fn reload_photo(&mut self, cx: &UiContext<'_, Self>) {
+        if let Some(id) = self.document.viewer.id() {
+            self.start_source_acquisition(id, cx);
+        } else {
+            self.clear_photo();
+        }
+    }
+
+    fn clear_photo(&mut self) {
+        self.document.viewer.reset(None);
+        self.begin_visit();
+    }
+
     pub(super) fn start_source_acquisition(
         &mut self,
         source: crate::project::SourceId,
         cx: &UiContext<'_, Self>,
     ) {
-        self.document.visit.source.demand = self.source_demand(source);
-        let load = self
-            .source_provider()
-            .ok_or("Source services unavailable".to_owned())
-            .and_then(|provider| {
-                acquire(&self.document.accepted(), source, provider)
-                    .map_err(|error| error.to_string())
-            });
         let activity = self
             .activities
             .start(ActivityOptions::new("Loading photo…"));
-        let Some(task) = cx.spawn(move |cx| async move {
-            let started = std::time::Instant::now();
-            let result = match load {
-                Ok(load) => load.await.map_err(|error| error.to_string()),
-                Err(error) => Err(error),
-            };
-            log::debug!(
-                development_seconds = started.elapsed().as_secs_f64();
-                "selected_source"
-            );
-            drop(activity);
-            cx.update(|editor| match result {
-                Ok((ready, camera_proxy)) => {
-                    editor.source_result(Ok(ready));
-                    editor.prepare_selected_proxy(camera_proxy, &cx);
-                }
-                Err(error) => editor.source_result(Err(error)),
-            });
-        }) else {
-            self.source_result(Err("Application stopped".into()));
-            return;
-        };
-        self.document.visit.source.task = Some(task);
-        self.document.visit.source.preview = self.request_selected_preview(source, cx);
+        let arrival = cx.clone();
+        let cache = cx.clone();
+        let result = self.document.viewer.select(
+            source,
+            self.source_provider(),
+            &cx.executor(),
+            move |result| {
+                drop(activity);
+                arrival
+                    .update(|editor| editor.source_arrived(result))
+                    .flatten()
+            },
+            move |key, pixels| {
+                cache.update(|editor| editor.document.thumbnails.seed_proxy(key, pixels));
+            },
+        );
+        self.begin_visit();
+        if result.is_ok() {
+            self.document.visit.preview_lookup = self.request_selected_preview(source, cx);
+        } else {
+            self.status.set("Application stopped");
+        }
     }
 
+    #[cfg(test)]
     fn source_result(&mut self, result: Result<NativePhoto, String>) {
-        let source = self.document.visit.current_source.map(|source| source.0);
-        self.document.visit.source.task = None;
-        self.document.visit.source.preview = None;
+        self.source_arrived(result.as_ref().map_err(Clone::clone));
+        self.document.viewer.set_loaded(result.ok());
+    }
+
+    fn source_arrived(
+        &mut self,
+        result: Result<&NativePhoto, String>,
+    ) -> Option<crate::rendering::preview::GpuProxy> {
+        let source = self.document.viewer.id().map(|source| source.0);
+        self.document.visit.preview_lookup = None;
 
         if result.is_err() {
             self.document.visit.pending_preview = None;
@@ -314,7 +365,12 @@ impl Editor {
                 if let Some(notice) = self.document.visit.return_notice.take() {
                     self.status.set(notice);
                 }
-                self.document.visit.source.ready = Some(ready);
+                self.validate_pending_preview();
+                self.document
+                    .visit
+                    .pending_preview
+                    .as_ref()
+                    .map(|p| p.proxy.clone())
             }
             Err(error) => {
                 log::warn!(
@@ -325,6 +381,7 @@ impl Editor {
 
                 self.document.visit.selection_timing = None;
                 self.status.set(error);
+                None
             }
         }
     }

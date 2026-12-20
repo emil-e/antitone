@@ -13,7 +13,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
             editor.add_raws(vec![fixture("patches.dng"), fixture("bare-light.dng")], cx)
         });
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
+            !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
         });
         let first = h.read(|editor| editor.document.accepted().project.sources[0].id);
         wait_for(&mut h, |editor| {
@@ -43,10 +43,11 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
             .is_some()
         );
         let read_preview = |editor: &Editor| {
-            assert!(editor.document.visit.source.pending());
-            assert!(editor.document.visit.source.ready.is_none());
+            assert!(editor.document.viewer.loading());
+            assert!(editor.document.viewer.loaded().is_none());
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap().view();
-            let preview = editor.document.visit.preview.fallback.rendered().unwrap();
+            let photo_preview = editor.document.viewer.preview();
+            let preview = photo_preview.fallback.rendered().unwrap();
             assert!(Arc::ptr_eq(displayed, preview));
             let image = &preview.texture();
             (
@@ -112,7 +113,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
             pixels = next_pixels;
         }
         held.release();
-        wait_for(&mut h, |editor| !editor.document.visit.source.pending());
+        wait_for(&mut h, |editor| !editor.document.viewer.loading());
         h.read(|editor| {
             let orientation = editor.photo_orientation();
             assert!(orientation.flip_horizontal && orientation.flip_vertical);
@@ -121,7 +122,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
                     .document
                     .accepted()
                     .project
-                    .source(editor.document.visit.current_source.unwrap())
+                    .source(editor.document.viewer.id().unwrap())
                     .unwrap()
                     .orientation,
                 Some(orientation)

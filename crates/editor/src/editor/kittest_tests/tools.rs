@@ -13,7 +13,7 @@ pub(super) fn calibrated_harness_with_thumbnails<R>(
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.source.ready.is_some(),
+                editor.document.viewer.loaded().is_some(),
                 "{}",
                 editor.status
             )
@@ -57,7 +57,7 @@ fn capture_tool(harness: &mut Harness<'_, Editor>, name: &str, size: egui::Vec2)
     }
     let timing = harness.read(|editor| {
         Arc::new(SelectionTiming::new(
-            editor.document.visit.current_source,
+            editor.document.viewer.id(),
             Instant::now(),
         ))
     });
@@ -141,7 +141,7 @@ pub(super) fn crop_draft(harness: &mut Harness<'_, Editor>) -> Crop {
     harness.read(|editor| {
         assert_ne!(
             draft,
-            Crop::from_region(editor.document.visit.source.ready.as_ref().unwrap().area())
+            Crop::from_region(editor.document.viewer.loaded().unwrap().area())
         )
     });
     draft
@@ -154,8 +154,8 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             h.enter(|e, cx| e.add_raws(vec![fixture("patches.dng")], cx));
             wait_for(&mut h, |e| {
                 !e.interaction_blocked()
-                    && e.document.visit.source.ready.is_some()
-                    && !e.document.visit.preview.preparing_proxy()
+                    && e.document.viewer.loaded().is_some()
+                    && !e.document.viewer.preview().preparing_proxy()
             });
             h.update(|e| {
                 e.set_dmin(Some(DVec3::splat(3000. / 4031.)));
@@ -178,7 +178,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
 
                 // A uniform placeholder cannot supply the authored native patch colours.
                 let preview = e.display.renderer.as_ref().unwrap();
-                let ready = e.document.visit.source.ready.as_ref().unwrap();
+                let ready = e.document.viewer.loaded().unwrap();
                 let pixels = crate::scan::CameraPixels::from_cached(
                     [2, 2],
                     vec![[8192., 8192., 8192., 0.]; 4],
@@ -188,7 +188,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 let proxy = preview
                     .camera_proxy(&pixels, ready.key.development().layout.active_area)
                     .unwrap();
-                e.document.visit.preview.set_proxy(proxy);
+                e.document.viewer.preview_mut().set_proxy(proxy);
             });
             let (tab, label, kind) = if angle == 0. {
                 ("Conversion", "Pick Dmin (film base)", PickerCase::Dmin)
@@ -207,18 +207,17 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             h.step();
             h.render().unwrap();
             let (layout, target, matrix, pipeline) = h.read(|e| {
-                let proxy = e.document.visit.preview.developed_proxy().unwrap();
+                let preview = e.document.viewer.preview();
+                let proxy = preview.developed_proxy().unwrap();
                 assert!(proxy.size().into_iter().all(|edge| edge <= 2));
                 assert!(Arc::ptr_eq(
                     e.canvas_frame.displayed.as_ref().unwrap().view(),
-                    e.document.visit.preview.working.displayed.as_ref().unwrap(),
+                    preview.working.displayed.as_ref().unwrap(),
                 ));
                 let matrix = e
                     .document
-                    .visit
-                    .source
-                    .ready
-                    .as_ref()
+                    .viewer
+                    .loaded()
                     .unwrap()
                     .developed
                     .camera_to_ap1();
@@ -229,7 +228,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                     matches!(kind, PickerCase::Wb).then(|| {
                         e.document
                             .project_snapshot()
-                            .source(e.document.visit.current_source.unwrap())
+                            .source(e.document.viewer.id().unwrap())
                             .map(|source| source.grade_snapshot())
                             .and_then(|layers| {
                                 crate::adjustment_layers::AdjustmentLayerPipeline::new(
@@ -275,7 +274,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             h.step();
             h.read(|e| {
                 assert!(
-                    e.document.visit.preview.working.displayed.is_some(),
+                    e.document.viewer.preview().working.displayed.is_some(),
                     "ending a picker keeps the normal image"
                 )
             });
@@ -310,7 +309,7 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
             let mut expected = before;
             harness.read(|editor| {
                 expected
-                    .source_mut(editor.document.visit.current_source.unwrap())
+                    .source_mut(editor.document.viewer.id().unwrap())
                     .unwrap()
                     .crop = Some(draft)
             });
@@ -335,7 +334,7 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                 stage(&mut harness, tab);
                 if kind == PickerCase::Dmin {
                     harness.update(|editor| {
-                        let area = editor.selected_area().unwrap();
+                        let area = editor.document.viewer.area().unwrap();
                         editor.accept_crop(Crop::from_region(area)).unwrap();
                     });
                     if !harness.read(|editor| editor.document.source) {
@@ -400,7 +399,7 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                     });
                     harness.read(|editor| {
                         let layers = expected
-                            .source_mut(editor.document.visit.current_source.unwrap())
+                            .source_mut(editor.document.viewer.id().unwrap())
                             .unwrap()
                             .adjustment_layers
                             .as_mut()
@@ -511,9 +510,10 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                 harness.step();
                 harness.read(|editor| {
                     assert_eq!(
-                        editor.test_pick_region().unwrap().exact_rectangle(
-                            editor.document.visit.source.ready.as_ref().unwrap().area()
-                        ),
+                        editor
+                            .test_pick_region()
+                            .unwrap()
+                            .exact_rectangle(editor.document.viewer.loaded().unwrap().area()),
                         Some(expected),
                         "oriented={oriented}, initial={initial:?}"
                     )
@@ -547,7 +547,7 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.visit.source.ready.is_some(),
+                editor.document.viewer.loaded().is_some(),
                 "{}",
                 editor.status
             )
@@ -555,7 +555,7 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
         harness.get_by_label("Scopes").click();
         harness.step();
         let before = harness.read(|editor| editor.document.accepted().project.clone());
-        let selected = harness.read(|editor| editor.document.visit.current_source);
+        let selected = harness.read(|editor| editor.document.viewer.id());
         // The native file chooser is outside this test: supply its resulting path as fixture setup.
         harness.enter(|editor, cx| editor.begin_flat_edit(fixture("bare-light.dng"), None, cx));
         wait_for(&mut harness, |e| !e.interaction_blocked());
@@ -577,7 +577,7 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
         harness.step();
         harness.read(|editor| assert!(editor.document.flat_edit().is_none()));
         harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
-        harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
+        harness.read(|editor| assert_eq!(editor.document.viewer.id(), selected));
         harness.enter(|editor, cx| editor.begin_flat_edit(fixture("bare-light.dng"), None, cx));
         wait_for(&mut harness, |e| !e.interaction_blocked());
         harness.get_by_label("Apply").click();
@@ -592,7 +592,7 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
             )
         });
         harness.read(|editor| assert!(editor.document.flat_edit().is_none()));
-        harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
+        harness.read(|editor| assert_eq!(editor.document.viewer.id(), selected));
         harness.read(|editor| {
             assert_eq!(
                 editor

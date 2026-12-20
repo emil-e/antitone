@@ -171,7 +171,7 @@ fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retiremen
         });
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
+            !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
         });
         for (name, size, width) in [
             ("normal", egui::vec2(1100., 800.), 315.),

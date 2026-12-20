@@ -23,7 +23,7 @@ impl Editor {
         if self.document.source {
             return "Repairs hidden";
         }
-        let Some(source) = self.document.visit.current_source else {
+        let Some(source) = self.document.viewer.id() else {
             return "Repairs pending";
         };
         let Ok(capture) = session.photograph(&self.document) else {
@@ -90,8 +90,8 @@ impl Editor {
         } else {
             let source = self
                 .document
-                .visit
-                .current_source
+                .viewer
+                .id()
                 .expect("selected repair has a source");
             assert!(
                 self.document

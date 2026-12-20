@@ -5,7 +5,7 @@ fn project_and_photo_edits_share_admission_and_publish_one_version_per_commit() 
     use history::Direction::Undo;
 
     let editor = editor();
-    let photo = editor.document.visit.current_source.unwrap();
+    let photo = editor.document.viewer.id().unwrap();
     let mut project = editor.edit_project("Project exposure").unwrap();
     project
         .update(|project| project.grade.exposure = 0.5)
@@ -253,7 +253,7 @@ fn a_retired_photo_owner_cannot_publish_into_a_new_scope() {
     crate::editor::tests::add_ready_fixture(&mut editor);
     let original = editor.document.accepted().project.clone();
     let mut old = editor.edit_photo("Old photo").unwrap();
-    editor.replace_photo_scope(editor.document.visit.current_source);
+    editor.replace_photo_scope(editor.document.viewer.id());
     old.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75)
         .unwrap();
     let current = editor.edit_photo("Current photo").unwrap();
@@ -279,15 +279,17 @@ fn editing_a_version_preserves_history_and_reader_versions() {
 fn editor() -> Editor {
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor
-        .document
-        .accepted()
-        .project
-        .sources
-        .first()
-        .map(|source| source.id);
+    editor.document.viewer.set_id(
+        editor
+            .document
+            .accepted()
+            .project
+            .sources
+            .first()
+            .map(|source| source.id),
+    );
     assert!(
-        editor.document.visit.current_source.is_some(),
+        editor.document.viewer.id().is_some(),
         "fixture has an ordered source"
     );
     editor.document.source = false;
@@ -322,7 +324,7 @@ fn project_draft_drives_recipes_without_changing_accepted_or_saved_values() {
 fn photo_project_draft_contains_layer_strength_and_grade_and_retires_with_the_visit() {
     let mut editor = editor();
     let accepted = editor.document.accepted().project.clone();
-    let source = editor.document.visit.current_source.unwrap();
+    let source = editor.document.viewer.id().unwrap();
     let mut edit = editor.edit_photo("Photo draft").unwrap();
     edit.update(|project| {
         let layers = project
@@ -354,7 +356,7 @@ fn photo_project_draft_contains_layer_strength_and_grade_and_retires_with_the_vi
     assert_eq!(editor.photo_settings().exposure, 0.75);
     assert_eq!(editor.document.accepted().project, accepted);
     assert!(!editor.document_command_available());
-    editor.replace_photo_scope(editor.document.visit.current_source);
+    editor.replace_photo_scope(editor.document.viewer.id());
     assert!(!editor.editing());
     assert!(editor.commit_project(edit).is_err());
     assert_eq!(editor.photo_settings().exposure, 0.);

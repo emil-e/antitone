@@ -210,13 +210,11 @@ impl Editor {
     }
 
     pub(in crate::editor) fn edit_photo(&self, label: &'static str) -> Result<ProjectEdit, Error> {
-        let visit = &self.document.visit;
-        let photo = visit
-            .current_source
-            .ok_or(Error::InvalidParameter("no photo"))?;
+        let viewer = &self.document.viewer;
+        let photo = viewer.id().ok_or(Error::InvalidParameter("no photo"))?;
         self.document
             .editing
-            .edit_photo(label, photo, &visit.lifetime)
+            .edit_photo(label, photo, viewer.lifetime())
     }
 
     pub(in crate::editor) fn commit_project(&self, edit: ProjectEdit) -> Result<(), Error> {
@@ -228,7 +226,7 @@ impl Editor {
     #[cfg(test)]
     pub(super) fn photo_settings(&self) -> GradeSettings {
         let project = self.document.project_snapshot();
-        let Some(source) = self.document.visit.current_source else {
+        let Some(source) = self.document.viewer.id() else {
             return Default::default();
         };
         let adjustment_layers::Target::Layer(layer) = self.adjustment_layer_target() else {
@@ -245,7 +243,7 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn set_test_photo_settings(&mut self, edit: impl FnOnce(&mut GradeSettings)) {
-        let source = self.document.visit.current_source.expect("selected photo");
+        let source = self.document.viewer.id().expect("selected photo");
         let adjustment_layers::Target::Layer(layer) = self.adjustment_layer_target() else {
             panic!("selected layer")
         };
@@ -264,15 +262,15 @@ impl Editor {
     pub(super) fn photo_crop(&self) -> Option<Crop> {
         let project = self.document.project_snapshot();
         self.document
-            .visit
-            .current_source
+            .viewer
+            .id()
             .and_then(|id| project.source(id).ok())
             .and_then(|source| source.crop)
     }
 
     #[cfg(test)]
     pub(super) fn photo_crop_mut(&mut self) -> std::cell::RefMut<'_, Option<Crop>> {
-        let id = self.document.visit.current_source.expect("selected photo");
+        let id = self.document.viewer.id().expect("selected photo");
         std::cell::RefMut::map(self.document.fixture(), |document| {
             &mut document
                 .project
@@ -285,8 +283,8 @@ impl Editor {
     pub(super) fn photo_orientation(&self) -> Orientation {
         let project = self.document.project_snapshot();
         self.document
-            .visit
-            .current_source
+            .viewer
+            .id()
             .and_then(|id| project.source(id).ok())
             .map(|source| self.document.accepted().photo_orientation_for(source))
             .unwrap_or_default()
@@ -294,7 +292,7 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn photo_orientation_mut(&mut self) -> std::cell::RefMut<'_, Orientation> {
-        let id = self.document.visit.current_source.expect("selected photo");
+        let id = self.document.viewer.id().expect("selected photo");
         let orientation = self.photo_orientation();
         std::cell::RefMut::map(self.document.fixture(), |document| {
             document
@@ -325,12 +323,9 @@ impl Editor {
         if let Some(candidate) = crop {
             let area = self
                 .document
-                .visit
-                .source
-                .ready
-                .as_ref()
-                .map(|ready| ready.area())
-                .or_else(|| self.selected_area())
+                .viewer
+                .native_area()
+                .or_else(|| self.document.viewer.area())
                 .ok_or(Error::InvalidParameter(
                     "Photo geometry source is unavailable",
                 ))?;
@@ -339,11 +334,7 @@ impl Editor {
         if orientation == before_orientation && crop == self.photo_crop() {
             return Ok(());
         }
-        let source = self
-            .document
-            .visit
-            .current_source
-            .expect("current edit source");
+        let source = self.document.viewer.id().expect("current edit source");
         draft.update(|project| {
             let source = project.source_mut(source).expect("current edit source");
             if orientation != before_orientation {
@@ -352,7 +343,7 @@ impl Editor {
             source.crop = crop;
         })?;
         self.commit_project(draft)?;
-        self.document.visit.viewport.fit();
+        self.document.viewer.fit();
         Ok(())
     }
 }

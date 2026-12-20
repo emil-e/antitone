@@ -52,9 +52,9 @@ impl tool::Tool for Review {
     ) -> Option<crate::viewport::CanvasLayout> {
         let composition = selected?;
         let rect = canvas.response.rect;
-        let viewport = &mut editor.document.visit.viewport;
-        self.inspect(viewport, composition);
-        let layout = canvas.layout(viewport, composition);
+        let mut viewport = editor.document.viewer.viewport();
+        self.inspect(&mut viewport, composition);
+        let layout = canvas.layout(&mut viewport, composition);
         let mut phase = self.phase.borrow_mut();
         let mut choice = match &mut *phase {
             Phase::Choosing(choice)
@@ -93,10 +93,11 @@ impl tool::Tool for Review {
                 item.checked = false;
                 markers.retain(|loc| loc.index != i);
             }
-            canvas.navigate_explicit(viewport, layout)
+            canvas.navigate_explicit(&mut viewport, layout)
         } else {
-            canvas.navigate(viewport, layout)
+            canvas.navigate(&mut viewport, layout)
         };
+        editor.document.viewer.set_viewport(viewport);
         editor.paint_canvas(canvas, layout.view(), cx);
         if let Some(choice) = choice {
             if layout.image != previous_image {

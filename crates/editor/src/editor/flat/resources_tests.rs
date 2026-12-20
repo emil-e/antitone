@@ -96,7 +96,7 @@ fn cancelling_cold_export_retires_acquisition_and_preserves_a_readers_correction
     assert!(resources.pending());
     let source = editor.capture_source_context().unwrap();
     editor.document.cache.set_budget(0);
-    editor.document.visit.source.ready = None;
+    editor.document.viewer.set_loaded(None);
     let request = editor.capture_export(&draft(directory.path())).unwrap();
     let mut services = editor.output_services().unwrap();
     let (provider, held) = ProviderFixture::holding(services.sources.clone(), |_, _| true);

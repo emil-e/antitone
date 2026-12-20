@@ -72,7 +72,7 @@ impl Editor {
         let focus_active = std::mem::take(&mut self.document.lightbox.focus_active);
         let preferred_width = TILE_WIDTHS[self.document.lightbox.size];
         let mut action = None;
-        let active = self.document.visit.current_source;
+        let active = self.document.viewer.id();
         let document = self.document.accepted();
         let order: Vec<_> = document.project.source_ids().collect();
         let tiles = ui.id().with("lightbox-photo");
@@ -169,7 +169,7 @@ impl Editor {
             }
             ui.ctx().request_repaint();
         }
-        if let Some(id) = self.document.visit.current_source {
+        if let Some(id) = self.document.viewer.id() {
             demand.prioritize(id);
         }
         demand

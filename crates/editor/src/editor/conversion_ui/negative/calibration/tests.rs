@@ -21,7 +21,7 @@ fn setup(path: &str) -> Editor {
 }
 
 fn patch(editor: &Editor) -> crate::coverage::Coverage {
-    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+    let area = editor.document.viewer.loaded().unwrap().area();
     crate::coverage::Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -40,14 +40,7 @@ fn measured_reference(editor: &Editor, region: crate::coverage::Coverage) -> DVe
     .unwrap();
     let actual = query::reference(
         measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-        &editor
-            .document
-            .visit
-            .source
-            .ready
-            .as_ref()
-            .unwrap()
-            .developed,
+        &editor.document.viewer.loaded().unwrap().developed,
         None,
         region,
         &|| false,
@@ -74,14 +67,7 @@ fn reference_accepts_positive_camera_light_below_one_code_but_not_zero() {
         let file = crate::raw_fixture::bayer_dng_with_rgb([code; 3]);
         let editor = setup(file.path().to_str().unwrap());
         let gpu = editor.gpu.as_ref().unwrap();
-        let source = &editor
-            .document
-            .visit
-            .source
-            .ready
-            .as_ref()
-            .unwrap()
-            .developed;
+        let source = &editor.document.viewer.loaded().unwrap().developed;
         let area = source.area();
         let map = crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],

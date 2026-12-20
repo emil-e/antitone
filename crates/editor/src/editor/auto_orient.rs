@@ -133,8 +133,8 @@ impl Editor {
             }
             let changed_visit = self
                 .document
-                .visit
-                .current_source
+                .viewer
+                .id()
                 .is_some_and(|id| changes.contains_key(&id));
             let result = self.edit_project("Auto Orient").and_then(|mut edit| {
                 edit.update(|project| {
@@ -151,7 +151,7 @@ impl Editor {
                 return;
             }
             if changed_visit {
-                self.document.visit.viewport.fit();
+                self.document.viewer.fit();
             }
         }
         self.status.set(match (count, skipped) {

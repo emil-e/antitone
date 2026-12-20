@@ -31,7 +31,7 @@ impl Editor {
 
     fn scan_orientation_controls(&mut self, ui: &mut egui::Ui, changed: bool) {
         let enabled = !self.interaction_blocked()
-            && self.selected_area().is_some()
+            && self.document.viewer.area().is_some()
             && !self.has_hosted_tool()
             && !self.dialogs.is_open();
         ui::ToolBar::INSPECTOR.show(ui, |ui| {
@@ -155,7 +155,7 @@ impl Editor {
             self.status.set(format!("Orientation rejected: {error}"));
             return;
         }
-        self.document.visit.viewport.fit();
+        self.document.viewer.fit();
     }
 }
 

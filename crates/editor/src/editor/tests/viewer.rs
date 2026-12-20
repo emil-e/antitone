@@ -150,14 +150,14 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
             editor.finish_pick(&crate::application::UiContext::render_only());
         }
         let mut reference = canvas::SourceView::default();
-        let input = editor.document.visit.source.ready.as_ref().unwrap();
+        let input = editor.document.viewer.loaded().unwrap();
         reference.ready = Some(canvas::ReferenceImage {
             path: input.key.path().to_owned(),
             source: input.developed.clone(),
             proxy: editor
                 .document
-                .visit
-                .preview
+                .viewer
+                .preview()
                 .developed_proxy()
                 .cloned()
                 .unwrap(),
@@ -192,14 +192,14 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
             .set("Rejected measurement; accepted processing unchanged");
         warm(&mut editor, &context, size);
         assert_eq!(editor.canvas_frame.layout.unwrap().0.canvas, canvas);
-        let ready = editor.document.visit.source.ready.take();
+        let ready = editor.document.viewer.take_loaded();
         editor.set_test_busy(true);
         let busy = labels(&mut editor, &context, size, vec![]);
         assert_eq!(busy.iter().find(|(s, _)| s == "Fit").unwrap().1, fit);
         editor.set_test_busy(false);
         let empty = labels(&mut editor, &context, size, vec![]);
         assert_eq!(empty.iter().find(|(s, _)| s == "Fit").unwrap().1, fit);
-        editor.document.visit.source.ready = ready;
+        editor.document.viewer.set_loaded(ready);
     }
 }
 
@@ -309,14 +309,14 @@ fn zoom_shortcut_uses_framing_not_zoom_history_and_ignores_key_repeat() {
     let (fitted, density) = editor.canvas_frame.layout.unwrap();
     let explicit_zoom = fitted.scale * density;
     assert_ne!(explicit_zoom, 1.);
-    editor.document.visit.viewport.zoom = Some(explicit_zoom);
+    editor.document.viewer.viewport_mut().zoom = Some(explicit_zoom);
     frame(&mut editor, &context, size, vec![]);
     assert_eq!(editor.canvas_frame.layout.unwrap().0.image, fitted.image);
 
     frame(&mut editor, &context, size, key(egui::Key::Z));
-    assert_eq!(editor.document.visit.viewport.zoom, Some(1.));
+    assert_eq!(editor.document.viewer.viewport().zoom, Some(1.));
     frame(&mut editor, &context, size, key(egui::Key::Z));
-    assert_eq!(editor.document.visit.viewport.zoom, Some(1.));
+    assert_eq!(editor.document.viewer.viewport().zoom, Some(1.));
     frame(
         &mut editor,
         &context,
@@ -330,10 +330,10 @@ fn zoom_shortcut_uses_framing_not_zoom_history_and_ignores_key_repeat() {
         }],
     );
 
-    editor.document.visit.viewport.zoom = Some(2.);
+    editor.document.viewer.viewport_mut().zoom = Some(2.);
     frame(&mut editor, &context, size, key(egui::Key::Z));
     assert_eq!(editor.canvas_frame.layout.unwrap().0.image, fitted.image);
-    assert!(editor.document.visit.viewport.zoom.is_none());
+    assert!(editor.document.viewer.viewport().zoom.is_none());
 }
 
 #[test]
@@ -350,9 +350,9 @@ fn bar_inspector_and_help_own_pointer_drag_wheel_and_escape_before_the_canvas() 
         } else {
             editor.preview_picker(PickerCase::Wb);
         }
-        editor.document.visit.viewport.zoom = Some(2.);
+        editor.document.viewer.viewport_mut().zoom = Some(2.);
         warm(&mut editor, &context, size);
-        let viewport = editor.document.visit.viewport;
+        let viewport = editor.document.viewer.viewport();
         let draft = editor.document.crop_edit().map(|edit| edit.draft);
         let region = editor.test_pick_region();
         let output = frame(&mut editor, &context, size, vec![]);
@@ -379,7 +379,7 @@ fn bar_inspector_and_help_own_pointer_drag_wheel_and_escape_before_the_canvas() 
             size,
             pointer(title + egui::vec2(-100., -100.), false),
         );
-        assert_eq!(editor.document.visit.viewport, viewport);
+        assert_eq!(editor.document.viewer.viewport(), viewport);
         assert_eq!(editor.test_pick_region(), region);
         assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
         let help = text.iter().find(|(s, _)| s == "Viewer help").unwrap().1;
@@ -391,7 +391,7 @@ fn bar_inspector_and_help_own_pointer_drag_wheel_and_escape_before_the_canvas() 
         assert!(
             egui::Popup::is_any_open(&context),
             "cropping={cropping}, help={help:?}, error={:?}",
-            editor.document.visit.preview.working.error()
+            editor.document.viewer.preview().working.error()
         );
         let canvas = editor
             .document
@@ -414,7 +414,7 @@ fn bar_inspector_and_help_own_pointer_drag_wheel_and_escape_before_the_canvas() 
                 },
             ],
         );
-        assert_eq!(editor.document.visit.viewport, viewport);
+        assert_eq!(editor.document.viewer.viewport(), viewport);
         assert_eq!(editor.test_pick_region(), region);
         frame(&mut editor, &context, size, key(egui::Key::Escape));
         assert!(!egui::Popup::is_any_open(&context));
@@ -431,7 +431,7 @@ fn compact_viewer_keeps_zoom_to_actual_pixels_available_in_help() {
     add_ready_fixture(&mut editor);
     editor.preview_picker(PickerCase::Wb);
     editor.document.source = true;
-    editor.document.visit.viewport.zoom = Some(2.);
+    editor.document.viewer.viewport_mut().zoom = Some(2.);
     let context = egui::Context::default();
     warm(&mut editor, &context, size);
 
@@ -442,7 +442,7 @@ fn compact_viewer_keeps_zoom_to_actual_pixels_available_in_help() {
     let text = labels(&mut editor, &context, size, vec![]);
     let zoom = text.iter().find(|(s, _)| s == "Zoom to 100%").unwrap().1;
     click(&mut editor, &context, size, zoom.center());
-    assert_eq!(editor.document.visit.viewport.zoom, Some(1.));
+    assert_eq!(editor.document.viewer.viewport().zoom, Some(1.));
     assert!(editor.test_pick().is_some());
     assert!(!egui::Popup::is_any_open(&context));
 }
@@ -502,14 +502,14 @@ fn bottom_crop_handles_are_unobstructed_without_reframing_or_docking() {
         warm(&mut editor, &context, size);
         let layout = editor.document.crop_edit().unwrap().layout.unwrap();
         let draft = editor.document.crop_edit().unwrap().draft;
-        let viewport = editor.document.visit.viewport;
+        let viewport = editor.document.viewer.viewport();
         let text = labels(&mut editor, &context, size, vec![]);
         for name in ["Apply", "Cancel"] {
             assert!(
                 text.iter().find(|(s, _)| s == name).unwrap().1.left() >= layout.canvas.right()
             );
         }
-        assert_eq!(editor.document.visit.viewport, viewport);
+        assert_eq!(editor.document.viewer.viewport(), viewport);
         let handle = layout.image.center_bottom();
         frame(&mut editor, &context, size, pointer(handle, true));
         frame(
@@ -639,7 +639,7 @@ fn numeric_enter_and_escape_are_handled_before_picker_or_crop_shortcuts() {
 }
 
 fn flat_fixture(editor: &mut Editor) {
-    let ready = editor.document.visit.source.ready.as_ref().unwrap();
+    let ready = editor.document.viewer.loaded().unwrap();
     let reference = NativePhoto {
         reference: None,
         developed: ready.developed.clone(),
@@ -659,14 +659,14 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     editor.scopes.visible = false;
     editor.begin_crop();
-    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+    let area = editor.document.viewer.loaded().unwrap().area();
     editor.document.crop_state().unwrap().borrow_mut().draft = Crop::from_region(area)
         .straightened(area, 0.123456789)
         .unwrap();
     let context = egui::Context::default();
     warm(&mut editor, &context, size);
     let draft = editor.document.crop_edit().unwrap().draft;
-    let viewport = editor.document.visit.viewport;
+    let viewport = editor.document.viewer.viewport();
     let project = editor.document.accepted().project.clone();
     let text = labels(&mut editor, &context, size, vec![]);
     click(
@@ -710,7 +710,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     warm(&mut editor, &context, size);
     assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
-    assert_eq!(editor.document.visit.viewport, viewport);
+    assert_eq!(editor.document.viewer.viewport(), viewport);
     assert_eq!(editor.document.accepted().project, project);
     let text = labels(&mut editor, &context, size, vec![]);
     click(
@@ -743,7 +743,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     );
     frame(&mut editor, &context, size, key(egui::Key::Enter));
     let edited = editor.document.crop_edit().unwrap().draft;
-    let edited_viewport = editor.document.visit.viewport;
+    let edited_viewport = editor.document.viewer.viewport();
     assert_eq!(
         -edited.angle
             * Composition::new(
@@ -768,7 +768,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     );
     warm(&mut editor, &context, size);
     assert_eq!(editor.document.crop_edit().unwrap().draft, edited);
-    assert_eq!(editor.document.visit.viewport, edited_viewport);
+    assert_eq!(editor.document.viewer.viewport(), edited_viewport);
     assert_eq!(editor.document.accepted().project, project);
 }
 
@@ -800,7 +800,7 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
             editor.begin_crop();
         } else {
             flat_fixture(&mut editor);
-            let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+            let area = editor.document.viewer.loaded().unwrap().area();
             editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
                 x: area.x + 20,
                 y: area.y + 30,
@@ -875,11 +875,11 @@ fn picker_bar_actions_preserve_cancel_and_measurement_transactions() {
         add_ready_fixture(&mut editor);
         let _hold = crate::background::testing::pause();
         crate::application::test_support::with_application(editor, |app| {
-            app.update(|editor| editor.document.visit.viewport.zoom = Some(2.));
+            app.update(|editor| editor.document.viewer.viewport_mut().zoom = Some(2.));
             let context = egui::Context::default();
             warm(app, &context, size);
             let project = app.read(|editor| editor.document.accepted().project.clone());
-            let view = app.read(|editor| editor.document.visit.viewport);
+            let view = app.read(|editor| editor.document.viewer.viewport());
             app.enter(|editor, cx| editor.begin_test_picker(pick, cx));
             warm(app, &context, size);
             let output = frame(app, &context, size, vec![]);
@@ -904,13 +904,13 @@ fn picker_bar_actions_preserve_cancel_and_measurement_transactions() {
             );
             app.read(|editor| {
                 assert!(editor.test_pick().is_none());
-                assert_eq!(editor.document.visit.viewport, view);
+                assert_eq!(editor.document.viewer.viewport(), view);
                 assert_eq!(editor.document.accepted().project, project);
             });
             app.enter(|editor, cx| editor.begin_test_picker(pick, cx));
             app.pump();
             app.update(|editor| {
-                let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+                let area = editor.document.viewer.loaded().unwrap().area();
                 editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
                     x: area.x + 20,
                     y: area.y + 30,
@@ -937,7 +937,7 @@ fn picker_bar_actions_preserve_cancel_and_measurement_transactions() {
                 );
                 assert_eq!(editor.document.accepted().project, project);
                 assert!(editor.test_pick().is_none());
-                assert_eq!(editor.document.visit.viewport, view);
+                assert_eq!(editor.document.viewer.viewport(), view);
             });
             let output = frame(app, &context, size, vec![]);
             for name in ["Cancel", "Apply"] {
@@ -1126,7 +1126,7 @@ fn geometry_busy_guards_and_crop_apply_use_the_original_transactions() {
                 text.iter().find(|(s, _)| s == "Apply").unwrap().1.center(),
             );
             assert!(editor.document.crop_edit().is_none());
-            assert!(editor.document.visit.viewport.zoom.is_none());
+            assert!(editor.document.viewer.viewport().zoom.is_none());
         }
     }
 }

@@ -25,7 +25,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
     editor_harness_with_thumbnails(true, |mut h, _| {
         h.enter(|editor, cx| editor.add_raws(paths, cx));
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         let (ids, visit) = h.read(|e| {
             (
@@ -93,21 +93,21 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         h.get_by_label("frame10.dng").click();
         h.step();
         assert!(h.get_by_label("frame10.dng").is_focused());
-        h.read(|e| assert!(e.document.visit.viewport.zoom.is_some()));
+        h.read(|e| assert!(e.document.viewer.viewport().zoom.is_some()));
         h.key_press(egui::Key::Z);
         h.step();
-        h.read(|e| assert!(e.document.visit.viewport.zoom.is_none()));
+        h.read(|e| assert!(e.document.viewer.viewport().zoom.is_none()));
 
         h.key_press(egui::Key::ArrowLeft);
         h.step();
-        h.read(|e| assert_eq!(e.document.visit.current_source, Some(c)));
+        h.read(|e| assert_eq!(e.document.viewer.id(), Some(c)));
         h.get_by_label("frame2.dng").click();
         h.step();
         h.get_by_label("frame10.dng")
             .click_modifiers(egui::Modifiers::SHIFT);
         h.step();
         h.read(|e| {
-            assert_eq!(e.document.visit.current_source, Some(b));
+            assert_eq!(e.document.viewer.id(), Some(b));
             assert_eq!(e.export_ids(Scope::Selected), [b, c, a]);
         });
 
@@ -160,7 +160,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
                     .collect::<Vec<_>>(),
                 [b, c, d, a]
             );
-            assert_eq!(e.document.visit.current_source, Some(b));
+            assert_eq!(e.document.viewer.id(), Some(b));
             assert_eq!(e.export_ids(Scope::Selected), [b, c, a]);
             assert_eq!(e.history_label(Direction::Undo), Some("Reorder photos"));
         });
@@ -188,7 +188,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
                     .collect::<Vec<_>>(),
                 [d, b, c, a]
             );
-            assert_eq!(e.document.visit.current_source, Some(b));
+            assert_eq!(e.document.viewer.id(), Some(b));
         });
     });
 }
@@ -214,7 +214,7 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
         h.set_size(egui::vec2(820., 650.));
         h.enter(|editor, cx| editor.add_raws(paths, cx));
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         let custom = h.read(|e| {
             e.document

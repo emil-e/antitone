@@ -466,7 +466,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
     editor.document = document.into();
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     editor.load_input(editor.document.accepted().project.input.clone());
-    editor.document.visit.current_source = Some(id);
+    editor.document.viewer.set_id(Some(id));
     let context = egui::Context::default();
     context.enable_accesskit();
     crate::application::test_support::with_application(editor, |app| {
@@ -793,7 +793,7 @@ fn assert_document_cards_finish(show_selected: bool) {
         cpu_bytes: 0,
         gpu_bytes: 64 << 20,
     });
-    editor.document.visit.current_source = Some(selected);
+    editor.document.viewer.set_id(Some(selected));
     // Keep the selected view unsettled throughout real thumbnail preparation.
     let frame = crate::frame_raster::FrameRaster::full(
         editor
@@ -805,7 +805,7 @@ fn assert_document_cards_finish(show_selected: bool) {
     )
     .unwrap();
     let target = editor.document.target();
-    editor.document.visit.preview.working.observe(
+    editor.document.viewer.preview_mut().working.observe(
         frame,
         PhotographRequest::inspection(ProcessingParameters::source()).unwrap(),
         target,
@@ -840,7 +840,7 @@ fn assert_document_cards_finish(show_selected: bool) {
             );
         });
         app.read(|editor| {
-            assert!(!editor.document.visit.preview.working.idle());
+            assert!(!editor.document.viewer.preview().working.idle());
             assert_eq!(
                 editor.document.thumbnails.processed.attempted_sources.len(),
                 3

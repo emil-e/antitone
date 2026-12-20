@@ -2,7 +2,7 @@ use super::*;
 use crate::editor::canvas::tests::{pending_correction, set_fixture_correction};
 
 fn show(editor: &mut Editor, wanted: &Demand) -> Arc<DisplayFrame> {
-    let working = &mut editor.document.visit.preview.working;
+    let working = &mut editor.document.viewer.preview_mut().working;
     assert!(working.prepared().unwrap().satisfies(wanted));
     working.render(&egui::Context::default()).unwrap();
     let view = working.regional().unwrap();
@@ -32,11 +32,17 @@ fn an_uncorrected_view_never_starts_the_documents_pending_correction() {
     frame.output = [64, 48];
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let (preview, pixels, output) = editor.preview_parts(cx);
-            preview
+            let output =
+                editor
+                    .display
+                    .output(editor.document.target(), editor.allow_close, cx.executor());
+            editor
+                .document
+                .viewer
+                .preview_mut()
                 .working
                 .show(
-                    pixels.native,
+                    Some(&pixels),
                     frame,
                     frame.output,
                     &inspection(0.),
@@ -46,7 +52,7 @@ fn an_uncorrected_view_never_starts_the_documents_pending_correction() {
                 .unwrap();
         });
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.preview.working.support_ready()
+            e.document.viewer.preview().working.support_ready()
         });
         assert!(correction.pending(), "the capture requests no correction");
     });
@@ -66,28 +72,30 @@ fn working_request_awaits_its_captured_correction_without_an_inspector_observer(
         app.update(|editor| set_fixture_correction(editor, None));
         assert!(correction.pending());
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.preview.working.support_ready()
+            e.document.viewer.preview().working.support_ready()
         });
         let prepared = correction
             .prepared()
             .expect("working request drives its own correction");
         let corrected = app.update(|editor| {
-            let working = &editor.document.visit.preview.working;
-            let bound = working
-                .prepared()
-                .unwrap()
-                .request
-                .capture
-                .correction_map()
-                .unwrap();
-            assert!(Arc::ptr_eq(bound, prepared.field()));
+            {
+                let working = &editor.document.viewer.preview().working;
+                let bound = working
+                    .prepared()
+                    .unwrap()
+                    .request
+                    .capture
+                    .correction_map()
+                    .unwrap();
+                assert!(Arc::ptr_eq(bound, prepared.field()));
+            }
             show(editor, &wanted)
         });
         let corrected_pixels = pixels(&preview, &corrected);
 
         app.enter(|editor, cx| editor.request_working(clean.clone(), cx));
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.preview.working.support_ready()
+            e.document.viewer.preview().working.support_ready()
         });
         let uncorrected = app.update(|editor| show(editor, &clean));
         assert!(
@@ -112,10 +120,10 @@ fn replacing_a_working_request_does_not_dispatch_its_unpolled_correction() {
             editor.request_working(clean.clone(), cx);
         });
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.preview.working.support_ready()
+            e.document.viewer.preview().working.support_ready()
         });
         let completed = app.read(|editor| {
-            let working = &editor.document.visit.preview.working;
+            let working = &editor.document.viewer.preview().working;
             assert!(working.error().is_none());
             let frame = working.prepared().unwrap();
             assert!(frame.satisfies(&clean));
@@ -133,7 +141,7 @@ fn replacing_a_working_request_does_not_dispatch_its_unpolled_correction() {
         app.run_until(Duration::from_secs(15), |_| retired.is_finished());
         app.pump();
         app.read(|editor| {
-            let working = &editor.document.visit.preview.working;
+            let working = &editor.document.viewer.preview().working;
             assert!(working.error().is_none());
             assert!(Arc::ptr_eq(working.prepared().unwrap(), &completed));
         });
@@ -171,7 +179,9 @@ fn gamma_edits_refresh_pixels_and_zero_retention_preserves_completed_frames() {
         for (gamma, budget) in [(0.6, limit), (0.76, limit), (0.92, 0), (1.08, limit)] {
             preview.evaluation().set_retention_limit(budget);
             if budget == 0 {
-                app.read(|editor| assert!(editor.document.visit.preview.working.support_ready()));
+                app.read(|editor| {
+                    assert!(editor.document.viewer.preview().working.support_ready())
+                });
                 let (view, saved) = held.as_ref().unwrap();
                 assert_eq!(
                     &pixels(&preview, view),
@@ -182,7 +192,7 @@ fn gamma_edits_refresh_pixels_and_zero_retention_preserves_completed_frames() {
             let wanted = wanted(gamma);
             app.enter(|editor, cx| editor.request_working(wanted.clone(), cx));
             app.run_until(Duration::from_secs(15), |e| {
-                e.document.visit.preview.working.support_ready()
+                e.document.viewer.preview().working.support_ready()
             });
             let view = app.update(|editor| show(editor, &wanted));
             let samples = pixels(&preview, &view);
@@ -224,7 +234,7 @@ fn inspection_and_positive_views_keep_distinct_results_for_one_native_source() {
         for wanted in [&inspection, &positive, &inspection] {
             app.enter(|editor, cx| editor.request_working(wanted.clone(), cx));
             app.run_until(Duration::from_secs(15), |e| {
-                e.document.visit.preview.working.support_ready()
+                e.document.viewer.preview().working.support_ready()
             });
             let view = app.update(|editor| show(editor, wanted));
             assert_eq!(view.is_inspection(), wanted.capture.is_inspection());
@@ -244,13 +254,13 @@ fn retained_calculations_outlive_the_visit_but_not_the_cache_budget() {
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(wanted.clone(), cx));
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.preview.working.support_ready()
+            e.document.viewer.preview().working.support_ready()
         });
         let view = app.update(|editor| show(editor, &wanted));
         let expected = pixels(&preview, &view);
         assert!(preview.evaluation().retained_bytes() > 0);
-        app.update(|editor| editor.replace_photo_scope(editor.document.visit.current_source));
-        app.read(|editor| assert!(editor.document.visit.preview.working.source().is_none()));
+        app.update(|editor| editor.replace_photo_scope(editor.document.viewer.id()));
+        app.read(|editor| assert!(editor.document.viewer.preview().working.source().is_none()));
         assert!(
             preview.evaluation().retained_bytes() > 0,
             "the cache does not belong to a visit"

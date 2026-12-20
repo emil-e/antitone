@@ -141,8 +141,8 @@ fn crop_canvas_starts_from_the_accepted_crop_then_uses_its_own_draft_and_zoom() 
         flip_horizontal: true,
         ..Default::default()
     };
-    editor.document.visit.viewport.zoom = Some(1.75);
-    let normal = editor.document.visit.viewport;
+    editor.document.viewer.viewport_mut().zoom = Some(1.75);
+    let normal = editor.document.viewer.viewport();
 
     editor.begin_crop();
     let context = egui::Context::default();
@@ -167,7 +167,7 @@ fn crop_canvas_starts_from_the_accepted_crop_then_uses_its_own_draft_and_zoom() 
         assert_eq!(layout.composition.size(), [28, 42]);
         assert_eq!(layout.composition.handedness(), -1.);
         assert_eq!(layout.scale * density, 2.5);
-        assert_eq!(editor.document.visit.viewport, normal);
+        assert_eq!(editor.document.viewer.viewport(), normal);
         assert_eq!(editor.photo_crop(), Some(Crop::from_region(PATCH)));
     }
 }
@@ -177,8 +177,8 @@ fn crop_can_accept_its_draft_before_painting() {
     let mut editor = Editor::state();
     crate::editor::tests::add_ready_fixture(&mut editor);
 
-    let source = editor.document.visit.current_source.unwrap();
-    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+    let source = editor.document.viewer.id().unwrap();
+    let area = editor.document.viewer.loaded().unwrap().area();
     let draft = Crop {
         size: [area.width / 2, area.height / 2],
         ..Crop::from_region(area)
@@ -206,16 +206,15 @@ fn crop_can_accept_its_draft_before_painting() {
 #[test]
 fn photo_scope_drop_discards_crop_navigation_without_copying_it_into_the_next_visit() {
     let mut h = Harness::new(Default::default(), Orientation::default(), None);
-    h.editor.document.visit.viewport.zoom = Some(3.5);
-    let normal = h.editor.document.visit.viewport;
+    h.editor.document.viewer.viewport_mut().zoom = Some(3.5);
+    let normal = h.editor.document.viewer.viewport();
     h.frame(vec![]);
     assert_ne!(h.editor.document.crop_viewport(), normal);
     let project = h.editor.document.accepted().project.clone();
     let status = h.editor.status.get();
-    h.editor
-        .replace_photo_scope(h.editor.document.visit.current_source);
+    h.editor.replace_photo_scope(h.editor.document.viewer.id());
     assert!(h.editor.document.crop_edit().is_none());
-    assert_eq!(h.editor.document.visit.viewport, normal);
+    assert_eq!(h.editor.document.viewer.viewport(), normal);
     assert!(h.editor.photo_crop().is_none());
     assert_eq!(h.editor.document.accepted().project, project);
     assert_eq!(
@@ -747,13 +746,8 @@ impl Harness {
     fn new(turns: crate::geometry::QuarterTurns, roll: Orientation, ratio: Option<f64>) -> Self {
         let mut editor = Editor::state();
         crate::editor::tests::with_registered_photo(&mut editor);
-        editor.document.visit.current_source = editor
-            .document
-            .accepted()
-            .project
-            .sources
-            .first()
-            .map(|source| source.id);
+        let photo = editor.document.accepted().project.source_ids().next();
+        editor.document.viewer.set_id(photo);
         *editor
             .document
             .fixture()
@@ -1005,7 +999,7 @@ fn crop_omits_shared_navigation_during_its_drag_and_resumes_it_afterward() {
     let mut editor = Editor::state();
     crate::editor::tests::add_ready_fixture(&mut editor);
     editor.begin_crop();
-    let normal = editor.document.visit.viewport;
+    let normal = editor.document.viewer.viewport();
     crate::application::test_support::with_application(editor, |app| {
         let context = egui::Context::default();
         ui::configure_fonts(&context);
@@ -1051,6 +1045,6 @@ fn crop_omits_shared_navigation_during_its_drag_and_resumes_it_afterward() {
         app.update(|editor| editor.document.crop_state().unwrap().borrow_mut().drag = None);
         let released = render(vec![egui::Event::Zoom(1.5)]);
         assert!((released.scale - before.scale * 1.5).abs() < 1e-5);
-        app.read(|editor| assert_eq!(editor.document.visit.viewport, normal));
+        app.read(|editor| assert_eq!(editor.document.viewer.viewport(), normal));
     });
 }

@@ -6,30 +6,26 @@ use std::rc::Weak;
 use std::{cell::RefCell, rc::Rc};
 
 mod review;
-use review::{Draft, Entry, Inputs, LoadedPhoto, Rejection, SelectedPhoto, accepted, reason};
+use review::{Draft, Entry, Inputs, Rejection, SelectedPhoto, accepted, reason};
 
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
 pub(super) use testing::declared_picture_regions;
 
-fn review_inputs(editor: &Editor) -> Inputs<'_> {
+fn review_inputs(editor: &Editor) -> Inputs {
     let scope = &editor.document;
-    let selected = scope.visit.current_source.map(|id| SelectedPhoto {
+    let selected = scope.viewer.id().map(|id| SelectedPhoto {
         id,
         effective_crop: editor.photo_crop(),
-        loaded: scope.visit.source.ready.as_ref().map(|ready| LoadedPhoto {
-            file: ready.key.file(),
-            development: ready.key.development(),
-            area: ready.area(),
-        }),
+        loaded: scope.viewer.loaded().map(|ready| ready.key),
     });
     Inputs::new(scope, selected)
 }
 
 pub(super) fn review_available(editor: &Editor) -> bool {
     editor.tool_start_available()
-        && editor.document.visit.current_source.is_some()
+        && editor.document.viewer.id().is_some()
         && !editor.document.accepted().project.sources.is_empty()
 }
 
@@ -197,34 +193,27 @@ impl tool::Tool for AutoCropTool {
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
         let selected = selected?;
-        let reviewing = self.review.borrow().is_some();
-        let visit = &mut editor.document.visit;
-        let layout = if reviewing {
-            canvas.layout(&mut visit.auto_crop_view.viewport, selected.uncropped())
-        } else {
-            canvas.layout(&mut visit.viewport, selected)
-        };
-        let (claimed, cursor) = self
-            .review
-            .borrow_mut()
-            .as_mut()
-            .map_or((false, None), |draft| {
-                draft.margin_interaction(editor, canvas.ui, canvas.response, layout)
-            });
-        let layout = if claimed {
+        let layout = if let Some(draft) = self.review.borrow_mut().as_mut() {
+            let layout = canvas.layout(
+                &mut editor.document.visit.auto_crop_view.viewport,
+                selected.uncropped(),
+            );
+            let (claimed, cursor) =
+                draft.margin_interaction(editor, canvas.ui, canvas.response, layout);
+            let layout = if claimed {
+                layout
+            } else {
+                canvas
+                    .navigate_explicit(&mut editor.document.visit.auto_crop_view.viewport, layout)
+                    .0
+            };
+            if let Some(cursor) = cursor {
+                canvas.ui.ctx().set_cursor_icon(cursor);
+            }
             layout
-        } else if reviewing {
-            canvas
-                .navigate_explicit(&mut editor.document.visit.auto_crop_view.viewport, layout)
-                .0
         } else {
-            canvas
-                .navigate(&mut editor.document.visit.viewport, layout)
-                .0
+            editor.document.viewer.navigate(canvas, selected)
         };
-        if let Some(cursor) = cursor {
-            canvas.ui.ctx().set_cursor_icon(cursor);
-        }
         editor.paint_canvas(canvas, layout.view(), cx);
         if let Some(draft) = self.review.borrow().as_ref() {
             let inputs = review_inputs(editor);
@@ -249,7 +238,7 @@ impl tool::Tool for AutoCropTool {
                 }
                 match apply_review(editor, &snapshot) {
                     Ok(()) => {
-                        editor.document.visit.viewport.fit();
+                        editor.document.viewer.fit();
                         editor.status.set(format!(
                             "Auto-crop applied to {} photos",
                             snapshot.entries.len()
@@ -393,8 +382,8 @@ pub(super) fn propose_photo_crop<'scope>(
     cx: &UiContext<'scope, Editor>,
 ) -> Option<impl Future<Output = Option<Result<Crop, String>>> + use<'scope>> {
     if editor.interaction_blocked()
-        || editor.selected_area().is_none()
-        || editor.document.visit.current_source != Some(photo)
+        || editor.document.viewer.area().is_none()
+        || editor.document.viewer.id() != Some(photo)
     {
         return None;
     }
@@ -487,7 +476,7 @@ impl Draft {
         self.show_outline && !ui.input(|input| input.key_down(egui::Key::H))
     }
 
-    fn outline(&self, inputs: &Inputs<'_>, layout: CanvasLayout) -> Option<[egui::Pos2; 4]> {
+    fn outline(&self, inputs: &Inputs, layout: CanvasLayout) -> Option<[egui::Pos2; 4]> {
         if !self.preview_current(inputs) {
             return None;
         }
