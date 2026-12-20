@@ -388,7 +388,7 @@ pub(super) fn propose_photo_crop<'scope>(
         return None;
     }
 
-    let regions = editor.prepare_regions(cx)?;
+    let regions = editor.regions().prepare(&editor.context(cx))?;
     let cx = cx.clone();
     Some(async move {
         regions.await?;
@@ -404,7 +404,7 @@ pub(super) fn start_review(editor: &mut Editor, photos: Vec<SourceId>, cx: &UiCo
     if photos.is_empty() || !review_available(editor) || !editor.prepare_tool() {
         return;
     }
-    let Some(regions) = editor.prepare_regions(cx) else {
+    let Some(regions) = editor.regions().prepare(&editor.context(cx)) else {
         return;
     };
     let mut tool = AutoCropTool::new(None);

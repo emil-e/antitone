@@ -96,13 +96,9 @@ pub(in crate::editor) async fn prepare(
     cancelled: Cancellation,
     mut progress: impl FnMut(Progress),
 ) -> Result<Option<Metadata>, Error> {
-    let known = document.spatial_inputs();
-    let cached = document
-        .spatial_metadata
-        .matching(&document.project, &known);
     let total = document.project.sources.len();
-    if cached.roll.is_some() || total == 0 {
-        return Ok(Some(cached));
+    if total == 0 {
+        return Ok(Some(Metadata::default()));
     }
 
     let mut frames = Vec::with_capacity(total);

@@ -134,7 +134,7 @@ impl AuthoredRebate {
 
     pub(in crate::editor) fn install(self, editor: &mut Editor) {
         let metadata = self.metadata(&editor.document.capture());
-        editor.document.spatial = crate::spatial_metadata::Store::restored(metadata);
+        *editor.document.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
     }
 }
 

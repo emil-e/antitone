@@ -43,17 +43,9 @@ pub(super) struct DocumentScope {
     pub flat_fixture: std::rc::Weak<std::cell::RefCell<super::flat::FlatTool>>,
 
     pub cache: Arc<crate::source::SourceCache>,
-    pub spatial: crate::spatial_metadata::Store,
+    pub spatial: super::spatial::Service,
     pub sampling_inputs: SamplingInputs,
     pub photo_analysis: super::photo_analysis::Analysis,
-
-    pub spatial_preparing: Option<super::spatial::Pending>,
-    #[cfg(test)]
-    pub spatial_reply: Option<
-        futures_channel::oneshot::Receiver<
-            Result<Option<crate::spatial_metadata::Metadata>, String>,
-        >,
-    >,
 
     pub viewer: super::viewer::Viewer,
     pub visit: PhotoScope,
@@ -187,9 +179,10 @@ impl DocumentScope {
         let cache = Arc::new(crate::source::SourceCache::new(0));
         let tools = super::tool::ToolHost::default();
         let visit = PhotoScope::new(&tools);
-        let spatial = crate::spatial_metadata::Store::restored((*state.spatial_metadata).clone());
         let sampling_inputs = SamplingInputs::for_document(&state);
         let editing = Editing::new(state).expect("opened or newly created document");
+        let spatial =
+            super::spatial::Service::new(&editing, cache.clone(), sampling_inputs.access());
         let viewer = super::viewer::Viewer::new(editing.reader(), preview);
         Self {
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
@@ -220,12 +213,9 @@ impl DocumentScope {
             #[cfg(test)]
             auto_crop: Default::default(),
             spatial,
-            spatial_preparing: None,
             sampling_inputs,
             photo_analysis: Default::default(),
 
-            #[cfg(test)]
-            spatial_reply: None,
             editing,
             viewer,
             cache,

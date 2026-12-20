@@ -55,7 +55,7 @@ fn documented_states_render() {
             show_scan_geometry(&mut harness);
             click(&mut harness, "Auto-crop roll");
             wait_for_with_timeout(&mut harness, WAIT, |e| {
-                e.document.auto_crop.reviewing() && e.document.spatial_preparing.is_none()
+                e.document.auto_crop.reviewing() && !e.document.spatial.preparing()
             });
             click(&mut harness, "Apply");
             wait_for(&mut harness, |e| !e.document.auto_crop.reviewing());

@@ -65,10 +65,11 @@ fn publish_regions(editor: &mut Editor, metadata: crate::spatial_metadata::Metad
     let document = editor.document.accepted();
     let inputs = document.spatial_inputs();
     let scope = &mut editor.document;
-    let request = scope.spatial.begin().unwrap();
+    let request = scope.spatial.store().begin().unwrap();
     assert!(
         scope
             .spatial
+            .store()
             .publish(request, metadata, &document.project, &inputs)
             .unwrap()
     );
@@ -92,7 +93,7 @@ fn click_action(h: &mut Harness<'_, Editor>, label: &str) {
         .click();
     h.step();
     h.step();
-    wait_for(h, |editor| editor.document.spatial_preparing.is_none());
+    wait_for(h, |editor| !editor.document.spatial.preparing());
 }
 
 fn prior_crop(h: &mut Harness<'_, Editor>) -> Crop {

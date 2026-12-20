@@ -26,7 +26,7 @@ fn photo_proposal_state_is_not_redirected_to_supersession_and_releases_without_c
             }
             app.update(Editor::end_tool);
             app.pump();
-            app.read(|editor| assert!(editor.document.spatial_preparing.is_some()));
+            app.read(|editor| assert!(editor.document.spatial.preparing()));
             assert_eq!(
                 std::rc::Rc::strong_count(&old),
                 1,
@@ -37,7 +37,7 @@ fn photo_proposal_state_is_not_redirected_to_supersession_and_releases_without_c
             let old_draft = old.borrow().draft;
 
             reply.send(Ok(Some(metadata))).unwrap();
-            app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+            app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
             app.pump();
             let new = app.update(|editor| {
                 editor.begin_crop();
@@ -168,7 +168,7 @@ fn a_photo_proposal_only_seeds_its_own_existing_crop_without_accepting_an_edit()
         let (reply, metadata) = app.enter(|editor, cx| {
             let held = hold_preparation(editor);
             request_auto_crop(other, editor, cx);
-            assert!(editor.document.spatial_preparing.is_none());
+            assert!(!editor.document.spatial.preparing());
             assert!(!editor.document.crop_auto_crop_pending());
             assert_eq!(editor.document.crop_edit().unwrap().draft, before);
             request_auto_crop(current, editor, cx);

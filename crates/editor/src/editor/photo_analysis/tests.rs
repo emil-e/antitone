@@ -248,7 +248,7 @@ fn an_installed_inversion_can_orient_a_roll_without_clear_rebate() {
         sampling["film_support"]["cells"] = serde_json::Value::String(cells.replace('C', "A"));
         row.sampling = serde_json::from_value(sampling).unwrap();
     }
-    editor.document.spatial = crate::spatial_metadata::Store::restored(metadata);
+    *editor.document.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
     let before = editor.document.accepted().project.clone();
     assert!(editor.can_auto_orient());
     let turns = pollster::block_on(

@@ -9,7 +9,7 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
         let accepted = editor.document.accepted().project.clone();
         let peer = accepted.sources[1].id;
         let metadata = supplied(&mut editor);
-        editor.document.spatial = crate::spatial_metadata::Store::default();
+        *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
         let reply = programmed(&mut editor);
         editor.document.roll_selection = Default::default();
         editor
@@ -31,11 +31,11 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                     cx,
                 );
                 assert!(
-                    editor.document.spatial_preparing.is_some(),
+                    editor.document.spatial.preparing(),
                     "positive control must start the producer, not use the ready shortcut"
                 );
                 assert!(
-                    editor.document.spatial_reply.is_none(),
+                    !editor.document.spatial.has_reply(),
                     "producer must capture the programmed reply"
                 );
                 if add_peer {
@@ -107,7 +107,7 @@ fn a_ready_waiter_cannot_resume_against_a_replacement_publication() {
             let photos = editor.document.accepted().project.source_ids().collect();
             auto_crop::start_review(editor, photos, cx);
             assert!(editor.document.auto_crop.active());
-            assert!(editor.document.spatial_preparing.is_none());
+            assert!(!editor.document.spatial.preparing());
             assert_eq!(supplied(editor), original);
         });
         app.run_until(LIMIT, |editor| !editor.document.auto_crop.active());
@@ -166,7 +166,7 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
     }
 
     let metadata = supplied(&mut editor);
-    editor.document.spatial = crate::spatial_metadata::Store::default();
+    *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
     // Keep the saved project on the sources' volume: a relative locator cannot span volumes,
     // and the system temporary directory may live on another drive than the checkout.
     let temporary =

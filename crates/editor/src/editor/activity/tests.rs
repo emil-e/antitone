@@ -196,7 +196,7 @@ fn retired_analysis_progress_and_cancel_actions_cannot_touch_the_new_task() {
         app.pump();
         let (_regions, receive) = futures_channel::oneshot::channel();
         app.enter(|editor, cx| {
-            editor.document.spatial_reply = Some(receive);
+            editor.document.spatial.set_reply(receive);
             auto_crop::start_review(
                 editor,
                 editor
@@ -212,14 +212,7 @@ fn retired_analysis_progress_and_cancel_actions_cannot_touch_the_new_task() {
             let before = editor.activities.view().unwrap().measured;
             action.request_cancel();
             progress.progress(1, 2);
-            assert!(
-                editor
-                    .document
-                    .spatial_preparing
-                    .as_ref()
-                    .unwrap()
-                    .visible()
-            );
+            assert!(editor.document.spatial.activity().unwrap().view().is_some());
             assert_eq!(editor.activities.view().unwrap().measured, before);
             assert!(editor.interaction_blocked() && editor.document.auto_crop.active());
         });

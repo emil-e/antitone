@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::{auto_crop, crop_editor::tests::request_auto_crop};
+use crate::editor::{Document, Editor, auto_crop, crop_editor::tests::request_auto_crop};
 use crate::{
     application::test_support::{TestApplication, with_application},
     editor::{
@@ -21,13 +21,14 @@ use std::{
 
 mod concurrency;
 mod consumers;
+mod standalone;
 
 const LIMIT: Duration = Duration::from_secs(30);
 
 // Supply numerical output, not an editor completion: callers still await the real preparation task.
 fn programmed(editor: &mut Editor) -> oneshot::Sender<Result<Option<Metadata>, String>> {
     let (send, receive) = oneshot::channel();
-    editor.document.spatial_reply = Some(receive);
+    editor.document.spatial.set_reply(receive);
     send
 }
 
@@ -85,7 +86,7 @@ fn confirm_with_cached_camera_evidence(
         document.spatial_metadata = Arc::default();
         let authored = analysis::testing::AuthoredRebate::Roll.metadata(&document);
         std::mem::replace(
-            &mut editor.document.spatial,
+            &mut *editor.document.spatial.store(),
             crate::spatial_metadata::Store::restored(authored),
         )
     });
@@ -116,7 +117,7 @@ fn confirm_with_cached_camera_evidence(
         );
     });
     app.update(|editor| {
-        editor.document.spatial = detected;
+        *editor.document.spatial.store() = detected;
     });
 }
 
@@ -245,7 +246,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
                 cx,
             );
         });
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
         let rasters: Vec<_> = app.read(|editor| {
             assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);
             assert_eq!(editor.document.spatial.ready().sources().len(), 2);
@@ -265,7 +266,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
         let detection = crate::background::testing::pause();
         app.enter(|editor, cx| {
             editor.finish_auto_crop(false);
-            editor.document.spatial = crate::spatial_metadata::Store::default();
+            *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
             auto_crop::start_review(
                 editor,
                 editor.document.accepted().project.source_ids().collect(),
@@ -281,7 +282,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
             assert!(progress.cancel_label().is_some());
         });
         drop(detection);
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
         app.read(|editor| {
             assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);
             assert_eq!(editor.document.spatial.ready().sources().len(), 2);
@@ -320,7 +321,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
                 cx,
             );
         });
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
         let ready = app.read(|editor| editor.document.spatial.ready());
         assert_eq!(ready.sources().len(), 2);
         assert!(starts.load(Ordering::SeqCst) > 0);
@@ -354,10 +355,10 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
                 editor.document.accepted().project.source_ids().collect(),
                 cx,
             );
-            assert!(editor.document.spatial_preparing.is_some());
+            assert!(editor.document.spatial.preparing());
             assert!(!editor.document.auto_crop.reviewing());
         });
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
         app.read(|editor| {
             assert_eq!(outcomes(editor), original);
             let regenerated = editor.document.spatial.ready();
@@ -390,8 +391,8 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
                 cx,
             )
         });
-        assert!(app.read(|editor| editor.document.spatial_preparing.is_some()));
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        assert!(app.read(|editor| editor.document.spatial.preparing()));
+        app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
         let regions = app.read(|editor| {
             assert!(!editor.interaction_blocked(), "{}", editor.status);
             assert!(!editor.analysis_preparing());
@@ -424,7 +425,7 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
                 cx,
             );
         });
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
         app.read(|editor| {
             assert_eq!(*editor.document.spatial.ready(), *regions);
             assert_eq!(editor.document.accepted().project, accepted);
@@ -440,7 +441,7 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
             editor.request_manual_analysis(cx);
         });
         app.run_until(LIMIT, |editor| {
-            editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
+            !editor.document.spatial.preparing() && !editor.analysis_preparing()
         });
         assert_eq!(
             starts.load(Ordering::SeqCst),
@@ -521,7 +522,7 @@ fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_manual_analysis(cx));
         app.run_until(LIMIT, |editor| {
-            editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
+            !editor.document.spatial.preparing() && !editor.analysis_preparing()
         });
         let regions = app.read(|editor| {
             assert!(
@@ -550,7 +551,7 @@ fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses
                 cx,
             )
         });
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
         app.read(|editor| {
             assert_eq!(*editor.document.spatial.ready(), *regions);
             assert_eq!(editor.document.accepted().project, accepted);
@@ -580,7 +581,7 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
         app.enter(|e, cx| {
             auto_crop::start_review(e, e.document.accepted().project.source_ids().collect(), cx)
         });
-        app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |e| !e.document.spatial.preparing());
         app.update(|e| {
             assert!(e.document.sampling_inputs.retained_bytes() > 0);
             assert!(
@@ -600,7 +601,7 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
         app.run_until(LIMIT, |e| e.document.analysis_review().is_some());
         app.read(|e| {
             assert!(!e.interaction_blocked());
-            assert!(e.document.spatial_preparing.is_none());
+            assert!(!e.document.spatial.preparing());
             assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
         });
         assert_eq!(
@@ -667,7 +668,7 @@ fn shared_preparation_cancelled_before_poll_does_not_acquire_or_change_accepted_
         app.update(Editor::cancel_analysis);
         app.pump();
         app.read(|editor| {
-            assert!(editor.document.spatial_preparing.is_none());
+            assert!(!editor.document.spatial.preparing());
             assert!(!editor.analysis_preparing());
             assert!(editor.document.analysis_review().is_none());
             assert!(!editor.interaction_blocked());
@@ -694,7 +695,8 @@ fn an_arbitrary_awaiter_can_use_regions_or_depart_without_retiring_document_prep
         let editor = fixture_with_provider(provider);
         let accepted = editor.document.accepted().project.clone();
         with_application(editor, |app| {
-            let regions = app.enter(|editor, cx| editor.prepare_regions(cx).unwrap());
+            let regions =
+                app.enter(|editor, cx| editor.regions().prepare(&editor.context(cx)).unwrap());
             let received = std::rc::Rc::new(std::cell::RefCell::new(None));
             let output = received.clone();
             let mut caller = Some(
@@ -714,12 +716,11 @@ fn an_arbitrary_awaiter_can_use_regions_or_depart_without_retiring_document_prep
             if depart {
                 caller = None;
                 app.pump();
-                assert!(app.read(|editor| editor.document.spatial_preparing.is_some()));
+                assert!(app.read(|editor| editor.document.spatial.preparing()));
             }
             assert!(held.resume());
             app.run_until(LIMIT, |editor| {
-                editor.document.spatial_preparing.is_none()
-                    && (depart || received.borrow().is_some())
+                !editor.document.spatial.preparing() && (depart || received.borrow().is_some())
             });
             app.read(|editor| {
                 let mut expected: Vec<_> =
@@ -767,24 +768,13 @@ fn retiring_a_photo_visit_does_not_retire_document_region_preparation() {
             )
         });
         let held = control.wait_in(app, LIMIT);
-        let request = app.read(|editor| {
-            editor
-                .document
-                .spatial_preparing
-                .as_ref()
-                .unwrap()
-                .activity
-                .clone()
-        });
+        let request = app.read(|editor| editor.document.spatial.activity().unwrap());
         app.update(|editor| {
             editor.replace_photo_scope(editor.document.viewer.id());
-            assert_eq!(
-                editor.document.spatial_preparing.as_ref().unwrap().activity,
-                request
-            );
+            assert_eq!(editor.document.spatial.activity().unwrap(), request);
         });
         assert!(held.resume());
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
         app.read(|editor| {
             assert_eq!(editor.document.spatial.ready().sources().len(), 2);
             assert!(editor.document.analysis_review().is_none());
@@ -807,13 +797,7 @@ fn document_retirement_cancels_publication_without_blocking_unrelated_cpu_work()
         let held = control.wait_in(app, LIMIT);
         let (cancelled, snapshot) = app.read(|editor| {
             (
-                editor
-                    .document
-                    .spatial_preparing
-                    .as_ref()
-                    .unwrap()
-                    .cancelled
-                    .clone(),
+                editor.document.spatial.cancellation().unwrap(),
                 Arc::downgrade(&editor.document.cache),
             )
         });
@@ -854,15 +838,7 @@ fn application_retirement_cancels_shared_continuation_before_source_delivery() {
             )
         });
         let held = control.wait_in(app, LIMIT);
-        let cancelled = app.read(|editor| {
-            editor
-                .document
-                .spatial_preparing
-                .as_ref()
-                .unwrap()
-                .cancelled
-                .clone()
-        });
+        let cancelled = app.read(|editor| editor.document.spatial.cancellation().unwrap());
         app.close_execution();
         assert!(cancelled.is_cancelled());
         app.read(|editor| {
@@ -885,13 +861,7 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
     with_application(editor, |app| {
         let preparation = app.enter(|editor, cx| {
             editor.request_manual_analysis(cx);
-            editor
-                .document
-                .spatial_preparing
-                .as_ref()
-                .unwrap()
-                .activity
-                .clone()
+            editor.document.spatial.activity().unwrap()
         });
         app.pump();
         let completed = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -904,11 +874,8 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
             );
             assert!(editor.document.analysis_operation().is_some());
             assert!(!editor.document.auto_crop.active());
-            assert_eq!(
-                editor.document.spatial_preparing.as_ref().unwrap().activity,
-                preparation
-            );
-            let regions = editor.prepare_regions(cx).unwrap();
+            assert_eq!(editor.document.spatial.activity().unwrap(), preparation);
+            let regions = editor.regions().prepare(&editor.context(cx)).unwrap();
             cx.spawn(move |_| async move {
                 received.set(regions.await.is_some());
             })
@@ -962,7 +929,7 @@ fn retiring_a_photo_discards_its_crop_consumer_but_keeps_shared_regions_for_the_
         app.update(|editor| {
             let ready = editor.document.viewer.loaded().unwrap();
             editor.replace_photo_scope(editor.document.viewer.id());
-            assert!(editor.document.spatial_preparing.is_some());
+            assert!(editor.document.spatial.preparing());
             editor.document.viewer.set_loaded(Some(ready));
             editor.begin_crop();
             assert!(
@@ -971,7 +938,7 @@ fn retiring_a_photo_discards_its_crop_consumer_but_keeps_shared_regions_for_the_
             );
         });
         reply.send(Ok(Some(metadata))).unwrap();
-        app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
         let replacement_draft = app.update(|editor| {
             editor.begin_crop();
             let state = editor.document.crop_state().unwrap();
@@ -1014,7 +981,7 @@ fn failed_or_rejected_photo_region_preparation_can_retry_in_the_same_crop_visit(
             });
             let before = app.read(|editor| editor.document.crop_edit().unwrap().draft);
             if rejected_publication {
-                app.update(|editor| editor.document.spatial.cancel());
+                app.update(|editor| editor.document.spatial.store().cancel());
                 first.send(Ok(Some(metadata.clone()))).unwrap();
             } else {
                 first
@@ -1022,15 +989,14 @@ fn failed_or_rejected_photo_region_preparation_can_retry_in_the_same_crop_visit(
                     .unwrap();
             }
             app.run_until(LIMIT, |editor| {
-                editor.document.spatial_preparing.is_none()
-                    && !editor.document.crop_auto_crop_pending()
+                !editor.document.spatial.preparing() && !editor.document.crop_auto_crop_pending()
             });
             let retry = app.enter(|editor, cx| {
                 assert_eq!(editor.document.crop_edit().unwrap().draft, before);
                 let retry = programmed(editor);
                 request_auto_crop(editor.document.viewer.id().unwrap(), editor, cx);
                 assert!(
-                    editor.document.spatial_preparing.is_some(),
+                    editor.document.spatial.preparing(),
                     "failure stranded retry admission"
                 );
                 retry

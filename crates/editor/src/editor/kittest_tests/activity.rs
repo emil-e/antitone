@@ -178,7 +178,7 @@ fn region_preparation_blocks_stage_navigation_until_cancelled() {
         harness.get_by_label("Cancel region preparation").click();
         harness.step();
         wait_for(&mut harness, |editor| {
-            editor.document.spatial_preparing.is_none() && !editor.interaction_blocked()
+            !editor.document.spatial.preparing() && !editor.interaction_blocked()
         });
         assert!(load.is_retired());
         harness.read(|editor| assert_eq!(editor.document.accepted().project, before));

@@ -1,32 +1,51 @@
 //! Document-owned region preparation, awaited independently by feature actions.
 #[cfg(test)]
 use super::ActivityReporter;
-use super::{ActivityOptions, Document, Editor, UiContext, document};
+use super::{
+    ActivityOptions,
+    context::Context,
+    editing::session::{Editing, Reader},
+    source_sampling::Sampler,
+};
 use crate::{
+    application::Task,
     cancellation::Cancellation,
-    spatial_metadata::{Metadata, Request},
+    source::{SourceCache, SourceProvider},
+    spatial_metadata::{Metadata, Request, Store},
 };
 use futures_channel::oneshot;
-use std::sync::Arc;
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
 
 pub(super) mod preparation;
 
 #[cfg(test)]
 mod tests;
 
-pub(super) struct Pending {
+pub(super) const CANCELLED: &str = "Region preparation cancelled; accepted edits unchanged";
+
+/// The document alone retains the producer, including when its last waiter leaves.
+pub(super) struct Service(Rc<State>);
+
+struct State {
+    reader: Reader,
+    cache: Arc<SourceCache>,
+    sampler: Sampler,
+    store: RefCell<Store>,
+    pending: RefCell<Option<Pending>>,
     #[cfg(test)]
-    pub activity: ActivityReporter,
-    cancelled: Cancellation,
-    completion: Vec<oneshot::Sender<Option<Arc<Metadata>>>>,
-    task: Option<crate::application::Task<()>>,
+    reply: RefCell<Option<Reply>>,
 }
 
-#[cfg(test)]
-impl Pending {
-    pub fn visible(&self) -> bool {
-        self.activity.view().is_some()
-    }
+struct Pending {
+    #[cfg(test)]
+    activity: ActivityReporter,
+    cancelled: Cancellation,
+    completion: Vec<oneshot::Sender<Arc<Metadata>>>,
+    _task: Task<()>,
 }
 
 impl Drop for Pending {
@@ -35,177 +54,261 @@ impl Drop for Pending {
     }
 }
 
-impl Editor {
-    pub(super) fn prepare_regions<'scope>(
-        &mut self,
-        cx: &UiContext<'scope, Self>,
-    ) -> Option<impl Future<Output = Option<Arc<Metadata>>> + use<'scope>> {
-        if self.interaction_blocked() && self.document.spatial_preparing.is_none() {
-            return None;
-        }
-
-        let (send, receive) = oneshot::channel();
-        let document = Arc::new(self.document.capture());
-        if let Some(pending) = &mut self.document.spatial_preparing {
-            pending.completion.push(send);
-        } else if document
-            .spatial_metadata
-            .matches_inputs(&document.project, &document.spatial_inputs())
-        {
-            let _ = send.send(Some(document.spatial_metadata.clone()));
-        } else {
-            let request = self.document.spatial.begin()?;
-            let cancelled = Cancellation::default();
-            let options = ActivityOptions::new("Loading photos…").modal().cancellable(
-                "Cancel region preparation",
-                "Cancelling region preparation…",
-                cancelled.clone(),
-            );
-            let activity = self.activities.start(options);
-            let progress = activity.reporter();
-            self.document.spatial_preparing = Some(Pending {
-                #[cfg(test)]
-                activity: activity.reporter(),
-                cancelled: cancelled.clone(),
-                completion: vec![send],
-                task: None,
-            });
-
-            self.status.set("Preparing film and picture regions…");
-            let sources = self.source_provider();
-            let sampler = self.document.sampling_inputs.access();
-
-            let retire = cancelled.cancel_on_drop();
-            let captured = document.clone();
+impl Service {
+    pub(super) fn new(editing: &Editing, cache: Arc<SourceCache>, sampler: Sampler) -> Self {
+        let metadata = (*editing.accepted().spatial_metadata).clone();
+        Self(Rc::new(State {
+            reader: editing.reader(),
+            cache,
+            sampler,
+            store: RefCell::new(Store::restored(metadata)),
+            pending: RefCell::default(),
             #[cfg(test)]
-            let programmed = self.document.spatial_reply.take();
-            let task = cx.spawn(move |cx| async move {
-                let _retire = retire;
-                let work = async {
-                    #[cfg(test)]
-                    if let Some(programmed) = programmed {
-                        return programmed
-                            .await
-                            .unwrap_or_else(|_| Err("Programmed preparation dropped".into()));
-                    }
-                    let sources =
-                        sources.ok_or_else(|| "Source provider unavailable".to_owned())?;
-                    preparation::prepare(
-                        captured,
-                        sources,
-                        sampler,
-                        cancelled.clone(),
-                        move |phase| match phase {
-                            preparation::Progress::Loading { completed, total } => {
-                                progress.progress(completed, total);
-                            }
-                            preparation::Progress::Detecting => {
-                                progress.indeterminate("Detecting film and picture regions…");
-                            }
-                        },
-                    )
-                    .await
-                    .map_err(|error| error.to_string())
-                };
-                let stop = async {
-                    cancelled.wait().await;
-                    None
-                };
-                // Prefer an already requested cancellation to a result ready on the same poll.
-                let result = futures_lite::future::or(stop, async { Some(work.await) }).await;
+            reply: RefCell::default(),
+        }))
+    }
 
-                drop(activity);
-                cx.update(|editor| match result {
-                    Some(result) => editor.regions_prepared(document, request, result),
-                    None => editor.cancel_spatial(),
-                });
-            });
-            if let Some(task) = task {
-                self.document.spatial_preparing.as_mut().unwrap().task = Some(task);
-            } else {
-                self.cancel_spatial();
-                self.status
-                    .set("Regions unavailable: Application stopped; accepted edits unchanged");
-            }
+    pub(super) fn ready(&self) -> Arc<Metadata> {
+        self.0.store.borrow().ready()
+    }
+
+    pub(super) fn cancel(&self) -> bool {
+        self.0.cancel()
+    }
+
+    pub(super) fn handle(&self, backend: Option<Arc<dyn SourceProvider>>) -> Regions {
+        Regions {
+            state: Rc::downgrade(&self.0),
+            backend,
         }
-        let context = self.context(cx);
-        let reader = self.document.editing.reader();
+    }
+}
+
+/// Consumers can request regions, but cannot publish or cancel shared work.
+#[derive(Clone)]
+pub(super) struct Regions {
+    state: Weak<State>,
+    backend: Option<Arc<dyn SourceProvider>>,
+}
+
+impl Regions {
+    /// Admission is synchronous. Dropping the returned future abandons only this request.
+    pub(super) fn prepare<'scope>(
+        &self,
+        cx: &Context<'scope>,
+    ) -> Option<impl Future<Output = Option<Arc<Metadata>>> + use<'scope>> {
+        let receive = self.request(cx)?;
+        let owner = self.state.clone();
         let cx = cx.clone();
         Some(async move {
-            let metadata = receive.await.ok().flatten()?;
-
-            context.wait_for_dialogs().await?;
-            let current = reader.accepted().ok()?;
-            let ready = cx.read(|editor| editor.document.spatial.ready());
+            let metadata = receive.await.ok()?;
+            cx.wait_for_dialogs().await?;
+            let state = owner.upgrade()?;
+            let ready = state.store.borrow().ready();
+            let current = state.reader.accepted().ok()?;
             if Arc::ptr_eq(&ready, &metadata)
                 && metadata.matches_inputs(&current.project, &current.spatial_inputs())
             {
                 Some(metadata)
             } else {
-                context.status("Regions no longer match the supporting inputs");
+                cx.status("Regions no longer match the supporting inputs");
                 None
             }
         })
     }
 
-    pub(super) fn cancel_spatial(&mut self) {
-        if self.document.spatial_preparing.take().is_some() {
-            self.document.spatial.cancel();
-            self.status
-                .set("Region preparation cancelled; accepted edits unchanged");
+    fn request(&self, cx: &Context<'_>) -> Option<oneshot::Receiver<Arc<Metadata>>> {
+        let state = self.state.upgrade()?;
+        let current = state.reader.accepted().ok()?;
+        let (send, receive) = oneshot::channel();
+        if let Some(pending) = state.pending.borrow_mut().as_mut() {
+            pending.completion.push(send);
+            return Some(receive);
+        }
+        if cx.has_modal() {
+            return None;
+        }
+
+        let ready = state.store.borrow().ready();
+        if ready.matches_inputs(&current.project, &current.spatial_inputs()) {
+            let _ = send.send(ready);
+            return Some(receive);
+        }
+
+        let cancelled = Cancellation::default();
+        let options = ActivityOptions::new("Loading photos…").modal().cancellable(
+            "Cancel region preparation",
+            "Cancelling region preparation…",
+            cancelled.clone(),
+        );
+        let activity = cx.activity(options)?;
+        let request = state.store.borrow_mut().begin()?;
+        let progress = activity.reporter();
+        #[cfg(test)]
+        let reporter = progress.clone();
+        cx.status("Preparing film and picture regions…");
+
+        let owner = self.state.clone();
+        let sources = self
+            .backend
+            .clone()
+            .map(|backend| state.cache.provider(backend));
+        let sampler = state.sampler.clone();
+        let detection = cancelled.clone();
+        let retire = cancelled.cancel_on_drop();
+        #[cfg(test)]
+        let programmed = state.reply.take();
+        let work = async move {
+            #[cfg(test)]
+            if let Some(programmed) = programmed {
+                return programmed
+                    .await
+                    .unwrap_or_else(|_| Err("Programmed preparation dropped".into()));
+            }
+            let sources = sources.ok_or_else(|| "Source provider unavailable".to_owned())?;
+            preparation::prepare(
+                current,
+                sources,
+                sampler,
+                detection,
+                move |phase| match phase {
+                    preparation::Progress::Loading { completed, total } => {
+                        progress.progress(completed, total);
+                    }
+                    preparation::Progress::Detecting => {
+                        progress.indeterminate("Detecting film and picture regions…");
+                    }
+                },
+            )
+            .await
+            .map_err(|error| error.to_string())
+        };
+        let stop = cancelled.clone();
+        let task = cx.spawn(async move |cx| {
+            let _retire = retire;
+            // Prefer a cancellation already requested when the result becomes ready.
+            let cancel = async {
+                stop.wait().await;
+                None
+            };
+            let result = futures_lite::future::or(cancel, async { Some(work.await) }).await;
+            let Some(owner) = owner.upgrade() else { return };
+            let feedback = match result {
+                Some(result) => owner.finish(request, result).err(),
+                None => owner.cancel().then(|| CANCELLED.to_owned()),
+            };
+            drop(owner);
+            drop(activity);
+            if let Some(message) = feedback
+                && !cx.has_modal()
+            {
+                cx.status(message);
+            } else {
+                cx.request_repaint();
+            }
+        });
+        if let Some(task) = task {
+            state.pending.replace(Some(Pending {
+                #[cfg(test)]
+                activity: reporter,
+                cancelled,
+                completion: vec![send],
+                _task: task,
+            }));
+        } else {
+            state.store.borrow_mut().cancel();
+            cx.status("Regions unavailable: Application stopped; accepted edits unchanged");
+        }
+        Some(receive)
+    }
+}
+
+impl State {
+    fn cancel(&self) -> bool {
+        if let Some(_pending) = self.pending.take() {
+            self.store.borrow_mut().cancel();
+            true
+        } else {
+            false
         }
     }
 
-    fn regions_prepared(
-        &mut self,
-        captured: Arc<Document>,
+    fn finish(
+        &self,
         request: Request,
         result: Result<Option<Metadata>, String>,
-    ) {
-        let Some(mut pending) = self.document.spatial_preparing.take() else {
-            return;
+    ) -> Result<(), String> {
+        let Some(mut pending) = self.pending.take() else {
+            return Ok(());
         };
-        let foreground = !self.activities.has_modal();
+        let Ok(current) = self.reader.accepted() else {
+            self.store.borrow_mut().cancel();
+            return Ok(());
+        };
         let result = result
             .and_then(|metadata| metadata.ok_or_else(|| "Region preparation cancelled".to_owned()));
         let metadata = match result {
             Ok(metadata) => metadata,
             Err(error) => {
-                self.document.spatial.cancel();
-                if foreground {
-                    self.status.set(format!(
-                        "Regions unavailable: {error}; accepted edits unchanged"
-                    ));
-                }
-                return;
+                self.store.borrow_mut().cancel();
+                return Err(format!(
+                    "Regions unavailable: {error}; accepted edits unchanged"
+                ));
             }
         };
-        let current = self.document.accepted();
-        let paths_match = metadata.sources().iter().all(|row| {
-            match (
-                current.source_path(row.input.source),
-                captured.source_path(row.input.source),
-            ) {
-                (Ok(current), Ok(captured)) => document::same_path(&current, &captured),
-                _ => false,
-            }
-        });
-        // Supporting peers must still match when their shared geometry is published.
+        // Editing preserves each registration across Save As. Compare the full roll's
+        // registered files and developments without resolving locators on the UI thread.
         let inputs = current.spatial_inputs();
-        let publish = paths_match
-            && self
-                .document
-                .spatial
-                .publish(request, metadata, &current.project, &inputs)
-                .unwrap_or(false);
-        if !publish {
-            if foreground {
-                self.status.set("Regions discarded: source inputs changed");
-            }
-            return;
+        let published = self
+            .store
+            .borrow_mut()
+            .publish(request, metadata, &current.project, &inputs)
+            .unwrap_or(false);
+        if !published {
+            return Err("Regions discarded: source inputs changed".into());
         }
+        let ready = self.store.borrow().ready();
         for completion in pending.completion.drain(..) {
-            let _ = completion.send(Some(self.document.spatial.ready()));
+            let _ = completion.send(ready.clone());
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+type Reply = oneshot::Receiver<Result<Option<Metadata>, String>>;
+
+#[cfg(test)]
+impl Service {
+    pub(super) fn preparing(&self) -> bool {
+        self.0.pending.borrow().is_some()
+    }
+
+    pub(super) fn activity(&self) -> Option<ActivityReporter> {
+        self.0
+            .pending
+            .borrow()
+            .as_ref()
+            .map(|pending| pending.activity.clone())
+    }
+
+    fn cancellation(&self) -> Option<Cancellation> {
+        self.0
+            .pending
+            .borrow()
+            .as_ref()
+            .map(|pending| pending.cancelled.clone())
+    }
+
+    pub(super) fn set_reply(&mut self, reply: Reply) {
+        self.0.reply.replace(Some(reply));
+    }
+
+    pub(super) fn has_reply(&self) -> bool {
+        self.0.reply.borrow().is_some()
+    }
+
+    pub(super) fn store(&self) -> std::cell::RefMut<'_, Store> {
+        self.0.store.borrow_mut()
     }
 }

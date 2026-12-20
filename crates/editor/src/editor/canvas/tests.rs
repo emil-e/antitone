@@ -372,7 +372,7 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
         let document = editor.document.accepted();
         let metadata = auto_crop::declared_picture_regions(&document, &geometry);
         let (reply, receive) = futures_channel::oneshot::channel();
-        editor.document.spatial_reply = Some(receive);
+        editor.document.spatial.set_reply(receive);
         let first = document.project.sources[0].id;
         let second = document.project.sources[1].id;
         with_application(editor, |app| {

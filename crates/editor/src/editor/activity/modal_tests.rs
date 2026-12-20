@@ -105,7 +105,7 @@ fn regions_preparation_owns_modal_feedback_even_after_its_requesting_tool_retire
     let mut editor = with_document_services(fixture());
     add_ready_fixture(&mut editor);
     let (reply, receive) = futures_channel::oneshot::channel();
-    editor.document.spatial_reply = Some(receive);
+    editor.document.spatial.set_reply(receive);
     let metadata = editor.document.capture().ready_spatial_metadata();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_analysis(cx));
@@ -113,7 +113,7 @@ fn regions_preparation_owns_modal_feedback_even_after_its_requesting_tool_retire
         app.update(Editor::end_tool);
         app.pump();
         app.update(|editor| {
-            assert!(editor.document.spatial_preparing.is_some());
+            assert!(editor.document.spatial.preparing());
             assert!(editor.workspace_input.is_blocked());
             assert!(editor.interaction_blocked());
             editor.begin_crop();
@@ -124,7 +124,7 @@ fn regions_preparation_owns_modal_feedback_even_after_its_requesting_tool_retire
         });
         reply.send(Ok(Some(metadata))).unwrap();
         app.run_until(Duration::from_secs(10), |editor| {
-            editor.document.spatial_preparing.is_none()
+            !editor.document.spatial.preparing()
         });
         app.update(|editor| {
             assert!(!editor.interaction_blocked());
@@ -146,7 +146,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
         let before = editor.document.accepted().project.clone();
         let (_reply, receive) = futures_channel::oneshot::channel();
         match phase {
-            0 => editor.document.spatial_reply = Some(receive),
+            0 => editor.document.spatial.set_reply(receive),
             1 => {
                 editor.document.analysis_preparation_work = Some(Box::new(|_, cancelled| {
                     Box::pin(async move {

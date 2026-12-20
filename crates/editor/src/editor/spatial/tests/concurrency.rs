@@ -88,7 +88,7 @@ fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
     let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         // Request the real document producer without requiring a selected-source lease.
-        let waiter = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
+        let waiter = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
         let [first, sibling] = await_two_sources(app, &holds);
         app.update(Editor::cancel_spatial);
         assert_no_regions(app, waiter);
@@ -110,7 +110,7 @@ fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
             assert_eq!(e.document.accepted().project, accepted);
             assert!(e.document.spatial.ready().roll.is_none());
             assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
-            assert!(e.document.spatial_preparing.is_none());
+            assert!(!e.document.spatial.preparing());
         });
         drop(unrelated);
     });
@@ -121,7 +121,7 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
     let (editor, holds, _files) = held_preparation(2, 3);
     let first_id = editor.document.accepted().project.sources[0].id;
     with_application(editor, |app| {
-        let waiter = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
+        let waiter = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
         let [first, sibling] = await_two_sources(app, &holds);
         let key = first.key.clone();
         assert!(first.resume());
@@ -132,7 +132,7 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
         assert!(sibling.complete(Err(crate::source::Error::Acquisition(
             "authored sibling failure".into(),
         ))));
-        app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |e| !e.document.spatial.preparing());
         assert_no_regions(app, waiter);
         app.read(|e| {
             assert!(e.document.spatial.ready().roll.is_none());
@@ -147,14 +147,14 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
             ));
         });
 
-        let _retry = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
+        let _retry = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
         let pending = holds.wait_in(app, LIMIT);
         assert!(
             pending.key.path().ends_with("source-1.dng"),
             "retry must reuse the valid grid"
         );
         assert!(pending.resume());
-        app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |e| !e.document.spatial.preparing());
         app.read(|e| assert!(e.document.spatial.ready().roll.is_some(), "{}", e.status));
     });
 }
@@ -164,12 +164,12 @@ fn acquisition_failure_retires_the_sibling_without_delivering_its_lease_or_publi
     let (editor, holds, _files) = held_preparation(4, 2);
     let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
-        let waiter = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
+        let waiter = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
         let [first, sibling] = await_two_sources(app, &holds);
         assert!(first.complete(Err(crate::source::Error::Acquisition(
             "authored acquisition failure".into()
         ))));
-        app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
+        app.run_until(LIMIT, |e| !e.document.spatial.preparing());
         assert_no_regions(app, waiter);
         app.read(|e| {
             assert!(

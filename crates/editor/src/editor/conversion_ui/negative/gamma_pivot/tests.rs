@@ -57,7 +57,7 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
     let fallback = Coverage::rectangle([x + dx, y + dy, width - 2 * dx, height - 2 * dy].into());
     assert_eq!(automatic_reference(&editor).unwrap(), None);
     assert_eq!(inset_reference([x, y, width, height].into()), fallback);
-    assert!(editor.document.spatial_preparing.is_none());
+    assert!(!editor.document.spatial.preparing());
 
     let geometry = crate::scan_regions::PictureGeometry {
         size: [width, height],
@@ -67,11 +67,12 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
     let document = editor.document.accepted();
     let detected = auto_crop::declared_picture_regions(&document, &geometry);
     let inputs = document.spatial_inputs();
-    let request = editor.document.spatial.begin().unwrap();
+    let request = editor.document.spatial.store().begin().unwrap();
     assert!(
         editor
             .document
             .spatial
+            .store()
             .publish(request, detected, &document.project, &inputs)
             .unwrap()
     );
@@ -90,7 +91,7 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
     peer.path = peer.path.with_file_name("new-photo.dng");
     let new_id = editor.document.fixture().project.add_source(peer).unwrap();
     assert_eq!(automatic_reference(&editor).unwrap(), None);
-    assert!(editor.document.spatial_preparing.is_none());
+    assert!(!editor.document.spatial.preparing());
     editor
         .document
         .fixture()
@@ -110,7 +111,7 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
         "another-photo.dng".into(),
     );
     assert_eq!(automatic_reference(&editor).unwrap(), None);
-    assert!(editor.document.spatial_preparing.is_none());
+    assert!(!editor.document.spatial.preparing());
     editor
         .document
         .fixture()
@@ -149,7 +150,7 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
     editor.document = editor.document.replacement(Document::open(&path).unwrap());
     editor.document.viewer.set_id(Some(id));
     assert_eq!(automatic_reference(&editor).unwrap(), None);
-    assert!(editor.document.spatial_preparing.is_none());
+    assert!(!editor.document.spatial.preparing());
 }
 
 #[test]
