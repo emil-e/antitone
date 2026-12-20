@@ -782,6 +782,37 @@ fn delete_follows_layer_and_filmstrip_focus() {
 }
 
 #[test]
+fn an_inactive_layer_list_cannot_reorder_or_change_the_stack() {
+    workflow::calibrated_workflow(|mut harness, _, _directory| {
+        harness.update(install_layers);
+        harness.step();
+        show_layers(&mut harness);
+        click(&mut harness, "Sky");
+        let before = harness.read(layers);
+        let selected = harness.read(|editor| editor.adjustment_layer_target());
+        let from = harness.get_by_label("Sky").rect().center();
+        let to = harness.get_by_label("Foreground").rect().center() - egui::vec2(0., 5.);
+        super::masks::hold_drag(&mut harness, from, to);
+
+        harness.update(|editor| editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion);
+        harness.step();
+        assert!(harness.query_by_label("Foreground").is_none());
+        super::masks::pointer(&mut harness, to, false);
+        harness.key_press(egui::Key::Delete);
+        harness.step();
+        harness.read(|editor| {
+            assert!(!editor.dialogs.is_open());
+            assert_eq!(
+                editor.inspector_tab,
+                crate::editor::ui::InspectorTab::Conversion
+            );
+            assert_eq!(editor.adjustment_layer_target(), selected);
+            assert_eq!(layers(editor), before);
+        });
+    });
+}
+
+#[test]
 fn held_layer_drag_survives_a_hidden_list_but_not_a_photo_change() {
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         let [sky, foreground] = harness.update(install_layers);
@@ -1123,7 +1154,7 @@ fn collapsed_layers_keep_the_edited_mask_visible_through_grading_and_refinement(
         show_layers(&mut harness);
         for (index, name) in ["Sky", "Foreground"].into_iter().enumerate() {
             click(&mut harness, &format!("Edit {name}"));
-            if !harness.read(|editor| editor.document.visit.adjustment_layers.show_coverage) {
+            if !harness.read(|editor| editor.document.visit.adjustment_layers.show_coverage()) {
                 click(&mut harness, "Mask overlay");
             }
             click(&mut harness, "Layers");
@@ -1170,7 +1201,7 @@ fn collapsed_layers_keep_the_edited_mask_visible_through_grading_and_refinement(
             });
             click(&mut harness, "Layers");
             assert!(canvas_handles(&harness) > 0);
-            harness.read(|editor| assert!(editor.document.visit.adjustment_layers.show_coverage));
+            harness.read(|editor| assert!(editor.document.visit.adjustment_layers.show_coverage()));
         }
     });
 }

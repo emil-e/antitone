@@ -1,4 +1,4 @@
-use super::super::CONTROL_SCOPE;
+use super::super::CONTROL_LABEL;
 use crate::{
     Error,
     color::Balance,
@@ -197,7 +197,7 @@ impl Editor {
             }
         }
 
-        let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
+        let Some(mut edit) = self.begin_control(response, CONTROL_LABEL) else {
             return;
         };
         self.document.gamma_pivot.retire_gesture();

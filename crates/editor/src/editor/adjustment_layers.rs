@@ -1,13 +1,24 @@
-use super::*;
-use crate::editor::editing::ControlScope;
-use crate::project::{AdjustmentLayerId, AdjustmentLayers};
+//! The layer stack, list and mask interaction for one photographic visit.
+use super::{
+    Document,
+    editing::{controls::Control, session::Writer},
+    status, tool, viewer,
+};
+use crate::{
+    Error,
+    adjustment_layers::AdjustmentLayer,
+    application::Task,
+    project::{AdjustmentLayerId, AdjustmentLayers, Project, SourceId},
+};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::{Rc, Weak},
+    sync::Arc,
 };
 
 mod controls;
 mod list;
+mod mask;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(super) enum Target {
@@ -16,13 +27,188 @@ pub(super) enum Target {
     Layer(AdjustmentLayerId),
 }
 
-#[derive(Default)]
-struct Selection {
-    current: Cell<Option<(SourceId, AdjustmentLayerId)>>,
+#[derive(Clone, Copy)]
+pub(super) struct SelectedLayer {
+    pub photo: SourceId,
+    pub id: AdjustmentLayerId,
+    pub adjustment: AdjustmentLayer,
 }
 
-impl Selection {
-    fn target(&self, source: Option<SourceId>, accepted: &Document) -> Target {
+pub(super) struct Layers<T: ?Sized + tool::Surface> {
+    stack: Rc<Stack>,
+    tools: tool::Tools<T>,
+    masks: mask::MaskEditor<T>,
+    reorder: list::LayerReorder,
+    deletion: Option<Task<()>>,
+    selection_lock: Rc<()>,
+    control: Control,
+}
+
+/// Shared by the inspector and its installed tool. Neither owns the photograph.
+struct Stack {
+    viewer: viewer::Handle,
+    visit: std::sync::Weak<()>,
+    writer: Writer,
+    current: Cell<Option<(SourceId, AdjustmentLayerId)>>,
+    rename: RefCell<Option<(SourceId, AdjustmentLayerId, String)>>,
+    rename_focus: Cell<bool>,
+    reveal: Cell<bool>,
+    show_coverage: Cell<bool>,
+    mask_blocker: Cell<Option<&'static str>>,
+}
+
+/// A picker can hold selection steady without keeping the visit open.
+/// The selected layer is still resolved against the stack at submission.
+pub(super) struct HeldSelection {
+    stack: Weak<Stack>,
+    _lock: Rc<()>,
+}
+
+impl HeldSelection {
+    pub(super) fn target(&self) -> Target {
+        self.stack
+            .upgrade()
+            .map_or(Target::None, |stack| stack.target())
+    }
+}
+
+impl<T: ?Sized + tool::Surface> Layers<T> {
+    pub(super) fn new(viewer: viewer::Handle, writer: Writer, tools: tool::Tools<T>) -> Self {
+        Self {
+            stack: Rc::new(Stack {
+                visit: viewer.lifetime().unwrap_or_default(),
+                viewer,
+                writer,
+                current: Cell::default(),
+                rename: RefCell::default(),
+                rename_focus: Cell::default(),
+                reveal: Cell::default(),
+                show_coverage: Cell::default(),
+                mask_blocker: Cell::default(),
+            }),
+            tools,
+            masks: Default::default(),
+            reorder: Default::default(),
+            deletion: None,
+            selection_lock: Rc::new(()),
+            control: Control::default(),
+        }
+    }
+
+    pub(super) fn reset(&mut self) {
+        *self = Self::new(
+            self.stack.viewer.clone(),
+            self.stack.writer.clone(),
+            self.tools.clone(),
+        );
+    }
+
+    pub(super) fn hold_selection(&self) -> HeldSelection {
+        HeldSelection {
+            stack: Rc::downgrade(&self.stack),
+            _lock: self.selection_lock.clone(),
+        }
+    }
+
+    pub(super) fn target(&self) -> Target {
+        self.stack.target()
+    }
+
+    pub(super) fn selected(&self) -> Option<SelectedLayer> {
+        let Target::Layer(id) = self.target() else {
+            return None;
+        };
+        let photo = self.stack.id()?;
+        let project = self.stack.effective().ok()?;
+        let row = project
+            .source(photo)
+            .ok()?
+            .adjustment_layers
+            .as_ref()?
+            .get(id)?;
+        Some(SelectedLayer {
+            photo,
+            id,
+            adjustment: row.adjustment,
+        })
+    }
+
+    fn select(&mut self, target: Target) {
+        if Rc::strong_count(&self.selection_lock) > 1 {
+            return;
+        }
+        if target != self.target() && self.mask_target().map(Target::Layer) != Some(target) {
+            self.cancel_mask();
+        }
+        self.stack.select(target);
+    }
+
+    #[cfg(test)]
+    pub(super) fn masking(&self) -> bool {
+        self.masks.active().is_some()
+    }
+
+    pub(super) fn set_mask_blocker(&self, reason: Option<&'static str>) {
+        self.stack.mask_blocker.set(reason);
+    }
+
+    fn mask_available(&self) -> bool {
+        self.tools.is_live()
+            && self.stack.id().is_some()
+            && self.stack.viewer.area().is_some()
+            && self
+                .stack
+                .accepted()
+                .is_ok_and(|document| document.project.input.ready())
+    }
+
+    fn begin_mask(
+        &mut self,
+        kind: mask::Kind,
+        id: Option<AdjustmentLayerId>,
+        status: &status::Handle,
+    ) -> bool {
+        self.mask_available() && self.masks.begin(&self.stack, &self.tools, kind, id, status)
+    }
+
+    fn mask_target(&self) -> Option<AdjustmentLayerId> {
+        self.masks.target()
+    }
+
+    fn cancel_mask(&self) {
+        self.masks.cancel();
+    }
+
+    pub(super) fn show_coverage(&self) -> bool {
+        self.stack.show_coverage.get()
+    }
+
+    pub(super) fn set_show_coverage(&self, show: bool) {
+        self.stack.show_coverage.set(show);
+    }
+}
+
+impl Stack {
+    fn id(&self) -> Option<SourceId> {
+        if self.visit.strong_count() == 0 {
+            return None;
+        }
+        self.viewer.id()
+    }
+
+    fn accepted(&self) -> Result<Arc<Document>, Error> {
+        self.writer.reader().accepted()
+    }
+
+    fn effective(&self) -> Result<Arc<Project>, Error> {
+        self.writer.reader().effective()
+    }
+
+    fn target(&self) -> Target {
+        let source = self.id();
+        let Ok(accepted) = self.accepted() else {
+            return Target::None;
+        };
         let layers = source
             .and_then(|id| accepted.project.source(id).ok())
             .and_then(|source| source.adjustment_layers.as_ref());
@@ -37,197 +223,46 @@ impl Selection {
         self.current.set(selected);
         selected.map_or(Target::None, |(_, id)| Target::Layer(id))
     }
-}
 
-pub(super) struct LayerSelection(Weak<Selection>);
-
-impl LayerSelection {
-    pub(super) fn target(&self, photo: SourceId, accepted: &Document) -> Target {
-        self.0
-            .upgrade()
-            .map_or(Target::None, |s| s.target(Some(photo), accepted))
-    }
-}
-
-#[derive(Default)]
-pub(super) struct AdjustmentLayerEditor {
-    selected: Rc<Selection>,
-    rename: Option<(SourceId, AdjustmentLayerId, String)>,
-    reorder: list::LayerReorder,
-
-    pub(super) show_coverage: bool,
-    reveal: bool,
-    rename_focus: bool,
-}
-
-impl AdjustmentLayerEditor {
-    pub(super) fn selection(&self) -> LayerSelection {
-        LayerSelection(Rc::downgrade(&self.selected))
-    }
-
-    #[cfg(test)]
-    pub(super) fn selection_only(&self) -> Self {
-        Self {
-            selected: Rc::new(Selection {
-                current: self.selected.current.clone(),
-            }),
-            ..Default::default()
-        }
-    }
-}
-
-impl Editor {
-    #[cfg(test)]
-    pub(super) fn selected_adjustment_layer_settings(&self) -> Option<GradeSettings> {
-        let Target::Layer(id) = self.adjustment_layer_target() else {
-            return None;
-        };
-        self.document
-            .accepted()
-            .project
-            .source(self.document.viewer.id()?)
-            .ok()?
-            .adjustment_layers
-            .as_ref()?
-            .get(id)
-            .map(|record| record.adjustment.grade)
-    }
-
-    pub(super) fn adjustment_layer_target(&self) -> Target {
-        let source = self.document.viewer.id();
-        let accepted = self.document.accepted();
-        self.document
-            .visit
-            .adjustment_layers
-            .selected
-            .target(source, &accepted)
-    }
-
-    pub(super) fn select_adjustment_layer(&mut self, target: Target) {
-        if target != self.adjustment_layer_target()
-            && self.mask_target().map(Target::Layer) != Some(target)
-        {
-            self.cancel_mask();
-        }
-        if self
-            .document
-            .visit
-            .picker
-            .display()
-            .is_some_and(|display| display.lock_layer_selection)
-        {
-            return;
-        }
-
+    fn select(&self, target: Target) {
         let selected = match target {
             Target::None => None,
-            Target::Layer(id) => self
-                .document
-                .viewer
-                .id()
-                .filter(|source| {
-                    self.document
-                        .accepted()
-                        .project
-                        .source(*source)
-                        .is_ok_and(|source| {
-                            source
-                                .adjustment_layers
-                                .as_ref()
-                                .is_some_and(|layers| layers.get(id).is_some())
-                        })
-                })
-                .map(|source| (source, id)),
+            Target::Layer(id) => self.id().map(|photo| (photo, id)),
         };
-        self.document
-            .visit
-            .adjustment_layers
-            .selected
-            .current
-            .set(selected);
-        self.document.visit.adjustment_layers.rename = None;
+        self.current.set(selected);
+        self.rename.take();
     }
 
-    pub(super) fn reveal_adjustment_layers(&mut self) {
-        self.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-        self.document.visit.adjustment_layers.reveal = true;
+    fn removed(&self) {
+        self.rename.take();
+        if self.target() == Target::None {
+            self.reveal.set(true);
+        }
     }
 
-    fn adjustment_layer_actions_available(&self) -> bool {
-        !self.interaction_blocked() && !self.dialogs.is_open()
-    }
-
-    pub(super) fn edit_adjustment_layers(
-        &mut self,
-        edit: impl FnOnce(&mut AdjustmentLayers) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        self.edit_adjustment_layers_named("Adjustment layers", edit)
-    }
-
-    pub(super) fn edit_adjustment_layers_named(
-        &mut self,
+    fn edit<R>(
+        &self,
         label: &'static str,
-        edit: impl FnOnce(&mut AdjustmentLayers) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        let mut draft = self.edit_photo(label)?;
-        let id = self
-            .document
-            .viewer
+        edit: impl FnOnce(&mut AdjustmentLayers) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let photo = self
             .id()
             .ok_or(Error::InvalidParameter("no selected source"))?;
-        draft.try_update(|project| {
+        let mut draft = self.writer.edit_photo(label, photo, self.visit.clone())?;
+        let result = draft.try_update(|project| {
             edit(
                 project
-                    .source_mut(id)?
+                    .source_mut(photo)?
                     .adjustment_layers
                     .get_or_insert_with(Default::default),
             )
         })?;
-        self.commit_project(draft)
-    }
-
-    pub(super) fn photo_control(
-        &mut self,
-        response: ui::ControlResponse,
-        write: impl FnOnce(&mut crate::adjustment_layers::AdjustmentLayer),
-    ) {
-        let Some(source) = self.document.viewer.id() else {
-            return;
-        };
-        let Target::Layer(layer) = self.adjustment_layer_target() else {
-            return;
-        };
-        let Some(mut edit) =
-            self.begin_control(response, ControlScope::CurrentPhoto("Photo settings"))
-        else {
-            return;
-        };
-        if response.changed {
-            let result = edit.try_update(|project| -> Result<(), Error> {
-                let source = project.source_mut(source)?;
-                source
-                    .adjustment_layers
-                    .as_mut()
-                    .ok_or(Error::InvalidParameter("selected layer is unavailable"))?
-                    .edit(layer, write)
-            });
-            if let Err(error) = result {
-                self.status.set(format!("Edit rejected: {error}"));
-                return;
-            }
-        }
-        self.commit_control(edit, response);
-    }
-
-    pub(super) fn adjustment_layer_controls(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
-    ) {
-        self.layers_section(ui, cx);
-        controls::LayerControls::selected(self).grading(self, ui, cx);
+        self.writer.commit(draft)?;
+        Ok(result)
     }
 }
 
+#[cfg(test)]
+mod standalone;
 #[cfg(test)]
 mod tests;

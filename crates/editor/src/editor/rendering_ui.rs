@@ -1,9 +1,9 @@
-use super::{Editor, UiContext, editing::ControlScope, ui};
+use super::{Editor, UiContext, ui};
 
 mod target;
 mod texture;
 
-const CONTROL_SCOPE: ControlScope = ControlScope::Project("Rendering settings");
+const CONTROL_LABEL: &str = "Rendering settings";
 
 impl Editor {
     pub(super) fn rendering_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {

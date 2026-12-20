@@ -294,6 +294,10 @@ impl Viewer {
 }
 
 impl Handle {
+    pub(super) fn area(&self) -> Option<Rect> {
+        Viewer(self.0.upgrade()?).area()
+    }
+
     pub(super) fn loaded(&self) -> Option<NativePhoto> {
         Viewer(self.0.upgrade()?).loaded()
     }

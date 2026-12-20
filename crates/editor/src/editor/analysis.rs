@@ -207,7 +207,7 @@ impl Editor {
                     self.status.set(format!("Analysis rejected: {error}"));
                     return;
                 }
-                self.document.visit.adjustment_layers = AdjustmentLayerEditor::default();
+                self.document.visit.adjustment_layers.reset();
                 self.document.source = false;
 
                 let calibration = match outcome.base_source {

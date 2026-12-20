@@ -1,4 +1,4 @@
-use super::CONTROL_SCOPE;
+use super::CONTROL_LABEL;
 use crate::{
     editor::{
         Editor,
@@ -92,7 +92,7 @@ impl Editor {
     }
 
     fn set_preview_target(&mut self, response: ui::ControlResponse, target: OutputTarget) {
-        let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
+        let Some(mut edit) = self.begin_control(response, CONTROL_LABEL) else {
             return;
         };
         match edit.update(|project| project.rendering.display_target = target) {

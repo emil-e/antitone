@@ -11,7 +11,7 @@ use std::{
 mod authoring_tests;
 pub(super) mod controls;
 pub(super) mod session;
-pub(super) use controls::ControlScope;
+
 #[cfg(test)]
 mod tests;
 

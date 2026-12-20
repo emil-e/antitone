@@ -1,36 +1,28 @@
 //! An inspector gesture owns its draft until release. Numeric text remains
 //! widget-local: a completed field needs only one instantaneous edit.
 
-use super::{Editor, ProjectEdit, ui};
+use super::{Editor, ProjectEdit, session::Writer, ui};
+use crate::Error;
+use crate::editor::status;
 
-pub(in crate::editor) struct Gesture {
+#[derive(Default)]
+pub(in crate::editor) struct Control(Option<Gesture>);
+
+struct Gesture {
     id: egui::Id,
     edit: ProjectEdit,
     seen: bool,
 }
 
-#[derive(Clone, Copy)]
-pub(in crate::editor) enum ControlScope {
-    Project(&'static str),
-    CurrentPhoto(&'static str),
-}
-
-impl ControlScope {
-    fn slot(self, editor: &mut Editor) -> &mut Option<Gesture> {
-        match self {
-            Self::Project(_) => &mut editor.document.control,
-            Self::CurrentPhoto(_) => &mut editor.document.visit.control,
-        }
-    }
-}
-
-impl Editor {
-    pub(in crate::editor) fn begin_control(
+impl Control {
+    fn begin(
         &mut self,
         response: ui::ControlResponse,
-        scope: ControlScope,
+        writer: &Writer,
+        status: &status::Handle,
+        start: impl FnOnce() -> Result<ProjectEdit, Error>,
     ) -> Option<ProjectEdit> {
-        let slot = scope.slot(self);
+        let slot = &mut self.0;
         if let Some(gesture) = slot.as_mut().filter(|gesture| gesture.id == response.id) {
             if response.cancelled || !response.enabled {
                 *slot = None;
@@ -45,17 +37,103 @@ impl Editor {
                 return Some(gesture.edit);
             }
             // A stationary pointer can release without reporting a final change.
-            self.accept_control(gesture.edit);
+            accept(writer, gesture.edit, status);
             return None;
         }
         if !response.enabled || response.cancelled || !response.changed {
             return None;
         }
-        match scope {
-            ControlScope::Project(label) => self.edit_project(label),
-            ControlScope::CurrentPhoto(label) => self.edit_photo(label),
+        start().ok()
+    }
+
+    fn finish(
+        &mut self,
+        edit: ProjectEdit,
+        response: ui::ControlResponse,
+        writer: &Writer,
+        status: &status::Handle,
+    ) {
+        if response.active {
+            self.0 = Some(Gesture {
+                id: response.id,
+                edit,
+                seen: true,
+            });
+        } else {
+            accept(writer, edit, status);
         }
-        .ok()
+    }
+
+    pub(in crate::editor) fn layer(
+        &mut self,
+        writer: &Writer,
+        visit: std::sync::Weak<()>,
+        (source, layer): (crate::project::SourceId, crate::project::AdjustmentLayerId),
+        status: &status::Handle,
+        response: ui::ControlResponse,
+        write: impl FnOnce(&mut crate::adjustment_layers::AdjustmentLayer),
+    ) {
+        let Some(mut edit) = self.begin(response, writer, status, || {
+            writer.edit_photo("Photo settings", source, visit)
+        }) else {
+            return;
+        };
+        let result = edit.try_update(|project| -> Result<(), Error> {
+            let source = project.source_mut(source)?;
+            source
+                .adjustment_layers
+                .as_mut()
+                .ok_or(Error::InvalidParameter("selected layer is unavailable"))?
+                .edit(layer, write)
+        });
+        if let Err(error) = result {
+            status.set(format!("Edit rejected: {error}"));
+            return;
+        }
+        self.finish(edit, response, writer, status);
+    }
+
+    pub(in crate::editor) fn begin_pass(&mut self, interrupted: bool) {
+        if interrupted {
+            self.0 = None;
+        } else if let Some(gesture) = &mut self.0 {
+            gesture.seen = false;
+        }
+    }
+
+    pub(in crate::editor) fn end_pass(
+        &mut self,
+        released: bool,
+        writer: &Writer,
+        status: &status::Handle,
+    ) {
+        // A tab, disclosure or fullscreen transition may hide the owning widget.
+        // A release in that very pass still completes the last visible adjustment.
+        if let Some(gesture) = self.0.take_if(|gesture| !gesture.seen)
+            && released
+        {
+            accept(writer, gesture.edit, status);
+        }
+    }
+}
+
+fn accept(writer: &Writer, edit: ProjectEdit, status: &status::Handle) {
+    if let Err(error) = writer.commit(edit) {
+        status.set(format!("Edit rejected: {error}"));
+    }
+}
+
+impl Editor {
+    pub(in crate::editor) fn begin_control(
+        &mut self,
+        response: ui::ControlResponse,
+        label: &'static str,
+    ) -> Option<ProjectEdit> {
+        let writer = self.document.editing.writer();
+        let status = self.status.handle();
+        self.document
+            .control
+            .begin(response, &writer, &status, || writer.edit(label))
     }
 
     pub(in crate::editor) fn commit_control(
@@ -63,52 +141,12 @@ impl Editor {
         edit: ProjectEdit,
         response: ui::ControlResponse,
     ) {
-        if response.active {
-            let slot = if edit.description().1.is_some() {
-                &mut self.document.visit.control
-            } else {
-                &mut self.document.control
-            };
-            *slot = Some(Gesture {
-                id: response.id,
-                edit,
-                seen: true,
-            });
-        } else {
-            self.accept_control(edit);
-        }
-    }
-
-    fn accept_control(&mut self, edit: ProjectEdit) {
-        if let Err(error) = self.commit_project(edit) {
-            self.status.set(format!("Edit rejected: {error}"));
-        }
-    }
-
-    pub(in crate::editor) fn begin_control_pass(&mut self, interrupted: bool) {
-        for slot in [&mut self.document.control, &mut self.document.visit.control] {
-            if interrupted {
-                *slot = None;
-            } else if let Some(gesture) = slot {
-                gesture.seen = false;
-            }
-        }
-        self.begin_gamma_pass(interrupted);
-    }
-
-    pub(in crate::editor) fn end_control_pass(&mut self, released: bool) {
-        // A tab, disclosure or fullscreen transition may hide the owning widget.
-        // A release in that very pass still completes the last visible adjustment.
-        let unseen = |gesture: &mut Gesture| !gesture.seen;
-        let hidden = self
-            .document
-            .control
-            .take_if(unseen)
-            .or_else(|| self.document.visit.control.take_if(unseen));
-        if released && let Some(gesture) = hidden {
-            self.accept_control(gesture.edit);
-        }
-        self.end_gamma_pass(released);
+        self.document.control.finish(
+            edit,
+            response,
+            &self.document.editing.writer(),
+            &self.status.handle(),
+        );
     }
 }
 

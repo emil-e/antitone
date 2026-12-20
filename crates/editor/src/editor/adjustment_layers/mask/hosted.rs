@@ -1,30 +1,12 @@
 use super::*;
 
-fn editing_blocker(editor: &Editor) -> Option<&'static str> {
-    if editor.inspector_tab != crate::editor::ui::InspectorTab::Photo {
-        Some("Return to Photo to edit the gradient.")
-    } else if editor.document.source {
-        Some("Switch to the positive view to edit the gradient.")
-    } else {
-        None
-    }
-}
-
-impl MaskTool {
-    pub(super) fn new(edit: Rc<RefCell<MaskEdit>>) -> Self {
-        Self { edit }
-    }
-
-    fn photograph(
-        &self,
-        document: &DocumentScope,
-    ) -> Result<crate::image_recipe::ImageRecipe, Error> {
-        let mut recipe = document.photograph()?;
-        let project = document.project_snapshot();
-        if let Some(id) = document.viewer.id()
-            && let Some(source) = self.edit.borrow().preview_source(project.source(id)?)
-        {
-            recipe.grade = source.grade_snapshot().with_project_grade(project.grade)?;
+impl<T: ?Sized> MaskTool<T> {
+    fn photograph(&self) -> Result<crate::image_recipe::ImageRecipe, Error> {
+        let mut recipe = self.stack.viewer.photograph()?;
+        let project = self.stack.effective()?;
+        let source = project.source(self.stack.id().ok_or(Error::Cancelled)?)?;
+        if let Some(preview) = self.edit.borrow().preview_source(source) {
+            recipe.grade = preview.grade_snapshot().with_project_grade(project.grade)?;
         }
         Ok(recipe)
     }
@@ -46,56 +28,46 @@ impl MaskTool {
     }
 }
 
-fn refresh(state: &RefCell<MaskEdit>, editor: &mut Editor) -> bool {
+fn refresh<T: ?Sized>(
+    state: &RefCell<MaskEdit>,
+    stack: &Stack,
+    installation: &tool::Installation<T>,
+) -> bool {
     let edit = state.borrow();
-    let Some(id) = edit.target else {
-        return true;
+    let current = match edit.target {
+        None => stack.id().is_some(),
+        Some(id) => {
+            stack.target() == Target::Layer(id)
+                && selected_mask(stack).is_some_and(|layer| Kind::of(layer.mask) == Some(edit.kind))
+        }
     };
-    let current = editor.selected_mask().is_some_and(|layer| {
-        editor.adjustment_layer_target() == adjustment_layers::Target::Layer(id)
-            && matches!(
-                (edit.kind, layer.mask),
-                (Kind::Linear, AdjustmentLayerCoverage::Linear { .. })
-                    | (Kind::Radial, AdjustmentLayerCoverage::Radial { .. })
-            )
-    });
     if !current {
-        drop(edit);
-        editor.end_tool();
+        installation.dismiss();
     }
     current
 }
 
-pub(super) fn finish(state: &RefCell<MaskEdit>, editor: &mut Editor) {
-    let edit = state.borrow();
-    if edit
-        .gesture
-        .as_ref()
-        .and_then(|gesture| gesture.mask)
-        .is_none()
-    {
-        drop(edit);
-        state.borrow_mut().cancel_gesture();
+pub(super) fn finish<T: ?Sized>(
+    state: &RefCell<MaskEdit>,
+    stack: &Stack,
+    installation: &tool::Installation<T>,
+    status: &status::Handle,
+) {
+    let mut edit = state.borrow_mut();
+    let Some(_) = edit.gesture.as_ref().and_then(|gesture| gesture.mask) else {
+        edit.cancel_gesture();
         return;
-    }
-    let result = editor.accept_mask(&edit);
-    drop(edit);
+    };
+    let result = edit.accept(stack);
+    edit.cancel_gesture();
     match result {
         Ok(id) => {
-            {
-                let mut edit = state.borrow_mut();
-                edit.target = Some(id);
-                edit.cancel_gesture();
-            }
-            editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
-            editor
-                .status
-                .set(format!("{} selected", state.borrow().kind.title()));
+            edit.target = Some(id);
+            stack.select(Target::Layer(id));
+            status.set(format!("{} selected", edit.kind.title()));
         }
         Err(error) => {
-            editor.status.set(format!("Mask rejected: {error}"));
-            let mut edit = state.borrow_mut();
-            edit.cancel_gesture();
+            status.set(format!("Mask rejected: {error}"));
             edit.error = Some(match error {
                 Error::InvalidParameter("mask geometry changed") => {
                     "The gradient changed during the drag. Adjust it again.".into()
@@ -108,11 +80,13 @@ pub(super) fn finish(state: &RefCell<MaskEdit>, editor: &mut Editor) {
             });
         }
     }
-    refresh(state, editor);
+    drop(edit);
+    refresh(state, stack, installation);
 }
 
-impl tool::WorkspaceTool for MaskTool {
-    fn presentation(&self, editor: &Editor) -> tool::Presentation {
+impl<T: ?Sized + 'static> tool::Tool for MaskTool<T> {
+    fn presentation(&self) -> tool::Presentation {
+        let blocker = self.stack.mask_blocker.get();
         let edit = self.edit.borrow();
         tool::Presentation {
             identity: self.identity(),
@@ -122,13 +96,13 @@ impl tool::WorkspaceTool for MaskTool {
                 tool::Actions::Done
             },
             warning: edit.error.clone(),
-            guidance: editing_blocker(editor).or_else(|| {
+            guidance: blocker.or_else(|| {
                 edit.creating().then_some(match edit.kind {
                     Kind::Linear => "Drag from full effect to zero effect.",
                     Kind::Radial => "Drag outward from the centre.",
                 })
             }),
-            help: editing_blocker(editor).unwrap_or_else(|| match (edit.creating(), edit.kind) {
+            help: blocker.unwrap_or_else(|| match (edit.creating(), edit.kind) {
                 (true, Kind::Linear) => {
                     "Drag from full effect toward the fade. Release to create the layer."
                 }
@@ -143,29 +117,31 @@ impl tool::WorkspaceTool for MaskTool {
         }
     }
 
-    fn drawer(
-        &mut self,
-        _body: &mut ui::DrawerBody<'_>,
-        editor: &mut Editor,
-        _cx: &UiContext<'_, Editor>,
-    ) {
-        refresh(&self.edit, editor);
+    fn drawer(&mut self, _: &mut ui::DrawerBody<'_>, _: &context::Context<'_>) {
+        refresh(&self.edit, &self.stack, &self.installation);
+    }
+
+    fn roll_preview(&self) -> tool::RollPreview {
+        Default::default()
     }
 
     fn canvas(
         &mut self,
         canvas: &mut crate::canvas::Canvas<'_>,
-        selected: Option<Composition>,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
+        target: canvas::Target<'_, '_>,
+        cx: &context::Context<'_>,
     ) -> Option<CanvasLayout> {
-        let current = refresh(&self.edit, editor);
-
-        if !current {
-            self.edit.borrow_mut().cancel_gesture();
-            return Some(editor.show_photograph(canvas, selected?, cx));
+        let current = refresh(&self.edit, &self.stack, &self.installation);
+        if !current && self.stack.id().is_none() {
+            return None;
         }
-        let composition = selected?;
+        let viewer = &self.stack.viewer;
+        let composition = target.composition(viewer)?;
+        if !current {
+            let layout = viewer.navigate(canvas, composition)?;
+            target.paint(viewer, canvas, layout.view());
+            return Some(layout);
+        }
         let (pressed, released, down, space, origin, point) = canvas.ui.input(|input| {
             (
                 input.pointer.button_pressed(egui::PointerButton::Primary),
@@ -176,24 +152,22 @@ impl tool::WorkspaceTool for MaskTool {
                 input.pointer.interact_pos(),
             )
         });
-        let active = editing_blocker(editor).is_none();
-        let allowed = active && canvas.ui.is_enabled() && !editor.interaction_blocked();
+        let active = self.stack.mask_blocker.get().is_none();
+        let allowed = active && canvas.ui.is_enabled() && !cx.has_modal();
         let captured = self.edit.borrow().dragging();
         if captured && (!allowed || !down && !released) {
             self.edit.borrow_mut().cancel_gesture();
-            editor.status.set("Mask gesture cancelled");
+            cx.status("Mask gesture cancelled");
         }
         let captured = self.edit.borrow().dragging();
-        let mut viewport = editor.document.viewer.viewport();
+        let mut viewport = viewer.viewport()?;
         let layout = canvas.layout(&mut viewport, composition);
         let interested = allowed && {
             let edit = self.edit.borrow();
             captured
                 || edit.creating()
                 || origin.filter(|_| down).or(point).is_some_and(|point| {
-                    editor
-                        .selected_mask()
-                        .is_some_and(|layer| hits(layer.mask, layout, point))
+                    selected_mask(&self.stack).is_some_and(|layer| hits(layer.mask, layout, point))
                 })
         };
         let (layout, panning) = if interested {
@@ -201,7 +175,7 @@ impl tool::WorkspaceTool for MaskTool {
         } else {
             canvas.navigate(&mut viewport, layout)
         };
-        editor.document.viewer.set_viewport(viewport);
+        viewer.set_viewport(viewport);
         if allowed && !panning {
             if pressed
                 && !space
@@ -213,7 +187,7 @@ impl tool::WorkspaceTool for MaskTool {
                 edit.begin_drag(
                     layout,
                     origin,
-                    editor.selected_mask().map(|layer| layer.mask),
+                    selected_mask(&self.stack).map(|layer| layer.mask),
                 );
                 edit.error = None;
             }
@@ -221,39 +195,45 @@ impl tool::WorkspaceTool for MaskTool {
                 let mut edit = self.edit.borrow_mut();
                 if edit.dragging() {
                     edit.update(layout, point);
+                    drop(edit);
                     canvas.ui.ctx().request_repaint();
                 }
             }
             if released && self.edit.borrow().dragging() {
-                finish(&self.edit, editor);
+                finish(
+                    &self.edit,
+                    &self.stack,
+                    &self.installation,
+                    &cx.status_handle(),
+                );
             }
         }
         if active {
-            let photograph = self.photograph(&editor.document);
-            editor.paint_photograph(canvas, layout.view(), photograph, cx);
+            target.paint_photograph(viewer, canvas, layout.view(), self.photograph());
             self.edit.borrow().paint(
                 canvas.ui,
                 layout,
-                editor.selected_mask(),
-                editor.document.visit.adjustment_layers.show_coverage,
+                selected_mask(&self.stack),
+                self.stack.show_coverage.get(),
             );
             if interested && !panning && !space && canvas.response.hovered() {
                 canvas.ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             }
         } else {
-            editor.paint_canvas(canvas, layout.view(), cx);
+            target.paint(viewer, canvas, layout.view());
         }
         Some(layout)
     }
 
-    fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
-        if matches!(action, tool::Action::Dismiss) {
-            editor.status.set(if self.edit.borrow().creating() {
-                "Mask creation cancelled"
-            } else {
-                "Mask editing finished"
-            });
-            editor.end_tool();
+    fn action(&mut self, action: tool::Action, cx: &context::Context<'_>) -> tool::Outcome {
+        if action != tool::Action::Dismiss {
+            return tool::Outcome::Stay;
         }
+        cx.status(if self.edit.borrow().creating() {
+            "Mask creation cancelled"
+        } else {
+            "Mask editing finished"
+        });
+        tool::Outcome::Finish
     }
 }

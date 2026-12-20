@@ -9,9 +9,8 @@ use crate::export::ExrPrecision;
 use crate::export_fixture::Format as OutputFormat;
 use crate::geometry::Composition;
 use crate::geometry::Orientation;
-use crate::grade::GradeSettings;
 #[cfg(test)]
-use crate::grade::GradingSnapshot;
+use crate::grade::{GradeSettings, GradingSnapshot};
 use crate::paint::ImagePaint;
 #[cfg(test)]
 use crate::photographic::stages::grain::{GrainPreset, GrainSettings};
@@ -77,9 +76,9 @@ use thumbnails::Thumbnails;
 mod adjustment_layers;
 pub mod external_edit;
 pub mod integrations;
+mod photo_grade;
 mod processing;
 mod treatments;
-use adjustment_layers::AdjustmentLayerEditor;
 mod white_balance;
 #[cfg(test)]
 use canvas::interactive::{self as working_view, WorkingView};
@@ -127,7 +126,6 @@ mod input_mode;
 #[cfg(test)]
 mod kittest_tests;
 mod lightbox;
-mod mask_editor;
 mod measurement;
 mod memory;
 mod output;

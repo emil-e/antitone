@@ -1,4 +1,4 @@
-use super::CONTROL_SCOPE;
+use super::CONTROL_LABEL;
 use crate::{
     application::UiContext,
     color::Balance,
@@ -182,7 +182,7 @@ impl Editor {
         edit: ui::ControlResponse,
         write: impl FnOnce(&mut Response),
     ) {
-        let Some(mut draft) = self.begin_control(edit, CONTROL_SCOPE) else {
+        let Some(mut draft) = self.begin_control(edit, CONTROL_LABEL) else {
             return;
         };
         match draft.update(|project| {

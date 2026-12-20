@@ -6,12 +6,11 @@ mod tests;
 
 /// Workspace interactions and selection feedback for the viewer’s current visit.
 pub(super) struct PhotoScope {
-    pub adjustment_layers: super::AdjustmentLayerEditor,
-    pub control: Option<super::editing::controls::Gesture>,
+    pub adjustment_layers: super::adjustment_layers::Layers<dyn super::tool::WorkspaceTool>,
+    pub grade_control: super::editing::controls::Control,
     pub tools: super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
     pub crop: super::crop_editor::ManualCrop<dyn super::tool::WorkspaceTool>,
     pub dust: super::dust::PhotoState,
-    pub masks: super::mask_editor::MaskEditor,
 
     pub selection_timing: Option<std::sync::Arc<super::SelectionTiming>>,
     // A cached preview may arrive only while the native request is outstanding.
@@ -30,17 +29,21 @@ impl PhotoScope {
     pub(super) fn new(
         host: &super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
         viewer: super::viewer::Handle,
+        writer: super::editing::session::Writer,
     ) -> Self {
         let tools = host.another_scope();
         Self {
-            picker: Rc::new(super::picking::Picker::new(viewer, tools.handle())),
-            adjustment_layers: Default::default(),
-            control: None,
+            picker: Rc::new(super::picking::Picker::new(viewer.clone(), tools.handle())),
+            adjustment_layers: super::adjustment_layers::Layers::new(
+                viewer,
+                writer,
+                tools.handle(),
+            ),
+            grade_control: Default::default(),
             tools,
             crop: Default::default(),
 
             dust: Default::default(),
-            masks: Default::default(),
 
             selection_timing: None,
             preview_lookup: None,
@@ -80,19 +83,23 @@ impl Editor {
         let visit = &self.document.visit;
         let viewport = self.document.viewer.viewport();
         // Temporary reference views retire gestures, not the selected layer's identity.
-        let layers =
-            (self.document.viewer.id() == source).then(|| visit.adjustment_layers.selection_only());
+        let selection =
+            (self.document.viewer.id() == source).then(|| visit.adjustment_layers.target());
 
         self.document.viewer.reset(source);
         self.begin_visit();
         self.document.viewer.set_viewport(viewport);
-        if let Some(layers) = layers {
-            self.document.visit.adjustment_layers = layers;
+        if let Some(target) = selection {
+            self.select_adjustment_layer(target);
         }
     }
 
     pub(super) fn begin_visit(&mut self) {
         self.canvas_frame = Default::default();
-        self.document.visit = PhotoScope::new(&self.document.tools, self.document.viewer.handle());
+        self.document.visit = PhotoScope::new(
+            &self.document.tools,
+            self.document.viewer.handle(),
+            self.document.editing.writer(),
+        );
     }
 }

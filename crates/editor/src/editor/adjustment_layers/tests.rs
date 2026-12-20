@@ -1,10 +1,127 @@
 use super::{
-    list::{DropPosition, OrderKey, apply_drop},
-    *,
+    Target,
+    list::{DropPosition, OrderKey},
+};
+use crate::{
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
+    application::UiContext,
+    editor::{Editor, PickerCase, history, processing, ui},
+    grade::GradeSettings,
+    image_recipe::ImageRecipe,
+    processing::FilmBaseline,
+    project::{AdjustmentLayerId, AdjustmentLayers, SourceId},
+    viewport::Viewport,
 };
 
-use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage};
-use crate::image_recipe::ImageRecipe;
+impl Editor {
+    pub(in crate::editor) fn selected_adjustment_layer_settings(&self) -> Option<GradeSettings> {
+        let Target::Layer(id) = self.adjustment_layer_target() else {
+            return None;
+        };
+        self.document
+            .accepted()
+            .project
+            .source(self.document.viewer.id()?)
+            .ok()?
+            .adjustment_layers
+            .as_ref()?
+            .get(id)
+            .map(|record| record.adjustment.grade)
+    }
+
+    pub(in crate::editor) fn adjustment_layer_target(&self) -> Target {
+        self.document.visit.adjustment_layers.target()
+    }
+
+    pub(in crate::editor) fn select_adjustment_layer(&mut self, target: Target) {
+        self.document.visit.adjustment_layers.select(target);
+    }
+
+    pub(in crate::editor) fn reveal_adjustment_layers(&mut self) {
+        self.inspector_tab = ui::InspectorTab::Photo;
+        self.document.visit.adjustment_layers.stack.reveal.set(true);
+    }
+
+    pub(super) fn begin_layer_mask(
+        &mut self,
+        kind: super::mask::Kind,
+        id: Option<AdjustmentLayerId>,
+    ) {
+        if self.tool_start_available()
+            && self
+                .document
+                .visit
+                .adjustment_layers
+                .begin_mask(kind, id, &self.status.handle())
+        {
+            self.enter_mask_view();
+        }
+    }
+
+    pub(in crate::editor) fn edit_adjustment_layers(
+        &mut self,
+        edit: impl FnOnce(&mut AdjustmentLayers) -> Result<(), crate::Error>,
+    ) -> Result<(), crate::Error> {
+        self.edit_adjustment_layers_named("Adjustment layers", edit)
+    }
+
+    pub(in crate::editor) fn edit_adjustment_layers_named(
+        &mut self,
+        label: &'static str,
+        edit: impl FnOnce(&mut AdjustmentLayers) -> Result<(), crate::Error>,
+    ) -> Result<(), crate::Error> {
+        self.document
+            .visit
+            .adjustment_layers
+            .stack
+            .edit(label, edit)
+    }
+
+    fn layer_list_active(&self) -> bool {
+        self.document
+            .visit
+            .adjustment_layers
+            .list_available(&self.workspace_input)
+    }
+
+    pub(in crate::editor) fn select_layer_from_list(&mut self, target: Target) {
+        if self.layer_list_active() {
+            self.document.visit.adjustment_layers.select(target);
+        }
+    }
+
+    fn set_layer_enabled(&mut self, id: AdjustmentLayerId, enabled: bool) {
+        if self.layer_list_active() {
+            self.document.visit.adjustment_layers.set_layer_enabled(
+                id,
+                enabled,
+                &self.status.handle(),
+            );
+        }
+    }
+
+    fn delete_layer(&mut self, id: AdjustmentLayerId, cx: &UiContext<'_, Self>) {
+        if self.layer_list_active() {
+            let context = self.context(cx);
+            self.document
+                .visit
+                .adjustment_layers
+                .delete_layer(id, &context);
+        }
+    }
+}
+
+fn apply_drop(editor: &mut Editor, key: OrderKey, position: DropPosition) {
+    if editor.layer_list_active() {
+        editor
+            .document
+            .visit
+            .adjustment_layers
+            .apply_drop(key, position, &editor.status.handle());
+    } else {
+        editor.document.visit.adjustment_layers.reorder.0 = None;
+    }
+}
 
 fn reinterpret_fixture(editor: &mut Editor) {
     let ready = editor.document.viewer.take_loaded();
@@ -105,7 +222,11 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(order[0]));
         let accepted = editor.prepared_positive_recipe().unwrap();
         let demand = editor.document.viewer.revision();
-        editor.rename_layer(order[0], "Sky".into());
+        editor.document.visit.adjustment_layers.rename_layer(
+            order[0],
+            "Sky".into(),
+            &editor.status.handle(),
+        );
         assert!(
             editor.document.viewer.revision() == demand,
             "metadata must not change the preview revision"
@@ -381,10 +502,11 @@ fn independent_tool_start_preserves_layer_workspace() {
             let (mut editor, _, _) = processing::tests::fixture().await;
             let id = ids(&editor)[1];
             let source = editor.document.viewer.id().unwrap();
-            editor.begin_layer_rename(id);
+            let layers = &mut editor.document.visit.adjustment_layers;
+            layers.begin_layer_rename(id);
             let rename = (source, id, "Private layer name".to_owned());
-            editor.document.visit.adjustment_layers.rename = Some(rename.clone());
-            editor.document.visit.adjustment_layers.show_coverage = true;
+            layers.stack.rename.replace(Some(rename.clone()));
+            layers.set_show_coverage(true);
             let before = editor.document.accepted().project.clone();
 
             if dust {
@@ -396,8 +518,9 @@ fn independent_tool_start_preserves_layer_workspace() {
             }
 
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(id));
-            assert_eq!(editor.document.visit.adjustment_layers.rename, Some(rename));
-            assert!(editor.document.visit.adjustment_layers.show_coverage);
+            let layers = &editor.document.visit.adjustment_layers;
+            assert_eq!(*layers.stack.rename.borrow(), Some(rename));
+            assert!(layers.show_coverage());
             assert_eq!(editor.document.accepted().project, before);
         }
     });
@@ -445,7 +568,11 @@ fn input_switch_keeps_the_photo_and_accepted_layers_but_resets_its_workspace() {
                 let layers = ids(editor);
                 editor.select_adjustment_layer(Target::Layer(layers[0]));
                 assert_eq!(editor.adjustment_layer_target(), Target::Layer(layers[0]));
-                editor.document.visit.adjustment_layers.show_coverage = true;
+                editor
+                    .document
+                    .visit
+                    .adjustment_layers
+                    .set_show_coverage(true);
                 editor.document.viewer.viewport_mut().zoom = Some(2.);
                 let accepted = editor.document.accepted().project.sources.clone();
                 let source = editor.document.viewer.id();
@@ -469,7 +596,7 @@ fn input_switch_keeps_the_photo_and_accepted_layers_but_resets_its_workspace() {
                 assert_eq!(editor.adjustment_layer_target(), Target::Layer(fallback));
                 assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
                 apply_drop(editor, drag, DropPosition::Above(fallback));
-                assert!(!editor.document.visit.adjustment_layers.show_coverage);
+                assert!(!editor.document.visit.adjustment_layers.show_coverage());
                 assert_eq!(editor.document.accepted().project.sources, accepted);
             });
         });
@@ -477,23 +604,45 @@ fn input_switch_keeps_the_photo_and_accepted_layers_but_resets_its_workspace() {
 }
 
 #[test]
-fn an_inactive_layer_list_cannot_reorder_or_change_the_stack() {
-    pollster::block_on(async {
-        let (mut editor, _, _) = processing::tests::fixture().await;
-        let id = ids(&editor)[0];
-        editor.select_adjustment_layer(Target::Layer(id));
-        let key = begin_reorder(&mut editor, id);
-        editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
-        let before = editor.document.accepted().project.clone();
-        editor.set_layer_enabled(id, false);
-        let target = ids(&editor)[1];
-        apply_drop(&mut editor, key, DropPosition::Above(target));
-        editor.delete_layer(id, &UiContext::render_only());
-        editor.select_layer_from_list(Target::Layer(id));
-        assert!(!editor.dialogs.is_open());
-        assert!(!(editor.inspector_tab == crate::editor::ui::InspectorTab::Photo));
-        assert_eq!(editor.document.accepted().project, before);
-        assert_eq!(editor.adjustment_layer_target(), Target::Layer(id));
+
+fn deletion_confirmation_belongs_to_the_visit_that_opened_it() {
+    let mut editor = Editor::state();
+    crate::editor::tests::with_registered_photo(&mut editor);
+    let document = editor.document.accepted();
+    let source = document.project.source_ids().next().unwrap();
+    editor.replace_photo_scope(Some(source));
+    editor.reveal_adjustment_layers();
+    let layer = ids(&editor)[0];
+
+    crate::application::test_support::with_application(editor, |app| {
+        app.enter(|editor, cx| editor.delete_layer(layer, cx));
+        app.pump();
+        app.update(|editor| {
+            editor.dialogs.answer_for_test("Delete layer");
+            // Retire the visit before its continuation can consume the answer.
+            editor.reinterpret_photo();
+        });
+        app.pump();
+        app.read(|editor| {
+            assert_eq!(editor.document.viewer.id(), Some(source));
+            assert_eq!(ids(editor), [layer]);
+            assert_eq!(editor.history_label(history::Direction::Undo), None);
+        });
+
+        app.enter(|editor, cx| {
+            editor.delete_layer(layer, cx);
+            editor.dialogs.answer_for_test("Delete layer");
+        });
+        app.run_until(std::time::Duration::from_secs(5), |editor| {
+            ids(editor).is_empty()
+        });
+        app.read(|editor| {
+            assert_eq!(editor.adjustment_layer_target(), Target::None);
+            assert_eq!(
+                editor.history_label(history::Direction::Undo),
+                Some("Adjustment layers")
+            );
+        });
     });
 }
 

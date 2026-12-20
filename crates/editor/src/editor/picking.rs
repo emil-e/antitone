@@ -17,7 +17,7 @@ pub(super) struct Display {
     pub label: &'static str,
     pub guidance: &'static str,
     pub area: bool,
-    pub lock_layer_selection: bool,
+
     pub help: Option<&'static str>,
 }
 
@@ -27,7 +27,7 @@ impl Display {
             label,
             guidance: "Click or drag over a neutral patch.",
             area: false,
-            lock_layer_selection: false,
+
             help: None,
         }
     }
@@ -38,13 +38,14 @@ impl Display {
 pub(super) struct Picker<T: ?Sized> {
     viewer: viewer::Handle,
     tools: tool::Tools<T>,
+    #[cfg(test)]
     active: RefCell<Option<Active<T>>>,
 }
 
+#[cfg(test)]
 struct Active<T: ?Sized> {
     installation: tool::Installation<T>,
     display: Display,
-    #[cfg(test)]
     fixture: std::rc::Weak<RefCell<PickTool>>,
 }
 
@@ -53,10 +54,12 @@ impl<T: ?Sized + tool::Surface> Picker<T> {
         Self {
             viewer,
             tools,
+            #[cfg(test)]
             active: Default::default(),
         }
     }
 
+    #[cfg(test)]
     pub(super) fn display(&self) -> Option<Display> {
         let active = self.active.borrow();
         let active = active.as_ref()?;
@@ -112,10 +115,11 @@ impl<T: ?Sized + tool::Surface> Picker<T> {
                 submit(region);
             }
         }));
+        #[cfg(test)]
         self.active.replace(Some(Active {
             installation: installed.clone(),
             display,
-            #[cfg(test)]
+
             fixture: Rc::downgrade(&tool),
         }));
         Some(installed)

@@ -75,6 +75,17 @@ impl<'a, 'scope> Target<'a, 'scope> {
         self.submit(viewer, canvas, view, None)
     }
 
+    pub(super) fn paint_photograph(
+        self,
+        viewer: &viewer::Handle,
+        canvas: &mut Canvas<'_>,
+        view: ImageView,
+        photograph: Result<crate::image_recipe::ImageRecipe, Error>,
+    ) -> bool {
+        let capture = photograph.map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)));
+        self.submit(viewer, canvas, view, Some(capture))
+    }
+
     fn submit(
         self,
         viewer: &viewer::Handle,
@@ -141,6 +152,7 @@ impl Editor {
         zoom: Option<Zoom>,
         cx: &UiContext<'_, Self>,
     ) -> Option<CanvasLayout> {
+        self.update_mask_access();
         let zoom = zoom.or_else(|| {
             self.canvas_frame
                 .preserve_anchor
@@ -450,9 +462,8 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) -> bool {
         let viewer = self.document.viewer.handle();
-        let capture = photograph.map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)));
         self.target(cx, false)
-            .submit(&viewer, canvas, view, Some(capture))
+            .paint_photograph(&viewer, canvas, view, photograph)
     }
 
     fn empty_viewer(&mut self, ui: &mut egui::Ui, canvas: egui::Rect, cx: &UiContext<'_, Self>) {

@@ -16,7 +16,7 @@ mod spatial_tests;
 pub(super) struct DocumentScope {
     pub thumbnails: super::Thumbnails,
     pub editing: Editing,
-    pub control: Option<super::editing::controls::Gesture>,
+    pub control: super::editing::controls::Control,
     pub gamma_pivot: super::conversion_ui::negative::gamma_pivot::State,
 
     pub source: bool,
@@ -182,12 +182,12 @@ impl DocumentScope {
         let spatial =
             super::spatial::Service::new(&editing, cache.clone(), sampling_inputs.access());
         let viewer = super::viewer::Viewer::new(editing.reader(), preview);
-        let visit = PhotoScope::new(&tools, viewer.handle());
+        let visit = PhotoScope::new(&tools, viewer.handle(), editing.writer());
         let auto_crop =
             super::auto_crop::AutoCrop::new(viewer.handle(), editing.writer(), tools.handle());
         Self {
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
-            control: None,
+            control: Default::default(),
 
             correction: Default::default(),
             flat_preview_bypass: Default::default(),
