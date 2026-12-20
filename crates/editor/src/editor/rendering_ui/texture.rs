@@ -157,7 +157,7 @@ impl Editor {
             halation.validate()
         });
         if let Err(error) = result {
-            self.status = format!("Edit rejected: {error}");
+            self.status.set(format!("Edit rejected: {error}"));
             return;
         }
         self.commit_control(edit, response);
@@ -253,7 +253,7 @@ impl Editor {
             grain.validate()
         });
         if let Err(error) = result {
-            self.status = format!("Edit rejected: {error}");
+            self.status.set(format!("Edit rejected: {error}"));
             return;
         }
         self.commit_control(edit, response);
@@ -287,7 +287,7 @@ mod tests {
             *grain = grain.resized(grain::MAX_SIZE);
         });
         assert_eq!(editor.document.project, accepted);
-        assert!(editor.status.contains("image sigma"));
+        assert!(editor.status.get().contains("image sigma"));
         assert!(!editor.editing());
     }
 
@@ -303,7 +303,7 @@ mod tests {
         let accepted = editor.document.project.clone();
         editor.halation_control(response("invalid"), |halation| halation.size = f64::NAN);
         assert_eq!(editor.document.project, accepted);
-        assert!(editor.status.contains("halation size"));
+        assert!(editor.status.get().contains("halation size"));
         assert!(!editor.editing());
     }
 }

@@ -89,7 +89,7 @@ impl Editor {
         );
         if header.reset {
             if let Err(error) = self.reset_calibration() {
-                self.status = format!("Reset rejected: {error}");
+                self.status.set(format!("Reset rejected: {error}"));
             }
             return;
         }

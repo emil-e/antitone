@@ -48,7 +48,10 @@ fn import_keeps_the_dust_owner_and_normal_edit_authority_decides_completion_conf
                 settled(app);
                 app.read(|editor| {
                     assert!(
-                        editor.status.contains("finish or cancel the current edit"),
+                        editor
+                            .status
+                            .get()
+                            .contains("finish or cancel the current edit"),
                         "{}",
                         editor.status
                     );

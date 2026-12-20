@@ -64,7 +64,7 @@ impl PhotoScope {
 impl Editor {
     pub(super) fn retain_photo_interaction(&mut self, task: Option<crate::application::Task<()>>) {
         if task.is_none() {
-            self.status = "Application stopped".into();
+            self.status.set("Application stopped");
         }
         self.document.visit.interaction_action = task;
     }

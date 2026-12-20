@@ -1476,7 +1476,7 @@ fn unpolled_preparation_can_be_retired_and_closed_execution_rejects_new_work() {
                 begin(app, "bare-light.dng");
                 wait(app);
             }
-            let status = app.read(|e| e.status.clone());
+            let status = app.read(|e| e.status.get());
             app.close_execution();
             if accept {
                 apply(app);
@@ -1491,7 +1491,7 @@ fn unpolled_preparation_can_be_retired_and_closed_execution_rejects_new_work() {
                     !e.dialogs.is_open(),
                     "shutdown must not create an error notification"
                 );
-                assert_eq!(e.status, status);
+                assert_eq!(e.status.get(), status);
             });
         });
     }

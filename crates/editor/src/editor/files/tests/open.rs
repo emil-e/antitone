@@ -160,7 +160,7 @@ fn reopened_edits_bind_to_the_current_decoder_rectangle() {
                 .source
                 .ready
                 .as_ref()
-                .expect(&editor.status);
+                .unwrap_or_else(|| panic!("{}", editor.status));
             let active = ready.key.development().layout.active_area;
             assert_ne!(active, original_area);
             let composition = editor.document.image_recipe(id).unwrap().composition;
@@ -526,7 +526,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
             assert!(!editor.document.dirty());
         });
         let (source, request, services, failure) = app.enter(|editor, _| {
-            editor.status = "An unrelated operation finished".into();
+            editor.status.set("An unrelated operation finished");
             let mut draft = Draft::new(OutputTarget::DisplayP3, directory.path().to_owned());
             draft.kind = Kind::Exr;
             (
@@ -599,7 +599,7 @@ fn queued_open_cannot_replace_new_and_closed_execution_keeps_the_current_documen
         app.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
         app.read(|editor| {
             assert_eq!(editor.document.state.project, accepted);
-            assert_eq!(editor.status, "Project ready");
+            assert_eq!(editor.status.get(), "Project ready");
             assert!(!editor.document.files.pending() && !editor.interaction_blocked());
             assert!(editor.activities.view().is_none());
         });

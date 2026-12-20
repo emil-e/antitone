@@ -237,7 +237,7 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
             };
             *gamma_balance = negative.gamma_balance;
             assert_eq!(*editor.document.state.project, expected);
-            assert_eq!(editor.status, "Gamma balance set");
+            assert_eq!(editor.status.get(), "Gamma balance set");
             assert_eq!(
                 editor.history_label(Direction::Undo),
                 Some("Set gamma balance from patch")
@@ -285,7 +285,7 @@ fn gamma_picker_rejects_lighter_patches_and_out_of_range_balance_without_editing
                 !editor.interaction_blocked()
             });
             app.read(|editor| {
-                assert!(editor.status.contains(reason), "{}", editor.status);
+                assert!(editor.status.get().contains(reason), "{}", editor.status);
                 assert_eq!(editor.document.state.project, before);
                 assert_eq!(editor.history_label(Direction::Undo), undo.as_deref());
             });

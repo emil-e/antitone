@@ -500,7 +500,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 && e.document.flat_edit().unwrap().borrow().task.is_some()));
             app.run_until(Duration::from_secs(60), |e| !e.interaction_blocked());
             app.read(|e| {
-                assert!(e.status.contains("open"), "{}", e.status);
+                assert!(e.status.get().contains("open"), "{}", e.status);
                 assert!(e.document.flat_edit().is_none() && e.test_pick().is_none());
                 assert_eq!(e.document.state.project, accepted);
                 assert_eq!(e.document.visit.current_source, selected);

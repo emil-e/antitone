@@ -235,7 +235,11 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         app.close_execution();
     }
     let editor = owner.into_inner().unwrap();
-    assert!(editor.status.starts_with("Analyzed"), "{}", editor.status);
+    assert!(
+        editor.status.get().starts_with("Analyzed"),
+        "{}",
+        editor.status
+    );
     let analyzed = editor.document.state.project.clone();
     assert_ne!(analyzed, before_analysis);
     drop(round_trip(editor, &before_analysis, &analyzed));

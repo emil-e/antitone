@@ -320,7 +320,7 @@ fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
         let Phase::Choosing(choice) = &*phase else {
             panic!(
                 "expected a completed dust search, got {}",
-                app.read(|e| e.status.clone())
+                app.read(|e| e.status.get())
             );
         };
         assert!(choice.candidates.iter().any(|candidate| {
@@ -346,7 +346,7 @@ fn authored_dng_finishes_review_without_modifying_the_project() {
         assert!(
             matches!(*review.phase.borrow(), Phase::Choosing(_)),
             "{}",
-            app.read(|e| e.status.clone())
+            app.read(|e| e.status.get())
         );
         assert_eq!(before, app.read(|e| e.document.state.project.clone()));
     });
@@ -368,7 +368,7 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
         let (display, ready) = app.enter(|e, cx| {
             let gpu = e.gpu.take().unwrap();
             review.approve(e, cx);
-            assert_eq!(e.status, "Missing repair services");
+            assert_eq!(e.status.get(), "Missing repair services");
             assert!(matches!(*review.phase.borrow(), Phase::Choosing(_)));
             assert_eq!(before, e.document.state.project);
 
@@ -469,7 +469,7 @@ fn private_scan_review_approval_and_single_undo() {
                     .map(|(i, c)| (i + 1, c.suggestion.point, c.suggestion.mask.clone()))
                     .collect()
             }
-            _ => panic!("{}", app.read(|e| e.status.clone())),
+            _ => panic!("{}", app.read(|e| e.status.get())),
         };
         assert_eq!(before, app.read(|e| e.document.state.project.clone()));
         let graded = app.enter(|e, cx| {

@@ -220,6 +220,7 @@ fn undo_during_layer_drag_only_blocks_drop_if_the_destination_disappears() {
                 assert!(
                     editor
                         .status
+                        .get()
                         .contains("destination adjustment layer no longer exists")
                 );
                 assert_eq!(editor.document.state.project, restored);
@@ -311,6 +312,7 @@ fn layer_drop_preserves_accepted_values_after_layer_removal_or_scope_retirement(
                 assert!(
                     editor
                         .status
+                        .get()
                         .contains("dragged adjustment layer no longer exists")
                 );
             }

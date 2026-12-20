@@ -105,7 +105,7 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
             !editor.document.visit.source.pending()
         });
         let viewport = app.read(|editor| {
-            assert!(editor.status.contains(&message), "{}", editor.status);
+            assert!(editor.status.get().contains(&message), "{}", editor.status);
             assert!(editor.document.visit.source.ready.is_none());
             editor.document.visit.viewport
         });

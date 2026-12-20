@@ -250,7 +250,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
             });
             let accepted = app.read(|editor| {
                 assert!(
-                    editor.status.starts_with("Analyzed 2 frames"),
+                    editor.status.get().starts_with("Analyzed 2 frames"),
                     "{}",
                     editor.status
                 );

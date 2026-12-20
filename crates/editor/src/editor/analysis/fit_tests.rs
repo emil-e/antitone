@@ -102,7 +102,13 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         });
         app.read(|e| {
             assert_eq!(e.document.visit.current_source, Some(other));
-            let ready = e.document.visit.source.ready.as_ref().expect(&e.status);
+            let ready = e
+                .document
+                .visit
+                .source
+                .ready
+                .as_ref()
+                .unwrap_or_else(|| panic!("{}", e.status));
             assert_eq!(ready.key, e.document.source_key(other).unwrap());
             assert!(view.upgrade().is_some());
             assert!(e.document.analysis_review().is_none());
@@ -199,7 +205,7 @@ fn fresh_negative_analysis_measures_film_base_and_undo_restores_the_uncalibrated
             e.document.analysis_operation().is_none() && !e.interaction_blocked()
         });
         app.read(|e| {
-            assert!(e.status.starts_with("Analyzed 2"), "{}", e.status);
+            assert!(e.status.get().starts_with("Analyzed 2"), "{}", e.status);
             let calibration = e
                 .document
                 .project
@@ -371,7 +377,7 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
             assert_eq!(e.document.state.project, before);
             assert!(e.history_label(Direction::Undo).is_none());
             assert!(e.document.sampling_inputs.retained_bytes() > 0);
-            assert!(e.status.contains("cancelled"));
+            assert!(e.status.get().contains("cancelled"));
         });
         drop(probe);
     });

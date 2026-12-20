@@ -349,21 +349,21 @@ impl Editor {
             cx.update(|editor| {
                 editor.document.roll_order.sort_task = None;
                 match photos {
-                    None => editor.status = "Sort cancelled".into(),
+                    None => editor.status.set("Sort cancelled"),
                     Some(photos)
                         if editor.reorder_available()
                             && editor.document.project.source_ids().eq(before) =>
                     {
                         editor.apply_capture_order(photos, newest_first)
                     }
-                    Some(_) => {
-                        editor.status = "Sort not applied; the roll or active edit changed".into()
-                    }
+                    Some(_) => editor
+                        .status
+                        .set("Sort not applied; the roll or active edit changed"),
                 }
             });
         });
         if task.is_none() {
-            self.status = "Application stopped".into();
+            self.status.set("Application stopped");
         }
         self.document.roll_order.sort_task = task;
     }
@@ -371,16 +371,16 @@ impl Editor {
     fn apply_capture_order(&mut self, photos: Vec<PhotoDate>, newest_first: bool) {
         let undated = photos.iter().filter(|photo| photo.date.is_none()).count();
         if undated == photos.len() {
-            self.status = "No capture times found; order unchanged".into();
+            self.status.set("No capture times found; order unchanged");
             return;
         }
         let order = by_date(photos, newest_first);
         if self.apply_photo_order("Sort by capture time", &order) {
-            self.status = if undated == 0 {
+            self.status.set(if undated == 0 {
                 "Sorted by capture time".into()
             } else {
                 format!("Sorted by capture time; undated photos at the end ({undated})")
-            };
+            });
         }
     }
 
@@ -407,7 +407,7 @@ impl Editor {
             self.commit_project(edit)
         })();
         if let Err(error) = result {
-            self.status = error.to_string();
+            self.status.set(error.to_string());
             return false;
         }
         true

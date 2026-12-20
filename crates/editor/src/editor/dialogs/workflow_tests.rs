@@ -31,7 +31,7 @@ fn save_failure_survives_status_updates_and_acknowledgement_preserves_the_pendin
             assert!(editor.document.files.closing());
             assert_eq!(editor.document.state.project, before);
             assert!(editor.document.dirty());
-            editor.status = "Unrelated progress or success".into();
+            editor.status.set("Unrelated progress or success");
             assert_eq!(editor.dialogs.message().unwrap().details, details);
             let context = egui::Context::default();
             app_frame(editor, &context, vec![]);

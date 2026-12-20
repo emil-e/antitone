@@ -61,7 +61,9 @@ pub(super) fn apply_drop(editor: &mut Editor, key: OrderKey, position: DropPosit
         && let Err(error) =
             editor.edit_adjustment_layers(|layers| position.move_layer(layers, key.0))
     {
-        editor.status = format!("Adjustment edit rejected: {error}");
+        editor
+            .status
+            .set(format!("Adjustment edit rejected: {error}"));
     }
 }
 
@@ -372,21 +374,23 @@ impl Editor {
         })();
         match result {
             Ok(id) => self.select_adjustment_layer(Target::Layer(id)),
-            Err(error) => self.status = format!("Adjustment edit rejected: {error}"),
+            Err(error) => self
+                .status
+                .set(format!("Adjustment edit rejected: {error}")),
         }
     }
 
     fn edit_layer_mask(&mut self, record: &AdjustmentLayerRecord) {
         if self.mask_target() == Some(record.id) {
             self.cancel_mask();
-            self.status = "Mask editing finished".into();
+            self.status.set("Mask editing finished");
             return;
         }
         match record.adjustment.mask {
             AdjustmentLayerCoverage::Linear { .. } => self.begin_linear_mask(Some(record.id)),
             AdjustmentLayerCoverage::Radial { .. } => self.begin_radial_mask(Some(record.id)),
             AdjustmentLayerCoverage::Global {} => {
-                self.status = "This layer has no editable mask".into()
+                self.status.set("This layer has no editable mask")
             }
         }
     }
@@ -424,7 +428,9 @@ impl Editor {
     pub(super) fn rename_layer(&mut self, id: AdjustmentLayerId, name: String) {
         match self.edit_adjustment_layers(|layers| layers.rename(id, name)) {
             Ok(()) => self.document.visit.adjustment_layers.rename = None,
-            Err(error) => self.status = format!("Adjustment edit rejected: {error}"),
+            Err(error) => self
+                .status
+                .set(format!("Adjustment edit rejected: {error}")),
         }
     }
 
@@ -433,7 +439,8 @@ impl Editor {
             && let Err(error) = self
                 .edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.enabled = enabled))
         {
-            self.status = format!("Adjustment edit rejected: {error}");
+            self.status
+                .set(format!("Adjustment edit rejected: {error}"));
         }
     }
 
@@ -442,7 +449,8 @@ impl Editor {
             && let Some(source) = self.document.visit.current_source
             && let Err(error) = self.request_adjustment_layer_deletion(source, id, cx)
         {
-            self.status = format!("Adjustment edit rejected: {error}");
+            self.status
+                .set(format!("Adjustment edit rejected: {error}"));
         }
     }
 
@@ -472,7 +480,7 @@ impl Editor {
                 if editor.document.visit.current_source != Some(source.id)
                     || editor.document.project.source(source.id).ok() != Some(&source)
                 {
-                    editor.status = "Adjustment changed; deletion cancelled".into();
+                    editor.status.set("Adjustment changed; deletion cancelled");
                     return;
                 }
                 match editor.edit_adjustment_layers(|layers| layers.remove(id)) {
@@ -484,7 +492,9 @@ impl Editor {
                         }
                         editor.document.visit.adjustment_layers.rename = None;
                     }
-                    Err(error) => editor.status = format!("Adjustment deletion rejected: {error}"),
+                    Err(error) => editor
+                        .status
+                        .set(format!("Adjustment deletion rejected: {error}")),
                 }
             });
         });

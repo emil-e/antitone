@@ -47,13 +47,13 @@ impl CropTool {
             return;
         };
         let edit = self.edit.clone();
-        if let Some(task) = cx.spawn(move |cx| async move {
+        if let Some(task) = editor.context(cx).spawn(async move |cx| {
             let Some(result) = proposal.await else {
                 return;
             };
-            cx.update(|editor| {
+            let message = {
                 let mut edit = edit.borrow_mut();
-                editor.status = match result {
+                match result {
                     Ok(crop) => {
                         edit.install_proposal(crop);
                         edit.auto_problem = None;
@@ -65,8 +65,9 @@ impl CropTool {
                         edit.auto_problem = Some(problem);
                         status
                     }
-                };
-            });
+                }
+            };
+            cx.status(message);
         }) {
             self.auto_crop_task = Some(task);
         }
@@ -195,7 +196,7 @@ impl Editor {
         #[cfg(not(test))]
         let installation = visit.tools.install(crop);
         visit.crop = installation;
-        self.status = "Crop draft; changes are not applied".into();
+        self.status.set("Crop draft; changes are not applied");
     }
 
     pub(super) fn accept_crop(&mut self, draft: Crop) -> Result<(), Error> {
@@ -221,7 +222,7 @@ impl CropEdit {
 }
 
 impl CropTool {
-    fn controls(&mut self, ui: &mut egui::Ui, reset: bool, status: &mut String) {
+    fn controls(&mut self, ui: &mut egui::Ui, reset: bool, status: &status::Handle) {
         let mut edit = self.edit.borrow_mut();
         let viewport = &mut self.viewport;
         let area = edit.base.area();
@@ -261,7 +262,7 @@ impl CropTool {
         ui: &egui::Ui,
         response: &egui::Response,
         mut layout: CanvasLayout,
-        status: &mut String,
+        status: &status::Handle,
     ) -> CanvasLayout {
         let mut edit = self.edit.borrow_mut();
         // Disabled widgets may not receive drag_stopped; physical release still
@@ -300,7 +301,7 @@ impl CropTool {
         {
             let modifiers = ui.input(|input| input.modifiers);
             if let Err(error) = drag.apply(point, modifiers, &mut edit, &mut layout) {
-                *status = format!("Straighten rejected: {error}");
+                status.set(format!("Straighten rejected: {error}"));
             }
             layout.composition = edit.base.cropped(edit.draft).unwrap();
             layout.area = layout.composition.region();
@@ -425,7 +426,7 @@ fn angle_control(
     ui: &mut egui::Ui,
     edit: &mut CropEdit,
     composition: Composition,
-    status: &mut String,
+    status: &status::Handle,
 ) {
     let area = edit.base.area();
     let mut degrees = -composition.crop().angle.to_degrees() * composition.handedness();
@@ -464,7 +465,7 @@ fn angle_control(
         };
         match edit.draft.straightened(area, angle) {
             Ok(crop) => edit.draft = crop,
-            Err(error) => *status = format!("Straighten rejected: {error}"),
+            Err(error) => status.set(format!("Straighten rejected: {error}")),
         }
     }
 }
@@ -743,7 +744,7 @@ impl tool::Tool for CropTool {
                 .clicked()
             },
         );
-        body.controls(|ui| self.controls(ui, reset.clicked(), &mut editor.status));
+        body.controls(|ui| self.controls(ui, reset.clicked(), &editor.status.handle()));
         if propose && let Some(photo) = editor.document.visit.current_source {
             self.request_auto_crop(editor, photo, cx);
         }
@@ -786,7 +787,7 @@ impl tool::Tool for CropTool {
             && !panning
             && (dragging || !canvas.ui.input(|input| input.key_down(egui::Key::Space)));
         canvas.ui.add_enabled_ui(interactive, |ui| {
-            let layout = self.interact(ui, canvas.response, layout, &mut editor.status);
+            let layout = self.interact(ui, canvas.response, layout, &editor.status.handle());
             self.rotation_cursor(ui, canvas.response, layout);
         });
         // Geometry edits stage the next pass; this contour matches the painted image.
@@ -800,14 +801,14 @@ impl tool::Tool for CropTool {
                 let draft = self.edit.borrow().draft;
                 match editor.accept_crop(draft) {
                     Ok(()) => {
-                        editor.status = "Crop applied".into();
+                        editor.status.set("Crop applied");
                         editor.end_tool();
                     }
-                    Err(error) => editor.status = format!("Crop rejected: {error}"),
+                    Err(error) => editor.status.set(format!("Crop rejected: {error}")),
                 }
             }
             tool::Action::Dismiss => {
-                editor.status = "Crop cancelled; composition unchanged".into();
+                editor.status.set("Crop cancelled; composition unchanged");
                 editor.end_tool();
             }
         }

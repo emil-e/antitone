@@ -371,7 +371,7 @@ impl Editor {
             Ok(mask)
         })();
         if let Err(error) = result {
-            self.status = format!("Mask unavailable: {error}");
+            self.status.set(format!("Mask unavailable: {error}"));
             return;
         }
         if !self.prepare_tool() {
@@ -396,11 +396,11 @@ impl Editor {
         if let Some(id) = id {
             self.select_adjustment_layer(adjustment_layers::Target::Layer(id));
         }
-        self.status = if id.is_some() {
+        self.status.set(if id.is_some() {
             format!("Edit {} · Done to finish", kind.title().to_lowercase())
         } else {
             format!("Draw {} · Escape cancels", kind.title().to_lowercase())
-        };
+        });
     }
 
     pub(super) fn cancel_mask(&mut self) {

@@ -255,7 +255,7 @@ fn removed_or_changed_mask_targets_cannot_be_overwritten_by_a_held_refinement() 
                 history.as_deref()
             );
             assert!(
-                editor.status.starts_with("Mask rejected:"),
+                editor.status.get().starts_with("Mask rejected:"),
                 "{}",
                 editor.status
             );

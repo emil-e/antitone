@@ -72,7 +72,8 @@ impl Registry {
     }
 
     fn repaint(&self) {
-        if let Some(context) = self.context.lock().unwrap().as_ref() {
+        let context = self.context.lock().unwrap().clone();
+        if let Some(context) = context {
             context.request_repaint();
         }
     }
@@ -120,9 +121,20 @@ impl Entry {
 }
 
 /// Observes live activities without owning their lifetime.
-pub(super) struct Activities {
+pub(super) struct Activities(std::rc::Rc<Service>);
+
+struct Service {
     registry: Arc<Registry>,
     input: WorkspaceInput,
+}
+
+#[derive(Clone)]
+pub(super) struct Handle(std::rc::Weak<Service>);
+
+impl Handle {
+    pub(super) fn start(&self, options: Options) -> Option<Activity> {
+        Some(Activities(self.0.upgrade()?).start(options))
+    }
 }
 
 #[cfg(test)]
@@ -152,14 +164,18 @@ impl PartialEq for Reporter {
 
 impl Activities {
     pub fn new(input: WorkspaceInput) -> Self {
-        Self {
+        Self(std::rc::Rc::new(Service {
             registry: Arc::default(),
             input,
-        }
+        }))
+    }
+
+    pub(super) fn handle(&self) -> Handle {
+        Handle(std::rc::Rc::downgrade(&self.0))
     }
 
     pub fn set_context(&self, context: &egui::Context) {
-        *self.registry.context.lock().unwrap() = Some(context.clone());
+        *self.0.registry.context.lock().unwrap() = Some(context.clone());
     }
 
     pub fn start(&self, options: Options) -> Activity {
@@ -167,32 +183,32 @@ impl Activities {
         let entry = Arc::new(Entry {
             live: AtomicBool::new(true),
 
-            started: Mutex::new(self.registry.now()),
+            started: Mutex::new(self.0.registry.now()),
             display: Mutex::new(Display {
                 title: String::new(),
                 measured: None,
             }),
             modal: options.modal,
             cancel: options.cancel,
-            registry: Arc::downgrade(&self.registry),
+            registry: Arc::downgrade(&self.0.registry),
         });
-        let mut entries = self.registry.entries.lock().unwrap();
+        let mut entries = self.0.registry.entries.lock().unwrap();
         entries.retain(|entry| entry.upgrade().is_some_and(|entry| entry.live()));
         entries.push(Arc::downgrade(&entry));
         drop(entries);
-        let block = options.modal.then(|| self.input.block());
+        let block = options.modal.then(|| self.0.input.block());
         let activity = Activity {
             entry,
             _workspace: block,
         };
         activity.status(title);
-        self.registry.repaint();
+        self.0.registry.repaint();
         activity
     }
 
     pub fn view(&self) -> Option<View> {
         // Modal work takes precedence over local feedback; otherwise show the newest activity.
-        let entries = self.registry.entries.lock().unwrap();
+        let entries = self.0.registry.entries.lock().unwrap();
         let mut selected = None;
         for entry in entries.iter().filter_map(Weak::upgrade) {
             if !entry.live() {
@@ -208,7 +224,7 @@ impl Activities {
 
     #[cfg(test)]
     pub fn any(&self, mut matches: impl FnMut(&View) -> bool) -> bool {
-        self.registry.entries.lock().unwrap().iter().any(|entry| {
+        self.0.registry.entries.lock().unwrap().iter().any(|entry| {
             Reporter(entry.clone())
                 .view()
                 .is_some_and(|view| matches(&view))
@@ -216,7 +232,8 @@ impl Activities {
     }
 
     pub fn has_modal(&self) -> bool {
-        self.registry
+        self.0
+            .registry
             .entries
             .lock()
             .unwrap()
@@ -250,12 +267,13 @@ impl Activities {
 
     #[cfg(test)]
     pub fn freeze_time(&self) {
-        *self.registry.clock.lock().unwrap() = Some(Instant::now());
+        *self.0.registry.clock.lock().unwrap() = Some(Instant::now());
     }
 
     #[cfg(test)]
     pub fn elapse(&self, duration: Duration) {
         for entry in self
+            .0
             .registry
             .entries
             .lock()

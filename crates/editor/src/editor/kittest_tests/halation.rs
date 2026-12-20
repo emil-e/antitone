@@ -54,7 +54,7 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
             h.step();
             h.read(|editor| {
                 assert_eq!(editor.document.project.rendering, before);
-                assert!(editor.status.contains(reason), "{}", editor.status);
+                assert!(editor.status.get().contains(reason), "{}", editor.status);
             });
 
             enter_numeric(&mut h, field, value);

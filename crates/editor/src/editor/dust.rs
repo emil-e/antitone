@@ -45,7 +45,7 @@ impl Editor {
                     self.document.source = false;
                 }
             }
-            Err(error) => self.status = error,
+            Err(error) => self.status.set(error),
         }
     }
 }
@@ -542,7 +542,7 @@ impl Editor {
             self.commit_project(transaction)
         })();
         if let Err(error) = result {
-            self.status = error.to_string();
+            self.status.set(error.to_string());
             return;
         }
         self.document.dust.clear_repairs(source);
@@ -748,7 +748,7 @@ impl tool::Tool for DustTool {
         });
         if reset.clicked() {
             editor.reset_dust_repairs(source);
-            editor.status = "Dust repairs reset".into();
+            editor.status.set("Dust repairs reset");
         }
     }
 
@@ -802,7 +802,7 @@ impl tool::Tool for DustTool {
     fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
         if matches!(action, tool::Action::Dismiss) && !editor.interaction_blocked() {
             if !self.interaction.searches.borrow().is_empty() {
-                editor.status = "Unfinished Dust strokes discarded".into();
+                editor.status.set("Unfinished Dust strokes discarded");
             }
             editor.end_tool();
         }
@@ -942,7 +942,9 @@ impl Interaction {
         if let (Some(source), Some(repair)) = (editor.document.visit.current_source, target)
             && self.searches.borrow().has_target(source, repair)
         {
-            editor.status = "Wait for this repair's donor search before editing its mask".into();
+            editor
+                .status
+                .set("Wait for this repair's donor search before editing its mask");
             return;
         }
         self.edit.borrow_mut().show_masks = true;
@@ -982,7 +984,9 @@ impl Interaction {
                 .is_none_or(|source| !editor.dust_repair_current(source, previous))
         }) {
             self.cancel_dust_mask();
-            editor.status = "Dust mask discarded: repair changed during gesture".into();
+            editor
+                .status
+                .set("Dust mask discarded: repair changed during gesture");
             return;
         }
         if empty {
@@ -1058,8 +1062,9 @@ impl Interaction {
         };
         if self.mask_draft().is_some_and(|draft| draft.rejected) {
             self.cancel_dust_mask();
-            editor.status =
-                "Dust stroke rejected: repair budget exceeded; no changes applied".into();
+            editor
+                .status
+                .set("Dust stroke rejected: repair budget exceeded; no changes applied");
             return;
         }
         let Some((previous, mask)) = self
@@ -1071,7 +1076,7 @@ impl Interaction {
         let mask = match mask {
             Ok(mask) => mask,
             Err(error) => {
-                editor.status = format!("Dust mask rejected: {error}");
+                editor.status.set(format!("Dust mask rejected: {error}"));
                 self.cancel_dust_mask();
                 return;
             }
@@ -1083,7 +1088,7 @@ impl Interaction {
             return;
         }
         self.cancel_dust_mask();
-        editor.status = "Finding a donor…".into();
+        editor.status.set("Finding a donor…");
         self.find_dust_donor(editor, source, previous, mask, cx);
     }
 
@@ -1136,7 +1141,9 @@ impl Interaction {
         let brush_size = editor.document.visit.dust.brush_size;
         if brush_stroke(&mut draft, position, brush_size, erase, active).is_err() {
             draft.rejected = true;
-            editor.status = "Dust stroke too large; release to discard it".into();
+            editor
+                .status
+                .set("Dust stroke too large; release to discard it");
         }
     }
 
@@ -1232,7 +1239,7 @@ impl Interaction {
         if result.is_ok() {
             editor.document.dust.removed(source, id);
             self.searches.borrow_mut().cancel_target(source, id);
-            editor.status = "Dust repair deleted".into();
+            editor.status.set("Dust repair deleted");
         }
     }
 
@@ -1423,7 +1430,9 @@ impl Interaction {
             return;
         };
         if !editor.dust_repair_current(source, &draft.previous) {
-            editor.status = "Dust donor discarded: repair changed during gesture".into();
+            editor
+                .status
+                .set("Dust donor discarded: repair changed during gesture");
             return;
         }
         let mask = &draft.previous.mask;
@@ -1433,7 +1442,7 @@ impl Interaction {
         let mut transaction = match editor.edit_photo("Dust donor") {
             Ok(edit) => edit,
             Err(error) => {
-                editor.status = error.to_string();
+                editor.status.set(error.to_string());
                 return;
             }
         };
@@ -1452,13 +1461,13 @@ impl Interaction {
         match result {
             Ok(()) => {
                 if let Err(error) = editor.commit_project(transaction) {
-                    editor.status = error.to_string();
+                    editor.status.set(error.to_string());
                     return;
                 }
-                editor.status = "Dust source updated".into();
+                editor.status.set("Dust source updated");
             }
             Err(error) => {
-                editor.status = format!("Dust source rejected: {error}");
+                editor.status.set(format!("Dust source rejected: {error}"));
             }
         }
     }
@@ -1759,15 +1768,18 @@ async fn apply_stroke(
                     .map(Some)
             }
             Ok(SearchOutcome::Impossible) => {
-                editor.status =
-                    "Dust stroke rejected: no clean donor placement; no changes applied".into();
+                editor
+                    .status
+                    .set("Dust stroke rejected: no clean donor placement; no changes applied");
                 Ok(None)
             }
             Ok(SearchOutcome::Cancelled) => Ok(None),
             Err(error) => Err(error),
         };
         if let Err(error) = &result {
-            editor.status = format!("Dust stroke not accepted: {error}");
+            editor
+                .status
+                .set(format!("Dust stroke not accepted: {error}"));
         }
         result
     })
@@ -1806,14 +1818,14 @@ impl Interaction {
         let source_context = match editor.capture_source_context() {
             Ok(input) => input,
             Err(error) => {
-                editor.status = error;
+                editor.status.set(error);
                 return;
             }
         };
         let recipe = match self.photograph(&editor.document) {
             Ok(recipe) => recipe,
             Err(error) => {
-                editor.status = error.to_string();
+                editor.status.set(error.to_string());
                 return;
             }
         };
@@ -1846,7 +1858,7 @@ impl Interaction {
                 Ok(context) => context,
                 Err(error) => {
                     cx.update(|editor| {
-                        editor.status = format!("Dust stroke not accepted: {error}");
+                        editor.status.set(format!("Dust stroke not accepted: {error}"));
                     });
                     return Err(error);
                 }
@@ -1871,7 +1883,7 @@ impl Interaction {
                     stroke: model,
                     task,
                 }),
-            None => editor.status = "Dust stroke not accepted: Application stopped".into(),
+            None => editor.status.set("Dust stroke not accepted: Application stopped"),
         }
     }
 }
@@ -1924,7 +1936,7 @@ impl Editor {
             self.document.dust.selected.insert(source, repair);
         }
         log::info!(repair = repair.0, repairs = self.dust_repairs(source).unwrap().repairs().len(), seconds = stroke.released.elapsed().as_secs_f64(); "dust_donor_accepted");
-        self.status = "Donor selected".into();
+        self.status.set("Donor selected");
         Ok(repair)
     }
 }

@@ -88,8 +88,8 @@ impl Editor {
                 .count();
             self.menus.pending.insert(text, Action::Quit);
         } else {
-            self.status =
-                "Finish or cancel the current operation or interaction before quitting".into();
+            self.status
+                .set("Finish or cancel the current operation or interaction before quitting");
         }
     }
 
@@ -201,8 +201,8 @@ impl Editor {
             if state.enabled(Action::Close) {
                 menu = Some(Action::Close);
             } else if !self.document.files.pending() {
-                self.status =
-                    "Finish or cancel the current edit or modal operation before closing".into();
+                self.status
+                    .set("Finish or cancel the current edit or modal operation before closing");
             }
         }
         // Text input must reach its focused control before a later menu command

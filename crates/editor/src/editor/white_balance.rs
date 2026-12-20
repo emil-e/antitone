@@ -84,30 +84,35 @@ pub(super) async fn pick_film_baseline(cx: UiContext<'_, Editor>) {
     let (source, input) = match captured {
         Ok(input) => input,
         Err(error) => {
-            cx.update(|editor| editor.status = error);
+            cx.update(|editor| editor.status.set(error));
             return;
         }
     };
-    let gpu = cx.read(|editor| editor.gpu.clone());
-    let worker_cx = cx.clone();
-    let Some(value) = measurement::run(&cx, FILM_BASELINE.label, async move {
+    let (ui, gpu) = cx.read(|editor| (editor.context(&cx), editor.gpu.clone()));
+    #[cfg(test)]
+    let gate = cx.read(|editor| editor.document.visit.measurement_gate.clone());
+    let Some(value) = measurement::run(&ui, FILM_BASELINE.label, async move {
         let context = source.await?;
         let field = context
             .correction
             .gpu()
             .map_err(|error| error.to_string())?;
-        measurement::query(&worker_cx, move |cancelled| {
-            let gpu = measurement::query_gpu(gpu.as_ref())?;
-            query::baseline(
-                gpu,
-                &context.source,
-                context.reference.as_ref(),
-                field,
-                region,
-                input,
-                &|| cancelled.is_cancelled(),
-            )
-        })
+        measurement::query(
+            #[cfg(test)]
+            gate,
+            move |cancelled| {
+                let gpu = measurement::query_gpu(gpu.as_ref())?;
+                query::baseline(
+                    gpu,
+                    &context.source,
+                    context.reference.as_ref(),
+                    field,
+                    region,
+                    input,
+                    &|| cancelled.is_cancelled(),
+                )
+            },
+        )
         .await
     })
     .await
@@ -116,7 +121,7 @@ pub(super) async fn pick_film_baseline(cx: UiContext<'_, Editor>) {
     };
     cx.update(|editor| {
         if let Err(error) = set_film_white_balance(editor, value) {
-            editor.status = error;
+            editor.status.set(error);
         }
     });
 }
@@ -143,29 +148,34 @@ pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
     let (source, input, target) = match captured {
         Ok(input) => input,
         Err(error) => {
-            cx.update(|editor| editor.status = error);
+            cx.update(|editor| editor.status.set(error));
             return;
         }
     };
-    let gpu = cx.read(|editor| editor.gpu.clone());
-    let worker_cx = cx.clone();
-    let Some(value) = measurement::run(&cx, LAYER.label, async move {
+    let (ui, gpu) = cx.read(|editor| (editor.context(&cx), editor.gpu.clone()));
+    #[cfg(test)]
+    let gate = cx.read(|editor| editor.document.visit.measurement_gate.clone());
+    let Some(value) = measurement::run(&ui, LAYER.label, async move {
         let context = source.await?;
         let field = context
             .correction
             .gpu()
             .map_err(|error| error.to_string())?;
-        measurement::query(&worker_cx, move |cancelled| {
-            let gpu = measurement::query_gpu(gpu.as_ref())?;
-            input.measure(
-                &context.source,
-                context.reference.as_ref(),
-                field,
-                region,
-                gpu,
-                &|| cancelled.is_cancelled(),
-            )
-        })
+        measurement::query(
+            #[cfg(test)]
+            gate,
+            move |cancelled| {
+                let gpu = measurement::query_gpu(gpu.as_ref())?;
+                input.measure(
+                    &context.source,
+                    context.reference.as_ref(),
+                    field,
+                    region,
+                    gpu,
+                    &|| cancelled.is_cancelled(),
+                )
+            },
+        )
         .await
     })
     .await
@@ -174,7 +184,7 @@ pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
     };
     cx.update(|editor| {
         if let Err(error) = set_layer(editor, value, target) {
-            editor.status = error;
+            editor.status.set(error);
         }
     });
 }
@@ -197,7 +207,7 @@ pub(super) fn set_film_white_balance(editor: &mut Editor, value: Balance) -> Res
     editor
         .commit_project(draft)
         .map_err(|error| error.to_string())?;
-    editor.status = "Film white balance applied".into();
+    editor.status.set("Film white balance applied");
     Ok(())
 }
 
@@ -217,6 +227,6 @@ pub(super) fn set_layer(
             layers.edit(id, |layer| layer.grade.wb = value)
         })
         .map_err(|error| format!("Pick rejected: {error}"))?;
-    editor.status = "Wb neutral correction applied".into();
+    editor.status.set("Wb neutral correction applied");
     Ok(())
 }

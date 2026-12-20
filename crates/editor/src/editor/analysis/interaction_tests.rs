@@ -106,7 +106,7 @@ fn changing_input_from_review_retires_its_projection_even_without_a_source_provi
                 assert_eq!(editor.document.project.sources, before.sources);
                 if fail {
                     assert!(editor.document.visit.source.ready.is_none());
-                    assert!(editor.status.contains("Source services unavailable"));
+                    assert!(editor.status.get().contains("Source services unavailable"));
                 }
             });
         });
@@ -412,7 +412,11 @@ fn dismissing_while_joining_shared_regions_retires_work_and_reports_cancellation
         app.read(|editor| {
             assert!(!editor.has_hosted_tool() && editor.document.spatial_preparing.is_none());
             assert!(!editor.interaction_blocked() && editor.activities.view().is_none());
-            assert!(editor.status.contains("cancelled"), "{}", editor.status);
+            assert!(
+                editor.status.get().contains("cancelled"),
+                "{}",
+                editor.status
+            );
             assert_eq!(editor.document.project, before);
             assert!(editor.history_label(Direction::Undo).is_none());
         });

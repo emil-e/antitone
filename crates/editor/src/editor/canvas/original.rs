@@ -96,15 +96,14 @@ impl OriginalView {
     pub fn request_with<'scope>(
         &mut self,
         renderer: Option<&Arc<PreviewRenderer>>,
-        status: &mut String,
+        status: &status::Handle,
         context: &egui::Context,
         executor: &Executor<'scope>,
-        report: impl FnOnce(String) + 'scope,
     ) {
         if let Some(demand) = self.request() {
             self.task = Some(
-                Self::start(demand, renderer, executor, report).unwrap_or_else(|error| {
-                    *status = format!("Original view failed: {error}");
+                Self::start(demand, renderer, executor, status.clone()).unwrap_or_else(|error| {
+                    status.set(format!("Original view failed: {error}"));
                     Task::completed(Err(error))
                 }),
             );
@@ -132,7 +131,7 @@ impl OriginalView {
         demand: Arc<Demand>,
         renderer: Option<&Arc<PreviewRenderer>>,
         executor: &Executor<'scope>,
-        report: impl FnOnce(String) + 'scope,
+        status: status::Handle,
     ) -> Result<Task<Outcome>, String> {
         let renderer = renderer
             .cloned()
@@ -144,10 +143,9 @@ impl OriginalView {
                 // Retirement drops the task. Reaching this UI-thread tail means the
                 // owner still wants the result; there is no await before publication.
                 if let Err(error) = &outcome {
-                    report(format!("Original view failed: {error}"));
-                } else {
-                    repaint.request_repaint();
+                    status.set(format!("Original view failed: {error}"));
                 }
+                repaint.request_repaint();
                 outcome
             })
             .ok_or_else(|| "Application stopped".to_owned())

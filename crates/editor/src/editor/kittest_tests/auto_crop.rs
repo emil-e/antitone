@@ -888,7 +888,7 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
         overlay::wait_context(&mut h);
         h.read(|editor| {
             assert!(
-                editor.status.contains("2 proposed, 1 skipped"),
+                editor.status.get().contains("2 proposed, 1 skipped"),
                 "{}",
                 editor.status
             )

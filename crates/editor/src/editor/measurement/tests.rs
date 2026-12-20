@@ -255,7 +255,7 @@ fn service_rejection_retires_the_pick_without_changing_processing_or_history() {
             !editor.interaction_blocked()
         });
         app.read(|editor| {
-            assert_eq!(editor.status, expected_error);
+            assert_eq!(editor.status.get(), expected_error);
             assert!(editor.test_pick().is_none() && !editor.measurement_pending());
             assert!(editor.activities.view().is_none());
             assert_eq!(editor.document.state.project, before);
@@ -327,7 +327,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
             assert!(!app.read(Editor::measurement_pending));
             let (status, activity) = app.read(|editor| {
                 (
-                    editor.status.clone(),
+                    editor.status.get(),
                     editor.activities.view().map(|view| view.title),
                 )
             });
@@ -342,7 +342,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
                 std::thread::sleep(Duration::from_millis(1));
             }
             app.read(|editor| {
-                assert_eq!(editor.status, status);
+                assert_eq!(editor.status.get(), status);
                 assert_eq!(editor.activities.view().map(|view| view.title), activity);
             });
             if let Some(replacement) = replacement {
@@ -419,6 +419,46 @@ fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() 
 }
 
 #[test]
+fn measurement_feedback_and_cancellation_run_without_an_editor() {
+    use crate::application::Application;
+    use futures_channel::oneshot;
+
+    let mut app = Application::new(|| {}, || {});
+    let input = workspace_input::WorkspaceInput::default();
+    let activities = Activities::new(input.clone());
+    let dialogs = dialogs::Dialogs::new(input.clone());
+    let status = status::Status::from("Ready");
+    let cx = context::Context::new(app.executor(), &activities, &dialogs, &status);
+
+    for cancel in [true, false] {
+        let (send, receive) = oneshot::channel::<Result<(), String>>();
+        let task = cx
+            .spawn(async move |cx| run(&cx, "Patch", async { receive.await.unwrap() }).await)
+            .unwrap();
+        app.drive();
+        assert!(input.is_blocked());
+        let view = activities.view().unwrap();
+        assert_eq!(view.title, "Measuring Patch…");
+        if cancel {
+            view.request_cancel();
+        }
+        send.send(Err("Sample unavailable".into())).unwrap();
+        app.drive();
+        assert_eq!(task.get(), Some(&None));
+        assert_eq!(
+            status.get(),
+            if cancel {
+                "Ready"
+            } else {
+                "Sample unavailable"
+            }
+        );
+        assert!(activities.view().is_none());
+        assert!(!input.is_blocked());
+    }
+}
+
+#[test]
 fn measurement_can_succeed_or_cancel_without_any_picker_or_tool() {
     for cancel in [false, true] {
         let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
@@ -427,8 +467,14 @@ fn measurement_can_succeed_or_cancel_without_any_picker_or_tool() {
             let task = app
                 .access()
                 .spawn(move |cx| async move {
-                    let work = query(&cx, |_| Ok(42_u32));
-                    run(&cx, "Independent sample", work).await
+                    let (ui, gate) = cx.read(|editor| {
+                        (
+                            editor.context(&cx),
+                            editor.document.visit.measurement_gate.clone(),
+                        )
+                    });
+                    let work = query(gate, |_| Ok(42_u32));
+                    run(&ui, "Independent sample", work).await
                 })
                 .unwrap();
             let call = gate.next(app);
@@ -499,9 +545,10 @@ fn pending_source_acquisition_does_not_block_independent_work() {
         let measurement = app
             .access()
             .spawn(move |cx| async move {
-                run(&cx, "Cold source sample", async {
+                let ui = cx.read(|editor| editor.context(&cx));
+                run(&ui, "Cold source sample", async {
                     let context = source.await?;
-                    query(&cx, move |cancelled| {
+                    query(None, move |cancelled| {
                         let samples = query::Samples::new(
                             &gpu,
                             &context.source,

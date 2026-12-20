@@ -165,7 +165,7 @@ impl Editor {
             return;
         }
         if paths.is_empty() {
-            self.status = "No RAW files were dropped".into();
+            self.status.set("No RAW files were dropped");
         } else {
             self.add_raws(paths, cx);
         }
@@ -194,7 +194,7 @@ impl Editor {
         let edit = match self.edit_document("Import photos") {
             Ok(edit) => edit,
             Err(error) => {
-                self.status = error.to_string();
+                self.status.set(error.to_string());
                 return;
             }
         };
@@ -245,7 +245,7 @@ impl Editor {
                     editor.document.visit.current_source,
                 );
                 editor.welcome = false;
-                editor.status = "Photos added".into();
+                editor.status.set("Photos added");
                 let load = if editor.document.visit.current_source.is_none() {
                     editor.document.project.source_ids().next()
                 } else {
@@ -494,20 +494,25 @@ impl Editor {
 }
 
 async fn guarded_transition(cx: &UiContext<'_, Editor>, transition: Transition) {
+    let context = cx.read(|editor| editor.context(cx));
     loop {
-        let response = cx.update(|editor| {
-            let explanation = match &transition {
-                Transition::New => "Creating a new project without saving will discard unsaved edits in this project.",
-                Transition::Open(_) => "Opening another project without saving will discard unsaved edits in this project.",
-                Transition::Close => "Closing Antitone without saving will discard unsaved edits in this project.",
-            };
-            editor.dialogs.show(move |context, dialog, escape| {
-                DecisionDialog::new("Save changes to this project?", explanation, "Save changes")
-                    .detail("Your RAW files are not changed.").destructive_alternative("Discard changes")
-                    .show(context, dialog, escape)
-            })
+        let explanation = match &transition {
+            Transition::New => {
+                "Creating a new project without saving will discard unsaved edits in this project."
+            }
+            Transition::Open(_) => {
+                "Opening another project without saving will discard unsaved edits in this project."
+            }
+            Transition::Close => {
+                "Closing Antitone without saving will discard unsaved edits in this project."
+            }
+        };
+        let response = context.dialog(move |context, dialog, escape| {
+            DecisionDialog::new("Save changes to this project?", explanation, "Save changes")
+                .detail("Your RAW files are not changed.")
+                .destructive_alternative("Discard changes")
+                .show(context, dialog, escape)
         });
-        let Some(response) = response else { return };
         match response.await {
             Ok(DialogChoice::Alternative) => {}
             Ok(DialogChoice::Confirm) => {
@@ -529,25 +534,21 @@ async fn guarded_transition(cx: &UiContext<'_, Editor>, transition: Transition) 
 }
 
 async fn finish_transition(cx: &UiContext<'_, Editor>, transition: Transition) {
-    let changes = cx.read(|editor| editor.dialogs.changes());
-    loop {
-        let changed = changes.listen();
-        if !cx.read(|editor| editor.dialogs.is_open()) {
-            break;
-        }
-        changed.await;
+    let context = cx.read(|editor| editor.context(cx));
+    if context.wait_for_dialogs().await.is_some() {
+        cx.update(|editor| editor.perform_transition(transition, cx));
     }
-    cx.update(|editor| editor.perform_transition(transition, cx));
 }
 
 async fn save_to(cx: &UiContext<'_, Editor>, destination: Destination) -> Option<bool> {
     if destination.confirm_replace {
         let detail = destination.path.display().to_string();
-        let response = cx.update(|editor| editor.dialogs.show(move |context, dialog, escape| {
+        let context = cx.read(|editor| editor.context(cx));
+        let response = context.dialog(move |context, dialog, escape| {
             DecisionDialog::new("Replace this project file?",
                 "A project already exists at this location. Replacing it overwrites the saved project, not its RAW files.",
                 "Replace project").destructive().detail(&detail).show(context, dialog, escape)
-        }))?;
+        });
         if response.await != Ok(DialogChoice::Confirm) {
             return None;
         }

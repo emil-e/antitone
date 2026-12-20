@@ -84,7 +84,11 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
                 );
                 assert_eq!(e.document.state.project, replacement);
                 assert!(e.dusting());
-                assert!(e.status.contains("changed during gesture"), "{}", e.status);
+                assert!(
+                    e.status.get().contains("changed during gesture"),
+                    "{}",
+                    e.status
+                );
             });
         });
     }
@@ -236,7 +240,7 @@ fn pending_search_cannot_publish_after_history_changes_its_neutral_input_or_repa
                     &Rc::downgrade(&e.dust_session().unwrap())
                 ));
                 assert!(
-                    e.status.contains("changed during donor search"),
+                    e.status.get().contains("changed during donor search"),
                     "{}",
                     e.status
                 );

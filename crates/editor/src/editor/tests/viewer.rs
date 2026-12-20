@@ -187,7 +187,9 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
         editor.hosted_action(tool::Action::Dismiss);
         editor.document.source = true;
         editor.source_exposure = 12.3;
-        editor.status = "Rejected measurement; accepted processing unchanged".into();
+        editor
+            .status
+            .set("Rejected measurement; accepted processing unchanged");
         warm(&mut editor, &context, size);
         assert_eq!(editor.canvas_frame.layout.unwrap().0.canvas, canvas);
         let ready = editor.document.visit.source.ready.take();

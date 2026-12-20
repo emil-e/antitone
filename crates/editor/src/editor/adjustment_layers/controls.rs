@@ -86,7 +86,9 @@ impl LayerControls {
                                 layers.edit(id, |layer| layer.invert = invert)
                             })
                         {
-                            editor.status = format!("Adjustment edit rejected: {error}");
+                            editor
+                                .status
+                                .set(format!("Adjustment edit rejected: {error}"));
                         }
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

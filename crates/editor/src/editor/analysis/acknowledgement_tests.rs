@@ -108,7 +108,11 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
         assert!(camera.upgrade().is_none());
         app.read(|editor| {
             assert!(editor.activities.view().is_none());
-            assert!(editor.status.contains("cancelled"), "{}", editor.status);
+            assert!(
+                editor.status.get().contains("cancelled"),
+                "{}",
+                editor.status
+            );
         });
     });
     loader.close();
@@ -143,7 +147,7 @@ fn user_cancel_waits_for_running_cpu_acknowledgement_in_preparation_and_fitting(
             app.read(|e| {
                 assert!(e.activities.view().is_none());
                 assert!(!e.analysis_preparing() && !e.analysis_fitting());
-                assert!(e.status.contains("cancelled"), "{}", e.status);
+                assert!(e.status.get().contains("cancelled"), "{}", e.status);
             });
             returns.recv_timeout(LIMIT).unwrap();
             assert!(continued.get());

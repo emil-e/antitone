@@ -196,7 +196,7 @@ fn pending_photo_navigation_and_removal_use_metadata_without_waiting_for_pixels(
             assert_eq!(editor.document.roll_selection.ids, vec![ids[0], ids[4]]);
         });
         app.pump();
-        app.read(|editor| assert_ne!(editor.status, "obsolete source"));
+        app.read(|editor| assert_ne!(editor.status.get(), "obsolete source"));
     });
 }
 

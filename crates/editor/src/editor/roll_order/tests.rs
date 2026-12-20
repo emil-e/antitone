@@ -185,7 +185,7 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
             assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]);
             assert_eq!(e.history_label(Direction::Undo), None);
             assert!(!e.document.dirty());
-            assert_eq!(e.status, "No capture times found; order unchanged");
+            assert_eq!(e.status.get(), "No capture times found; order unchanged");
         });
     });
 }
@@ -301,7 +301,7 @@ fn cancelling_or_changing_the_roll_while_reading_dates_cannot_publish_a_sort() {
             app.read(|e| {
                 assert_eq!(e.export_ids(Scope::All), expected);
                 assert_eq!(e.history_label(Direction::Undo), None);
-                assert!(e.status.starts_with(if cancel {
+                assert!(e.status.get().starts_with(if cancel {
                     "Sort cancelled"
                 } else {
                     "Sort not applied"

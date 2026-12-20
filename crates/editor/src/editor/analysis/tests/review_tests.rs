@@ -87,7 +87,7 @@ fn removal_keeps_the_review_owner_but_outdated_membership_cannot_start_fitting()
             assert!(!editor.analysis_fitting());
             assert_eq!(editor.document.state.project, after);
             assert!(
-                editor.status.starts_with("Cannot analyze:"),
+                editor.status.get().starts_with("Cannot analyze:"),
                 "{}",
                 editor.status
             );
@@ -535,7 +535,11 @@ fn roll_review_controls_restore_scope_visibility_and_context() {
                     });
                     if exit == 3 {
                         app.read(|editor| {
-                            assert!(editor.status.starts_with("Analyzed"), "{}", editor.status)
+                            assert!(
+                                editor.status.get().starts_with("Analyzed"),
+                                "{}",
+                                editor.status
+                            )
                         });
                     }
                 }

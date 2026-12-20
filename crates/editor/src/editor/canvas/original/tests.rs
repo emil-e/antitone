@@ -63,19 +63,18 @@ fn unavailable_services_store_and_report_an_immediate_failure() {
     owner.observe(request(0.));
     owner.last_edit = std::time::Instant::now() - DEBOUNCE;
 
-    let mut status = String::new();
+    let status = status::Status::default();
     owner.request_with(
         None,
-        &mut status,
+        &status.handle(),
         &egui::Context::default(),
         &UiContext::<Editor>::render_only().executor(),
-        |_| panic!("no task started"),
     );
 
     assert!(owner.failed());
     assert!(owner.request().is_none());
     assert_eq!(
-        status,
+        status.get(),
         "Original view failed: Original reconstruction services unavailable"
     );
     owner.leave();

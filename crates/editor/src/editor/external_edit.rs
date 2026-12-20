@@ -273,7 +273,7 @@ impl Editor {
                 }
                 editor.document.external_edit.task = None;
                 match result {
-                    Ok(()) => editor.status = presentation.completed.into(),
+                    Ok(()) => editor.status.set(presentation.completed),
                     Err(error) => editor.external_failed(error),
                 }
             });
@@ -282,7 +282,7 @@ impl Editor {
 
     pub(super) fn external_failed(&mut self, details: String) {
         log::error!(error = details.as_str(); "external_edit_failed");
-        self.status = details.clone();
+        self.status.set(details.clone());
         drop(self.dialogs.report(dialogs::Message {
             severity: ui::Severity::Error,
             title: "Could not complete external edit",

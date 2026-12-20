@@ -21,7 +21,7 @@ impl Editor {
         let edit = match self.edit_project("Input stage") {
             Ok(edit) => edit,
             Err(error) => {
-                self.status = error.to_string();
+                self.status.set(error.to_string());
                 return;
             }
         };
@@ -53,7 +53,7 @@ impl Editor {
     pub(super) fn apply_input(&mut self, target: InputSettings, cx: &UiContext<'_, Self>) {
         match self.edit_project("Input stage") {
             Ok(edit) => self.publish_input(edit, target, cx),
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.status.set(error.to_string()),
         }
     }
 
@@ -67,7 +67,7 @@ impl Editor {
         let ready = target.ready();
         edit.update(|project| project.input = target);
         if let Err(error) = self.commit_project(edit) {
-            self.status = error.to_string();
+            self.status.set(error.to_string());
             return;
         }
         self.document.source = !ready;

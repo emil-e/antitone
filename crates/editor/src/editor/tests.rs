@@ -536,7 +536,7 @@ fn closed_application_does_not_leave_a_pick_busy() {
             editor.set_test_pick_region(Some(patch()));
             editor.apply_pick(access);
             assert!(!editor.interaction_blocked());
-            assert!(editor.status.contains("stopped"));
+            assert!(editor.status.get().contains("stopped"));
             assert!(!editor.document.source);
         });
     });
@@ -705,7 +705,7 @@ fn startup_typography_preserves_an_already_completed_source_failure() {
                 output.textures_delta.clear();
                 assert!(editor.started);
                 assert!(!editor.interaction_blocked());
-                assert_eq!(editor.status, "Source unavailable");
+                assert_eq!(editor.status.get(), "Source unavailable");
                 assert!(
                     !output.viewport_output[&egui::ViewportId::ROOT]
                         .commands
@@ -2103,7 +2103,7 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
                 .source
                 .ready
                 .as_ref()
-                .expect(&editor.status);
+                .unwrap_or_else(|| panic!("{}", editor.status));
             let area = ready.area();
             assert_ne!(area.width, area.height);
             let recipe = editor

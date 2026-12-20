@@ -240,13 +240,14 @@ impl Editor {
             .iter()
             .any(|id| !self.document.project.contains_source(*id))
         {
-            self.status = "Photo selection changed; removal cancelled".into();
+            self.status
+                .set("Photo selection changed; removal cancelled");
             return;
         }
         let mut draft = match self.edit_project("Remove photos") {
             Ok(edit) => edit,
             Err(error) => {
-                self.status = error.to_string();
+                self.status.set(error.to_string());
                 return;
             }
         };
@@ -259,7 +260,7 @@ impl Editor {
             }
         });
         if let Err(error) = self.commit_project(draft) {
-            self.status = error.to_string();
+            self.status.set(error.to_string());
             return;
         }
         let scope = &mut self.document;

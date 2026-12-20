@@ -425,6 +425,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
                 assert!(
                     editor
                         .status
+                        .get()
                         .contains(path.file_name().unwrap().to_str().unwrap()),
                     "{}",
                     editor.status

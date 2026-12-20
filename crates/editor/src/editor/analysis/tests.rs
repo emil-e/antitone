@@ -53,7 +53,11 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             testing::AuthoredRebate::Roll.install(editor);
             editor.set_test_pick_region(Some(Coverage::rectangle(rect([96, 96, 320, 320]))));
         });
-        assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
+        assert!(
+            editor.status.get().starts_with("Analyzed 2"),
+            "{}",
+            editor.status
+        );
         assert_eq!(editor.document.visit.current_source, selected);
         assert_eq!(editor.gamma(), 0.7);
         assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
@@ -117,7 +121,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             editor.set_test_pick_region(Some(Coverage::rectangle(rect([96, 96, 8, 8]))));
         });
         assert!(
-            editor.status.contains("picture samples"),
+            editor.status.get().contains("picture samples"),
             "{}",
             editor.status
         );
@@ -141,7 +145,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             e.start_reviewed_fit(reviewed, cx);
             assert!(e.interaction_blocked() && e.analysis_fitting());
         });
-        assert!(editor.status.contains("failed"), "{}", editor.status);
+        assert!(editor.status.get().contains("failed"), "{}", editor.status);
         assert_eq!(editor.document.state.project, incompatible);
         editor.document.project.source_mut(unvisited).unwrap().path = original_path;
         let before_cancel = editor.document.state.project.clone();
@@ -152,7 +156,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         });
         assert!(!editor.analysis_fitting());
         assert!(!editor.interaction_blocked());
-        assert_eq!(editor.status, "Analysis cancelled");
+        assert_eq!(editor.status.get(), "Analysis cancelled");
         assert_eq!(editor.document.state.project, before_cancel);
         assert!(editor.document.visit.source.ready.is_some());
     });
@@ -280,7 +284,7 @@ fn a_shadow_estimate_is_identified_when_the_grade_is_installed() {
     result.base_source = BaseSource::PictureShadows;
     editor.accept_analysis(&request, Ok(Some(Box::new(result))), false);
     assert!(
-        editor.status.contains("picture shadows"),
+        editor.status.get().contains("picture shadows"),
         "{}",
         editor.status
     );
@@ -304,7 +308,7 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     editor.accept_analysis(&request, Ok(Some(Box::new(result))), false);
     assert_eq!(editor.document.project, expected);
     assert!(editor.document.project.contains_source(rejected));
-    assert!(editor.status.contains("1/2"), "{}", editor.status);
+    assert!(editor.status.get().contains("1/2"), "{}", editor.status);
 }
 
 #[test]
@@ -721,7 +725,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             e.request_analysis(cx)
         });
         assert!(
-            editor.status.starts_with("Analyzed 12"),
+            editor.status.get().starts_with("Analyzed 12"),
             "{}",
             editor.status
         );
@@ -1030,7 +1034,7 @@ fn escape_cancels_preparation_without_changing_grade_or_entering_review() {
         });
         app.read(|editor| {
             assert_eq!(
-                editor.status,
+                editor.status.get(),
                 "Region preparation cancelled; accepted edits unchanged"
             );
             assert_eq!(editor.document.state.project, before);

@@ -59,7 +59,7 @@ impl Editor {
             cancelled: cancelled.clone(),
             task: None,
         });
-        self.status = "Exporting…".into();
+        self.status.set("Exporting…");
         #[cfg(test)]
         {
             self.document.export.summary = None;
@@ -116,25 +116,25 @@ impl Editor {
                 }
                 if summary.total == 1 && summary.exported() == 1 {
                     if let Outcome::Exported(path) = &summary.outcomes[0] {
-                        editor.status = format!("Exported {}", path.display());
+                        editor.status.set(format!("Exported {}", path.display()));
                     }
 
                     editor.present_export_summary(summary);
                 } else if summary.total == 1 && summary.failed() == 1 {
                     if let Outcome::Failed { error, .. } = &summary.outcomes[0] {
-                        editor.status = error.clone();
+                        editor.status.set(error.clone());
                         editor.export_failed(error.clone());
                     }
                 } else if summary.stopped && summary.outcomes.is_empty() {
-                    editor.status = "Export cancelled".into();
+                    editor.status.set("Export cancelled");
                 } else {
-                    editor.status = summary.text();
+                    editor.status.set(summary.text());
                     editor.present_export_summary(summary);
                 }
             });
         }) else {
             self.document.export.operation = None;
-            self.status = "Export cancelled".into();
+            self.status.set("Export cancelled");
             return;
         };
         self.document.export.operation.as_mut().unwrap().task = Some(task);
@@ -249,7 +249,8 @@ impl Editor {
             return;
         }
         if self.editing() {
-            self.status = "Finish or cancel the current edit before exporting".into();
+            self.status
+                .set("Finish or cancel the current edit before exporting");
             return;
         }
         let folder = self.preferences.export_folder.clone().unwrap_or_default();

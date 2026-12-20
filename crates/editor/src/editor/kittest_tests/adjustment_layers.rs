@@ -1090,7 +1090,7 @@ fn stale_deletion_confirmation_cannot_remove_a_changed_layer() {
         harness.read(|editor| {
             assert_eq!(editor.document.state.project, changed);
             assert!(!editor.dialogs.is_open());
-            assert!(editor.status.contains("deletion cancelled"));
+            assert!(editor.status.get().contains("deletion cancelled"));
         });
     });
 }

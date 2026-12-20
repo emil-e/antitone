@@ -923,7 +923,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         harness.run_until(Duration::from_secs(5), |editor| editor.dmin().is_some());
         harness.read(|editor| {
             assert!(editor.test_pick().is_none());
-            assert_eq!(editor.status, "Dmin measured");
+            assert_eq!(editor.status.get(), "Dmin measured");
         });
         let measured = harness.read(|editor| editor.dmin().unwrap());
         assert!((measured - DVec3::splat(3000. / 4031.)).abs().max_element() <= 2. / 65535.);

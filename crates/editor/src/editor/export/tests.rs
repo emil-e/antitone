@@ -76,8 +76,9 @@ impl Editor {
             .as_ref()
             .is_some_and(|project| super::document::same_path(project, &path))
         {
-            self.status = "Export destination is the current project document".into();
-            self.report_failure(FailureCase::Export, self.status.clone());
+            self.status
+                .set("Export destination is the current project document");
+            self.report_failure(FailureCase::Export, self.status.get());
             return;
         }
 
@@ -85,7 +86,7 @@ impl Editor {
             Ok(Some(photo)) => photo,
             Ok(None) => return,
             Err(error) => {
-                self.status = error.to_string();
+                self.status.set(error.to_string());
                 return;
             }
         };
@@ -98,8 +99,8 @@ impl Editor {
             .collect::<Vec<_>>();
         protected.extend(self.document.path.clone());
         if let Err(error) = require_safe(&photo.path, &protected) {
-            self.status = error.to_string();
-            self.report_failure(FailureCase::Export, self.status.clone());
+            self.status.set(error.to_string());
+            self.report_failure(FailureCase::Export, self.status.get());
             return;
         }
         self.export_photos(
@@ -424,7 +425,7 @@ fn a_stop_after_publication_acknowledges_the_committed_file_without_rewriting_su
                 "{}",
                 editor.status
             );
-            assert!(editor.status.contains(&path.display().to_string()));
+            assert!(editor.status.get().contains(&path.display().to_string()));
         });
         verify_tiff(&path);
     });
@@ -479,7 +480,7 @@ fn running_cancel_waits_for_acknowledgement_and_preserves_the_destination() {
                     && editor.activities.view().is_none()
                     && editor.dialogs.message().is_none()
             );
-            assert!(editor.status.contains("cancel"));
+            assert!(editor.status.get().contains("cancel"));
             assert_eq!(editor.document.state.project, accepted);
         });
         assert_eq!(std::fs::read(&path).unwrap(), b"existing destination");
@@ -515,7 +516,7 @@ fn successful_export_does_not_dismiss_the_unread_failure_and_summary() {
             editor.dialogs.message().unwrap().details.clone()
         });
         assert!(!path.exists());
-        app.update(|editor| editor.status = "Unrelated status".into());
+        app.update(|editor| editor.status.set("Unrelated status"));
         std::fs::create_dir(&folder).unwrap();
         let paused = crate::background::testing::pause();
         app.enter(|editor, cx| {

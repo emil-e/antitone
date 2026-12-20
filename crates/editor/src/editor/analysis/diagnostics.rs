@@ -198,7 +198,7 @@ fn diagnose_sample_rolls() {
                         .and_then(|coverage| coverage.bounds(active).ok());
                 }
             }
-            let installed = editor.status.starts_with("Analyzed ");
+            let installed = editor.status.get().starts_with("Analyzed ");
             if installed {
                 for (mut after, prior) in editor
                     .document
@@ -232,7 +232,7 @@ fn diagnose_sample_rolls() {
             };
             let report = json!({
                 "name": case.name, "sources": case.sources, "reference": case.reference,
-                "explicit_area": case.area, "status": editor.status, "installed": installed,
+                "explicit_area": case.area, "status": editor.status.get(), "installed": installed,
                 "seconds_analysis_and_render": started.elapsed().as_secs_f64(),
                 "project": editor.document.state.project, "frames": frames, "render_error": render_error,
                 "preview_contract": "384px original nearest-centres; actual InputPipeline and CPU ACES 100-nit sRGB; not area-averaged settled/export acceptance",

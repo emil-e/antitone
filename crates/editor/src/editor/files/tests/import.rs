@@ -137,7 +137,7 @@ fn duplicate_paths_are_no_ops_even_when_the_original_file_is_now_missing() {
     std::fs::remove_file(&photo).unwrap();
     with_application(e, |app| {
         app.enter(|e, cx| {
-            e.status = "Existing status".into();
+            e.status.set("Existing status");
             e.add_raws(vec![photo.clone(), photo.clone()], cx);
         });
         wait(app);
@@ -149,7 +149,7 @@ fn duplicate_paths_are_no_ops_even_when_the_original_file_is_now_missing() {
                 &e.document.visit.source.ready.as_ref().unwrap().developed,
                 &pixels
             ));
-            assert_eq!(e.status, "Existing status");
+            assert_eq!(e.status.get(), "Existing status");
             assert!(e.dialogs.message().is_none());
         });
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
@@ -266,7 +266,7 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
         });
         app.read(|e| {
             assert!(e.document.visit.source.ready.is_none());
-            assert!(e.status.contains("bad.dng"), "{}", e.status);
+            assert!(e.status.get().contains("bad.dng"), "{}", e.status);
             assert_eq!(e.document.project.sources.len(), 3);
         });
     });

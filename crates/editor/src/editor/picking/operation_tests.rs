@@ -39,10 +39,15 @@ fn launch<T: Send + 'static>(
 ) -> Task<Option<T>> {
     app.access()
         .spawn(move |cx| async move {
-            let worker = cx.clone();
             let region = pick(&cx, display).await?;
-            measurement::run(&cx, display.label, async move {
-                measurement::query(&worker, move |cancelled| work(region, cancelled)).await
+            let (ui, gate) = cx.read(|editor| {
+                (
+                    editor.context(&cx),
+                    editor.document.visit.measurement_gate.clone(),
+                )
+            });
+            measurement::run(&ui, display.label, async move {
+                measurement::query(gate, move |cancelled| work(region, cancelled)).await
             })
             .await
         })
@@ -343,13 +348,18 @@ fn retirement_withdraws_running_work_without_releasing_its_physical_inputs() {
         let resumed = Rc::new(Cell::new(false));
         with_application(editor, |app| {
             let continued = resumed.clone();
-            let worker_cx = app.access();
             let task = app
                 .access()
                 .spawn(move |cx| async move {
                     let region = pick(&cx, Display::sample("Held measurement")).await?;
-                    let value = measurement::run(&cx, "Held measurement", async move {
-                        measurement::query(&worker_cx, move |_| {
+                    let (ui, gate) = cx.read(|editor| {
+                        (
+                            editor.context(&cx),
+                            editor.document.visit.measurement_gate.clone(),
+                        )
+                    });
+                    let value = measurement::run(&ui, "Held measurement", async move {
+                        measurement::query(gate, move |_| {
                             crate::sampling::camera::reference_coverage(&image, None, region)
                         })
                         .await
@@ -416,7 +426,7 @@ fn errors_and_worker_panics_return_no_value_without_stranding_the_ui() {
                 assert!(!editor.interaction_blocked());
                 assert!(editor.activities.view().is_none());
                 assert!(
-                    editor.status.contains(if panic {
+                    editor.status.get().contains(if panic {
                         "panicked"
                     } else {
                         "test measurement rejected"
@@ -452,15 +462,20 @@ fn only_the_current_caller_can_act_on_a_completed_measurement() {
             let (release, wait) = oneshot::channel::<()>();
             let got = received.clone();
             let done = applied.clone();
-            let worker_cx = app.access();
             app.enter(|editor, cx| {
                 assert!(editor.prepare_tool());
                 editor.retain_photo_interaction(cx.spawn(move |cx| async move {
                     let Some(region) = pick(&cx, Display::sample("Caller reading")).await else {
                         return;
                     };
-                    let value = measurement::run(&cx, "Caller reading", async move {
-                        measurement::query(&worker_cx, move |_| Ok(region.corners().len())).await
+                    let (ui, gate) = cx.read(|editor| {
+                        (
+                            editor.context(&cx),
+                            editor.document.visit.measurement_gate.clone(),
+                        )
+                    });
+                    let value = measurement::run(&ui, "Caller reading", async move {
+                        measurement::query(gate, move |_| Ok(region.corners().len())).await
                     })
                     .await;
                     assert_eq!(value, Some(4));

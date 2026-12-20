@@ -3,7 +3,13 @@ use super::{
     workspace_input::{WorkspaceBlock, WorkspaceInput},
 };
 use futures_channel::oneshot;
-use std::{borrow::Cow, collections::VecDeque, sync::Arc};
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
 
 #[derive(Clone, Debug)]
 pub(super) struct Message {
@@ -27,7 +33,7 @@ impl Message {
 type Paint = Box<dyn FnMut(&egui::Context, bool) -> bool>;
 
 struct Pending {
-    paint: Paint,
+    paint: Option<Paint>,
     _workspace: WorkspaceBlock,
     #[cfg(test)]
     message: Option<Message>,
@@ -35,10 +41,24 @@ struct Pending {
 
 /// Owns submitted presentation until the user answers; callers own the consequences.
 pub(super) struct Dialogs {
+    queue: Rc<Queue>,
+}
+
+/// A workflow can submit and wait without keeping the display or its dialogs alive.
+#[derive(Clone)]
+pub(super) struct Handle(Weak<Queue>);
+
+struct Queue {
     input: WorkspaceInput,
-    pending: VecDeque<Pending>,
-    next: u64,
+    pending: RefCell<VecDeque<Pending>>,
+    next: Cell<u64>,
     changed: Arc<event_listener::Event>,
+}
+
+impl Drop for Queue {
+    fn drop(&mut self) {
+        self.changed.notify(usize::MAX);
+    }
 }
 
 #[cfg(test)]
@@ -51,78 +71,138 @@ impl Default for Dialogs {
 impl Dialogs {
     pub fn new(input: WorkspaceInput) -> Self {
         Self {
-            input,
-            pending: VecDeque::new(),
-            next: 0,
-            changed: Arc::default(),
+            queue: Rc::new(Queue {
+                input,
+                pending: RefCell::default(),
+                next: Cell::new(0),
+                changed: Arc::default(),
+            }),
         }
     }
 
-    /// Submission is immediate. Dropping the response only abandons the continuation.
+    pub fn handle(&self) -> Handle {
+        Handle(Rc::downgrade(&self.queue))
+    }
+
     pub fn show<R: 'static>(
         &mut self,
-        mut present: impl FnMut(&egui::Context, egui::Id, bool) -> Option<R> + 'static,
+        present: impl FnMut(&egui::Context, egui::Id, bool) -> Option<R> + 'static,
     ) -> oneshot::Receiver<R> {
-        let (send, receive) = oneshot::channel();
-        let mut send = Some(send);
-        let id = egui::Id::new("dialog").with(self.next);
-        self.next += 1;
-        self.pending.push_back(Pending {
-            _workspace: self.input.block(),
-            paint: Box::new(move |context, escape| {
-                let Some(answer) = present(context, id, escape) else {
-                    return false;
-                };
-                let _ = send.take().unwrap().send(answer);
-                true
-            }),
-            #[cfg(test)]
-            message: None,
-        });
-        self.changed.notify(usize::MAX);
-        receive
+        self.handle().show(present)
     }
 
     pub fn report(&mut self, message: Message) -> oneshot::Receiver<()> {
         log::warn!(title = message.title, error = message.details.as_str(); "operation_failed");
         #[cfg(test)]
         let observed = message.clone();
-        let response = self.show(move |context, id, escape| {
-            message
-                .presentation()
-                .show(context, id, escape)
-                .then_some(())
-        });
-        #[cfg(test)]
-        {
-            self.pending.back_mut().unwrap().message = Some(observed);
-        }
-        response
+        self.handle().submit(
+            move |context, id, escape| {
+                message
+                    .presentation()
+                    .show(context, id, escape)
+                    .then_some(())
+            },
+            #[cfg(test)]
+            Some(observed),
+        )
     }
 
     pub fn is_open(&self) -> bool {
-        !self.pending.is_empty()
-    }
-
-    pub fn changes(&self) -> Arc<event_listener::Event> {
-        self.changed.clone()
+        !self.queue.pending.borrow().is_empty()
     }
 
     pub fn paint(&mut self, context: &egui::Context, escape: bool) {
-        if self
-            .pending
+        // Keep the front slot and its input block while presentation, answer delivery
+        // and captured destructors can reenter the queue.
+        let pending = &self.queue.pending;
+        let Some(mut paint) = pending
+            .borrow_mut()
             .front_mut()
-            .is_some_and(|dialog| (dialog.paint)(context, escape))
-        {
-            self.pending.pop_front();
-            self.changed.notify(usize::MAX);
-            context.request_repaint();
+            .and_then(|dialog| dialog.paint.take())
+        else {
+            return;
+        };
+        if !paint(context, escape) {
+            pending.borrow_mut()[0].paint = Some(paint);
+            return;
         }
+
+        drop(paint);
+        let answered = pending.borrow_mut().pop_front();
+        drop(answered);
+        self.queue.changed.notify(usize::MAX);
+        context.request_repaint();
     }
 
     #[cfg(test)]
     pub fn message(&self) -> Option<Message> {
-        self.pending.front()?.message.clone()
+        self.queue.pending.borrow().front()?.message.clone()
+    }
+}
+
+impl Handle {
+    /// Submission is immediate. Dropping the response only abandons the continuation.
+    /// A retired display returns a closed receiver.
+    pub fn show<R: 'static>(
+        &self,
+        present: impl FnMut(&egui::Context, egui::Id, bool) -> Option<R> + 'static,
+    ) -> oneshot::Receiver<R> {
+        self.submit(
+            present,
+            #[cfg(test)]
+            None,
+        )
+    }
+
+    fn submit<R: 'static>(
+        &self,
+        mut present: impl FnMut(&egui::Context, egui::Id, bool) -> Option<R> + 'static,
+        #[cfg(test)] message: Option<Message>,
+    ) -> oneshot::Receiver<R> {
+        let (send, receive) = oneshot::channel();
+        // Blocking input can request a repaint. Do not retain the queue across callbacks.
+        let Some(input) = self.0.upgrade().map(|queue| queue.input.clone()) else {
+            return receive;
+        };
+        let workspace = input.block();
+        let Some(queue) = self.0.upgrade() else {
+            return receive;
+        };
+
+        let id = egui::Id::new("dialog").with(queue.next.get());
+        queue.next.set(queue.next.get() + 1);
+        let mut send = Some(send);
+        let pending = Pending {
+            _workspace: workspace,
+            paint: Some(Box::new(move |context, escape| {
+                let Some(answer) = present(context, id, escape) else {
+                    return false;
+                };
+                let _ = send.take().unwrap().send(answer);
+                true
+            })),
+            #[cfg(test)]
+            message,
+        };
+        queue.pending.borrow_mut().push_back(pending);
+        let changed = queue.changed.clone();
+        drop(queue);
+        changed.notify(usize::MAX);
+        receive
+    }
+
+    /// Wait for the entire queue to drain, or return None if the display retires.
+    pub async fn wait_for_dialogs(&self) -> Option<()> {
+        loop {
+            let changed = {
+                let queue = self.0.upgrade()?;
+                if queue.pending.borrow().is_empty() {
+                    return Some(());
+                }
+                queue.changed.listen()
+            };
+            changed.await;
+        }
     }
 }
 

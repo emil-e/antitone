@@ -161,7 +161,11 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
             editor.document.analysis_operation().is_none() && !editor.interaction_blocked()
         });
         app.read(|editor| {
-            assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
+            assert!(
+                editor.status.get().starts_with("Analyzed 2"),
+                "{}",
+                editor.status
+            );
             let project = &editor.document.project;
             assert_eq!(
                 project.source_ids().collect::<Vec<_>>(),
@@ -210,6 +214,7 @@ fn reviewed_pictures_without_rebate_can_initialize_the_grade_from_shadows() {
             assert!(
                 editor
                     .status
+                    .get()
                     .contains("Estimated Dmin from picture shadows"),
                 "{}",
                 editor.status

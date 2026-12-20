@@ -52,7 +52,7 @@ fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_
                     editor.document.project.input.film_baseline().exposure,
                     if open { 0.3 } else { 0. }
                 );
-                (editor.document.state.project.clone(), editor.status.clone())
+                (editor.document.state.project.clone(), editor.status.get())
             });
             assert!(
                 call.input.context.source.camera_image().is_ok(),
@@ -62,7 +62,7 @@ fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_
             app.pump();
             app.read(|editor| {
                 assert_eq!(editor.document.state.project, accepted);
-                assert_eq!(editor.status, status);
+                assert_eq!(editor.status.get(), status);
                 assert!(!editor.dialogs.is_open());
                 assert_eq!(editor.history_label(history::Direction::Undo), None);
             });

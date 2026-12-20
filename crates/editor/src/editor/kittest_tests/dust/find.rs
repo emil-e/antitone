@@ -21,7 +21,7 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
         launch.click();
         h.step();
         wait_for_with_timeout(&mut h, Duration::from_secs(30), |editor| {
-            editor.finding_dust() && editor.status == "Review the suggested locations"
+            editor.finding_dust() && editor.status.get() == "Review the suggested locations"
         });
         let track = h.get_by_role_and_label(Role::Slider, "Sensitivity").rect();
         let guidance = h.get_by_label("Select spots to repair.").rect();
@@ -115,7 +115,7 @@ fn find_dust_opens_only_after_the_film_base_is_measured() {
         launch.click();
         h.step();
         wait_for_with_timeout(&mut h, Duration::from_secs(30), |editor| {
-            editor.finding_dust() && editor.status == "Review the suggested locations"
+            editor.finding_dust() && editor.status.get() == "Review the suggested locations"
         });
         let approve = h.get_by_role_and_label(Role::Button, "Create 2 repairs");
         assert!(!approve.accesskit_node().is_disabled());
@@ -234,7 +234,7 @@ fn private_find_dust_review_and_repaired_canvas() {
             Duration::from_secs(if trial { 300 } else { 90 }),
             |e| {
                 assert!(e.finding_dust(), "{}", e.status);
-                e.status == "Review the suggested locations"
+                e.status.get() == "Review the suggested locations"
             },
         );
         let wait_patch = |h: &mut Harness<'_, Editor>, rank: usize| {

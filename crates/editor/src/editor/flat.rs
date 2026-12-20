@@ -65,7 +65,7 @@ impl Editor {
         let change = match Change::begin(self) {
             Ok(change) => change,
             Err(error) => {
-                self.status = error.to_string();
+                self.status.set(error.to_string());
                 return;
             }
         };
@@ -206,17 +206,18 @@ impl FlatTool {
                 let mut edit = owner.borrow_mut();
                 edit.region = edit.region.or(suggestion.map(Coverage::rectangle));
                 edit.view.ready = Some(image);
-                editor.status = if edit.region.is_some() {
+                editor.status.set(if edit.region.is_some() {
                     "Proposed illuminated rectangle: adjust edges, then Apply."
                 } else {
                     "Illuminated area is ambiguous; draw a rectangle around the usable light."
-                }
-                .into();
+                });
             });
         });
         if let Some(task) = task {
             tool.state.borrow_mut().task = Some(task);
-            editor.status = "Preparing uncorrected flat-field reference…".into();
+            editor
+                .status
+                .set("Preparing uncorrected flat-field reference…");
             tool.install_in(&mut editor.document);
         }
     }
@@ -311,7 +312,7 @@ impl tool::Tool for FlatTool {
             editor
                 .display
                 .output(editor.document.target(), editor.allow_close, cx.executor()),
-            (&mut editor.status, canvas::report_status(cx)),
+            &editor.status.handle(),
         );
         if let Some(AreaChange::Patch(region) | AreaChange::Area(region)) =
             view.select(&mut self.drag, state.region, Selection::ImageSample)
@@ -334,14 +335,15 @@ impl tool::Tool for FlatTool {
                 };
                 let Some(coverage) = state.region else { return };
                 let Some(region) = coverage.exact_rectangle(reference.source.area()) else {
-                    editor.status = "Flat-field support must be an integer source rectangle".into();
-                    editor.support_failed(editor.status.clone());
+                    let message = "Flat-field support must be an integer source rectangle";
+                    editor.status.set(message);
+                    editor.support_failed(message.into());
                     return;
                 };
                 let change = match Change::begin(editor) {
                     Ok(change) => change,
                     Err(error) => {
-                        editor.status = error.to_string();
+                        editor.status.set(error.to_string());
                         return;
                     }
                 };
@@ -373,7 +375,9 @@ impl tool::Tool for FlatTool {
                 });
             }
             tool::Action::Dismiss => {
-                editor.status = "Flat-field setup cancelled; correction unchanged".into();
+                editor
+                    .status
+                    .set("Flat-field setup cancelled; correction unchanged");
                 editor.end_tool();
             }
             _ => {}
@@ -426,10 +430,10 @@ impl Change {
                     self.edit.replace_snapshot(Arc::new(document));
                     editor.commit_document(self.edit).expect("current document edit");
                     editor.document.correction = correction.into();
-                    editor.status = "Project ready. Flat-field changes keep Dmin RGB; re-pick film base for this setup.".into();
+                    editor.status.set("Project ready. Flat-field changes keep Dmin RGB; re-pick film base for this setup.");
                 }
                 Err(error) => {
-                    editor.status = error.clone();
+                    editor.status.set(error.clone());
                     editor.correction_failed(error);
                 }
             }
@@ -440,7 +444,7 @@ impl Change {
 fn fail(cx: &UiContext<'_, Editor>, error: String) {
     cx.update(|editor| {
         editor.end_tool();
-        editor.status = error.clone();
+        editor.status.set(error.clone());
         editor.reference_failed(error);
     });
 }
