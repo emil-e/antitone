@@ -8,7 +8,7 @@ The editor uses a neutral dark workspace with amber identity and active-state ac
 
 ## Application menus and settings
 
-macOS uses AppKit menus; Windows places the menu bar inside the window and puts application commands under File. File → **Add Scans…** adds camera RAW source references without moving or modifying originals; Export belongs under File. Settings and About open focused in-editor panels. **Help → Antitone User Guide** opens the [user guide](../guide/README.md) on GitHub in the default browser. Settings controls optional CPU/GPU retention in whole MiB, including zero and explicit reset — see [Responsiveness and optional caches](#responsiveness-and-optional-caches); those limits are not a process-memory cap.
+macOS uses AppKit menus; Windows places the menu bar inside the window and puts application commands under File. File → **Add Scans…** adds camera RAW source references without moving or modifying originals; Export belongs under File. Settings and About open focused in-editor panels. **Help → Antitone User Guide** opens the [user guide](../guide/README.md) on GitHub in the default browser. Settings adjusts or resets the [cache limits](#retention-settings-and-pressure) across projects.
 
 The [shared menu model](../crates/editor/src/platform/menu.rs) supplies actions, grouping and shortcuts to native and egui presentation; the [host](../crates/editor/src/platform/host.rs) owns native menu lifetime and forwards activations through winit's event-loop proxy, restoring a minimized editor so panels do not open invisibly. The editor revalidates menu activations against their input, decision and operation constraints; an active tool alone does not prevent activating another. Text-targeting Edit actions receive pending input before focus changes. File actions capture accepted values; unfinished numeric text stays with its widget. The egui fallback uses the same commands and state when native menus are not installed.
 
@@ -216,7 +216,9 @@ The editor uses several image representations for different jobs:
 | Original-sample regional result | Precision-tool refinement |
 | Embedded camera preview | Roll navigation placeholder and Digital brightness reference |
 
-The [viewer](../crates/editor/src/editor/canvas.rs) can show a cached camera proxy while the RAW loads. On a miss it requests the same [camera samples](../crates/source/src/pixels.rs) as the cards, without waiting for a filmstrip request. Concurrent requests share sampling of the same development. The editor passes sampled pixels to the thumbnail cache. CPU and disk caches store RGB16F at up to 512 pixels on the long edge. Cards and the viewer upload independently; the viewer keeps its provisional upload when the matching RAW arrives. The preferred view can start as soon as native pixels arrive. The photo and Flat canvases use the same [render request](../crates/core/src/rendering/preview/view/rendering.rs) as the working view: record when possible, otherwise produce on a worker. Navigation, grading and geometry editing remain available. Measurement and export consume original data, regardless of which preview is available.
+While the RAW loads, the [photo visit](../crates/editor/src/editor/selected_preview.rs) requests cached camera pixels independently of card scheduling. [Thumbnail lookup](../crates/editor/src/editor/thumbnails.rs) can supply an immediate hit or finish asynchronously after header inspection and a disk read. Digital needs the registration’s starting exposure before using a cached preview. Native delivery retires any outstanding lookup and reuses a compatible upload. A miss never starts a second development.
+
+Cards and the viewer upload independently but share [camera samples](../crates/source/src/pixels.rs): RGB16F at up to 512 pixels on the long edge. On a miss both can sample the same development, sharing concurrent sampling. The photo and Flat canvases use the same [render request](../crates/core/src/rendering/preview/view/rendering.rs) as the working view: record when possible, otherwise produce on a worker. Measurement and export consume original data regardless of the displayed preview.
 
 An embedded preview is already camera-rendered and carries a **Camera** badge. The filmstrip and Lightbox use it only when no usable processed thumbnail is available. The preview worker decodes it onto source axes without waiting for project orientation. Cards apply the current scan and photo orientation without reloading it, but the placeholder keeps the camera's crop. Its colour-managed luminance can seed [Digital starting brightness](processing.md#digital-starting-brightness), but RAW pixels still supply inversion, correction, measurements and exports.
 
@@ -260,11 +262,13 @@ A [finished card](../crates/core/src/rendering/preview/renderer/thumbnail.rs) ke
 
 ### Retention settings and pressure
 
-Settings limits two caches in whole MiB. **CPU cache** retains decoded sources and previews. **GPU cache** retains reusable evaluation results, including uploaded inputs. Zero disables optional retention in the named cache. Active work and visible images have independent lifetimes.
+Settings limits optional retention in whole MiB. Zero disables the named cache. **CPU cache** retains decoded sources and previews. **GPU cache** retains reusable evaluation results, including uploaded inputs. Active work and visible images have independent lifetimes.
+
+**Disk cache** keeps camera previews across projects and restarts, with a 4 GiB default. [Preview storage](../crates/editor/src/thumbnails/disk.rs) refreshes file timestamps on verified reads and removes the oldest previews first. Writers share a measured allowance between directory scans. Lowering the limit trims files in the background; zero clears the stored previews.
 
 The [hardware defaults](../crates/editor/src/editor/cache_limits.rs) also size the processed card cache independently of Settings. It budgets camera and display rasters, plus a working raster for live inspection. Camera-preview textures have a separate small allowance. Neither browsing a roll nor applying a large [colour treatment](colour-and-output.md#colour-treatments-precede-output-rendering) changes the evaluator's limit.
 
-[Memory pressure](../crates/editor/src/editor/memory.rs) reaches the caches even without a paint or across document replacement. Warning halves the byte allowances and pauses eager work. Critical pressure releases optional images and colour resources and retires thumbnail and camera-preview tickets. Neither changes saved settings. Visible cards stay protected, and a cached CPU proxy alone cannot replace a drawable preview.
+[Memory pressure](../crates/editor/src/editor/memory.rs) reaches the caches even without a paint or across document replacement. Warning halves the in-memory allowances and pauses eager work. Critical pressure releases optional images and colour resources and retires thumbnail and camera-preview tickets. Neither changes saved settings. Visible cards stay protected, and a cached CPU proxy alone cannot replace a drawable preview.
 
 ## Build UI from shared presentation
 

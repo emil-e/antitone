@@ -97,6 +97,63 @@ fn same_document_install_keeps_protected_proxies_at_zero_optional_budget() {
 }
 
 #[test]
+fn a_pending_preview_protects_its_own_pixels_alongside_the_latest_visible_cards() {
+    use futures_util::FutureExt;
+
+    pollster::block_on(async {
+        let a = raw_fixture::bayer_dng();
+        let b = raw_fixture::bayer_dng_with_rgb([24000, 16000, 8000]);
+        let mut document = Document::default();
+        document
+            .import(&[a.path().into(), b.path().into()])
+            .unwrap();
+        let selected = document.project.sources[0].id;
+        let visible = document.project.sources[1].id;
+        let selected_key = document.source_key(selected).unwrap();
+        let visible_key = document.source_key(visible).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let disk = disk::DiskCache::at(directory.path().into());
+        let pixels = DevelopedSource::open(a.path(), wb(&document))
+            .unwrap()
+            .camera_proxy()
+            .unwrap();
+        disk.store(&tests::key(&document, selected).source, &pixels)
+            .unwrap();
+        let (device, queue) = gpu().await;
+        let mut thumbnails = Thumbnails::with_disk(
+            device.clone(),
+            queue,
+            Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
+            Some(disk),
+        );
+        let cache = thumbnails.sources.clone();
+        cache.set_budget(0);
+
+        let pause = crate::background::testing::pause();
+        let mut lookup = std::pin::pin!(thumbnails.cached_preview(&document, selected));
+        assert!(lookup.as_mut().now_or_never().is_none());
+        thumbnails.protect_visible(&[tests::key(&document, visible)]);
+        let card = DevelopedSource::open(b.path(), wb(&document))
+            .unwrap()
+            .camera_proxy()
+            .unwrap();
+        cache.publish_proxy(visible_key.clone(), card).unwrap();
+        drop(pause);
+
+        let preview = lookup.await.unwrap().unwrap();
+        assert!(preview.current_source(&document, Some(selected)));
+        assert_eq!(
+            cache.get_proxy(&selected_key).unwrap().encoded(),
+            pixels.encoded()
+        );
+        assert!(cache.get_proxy(&visible_key).is_some());
+        thumbnails.release_selected();
+        assert!(cache.get_proxy(&selected_key).is_none());
+        assert!(cache.get_proxy(&visible_key).is_some());
+    });
+}
+
+#[test]
 fn foreground_and_candidate_reads_share_the_scope_cache() {
     pollster::block_on(async {
         let file = raw_fixture::bayer_dng();

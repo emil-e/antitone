@@ -68,7 +68,7 @@ fn cache_controls_are_named_and_reset_persists_without_changing_the_project() {
         .as_ref()
         .unwrap()
         .nodes;
-    for label in ["CPU cache", "GPU cache", "Reset cache limits"] {
+    for label in ["CPU cache", "GPU cache", "Disk cache", "Reset cache limits"] {
         assert!(nodes.iter().any(|(_, node)| node.label() == Some(label)));
     }
     let cpu = nodes

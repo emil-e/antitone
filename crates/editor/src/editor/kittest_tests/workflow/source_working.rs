@@ -1,6 +1,7 @@
 use super::*;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::sony_fixture as sony;
+use futures_util::FutureExt;
 
 #[test]
 fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() {
@@ -277,6 +278,100 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
 }
 
 #[test]
+fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card_delivery() {
+    use crate::editor::source::provider_fixture::ProviderFixture;
+    use crate::thumbnails::disk::DiskCache;
+
+    let directory = tempfile::tempdir().unwrap();
+    let disk = DiskCache::at(directory.path().join("previews"));
+    let path = fixture("roll-0.dng");
+    let project = directory.path().join("photos.antitone");
+    let mut document = Document::default();
+    document.project.input = crate::processing::InputSettings::Digital {};
+    document.import(std::slice::from_ref(&path)).unwrap();
+    let id = document.project.sources[0].id;
+    let key = crate::thumbnails::SourceKey::for_document(&document.project.sources[0], &document);
+    let native =
+        crate::scan::DevelopedSource::open_fixture(&path, document.project.acquisition_wb())
+            .unwrap();
+    disk.store(&key, &native.camera_proxy().unwrap()).unwrap();
+    document.project.sources[0].starting_ev = Some(1.75);
+    document
+        .project
+        .save(&project, crate::project::Save::New)
+        .unwrap();
+
+    editor_harness(|mut harness, _| {
+        let held = harness.update(|editor| {
+            let (provider, held) =
+                ProviderFixture::holding(editor.source_backend.clone().unwrap(), |_, _| true);
+            editor.source_backend = Some(provider);
+            editor.document.thumbnails = editor.test_thumbnails(Some(disk));
+            // No card work or optional CPU retention can supply a fallback.
+            editor.memory_pressure = memory::Pressure::Critical;
+            editor.apply_cache_budgets();
+            held
+        });
+        open_project(&mut harness, project);
+        wait_for(&mut harness, |editor| {
+            editor.document.visit.preview.fallback.rendered().is_some()
+        });
+        let acquisition = held.wait(Duration::from_secs(5));
+        assert_eq!(acquisition.priority, source_loading::Priority::Foreground);
+        harness.render().unwrap();
+        let proxy = harness.read(|editor| {
+            let visit = &editor.document.visit;
+            assert!(visit.source.pending() && visit.source.ready.is_none());
+            assert!(
+                visit
+                    .selection_timing
+                    .as_ref()
+                    .unwrap()
+                    .pending_was_painted()
+            );
+            assert_eq!(
+                editor
+                    .document
+                    .thumbnails
+                    .ready_count(&editor.document.accepted(), editor.document.target()),
+                0
+            );
+            let painted = editor.canvas_frame.displayed.as_ref().unwrap();
+            let recipe = painted.view().capture().recipe().unwrap();
+            assert_eq!(
+                recipe.neutral.starting_exposure(),
+                Some(&crate::exposure_reference::ReferenceExposure::Recorded(
+                    1.75
+                ))
+            );
+            assert_eq!(recipe.as_ref(), &editor.document.photograph().unwrap());
+            assert!(
+                editor
+                    .document
+                    .cache
+                    .get_proxy(&editor.document.accepted().source_key(id).unwrap())
+                    .is_some()
+            );
+            visit.pending_preview.as_ref().unwrap().proxy.clone()
+        });
+        assert!(
+            held.take().is_none(),
+            "a cache lookup cannot request another development"
+        );
+        assert!(acquisition.resume());
+        wait_for(&mut harness, |editor| {
+            editor.document.visit.preview.working.displayed.is_some()
+        });
+        harness.read(|editor| {
+            let visit = &editor.document.visit;
+            assert!(visit.source.ready.is_some());
+            assert!(visit.pending_preview.is_none());
+            assert!(visit.preview.developed_proxy().unwrap().same_source(&proxy));
+        });
+    });
+}
+
+#[test]
 fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
     editor_harness_with_thumbnails(true, |mut harness, _| {
         let (fail_proxy, gate) = futures_channel::oneshot::channel();
@@ -350,7 +445,9 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
             let cached = editor
                 .document
                 .thumbnails
-                .selected_preview(&editor.document.accepted(), selected)
+                .cached_preview(&editor.document.accepted(), selected)
+                .now_or_never()
+                .expect("a resident preview is immediately usable")
                 .unwrap()
                 .expect("the independent thumbnail worker supplied a cached fallback");
             let size = cached.proxy.size();

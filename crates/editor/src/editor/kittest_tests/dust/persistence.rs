@@ -1,4 +1,5 @@
 use super::*;
+use futures_util::FutureExt;
 
 fn assert_exact_values(before: &[([u32; 2], [f32; 3])], after: &[([u32; 2], [f32; 3])]) {
     assert_eq!(before.len(), after.len());
@@ -254,7 +255,9 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
             e.document.visit.pending_preview = Some(
                 e.document
                     .thumbnails
-                    .selected_preview(&document, source)
+                    .cached_preview(&document, source)
+                    .now_or_never()
+                    .expect("a resident preview is immediately usable")
                     .unwrap()
                     .expect("selected camera preview is cached"),
             );

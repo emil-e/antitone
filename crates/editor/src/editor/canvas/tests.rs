@@ -7,6 +7,7 @@ use crate::{
     rendering::preview::PhotographRequest,
     scan_regions::PictureGeometry,
 };
+use futures_util::FutureExt;
 
 #[test]
 fn z_fits_without_text_focus_but_does_not_intercept_numeric_text() {
@@ -186,7 +187,9 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
         editor
             .document
             .thumbnails
-            .selected_preview(&editor.document.accepted(), id)
+            .cached_preview(&editor.document.accepted(), id)
+            .now_or_never()
+            .expect("a resident preview is immediately usable")
             .unwrap()
             .expect("compatible cached proxy"),
     );
