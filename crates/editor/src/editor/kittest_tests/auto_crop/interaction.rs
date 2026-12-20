@@ -33,7 +33,7 @@ fn reordering_during_review_preserves_batch_crop_proposals() {
                 [order[1], order[2], order[0]]
             );
             assert_eq!(e.document.viewer.id(), Some(order[0]));
-            assert_eq!(e.auto_crop_margin, 1.5);
+            assert_eq!(e.auto_crop_margin(), 1.5);
             for (&id, &expected) in order.iter().zip(&proposals) {
                 assert_eq!(e.auto_crop_preview(id), Some(Some(expected)));
                 assert_eq!(e.document.accepted().project.source(id).unwrap().crop, None);
@@ -89,7 +89,7 @@ fn batch_owns_its_global_drawer_allows_grading_and_is_replaced_by_crop_at_both_l
             }
             let before = h.read(|editor| editor.document.accepted().project.clone());
             h.read(|editor| {
-                assert!(editor.document.auto_crop_tool.is_active());
+                assert!(editor.document.auto_crop.active());
             });
             h.get_by_role_and_label(egui::accesskit::Role::Slider, "Gamma")
                 .scroll_to_me();
@@ -410,9 +410,9 @@ fn a_noop_history_request_does_not_retire_an_unfinished_batch() {
         h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         h.step();
         h.read(|e| {
-            assert!(e.document.auto_crop_tool.is_active());
+            assert!(e.document.auto_crop.active());
             assert_eq!(e.document.accepted().project, before);
-            assert_eq!(e.auto_crop_margin, 2.);
+            assert_eq!(e.auto_crop_margin(), 2.);
         });
     });
 }

@@ -1,4 +1,4 @@
-use super::super::{Editor, Error, Orientation, UiContext, auto_crop, ui};
+use super::super::{Editor, Error, Orientation, UiContext, ui};
 use ui::{Icon, SectionHeader, ToolButton};
 
 impl Editor {
@@ -97,14 +97,15 @@ impl Editor {
             "Turn individual photos upright across the whole roll.",
         )
         .enabled(self.can_auto_orient());
-        let active = self.document.auto_crop_tool.is_active();
+        let active = self.document.auto_crop.active();
         let help = if active {
             "Exit roll Auto-crop without applying the proposals."
         } else {
             "Review proposed crops and straightening for the whole roll."
         };
-        let crop = ToolButton::tool(Icon::BatchCrop, "Auto-crop roll", help, active)
-            .enabled(active || auto_crop::review_available(self));
+        let crop = ToolButton::tool(Icon::BatchCrop, "Auto-crop roll", help, active).enabled(
+            active || (self.tool_start_available() && self.document.auto_crop.review_available()),
+        );
         let (orient, crop) = if can_auto_crop {
             let [turn, frame] = ToolButton::inspector_pair(
                 ui,
@@ -120,11 +121,7 @@ impl Editor {
             if active {
                 self.end_tool();
             } else {
-                auto_crop::start_review(
-                    self,
-                    self.document.accepted().project.source_ids().collect(),
-                    cx,
-                );
+                self.start_auto_crop(self.document.accepted().project.source_ids().collect(), cx);
             }
         }
     }

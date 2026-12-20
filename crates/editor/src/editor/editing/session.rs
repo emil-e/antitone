@@ -124,10 +124,7 @@ impl Editing {
         photo: SourceId,
         visit: std::sync::Weak<()>,
     ) -> Result<ProjectEdit, Error> {
-        if visit.strong_count() == 0 {
-            return Err(RETIRED_EDIT);
-        }
-        self.0.borrow_mut().begin(label, Some((photo, visit)))
+        self.writer().edit_photo(label, photo, visit)
     }
 
     pub(in crate::editor) fn edit_document(
@@ -304,6 +301,26 @@ impl Reader {
 }
 
 impl Writer {
+    pub(in crate::editor) fn reader(&self) -> Reader {
+        Reader(self.0.clone())
+    }
+
+    pub(in crate::editor) fn edit_photo(
+        &self,
+        label: &'static str,
+        photo: SourceId,
+        visit: std::sync::Weak<()>,
+    ) -> Result<ProjectEdit, Error> {
+        if visit.strong_count() == 0 {
+            return Err(RETIRED_EDIT);
+        }
+        self.0
+            .upgrade()
+            .ok_or(RETIRED)?
+            .borrow_mut()
+            .begin(label, Some((photo, visit)))
+    }
+
     pub(in crate::editor) fn edit(&self, label: &'static str) -> Result<ProjectEdit, Error> {
         self.0
             .upgrade()

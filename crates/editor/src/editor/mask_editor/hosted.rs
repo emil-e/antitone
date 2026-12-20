@@ -111,7 +111,7 @@ pub(super) fn finish(state: &RefCell<MaskEdit>, editor: &mut Editor) {
     refresh(state, editor);
 }
 
-impl tool::Tool for MaskTool {
+impl tool::WorkspaceTool for MaskTool {
     fn presentation(&self, editor: &Editor) -> tool::Presentation {
         let edit = self.edit.borrow();
         tool::Presentation {

@@ -6,7 +6,7 @@ use std::{cell::RefCell, rc::Rc};
 mod host;
 
 pub(super) use host::{ToolHost, Tools};
-pub(super) type Installation<C = Editor> = host::Installation<dyn Tool<C>>;
+pub(super) type Installation<T = dyn WorkspaceTool> = host::Installation<T>;
 
 #[cfg(test)]
 mod tests;
@@ -104,7 +104,29 @@ pub(super) struct RollPreview {
     pub outlines: Vec<(SourceId, [[f64; 2]; 4])>,
 }
 
-pub(super) trait Tool<C = Editor>: 'static {
+pub(super) enum Outcome {
+    Stay,
+    Finish,
+}
+
+/// Tools bring their own dependencies. The caller lends only the immediate
+/// drawing surfaces and supplies the common services for this invocation.
+pub(super) trait Tool: 'static {
+    fn presentation(&self) -> Presentation;
+    fn drawer(&mut self, body: &mut ui::DrawerBody<'_>, cx: &context::Context<'_>);
+    fn roll_preview(&self) -> RollPreview;
+    fn canvas(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        target: canvas::Target<'_, '_>,
+        cx: &context::Context<'_>,
+    ) -> Option<CanvasLayout>;
+    fn action(&mut self, action: Action, cx: &context::Context<'_>) -> Outcome;
+}
+
+/// Workspace interactions can use their host model directly. Independent
+/// tools run in the same slot through the adapter below.
+pub(super) trait WorkspaceTool<C = Editor>: 'static {
     fn presentation(&self, context: &C) -> Presentation;
 
     fn drawer(&mut self, _body: &mut ui::DrawerBody<'_>, _context: &mut C, _cx: &UiContext<'_, C>) {
@@ -130,19 +152,87 @@ pub(super) trait Tool<C = Editor>: 'static {
     fn action(&mut self, action: Action, context: &mut C, cx: &UiContext<'_, C>);
 }
 
-impl<C: 'static> ToolHost<dyn Tool<C>> {
-    pub(super) fn install(&self, tool: impl Tool<C>) -> Installation<C> {
-        self.install_shared(Rc::new(RefCell::new(tool)))
+impl<T: Tool> WorkspaceTool for T {
+    fn presentation(&self, _: &Editor) -> Presentation {
+        Tool::presentation(self)
     }
 
-    #[cfg(test)]
-    pub(super) fn install_fixture(&self, tool: Rc<RefCell<dyn Tool<C>>>) -> Installation<C> {
-        self.install_shared(tool)
+    fn roll_preview(&self, _: &Editor) -> RollPreview {
+        Tool::roll_preview(self)
+    }
+
+    fn drawer(
+        &mut self,
+        body: &mut ui::DrawerBody<'_>,
+        editor: &mut Editor,
+        cx: &UiContext<'_, Editor>,
+    ) {
+        Tool::drawer(self, body, &editor.context(cx));
+    }
+
+    fn canvas(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        _selected: Option<Composition>,
+        editor: &mut Editor,
+        cx: &UiContext<'_, Editor>,
+    ) -> Option<CanvasLayout> {
+        let context = editor.context(cx);
+        Tool::canvas(self, canvas, editor.canvas_target(cx), &context)
+    }
+
+    fn action(&mut self, action: Action, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
+        // The action may install a successor before it returns.
+        let current = editor.document.tools.handle().installation();
+        if let Outcome::Finish = Tool::action(self, action, &editor.context(cx))
+            && current.is_some_and(|installation| installation.dismiss())
+        {
+            editor.canvas_frame = Default::default();
+        }
     }
 }
 
-impl<C: 'static> Tools<dyn Tool<C>> {
-    pub(super) fn install(&self, tool: impl Tool<C>) -> Option<Installation<C>> {
+/// Coerce a concrete tool at the host boundary. Workspace and standalone
+/// hosts accept the same tools but store different callback interfaces.
+pub(super) trait Surface: 'static {
+    fn install_tool(
+        tools: &Tools<Self>,
+        tool: Rc<RefCell<impl Tool>>,
+    ) -> Option<Installation<Self>>;
+}
+
+impl Surface for dyn WorkspaceTool {
+    fn install_tool(
+        tools: &Tools<Self>,
+        tool: Rc<RefCell<impl Tool>>,
+    ) -> Option<Installation<Self>> {
+        tools.install_shared(tool).filter(Installation::is_active)
+    }
+}
+
+impl Surface for dyn Tool {
+    fn install_tool(
+        tools: &Tools<Self>,
+        tool: Rc<RefCell<impl Tool>>,
+    ) -> Option<Installation<Self>> {
+        tools.install_shared(tool).filter(Installation::is_active)
+    }
+}
+
+impl<C: 'static> ToolHost<dyn WorkspaceTool<C>> {
+    pub(super) fn install(
+        &self,
+        tool: impl WorkspaceTool<C>,
+    ) -> Installation<dyn WorkspaceTool<C>> {
+        self.install_shared(Rc::new(RefCell::new(tool)))
+    }
+}
+
+impl<C: 'static> Tools<dyn WorkspaceTool<C>> {
+    pub(super) fn install(
+        &self,
+        tool: impl WorkspaceTool<C>,
+    ) -> Option<Installation<dyn WorkspaceTool<C>>> {
         self.install_shared(Rc::new(RefCell::new(tool)))
     }
 
@@ -184,6 +274,36 @@ impl<C: 'static> Tools<dyn Tool<C>> {
     }
 }
 
+#[cfg(test)]
+impl Tools<dyn Tool> {
+    pub(super) fn presentation(&self) -> Option<Presentation> {
+        self.read(|tool| tool.presentation())
+    }
+
+    pub(super) fn roll_preview(&self) -> RollPreview {
+        self.read(|tool| tool.roll_preview()).unwrap_or_default()
+    }
+
+    pub(super) fn canvas(
+        &self,
+        canvas: &mut Canvas<'_>,
+        target: canvas::Target<'_, '_>,
+        cx: &context::Context<'_>,
+    ) -> Option<CanvasLayout> {
+        self.dispatch(|tool| tool.canvas(canvas, target, cx))
+            .flatten()
+    }
+
+    pub(super) fn action(&self, action: Action, cx: &context::Context<'_>) {
+        let Some(current) = self.installation() else {
+            return;
+        };
+        if let Some(Outcome::Finish) = self.dispatch(|tool| tool.action(action, cx)) {
+            current.dismiss();
+        }
+    }
+}
+
 impl Editor {
     pub(super) fn tool_start_available(&self) -> bool {
         !self.workspace_input.is_blocked()
@@ -193,11 +313,15 @@ impl Editor {
         if !self.tool_start_available() {
             return false;
         }
+        self.enter_tool_view();
+        self.document.tools.end();
+        true
+    }
+
+    pub(super) fn enter_tool_view(&mut self) {
         self.document.visit.interaction_action = None;
         self.set_view_mode(viewer_ui::Mode::Photo);
-        self.document.tools.end();
         self.canvas_frame = Default::default();
-        true
     }
 
     pub(super) fn tool_presentation(&self) -> Option<Presentation> {

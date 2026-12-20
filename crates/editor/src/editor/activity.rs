@@ -132,6 +132,12 @@ struct Service {
 pub(super) struct Handle(std::rc::Weak<Service>);
 
 impl Handle {
+    pub(super) fn input_available(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|service| !service.input.is_blocked())
+    }
+
     pub(super) fn has_modal(&self) -> bool {
         self.0
             .upgrade()

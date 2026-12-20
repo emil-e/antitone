@@ -135,7 +135,7 @@ impl<T> Task<T> {
         }
     }
 
-    #[cfg(test)]
+    /// Mutate a completed result through its sole task owner.
     pub(crate) fn get_mut(&mut self) -> Option<&mut T> {
         match &mut self.state {
             TaskState::Completed(output) => Some(output),

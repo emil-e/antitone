@@ -91,7 +91,7 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
     });
     roll.common_size = CommonSize::fit(&roll.sources);
     publish(&mut editor, &metadata);
-    editor.auto_crop_margin = 0.;
+
     let before = editor.document.accepted().project.clone();
     let target = before.sources[0].id;
     with_application(editor, |app| {
@@ -103,7 +103,10 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
             )
         });
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
-        app.enter(|editor, _| editor.finish_auto_crop(true));
+        app.update(|editor| {
+            editor.adjust_auto_crop_margin(0.);
+            editor.finish_auto_crop(true);
+        });
         app.run_until(LIMIT, |editor| !editor.document.auto_crop.reviewing());
         let accepted = app.read(|editor| {
             let document = editor.document.accepted();

@@ -120,7 +120,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             pointer(&mut h, start, true);
             h.hover_at(end);
             h.step();
-            h.read(|editor| assert!(editor.auto_crop_margin > 1.25));
+            h.read(|editor| assert!(editor.auto_crop_margin() > 1.25));
             pointer(&mut h, end, false);
             wait_context(&mut h);
             h.read(|editor| assert_eq!(editor.document.accepted().project, before));
@@ -427,7 +427,7 @@ fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or
         h.step();
         h.step();
         h.read(|editor| assert!(editor.document.auto_crop.reviewing()));
-        h.read(|editor| assert_eq!(editor.auto_crop_margin, 0.5));
+        h.read(|editor| assert_eq!(editor.auto_crop_margin(), 0.5));
         h.read(|editor| assert_eq!(editor.auto_crop_preview(source), initial));
         h.get_by_label("Viewer help").click();
         h.step();
@@ -456,7 +456,7 @@ fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or
             }
             drag(&mut h, q[0], end);
             h.read(|editor| assert!(editor.auto_crop_context()));
-            h.read(|editor| assert_eq!(editor.auto_crop_margin, 0.5));
+            h.read(|editor| assert_eq!(editor.auto_crop_margin(), 0.5));
             h.read(|editor| assert_eq!(editor.auto_crop_preview(source), initial));
             if checkbox {
                 h.get_by_label("Show crop outline").click();
@@ -483,7 +483,7 @@ fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or
         h.update(|editor| editor.set_test_busy(false));
         h.step();
         h.step();
-        h.read(|editor| assert_eq!(editor.auto_crop_margin, 0.5));
+        h.read(|editor| assert_eq!(editor.auto_crop_margin(), 0.5));
         h.read(|editor| assert_eq!(editor.auto_crop_preview(source), initial));
         h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         let active_photo = h.read(|editor| {

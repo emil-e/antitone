@@ -1,6 +1,6 @@
 use super::*;
 
-impl tool::Tool for Review {
+impl tool::WorkspaceTool for Review {
     fn presentation(&self, editor: &Editor) -> tool::Presentation {
         let calibrated = editor.input().ready();
         let same_frame = self.same_frame(editor);

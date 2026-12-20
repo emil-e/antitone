@@ -19,8 +19,6 @@ pub(super) struct DocumentScope {
     pub control: Option<super::editing::controls::Gesture>,
     pub gamma_pivot: super::conversion_ui::negative::gamma_pivot::State,
 
-    #[cfg(test)]
-    pub auto_crop: super::auto_crop::State,
     pub source: bool,
     pub roll_selection: super::RollSelection,
     pub roll_order: super::roll_order::View,
@@ -35,9 +33,9 @@ pub(super) struct DocumentScope {
     pub correction: super::correction::State,
     pub flat_preview_bypass: std::sync::Weak<crate::flat_field::FlatField>,
     pub flat_correction: Option<crate::application::Task<()>>,
-    pub tools: super::tool::ToolHost<dyn super::tool::Tool>,
+    pub tools: super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
     pub analysis: super::analysis::State,
-    pub auto_crop_tool: super::tool::Installation,
+    pub auto_crop: super::auto_crop::AutoCrop<dyn super::tool::WorkspaceTool>,
     pub flat_tool: super::tool::Installation,
     #[cfg(test)]
     pub flat_fixture: std::rc::Weak<std::cell::RefCell<super::flat::FlatTool>>,
@@ -184,6 +182,8 @@ impl DocumentScope {
         let spatial =
             super::spatial::Service::new(&editing, cache.clone(), sampling_inputs.access());
         let viewer = super::viewer::Viewer::new(editing.reader(), preview);
+        let auto_crop =
+            super::auto_crop::AutoCrop::new(viewer.handle(), editing.writer(), tools.handle());
         Self {
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
             control: None,
@@ -193,7 +193,7 @@ impl DocumentScope {
             flat_correction: None,
             tools,
             analysis: Default::default(),
-            auto_crop_tool: Default::default(),
+            auto_crop,
             flat_tool: Default::default(),
             #[cfg(test)]
             flat_fixture: Default::default(),
@@ -210,8 +210,7 @@ impl DocumentScope {
             gamma_pivot: Default::default(),
 
             source: true,
-            #[cfg(test)]
-            auto_crop: Default::default(),
+
             spatial,
             sampling_inputs,
             photo_analysis: Default::default(),

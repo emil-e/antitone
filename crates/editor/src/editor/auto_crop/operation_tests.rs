@@ -275,7 +275,7 @@ fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
             let review = app.read(|editor| editor.document.auto_crop.current().unwrap());
             let proposals: Vec<_> = review
                 .borrow()
-                .as_ref()
+                .draft()
                 .unwrap()
                 .entries
                 .iter()
@@ -293,7 +293,7 @@ fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
             assert_eq!(
                 review
                     .borrow()
-                    .as_ref()
+                    .draft()
                     .unwrap()
                     .entries
                     .iter()
@@ -421,14 +421,19 @@ fn rejected_apply_keeps_the_review_without_history_and_a_valid_retry_can_accept(
 }
 
 #[test]
-fn cancelling_the_waiting_review_retires_its_action_and_allows_another_complete_operation() {
+fn cancelling_a_review_discards_its_margin_and_the_next_batch_can_apply() {
     let (editor, _files) = super::tests::fixture();
     let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         request(app);
-        app.update(|editor| {
+        let id = accepted.sources[0].id;
+        let initial = app.update(|editor| {
+            assert_eq!(editor.auto_crop_margin(), 0.5);
+            let initial = editor.auto_crop_preview(id).unwrap().unwrap();
             editor.adjust_auto_crop_margin(1.5);
+            assert_ne!(editor.auto_crop_preview(id).unwrap().unwrap(), initial);
             editor.finish_auto_crop(false);
+            initial
         });
         app.pump();
         app.read(|editor| {
@@ -438,7 +443,11 @@ fn cancelling_the_waiting_review_retires_its_action_and_allows_another_complete_
             assert_eq!(editor.history_label(history::Direction::Undo), None);
         });
         request(app);
-        app.update(|editor| editor.finish_auto_crop(true));
+        app.update(|editor| {
+            assert_eq!(editor.auto_crop_margin(), framing::DEFAULT_MARGIN_PERCENT);
+            assert_eq!(editor.auto_crop_preview(id), Some(Some(initial)));
+            editor.finish_auto_crop(true);
+        });
         app.run_until(LIMIT, |editor| !editor.document.auto_crop.active());
         app.read(|editor| {
             assert_eq!(

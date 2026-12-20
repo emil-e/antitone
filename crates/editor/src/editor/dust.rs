@@ -662,7 +662,7 @@ impl Interaction {
     }
 }
 
-impl tool::Tool for DustTool {
+impl tool::WorkspaceTool for DustTool {
     fn roll_preview(&self, editor: &Editor) -> tool::RollPreview {
         let mut preview = tool::RollPreview::default();
         if self.interaction.edit.borrow().has_draft()

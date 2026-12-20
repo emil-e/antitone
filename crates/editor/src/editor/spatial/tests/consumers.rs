@@ -66,7 +66,7 @@ fn publish(editor: &mut Editor, metadata: &Metadata) {
 fn supplied(editor: &mut Editor) -> Metadata {
     let metadata = declared(editor);
     publish(editor, &metadata);
-    editor.auto_crop_margin = 0.;
+
     metadata
 }
 
@@ -85,6 +85,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
         });
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.update(|editor| {
+            editor.adjust_auto_crop_margin(0.);
             assert!(editor.auto_crop_valid(), "{}", editor.status);
             assert!(
                 editor
@@ -295,6 +296,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
         });
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.update(|editor| {
+            editor.adjust_auto_crop_margin(0.);
             assert!(editor.auto_crop_valid(), "{}", editor.status);
             let crop = editor.auto_crop_preview(first).unwrap().unwrap();
             let active = editor.document.accepted().fixture_area(first);
