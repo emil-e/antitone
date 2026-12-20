@@ -483,12 +483,8 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
         app.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
         let cx = app.access();
         app.run_until(Duration::from_secs(15), |editor| {
-            if !editor.document.files.opening() {
-                let _ = editor.correction();
-                editor.document.correction.observe(&cx);
-            }
             !editor.document.files.opening()
-                && !editor.correction().pending()
+                && !editor.display_correction(&cx.executor()).pending()
                 && !editor.document.viewer.loading()
         });
         app.update(Editor::correction_feedback);

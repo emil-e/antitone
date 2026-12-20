@@ -31,14 +31,11 @@ pub(super) struct DocumentScope {
     pub input_change: Option<crate::application::Task<()>>,
     pub auto_orient: Option<crate::application::Task<()>>,
     pub correction: super::correction::State,
-    pub flat_preview_bypass: std::sync::Weak<crate::flat_field::FlatField>,
-    pub flat_correction: Option<crate::application::Task<()>>,
+
     pub tools: super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
     pub analysis: super::analysis::State,
     pub auto_crop: super::auto_crop::AutoCrop<dyn super::tool::WorkspaceTool>,
-    pub flat_tool: super::tool::Installation,
-    #[cfg(test)]
-    pub flat_fixture: std::rc::Weak<std::cell::RefCell<super::flat::FlatTool>>,
+    pub flat: super::flat::FlatField<dyn super::tool::WorkspaceTool>,
 
     pub cache: Arc<crate::source::SourceCache>,
     pub spatial: super::spatial::Service,
@@ -183,21 +180,21 @@ impl DocumentScope {
             super::spatial::Service::new(&editing, cache.clone(), sampling_inputs.access());
         let viewer = super::viewer::Viewer::new(editing.reader(), preview);
         let visit = PhotoScope::new(&tools, viewer.handle(), editing.writer());
+        let correction = super::correction::State::default();
+        let flat =
+            super::flat::FlatField::new(editing.writer(), tools.handle(), correction.publisher());
         let auto_crop =
             super::auto_crop::AutoCrop::new(viewer.handle(), editing.writer(), tools.handle());
         Self {
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
             control: Default::default(),
 
-            correction: Default::default(),
-            flat_preview_bypass: Default::default(),
-            flat_correction: None,
+            correction,
+            flat,
             tools,
             analysis: Default::default(),
             auto_crop,
-            flat_tool: Default::default(),
-            #[cfg(test)]
-            flat_fixture: Default::default(),
+
             roll_selection: super::RollSelection::default(),
             roll_order: Default::default(),
             viewer_mode: Default::default(),

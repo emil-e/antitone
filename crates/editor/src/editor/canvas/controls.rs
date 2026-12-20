@@ -193,7 +193,7 @@ impl Editor {
                 }
                 match self.document.viewer_mode {
                     Mode::Lightbox => (self.lightbox_bar(ui, fullscreen), PhotoBar::default()),
-                    Mode::Photo => self.photo_bar(ui, fullscreen, hosted.as_ref()),
+                    Mode::Photo => self.photo_bar(ui, fullscreen, hosted.as_ref(), &cx.executor()),
                 }
             });
             (view_controls, action)
@@ -236,6 +236,7 @@ impl Editor {
         ui: &mut egui::Ui,
         fullscreen: bool,
         hosted: Option<&tool::Presentation>,
+        executor: &crate::application::Executor<'_>,
     ) -> (bool, PhotoBar) {
         use ui::icons::Icon;
         use ui::{TextAction, ToolBar};
@@ -320,7 +321,7 @@ impl Editor {
         ui.allocate_ui(
             egui::vec2(controls_width, ToolBar::VIEWER.height()),
             |ui| match inspection {
-                Inspection::Photograph => self.photograph_controls(ui, navigating),
+                Inspection::Photograph => self.photograph_controls(ui, navigating, executor),
                 Inspection::Source => self.source_controls(ui, navigating),
             },
         );
@@ -379,12 +380,17 @@ impl Editor {
         ui::icons::button(ui, icon, self.fullscreen_available(), name, &help).clicked()
     }
 
-    fn photograph_controls(&mut self, ui: &mut egui::Ui, navigating: bool) {
+    fn photograph_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        navigating: bool,
+        executor: &crate::application::Executor<'_>,
+    ) {
         let inspecting = navigating && self.input().ready();
-        let correction = self.correction();
-        let correction_ready = self.preview_bypasses_flat_field()
-            || (!correction.pending() && correction.error().is_none());
-        let can_toggle = correction_ready || !self.document.source;
+        let can_toggle = !self.document.source || self.document.flat.preview_bypassed() || {
+            let correction = self.display_correction(executor);
+            !correction.pending() && correction.error().is_none()
+        };
         ui.add_enabled_ui(inspecting && can_toggle, |ui| {
             ui::icons::toggle(
                 ui,

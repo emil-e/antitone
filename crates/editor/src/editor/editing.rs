@@ -185,6 +185,7 @@ pub(in crate::editor) type ProjectEdit = Edit<Project>;
 pub(in crate::editor) type DocumentEdit = Edit<Document>;
 
 impl Editor {
+    #[cfg(test)]
     pub(in crate::editor) fn edit_document(
         &mut self,
         label: &'static str,
@@ -192,10 +193,12 @@ impl Editor {
         self.document.editing.edit_document(label)
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn owns_document_edit(&self, edit: &DocumentEdit) -> bool {
         self.document.editing.owns_document_edit(edit)
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn commit_document(&mut self, edit: DocumentEdit) -> Result<(), Error> {
         self.document.editing.commit_document(edit)?;
         self.document.retain_source_evidence();

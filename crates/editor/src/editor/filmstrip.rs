@@ -53,7 +53,7 @@ fn show_preview(
 ) -> thumbnails::ThumbnailProvider {
     let mut thumbnails =
         thumbnails::ThumbnailProvider::begin(editor, std::mem::take(&mut preview.images), ui.ctx());
-    let actions = show_cards(editor, ui, &mut thumbnails, &preview);
+    let actions = show_cards(editor, ui, &mut thumbnails, &preview, &cx.executor());
     if actions.remove {
         editor.request_removal(cx);
     }
@@ -94,6 +94,7 @@ fn show_cards(
     ui: &mut egui::Ui,
     thumbnails: &mut thumbnails::ThumbnailProvider,
     preview: &RollPreview,
+    executor: &crate::application::Executor<'_>,
 ) -> Actions {
     let mut actions = Actions::default();
     let resized_height = panel(ui, editor.preferences.filmstrip_height, |ui, layout| {
@@ -183,7 +184,7 @@ fn show_cards(
                     let source = project.source(id).expect("filmstrip source");
                     let path = document.source_path(id).expect("filmstrip locator");
                     let contents = thumbnails::card::Card {
-                        image: thumbnails.lookup(editor, source, &path),
+                        image: thumbnails.lookup(editor, source, &path, executor),
                         warning: preview
                             .warnings
                             .iter()

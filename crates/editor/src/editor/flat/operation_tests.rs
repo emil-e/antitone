@@ -192,9 +192,9 @@ fn apply(app: &TestApplication<'_, Editor>) {
 fn wait(app: &mut TestApplication<'_, Editor>) {
     let cx = app.access();
     app.run_until(Duration::from_secs(20), |e| {
-        let _ = e.correction();
-        e.document.correction.observe(&cx);
-        !e.interaction_blocked() && !e.document.viewer.loading() && !e.correction().pending()
+        !e.interaction_blocked()
+            && !e.document.viewer.loading()
+            && !e.display_correction(&cx.executor()).pending()
     });
 }
 
@@ -321,7 +321,7 @@ fn correction_acquisition_rejects_an_existing_edit_without_retiring_it_or_its_re
                 e.document.flat_edit().is_some(),
                 "rejected Apply retains the reference"
             );
-            assert!(e.document.flat_correction.is_none());
+            assert!(!e.document.flat.applying());
             assert!(
                 e.document
                     .editing
@@ -376,7 +376,7 @@ fn accepted_correction_outlives_tool_dismissal_before_and_after_its_first_poll()
                     editor.history_label(history::Direction::Undo),
                     Some("Import photos")
                 );
-                editor.document.editing.document_preview()
+                editor.document.editing.project_preview()
             });
             if poll {
                 app.pump();
@@ -431,7 +431,7 @@ fn retiring_preparation_or_replacing_accepted_work_cannot_publish_into_a_success
                 begin(app, "bare-light.dng");
             }
             let publication = app.read(|e| {
-                let preview = e.document.editing.document_preview();
+                let preview = e.document.editing.project_preview();
                 preview.active().then_some(preview)
             });
             assert_eq!(publication.is_some(), accept);
@@ -441,7 +441,7 @@ fn retiring_preparation_or_replacing_accepted_work_cannot_publish_into_a_success
             app.read(|e| {
                 assert_eq!(e.document.accepted().project, before);
                 assert_eq!(e.interaction_blocked(), accept);
-                assert_eq!(e.document.flat_correction.is_some(), accept);
+                assert_eq!(e.document.flat.applying(), accept);
                 assert!(e.document.flat_edit().is_none());
             });
             app.enter(|e, _| {
@@ -452,7 +452,7 @@ fn retiring_preparation_or_replacing_accepted_work_cannot_publish_into_a_success
                     publication.as_ref().is_none_or(|owner| !e
                         .document
                         .editing
-                        .document_preview()
+                        .project_preview()
                         .same_edit(owner))
                 )
             });
@@ -482,21 +482,16 @@ fn input_rejects_an_owned_correction_without_retiring_its_work_or_visit() {
         wait(app);
         let hold = crate::background::testing::pause();
         apply(app);
-        let publication = app.read(|e| e.document.editing.document_preview());
+        let publication = app.read(|e| e.document.editing.project_preview());
         app.pump();
         app.enter(|e, cx| e.request_input(crate::processing::InputSettings::Digital {}, cx));
         app.read(|e| {
             assert!(e.document.flat_edit().is_none());
             assert!(e.document.viewer.loaded().is_some());
 
-            assert!(e.document.flat_correction.is_some());
+            assert!(e.document.flat.applying());
             assert!(!e.dialogs.is_open());
-            assert!(
-                e.document
-                    .editing
-                    .document_preview()
-                    .same_edit(&publication)
-            );
+            assert!(e.document.editing.project_preview().same_edit(&publication));
         });
         drop(hold);
         wait(app);
@@ -584,7 +579,7 @@ fn reference_session_keeps_its_prepared_input_when_the_display_visit_retires() {
             );
         });
         apply(app);
-        assert!(app.read(|e| e.document.flat_correction.is_some()));
+        assert!(app.read(|e| e.document.flat.applying()));
         wait(app);
         app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
@@ -754,7 +749,7 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
         });
         let hold = crate::background::testing::pause();
         apply(app);
-        let publication = app.read(|e| e.document.editing.document_preview());
+        let publication = app.read(|e| e.document.editing.project_preview());
         app.pump();
         app.update(|e| {
             e.replace_photo_scope(e.document.viewer.id());
@@ -854,7 +849,7 @@ fn invalid_measured_support_fails_without_accepting_reference_records_or_history
         });
         apply(app);
         assert!(
-            app.read(|e| e.document.flat_correction.is_some()),
+            app.read(|e| e.document.flat.applying()),
             "integer support reaches the actual estimator"
         );
         wait(app);
@@ -912,7 +907,7 @@ fn failed_replacement_preserves_the_previous_correction_and_adds_no_history_entr
         });
         apply(app);
         app.read(|editor| {
-            assert!(!editor.has_hosted_tool() && editor.document.flat_correction.is_some());
+            assert!(!editor.has_hosted_tool() && editor.document.flat.applying());
             assert_eq!(editor.document.accepted().project, accepted);
             assert!(Arc::ptr_eq(
                 editor.correction().prepared().unwrap(),
@@ -1040,6 +1035,27 @@ fn ending_setup_while_waiting_for_support_leaves_the_working_view_and_allows_a_n
 }
 
 #[test]
+fn a_retained_receiver_cannot_report_a_reference_failure_or_dismiss_its_replacement() {
+    with_application(fixture(), |app| {
+        begin(app, "missing-reference.dng");
+        let retired = app.update(|editor| {
+            let retired = editor.document.flat_edit().unwrap();
+            editor.install_flat_fixture(Default::default(), None);
+            editor.status.set("Replacement");
+            retired
+        });
+        app.run_until(Duration::from_secs(5), |_| {
+            retired.borrow().task.as_ref().unwrap().is_finished()
+        });
+        app.read(|editor| {
+            assert!(editor.document.flat.active());
+            assert!(!editor.interaction_blocked() && !editor.dialogs.is_open());
+            assert_eq!(editor.status.get(), "Replacement");
+        });
+    });
+}
+
+#[test]
 fn retired_setup_cleanup_does_not_end_a_new_reference_interaction() {
     with_application(editor(), |app| {
         import(app);
@@ -1122,9 +1138,9 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
             e.document.accepted().project.clone()
         });
         for bypass in [true, false] {
-            app.update(|e| e.set_flat_preview_bypass(bypass));
+            app.update(|e| e.document.flat.set_bypass(bypass));
             app.read(|e| {
-                assert_eq!(e.preview_bypasses_flat_field(), bypass);
+                assert_eq!(e.document.flat.preview_bypassed(), bypass);
                 assert_eq!(e.document.accepted().project, accepted);
                 assert!(e.correction().prepared().is_some(), "{}", e.status);
                 assert!(e.document.viewer.loaded().is_none());
@@ -1133,7 +1149,7 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
                 assert!(visit.upgrade().is_some());
             });
         }
-        app.enter(|e, cx| e.clear_correction(cx));
+        app.enter(|e, cx| e.document.flat.clear(&e.context(cx)));
         wait(app);
         app.read(|e| {
             let mut cleared = accepted;
@@ -1161,7 +1177,7 @@ fn each_correction_change_is_one_exact_undo_and_redo() {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
             e.document.accepted().project.clone()
         }));
-        app.enter(|e, cx| e.clear_correction(cx));
+        app.enter(|e, cx| e.document.flat.clear(&e.context(cx)));
         wait(app);
         versions.push(app.read(|e| e.document.accepted().project.clone()));
         for expected in versions[..versions.len() - 1].iter().rev() {
@@ -1349,7 +1365,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 )
             });
             // Supply the chooser's path through the real admitted control action.
-            app.enter(|e, cx| FlatTool::open(e, path("bare-light.dng"), None, cx));
+            app.enter(|e, cx| e.begin_flat_edit(path("bare-light.dng"), None, cx));
             wait(app);
             let region = app.update(|e| {
                 let region = e.test_pick_region().expect("proposed reference support");
@@ -1378,7 +1394,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 click(app, &context, "Apply");
             }
             app.read(|e| {
-                assert!(e.interaction_blocked() && e.document.flat_correction.is_some());
+                assert!(e.interaction_blocked() && e.document.flat.applying());
                 assert!(!e.has_hosted_tool() && e.document.flat_edit().is_none());
                 assert_eq!(e.document.accepted().project, before);
             });
@@ -1397,7 +1413,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
             frame(app, &context, key(egui::Key::Escape));
             assert!(app.read(|e| e.document.flat_edit().is_none()
                 && e.interaction_blocked()
-                && e.document.flat_correction.is_some()));
+                && e.document.flat.applying()));
             // The document operation completes without another UI frame.
             wait(app);
             app.read(|e| {
@@ -1459,8 +1475,7 @@ fn unpolled_preparation_can_be_retired_and_closed_execution_rejects_new_work() {
             }
             if accept {
                 assert!(
-                    app.read(|e| e.document.flat_edit().is_none()
-                        && e.document.flat_correction.is_some())
+                    app.read(|e| e.document.flat_edit().is_none() && e.document.flat.applying())
                 );
                 app.update(Editor::new_project);
             } else {
@@ -1486,7 +1501,7 @@ fn unpolled_preparation_can_be_retired_and_closed_execution_rejects_new_work() {
             app.read(|e| {
                 assert!(e.document.flat_edit().is_none() && !e.interaction_blocked());
                 assert_eq!(e.document.accepted().project, before);
-                assert!(!e.editing() && e.document.flat_correction.is_none());
+                assert!(!e.editing() && !e.document.flat.applying());
                 assert!(
                     !e.dialogs.is_open(),
                     "shutdown must not create an error notification"

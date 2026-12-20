@@ -30,6 +30,8 @@ pub(super) struct Target<'a, 'scope> {
     output: preview::Output<'a, 'scope>,
     frame: &'a mut Frame,
     selection: Option<Selection<'a>>,
+    source_exposure: f64,
+    source_white_balance: crate::raw::SourceWhiteBalance,
 }
 
 struct Selection<'a> {
@@ -53,7 +55,26 @@ impl<'a, 'scope> Target<'a, 'scope> {
             output,
             frame,
             selection: None,
+            source_exposure: 0.,
+            source_white_balance: Default::default(),
         }
+    }
+
+    pub(super) fn paint_source(
+        self,
+        view: &mut SourceView,
+        canvas: &mut Canvas<'_>,
+        layout: CanvasLayout,
+        status: &status::Handle,
+    ) {
+        self.frame.displayed = view.paint(
+            canvas,
+            layout,
+            self.source_exposure,
+            self.source_white_balance,
+            self.output,
+            status,
+        );
     }
 
     pub(super) fn composition(&self, viewer: &viewer::Handle) -> Option<Composition> {
@@ -391,7 +412,7 @@ impl Editor {
         view: ImageView,
         cx: &UiContext<'_, Self>,
     ) -> bool {
-        if !self.document.source && self.preview_bypasses_flat_field() {
+        if !self.document.source && self.document.flat.preview_bypassed() {
             let photograph = self.document.photograph().map(|mut recipe| {
                 recipe.neutral.correction = None;
                 recipe
@@ -419,6 +440,8 @@ impl Editor {
             .display
             .output(self.document.target(), self.allow_close, cx.executor());
         let mut target = Target::new(output, &mut self.canvas_frame);
+        target.source_exposure = self.source_exposure;
+        target.source_white_balance = self.source_white_balance;
         target.selection = Some(Selection {
             visit: self.document.viewer.lifetime(),
             pending: &mut self.document.visit.pending_preview,
@@ -442,7 +465,7 @@ impl Editor {
         self.source_parameters(self.source_exposure)
             .and_then(PhotographRequest::inspection)
             .map(|capture| {
-                if self.preview_bypasses_flat_field() {
+                if self.document.flat.preview_bypassed() {
                     return capture;
                 }
                 let correction = self.correction();
@@ -535,7 +558,7 @@ impl SourceView {
         &mut self.original
     }
 
-    pub fn paint<'scope>(
+    fn paint<'scope>(
         &mut self,
         canvas: &mut Canvas<'_>,
         layout: CanvasLayout,

@@ -220,12 +220,12 @@ fn correction_reference_is_independent_of_imported_camera() {
         });
         app.enter(|editor, cx| editor.apply_flat_edit(cx));
         app.run_until(Duration::from_secs(15), |editor| {
-            editor.document.flat_correction.is_none()
+            !editor.document.flat.applying()
         });
-        app.read(|editor| {
+        let first = app.read(|editor| {
             let document = editor.document.accepted();
             let input = &document.project.input;
-            assert!(input.flat_field().is_some(), "{}", editor.status);
+            assert_eq!(input.flat_field().unwrap().reference_name, "bare-light.dng");
             assert_eq!(
                 input.interpretation(),
                 before.project.input.interpretation()
@@ -235,6 +235,7 @@ fn correction_reference_is_independent_of_imported_camera() {
                 before.project.input.noise_reduction()
             );
             assert_eq!(document.project.sources, before.project.sources);
+            document.project.clone()
         });
         app.enter(|editor, cx| {
             editor.begin_flat_edit(
@@ -256,25 +257,25 @@ fn correction_reference_is_independent_of_imported_camera() {
         });
         app.enter(|editor, cx| editor.apply_flat_edit(cx));
         app.run_until(Duration::from_secs(15), |editor| {
-            editor.document.flat_correction.is_none()
+            !editor.document.flat.applying()
         });
         app.read(|editor| {
-            assert!(
-                editor
-                    .document
-                    .accepted()
-                    .project
-                    .input
-                    .flat_field()
-                    .is_some(),
+            let document = editor.document.accepted();
+            let replacement = document.project.input.flat_field().unwrap();
+            assert_eq!(
+                replacement.reference_name,
+                raw.path().file_name().unwrap().to_string_lossy(),
                 "a second reference must still apply: {}",
                 editor.status
             );
+            assert_eq!(replacement.map.area(), [0, 0, 64, 64]);
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
                 Some("Correction")
             );
         });
+        app.enter(|editor, cx| editor.restore_history(history::Direction::Undo, cx));
+        app.read(|editor| assert_eq!(editor.document.accepted().project, first));
     });
     loader.close();
 }

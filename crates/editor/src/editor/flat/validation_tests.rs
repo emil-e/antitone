@@ -120,11 +120,11 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
     editor.document = document.into();
     editor.document.viewer.preview_mut().working =
         super::super::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
-    editor.document.correction = resources.into();
+    editor.document.correction.publisher().publish(resources);
     with_application(editor, |app| {
-        app.update(|editor| editor.set_flat_preview_bypass(true));
+        app.update(|editor| editor.document.flat.set_bypass(true));
         app.read(|editor| {
-            assert!(editor.preview_bypasses_flat_field());
+            assert!(editor.document.flat.preview_bypassed());
             assert_eq!(editor.document.accepted().project, before);
             assert!(editor.correction().prepared().is_some());
             assert!(
@@ -133,9 +133,9 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
                     .is_none()
             );
         });
-        app.enter(|editor, cx| editor.clear_correction(cx));
+        app.enter(|editor, cx| editor.document.flat.clear(&editor.context(cx)));
         app.run_until(std::time::Duration::from_secs(15), |editor| {
-            editor.document.flat_correction.is_none()
+            !editor.document.flat.applying()
         });
         app.read(|editor| {
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
@@ -153,7 +153,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
                     .flat_field()
                     .is_none()
             );
-            assert!(!editor.preview_bypasses_flat_field());
+            assert!(!editor.document.flat.preview_bypassed());
             assert!(editor.correction().prepared().is_none());
             assert_eq!(
                 editor.history_label(super::super::history::Direction::Undo),
@@ -192,11 +192,11 @@ fn map_upload_failure_preserves_the_previous_correction_and_history() {
     editor.document = document.into();
     editor.document.viewer.preview_mut().working =
         super::super::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
-    editor.document.correction = resources.into();
+    editor.document.correction.publisher().publish(resources);
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.start_correction(candidate, cx));
         app.run_until(std::time::Duration::from_secs(15), |editor| {
-            editor.document.flat_correction.is_none()
+            !editor.document.flat.applying()
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before);
@@ -304,11 +304,11 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     editor.document = document.into();
     editor.document.viewer.preview_mut().working =
         super::super::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
-    editor.document.correction = resources.into();
+    editor.document.correction.publisher().publish(resources);
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.start_correction(candidate, cx));
         app.run_until(std::time::Duration::from_secs(15), |editor| {
-            editor.document.flat_correction.is_none()
+            !editor.document.flat.applying()
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);

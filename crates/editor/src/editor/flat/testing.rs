@@ -1,56 +1,81 @@
 use super::*;
 
-impl Editor {
-    pub(in crate::editor) fn begin_flat_edit(
-        &mut self,
-        path: PathBuf,
-        region: Option<Rect>,
-        cx: &UiContext<'_, Self>,
-    ) {
-        FlatTool::open(self, path, region, cx);
+impl<T: ?Sized> FlatField<T> {
+    pub(in crate::editor) fn applying(&self) -> bool {
+        self.changes
+            .task
+            .borrow()
+            .as_ref()
+            .is_some_and(|task| !task.is_finished())
     }
+}
 
-    #[cfg(test)]
+impl Editor {
     pub(in crate::editor) fn finish_flat_edit(&mut self) {
-        if self.document.flat_tool.is_active() {
+        if self.document.flat.active() {
             self.end_tool();
         }
     }
 
-    #[cfg(test)]
     pub(in crate::editor) fn apply_flat_edit(&mut self, cx: &UiContext<'_, Self>) {
-        if self.document.flat_tool.is_active() {
+        if self.document.flat.active() {
             self.dispatch_tool(tool::Action::Primary, cx);
         }
+    }
+
+    pub(in crate::editor) fn start_correction(
+        &mut self,
+        candidate: Document,
+        cx: &UiContext<'_, Self>,
+    ) {
+        let settings = candidate.project.input.flat_field().cloned();
+        self.document
+            .flat
+            .changes
+            .start(
+                async move { Ok(settings) },
+                self.correction_cache(),
+                &self.context(cx),
+            )
+            .unwrap();
+    }
+
+    pub(in crate::editor) fn install_flat_fixture(
+        &mut self,
+        view: canvas::SourceView,
+        region: Option<Coverage>,
+    ) {
+        let tool = FlatTool {
+            view,
+            region,
+            task: None,
+            viewport: Default::default(),
+            drag: Default::default(),
+            activities: self.activities.handle(),
+            changes: Rc::downgrade(&self.document.flat.changes),
+            cache: self.correction_cache(),
+        };
+        self.document.flat.install(tool).unwrap();
     }
 }
 
 impl DocumentScope {
-    pub(in crate::editor) fn flat_edit(&self) -> Option<Rc<RefCell<FlatEdit>>> {
-        if !self.flat_tool.is_active() {
+    pub(in crate::editor) fn flat_edit(&self) -> Option<Rc<RefCell<FlatTool>>> {
+        if !self.flat.active() {
             return None;
         }
-        Some(self.flat_fixture.upgrade()?.borrow().state.clone())
+        self.flat.fixture.upgrade()
     }
 
     pub(in crate::editor) fn flat_viewport(&self) -> Viewport {
-        self.flat_fixture.upgrade().unwrap().borrow().viewport
+        self.flat_edit().unwrap().borrow().viewport
     }
 
     pub(in crate::editor) fn set_flat_zoom(&self, zoom: f32) {
-        self.flat_fixture
-            .upgrade()
-            .unwrap()
-            .borrow_mut()
-            .viewport
-            .zoom = Some(zoom);
+        self.flat_edit().unwrap().borrow_mut().viewport.zoom = Some(zoom);
     }
 
-    pub(in crate::editor) fn set_flat_edit(&mut self, state: Option<FlatEdit>) {
-        if let Some(state) = state {
-            FlatTool::new(state).install_in(self);
-        } else {
-            self.flat_tool.dismiss();
-        }
+    pub(in crate::editor) fn dismiss_flat(&self) {
+        self.flat.installation.dismiss();
     }
 }

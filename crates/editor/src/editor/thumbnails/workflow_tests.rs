@@ -133,22 +133,26 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
     let scheduler = source_loading::SourceLoader::for_tests();
     let editor = editor(document, disk.path(), scheduler.clone());
     let context = egui::Context::default();
-    let pass = |editor: &mut Editor, ids: [SourceId; 2]| {
-        let mut demand = ThumbnailProvider::begin(editor, Preview::default(), &context);
-        let images = ids.map(|id| {
-            let document = editor.document.accepted();
-            let photo = document.project.source(id).unwrap();
-            let path = document.source_path(id).unwrap();
-            demand.lookup(editor, photo, &path).thumbnail.map(|result| {
-                result.map(|thumbnail| match thumbnail.pixels {
-                    ThumbnailPixels::Finished(texture) => texture,
-                    ThumbnailPixels::Camera { image, .. } => image.texture().clone(),
-                })
-            })
-        });
-        (demand, images)
-    };
     with_application(editor, |app| {
+        let executor = app.access().executor();
+        let pass = |editor: &mut Editor, ids: [SourceId; 2]| {
+            let mut demand = ThumbnailProvider::begin(editor, Preview::default(), &context);
+            let images = ids.map(|id| {
+                let document = editor.document.accepted();
+                let photo = document.project.source(id).unwrap();
+                let path = document.source_path(id).unwrap();
+                demand
+                    .lookup(editor, photo, &path, &executor)
+                    .thumbnail
+                    .map(|result| {
+                        result.map(|thumbnail| match thumbnail.pixels {
+                            ThumbnailPixels::Finished(texture) => texture,
+                            ThumbnailPixels::Camera { image, .. } => image.texture().clone(),
+                        })
+                    })
+            });
+            (demand, images)
+        };
         app.enter(|editor, access| {
             let (demand, images) = pass(editor, [third, first]);
             assert!(images.iter().all(Option::is_none));

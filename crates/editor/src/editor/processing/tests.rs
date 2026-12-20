@@ -378,7 +378,11 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
             .input
             .flat_field_mut()
             .unwrap() = None;
-        editor.document.correction = None.into();
+        editor
+            .document
+            .correction
+            .publisher()
+            .publish(Default::default());
         assert_eq!(positive(&editor), first);
         let captured = accepted.image_recipe(id).unwrap();
         assert_eq!(captured.neutral.correction, Some(field));

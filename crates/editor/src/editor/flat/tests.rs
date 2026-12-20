@@ -45,8 +45,7 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
             .unwrap() = Some(settings);
         with_application(editor, |app| {
             app.enter(|editor, cx| {
-                let _ = editor.correction();
-                editor.document.correction.observe(cx);
+                editor.display_correction(&cx.executor());
                 if replace {
                     editor.new_project();
                 }
@@ -175,7 +174,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
                 height: 2,
             })));
             e.apply_flat_edit(cx);
-            assert!(e.document.flat_correction.is_some());
+            assert!(e.document.flat.applying());
         });
         app.run_until(Duration::from_secs(10), |e| !e.interaction_blocked());
         app.read(|e| {
@@ -276,11 +275,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     };
     let mut view = canvas::SourceView::default();
     view.ready = Some(image);
-    editor.document.set_flat_edit(Some(FlatEdit {
-        view,
-        region: Some(Coverage::rectangle(region)),
-        task: None,
-    }));
+    editor.install_flat_fixture(view, Some(Coverage::rectangle(region)));
     let context = egui::Context::default();
     let mut output = context.run_ui(
         egui::RawInput {
@@ -311,15 +306,17 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     );
     assert_eq!(editor.document.accepted().project, original);
     editor.set_test_pick_region(Some(editor.photo_crop().unwrap().coverage().unwrap()));
-    editor.apply_flat_edit(&UiContext::render_only());
-    assert!(!editor.interaction_blocked());
-    assert_eq!(editor.document.accepted().project, original);
-    editor.set_test_pick_region(Some(Coverage::rectangle(region)));
-    assert_eq!(
-        editor.test_pick_region().unwrap().exact_rectangle(area),
-        Some(region)
-    );
     with_application(editor, |app| {
+        app.enter(|editor, cx| {
+            editor.apply_flat_edit(cx);
+            assert!(!editor.interaction_blocked());
+            assert_eq!(editor.document.accepted().project, original);
+            editor.set_test_pick_region(Some(Coverage::rectangle(region)));
+            assert_eq!(
+                editor.test_pick_region().unwrap().exact_rectangle(area),
+                Some(region)
+            );
+        });
         app.enter(|e, cx| {
             e.dialogs.answer_for_test("OK");
             e.end_tool();
@@ -439,7 +436,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             app.run_until(Duration::from_secs(60), |e| !e.interaction_blocked());
             app.update(|e| {
                 assert_eq!(e.document.accepted().project, original);
-                assert!(e.document.flat_tool.is_active());
+                assert!(e.document.flat.active());
                 assert!(e.test_pick_region().is_some());
                 e.end_tool();
                 assert_eq!(e.document.accepted().project, original);
@@ -507,11 +504,9 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 assert!(e.correction().prepared().is_none());
             });
             app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
-            let correction_observer = app.access();
+            let executor = app.access().executor();
             app.run_until(Duration::from_secs(60), |e| {
-                let _ = e.correction();
-                e.document.correction.observe(&correction_observer);
-                !e.interaction_blocked() && !e.correction().pending()
+                !e.interaction_blocked() && !e.display_correction(&executor).pending()
             });
             app.read(|e| {
                 assert_eq!(e.document.accepted().project, accepted, "{}", e.status);
@@ -537,12 +532,8 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             assert!(!app.read(|e| e.document.dirty()));
             app.enter(|e, cx| e.open_project(path, cx));
             app.run_until(Duration::from_secs(60), |e| {
-                if !e.document.files.opening() {
-                    let _ = e.correction();
-                    e.document.correction.observe(&correction_observer);
-                }
                 !e.document.files.opening()
-                    && !e.correction().pending()
+                    && !e.display_correction(&executor).pending()
                     && !e.document.viewer.loading()
             });
             app.read(|e| {
@@ -564,12 +555,8 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             missing.save(&path, crate::project::Save::New).unwrap();
             app.enter(|e, cx| e.open_project(path, cx));
             app.run_until(Duration::from_secs(60), |e| {
-                if !e.document.files.opening() {
-                    let _ = e.correction();
-                    e.document.correction.observe(&correction_observer);
-                }
                 !e.document.files.opening()
-                    && !e.correction().pending()
+                    && !e.display_correction(&executor).pending()
                     && !e.document.viewer.loading()
             });
             app.read(|e| {

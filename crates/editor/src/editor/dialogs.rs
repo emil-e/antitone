@@ -92,19 +92,7 @@ impl Dialogs {
     }
 
     pub fn report(&mut self, message: Message) -> oneshot::Receiver<()> {
-        log::warn!(title = message.title, error = message.details.as_str(); "operation_failed");
-        #[cfg(test)]
-        let observed = message.clone();
-        self.handle().submit(
-            move |context, id, escape| {
-                message
-                    .presentation()
-                    .show(context, id, escape)
-                    .then_some(())
-            },
-            #[cfg(test)]
-            Some(observed),
-        )
+        self.handle().report(message)
     }
 
     pub fn is_open(&self) -> bool {
@@ -141,6 +129,22 @@ impl Dialogs {
 }
 
 impl Handle {
+    pub fn report(&self, message: Message) -> oneshot::Receiver<()> {
+        log::warn!(title = message.title, error = message.details.as_str(); "operation_failed");
+        #[cfg(test)]
+        let observed = message.clone();
+        self.submit(
+            move |context, id, escape| {
+                message
+                    .presentation()
+                    .show(context, id, escape)
+                    .then_some(())
+            },
+            #[cfg(test)]
+            Some(observed),
+        )
+    }
+
     /// Submission is immediate. Dropping the response only abandons the continuation.
     /// A retired display returns a closed receiver.
     pub fn show<R: 'static>(

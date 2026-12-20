@@ -58,9 +58,13 @@ impl Editor {
 
     pub(super) fn report_failure(&mut self, scenario: FailureCase, details: String) {
         match scenario {
-            FailureCase::FlatReference => self.reference_failed(details),
-            FailureCase::FlatSupport => self.support_failed(details),
-            FailureCase::FlatCorrection => self.correction_failed(details),
+            FailureCase::FlatReference => {
+                drop(self.dialogs.report(flat::reference_failed(details)))
+            }
+            FailureCase::FlatSupport => drop(self.dialogs.report(flat::support_failed(details))),
+            FailureCase::FlatCorrection => {
+                drop(self.dialogs.report(flat::correction_failed(details)))
+            }
             FailureCase::Save => self.save_failed(details),
             FailureCase::Export => self.export_failed(details),
             FailureCase::Treatment => self.treatment_failed(details),
@@ -623,11 +627,7 @@ pub(super) fn paused_reference_fixture(
             .cloned()
             .expect("drawable reference fixture"),
     });
-    editor.document.set_flat_edit(Some(FlatEdit {
-        view,
-        region: region.map(Coverage::rectangle),
-        task: None,
-    }));
+    editor.install_flat_fixture(view, region.map(Coverage::rectangle));
 }
 
 pub(super) fn add_ready_fixture(editor: &mut Editor) {

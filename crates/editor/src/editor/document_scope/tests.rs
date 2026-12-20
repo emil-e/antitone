@@ -129,7 +129,7 @@ fn unrelated_features_leave_the_tool_alive_until_its_moved_host_drops() {
             assert!(!scope.visit.adjustment_layers.masking());
             assert!(scope.flat_edit().is_none());
             assert!(!scope.visit.crop.installation.dismiss());
-            scope.set_flat_edit(None);
+            scope.dismiss_flat();
             assert!(!scope.analysis.is_active());
             scope.clear_dust();
             assert!(scope.visit.tools.owns_current());

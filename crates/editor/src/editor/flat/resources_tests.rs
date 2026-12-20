@@ -299,7 +299,7 @@ fn import_completes_independently_of_lazy_correction_preparation() {
             assert!(editor.correction().pending());
             assert!(resources.pending());
         });
-        app.enter(|editor, cx| editor.document.correction.observe(cx));
+        app.enter(|editor, cx| editor.display_correction(&cx.executor()));
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.correction().pending()
         });

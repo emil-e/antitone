@@ -1,5 +1,6 @@
 //! Correction-owned GPU preparation and immutable inputs retained by its consumers.
-use super::{Editor, UiContext};
+use super::Editor;
+use crate::application::Executor;
 use crate::flat_field::FlatFieldSettings;
 pub(super) use crate::photographic::stages::flat_field::{
     GpuFlatField,
@@ -17,13 +18,25 @@ pub(super) mod testing;
 #[derive(Default)]
 struct Entry {
     resources: Resources,
-    observation: Option<crate::application::Task<()>>,
+    preparation: Option<crate::application::Task<()>>,
     failure_presented: bool,
 }
 
 /// A memo, not accepted state: every request resolves against the current map.
 #[derive(Default)]
 pub(super) struct State(Rc<RefCell<Entry>>);
+
+/// Hand off a prepared map without replacing the service used by live readers.
+#[derive(Clone)]
+pub(super) struct Publisher(Weak<RefCell<Entry>>);
+
+impl Publisher {
+    pub(super) fn publish(&self, resources: Resources) {
+        if let Some(entry) = self.0.upgrade() {
+            State(entry).replace(resources);
+        }
+    }
+}
 
 pub(super) struct Handle {
     entry: Weak<RefCell<Entry>>,
@@ -40,22 +53,11 @@ impl Handle {
     }
 }
 
-impl From<Option<Arc<GpuFlatField>>> for State {
-    fn from(correction: Option<Arc<GpuFlatField>>) -> Self {
-        Resources::from(correction).into()
-    }
-}
-
-impl From<Resources> for State {
-    fn from(resources: Resources) -> Self {
-        Self(Rc::new(RefCell::new(Entry {
-            resources,
-            ..Default::default()
-        })))
-    }
-}
-
 impl State {
+    pub(super) fn publisher(&self) -> Publisher {
+        Publisher(Rc::downgrade(&self.0))
+    }
+
     pub(super) fn handle(&self, cache: Option<Arc<Cache>>) -> Handle {
         Handle {
             entry: Rc::downgrade(&self.0),
@@ -68,39 +70,52 @@ impl State {
         settings: Option<&FlatFieldSettings>,
         cache: Option<&Arc<Cache>>,
     ) -> Resources {
-        let mut entry = self.0.borrow_mut();
-        if entry.resources.map() != settings.map(|settings| &settings.map) {
-            *entry = Entry {
-                resources: match (settings, cache) {
-                    (None, _) => Resources::default(),
-                    (Some(settings), Some(cache)) => cache.prepare(Some(&settings.map)),
-                    (Some(settings), None) => Resources::unavailable(settings.map.clone()),
-                },
-                ..Default::default()
-            };
+        if self.0.borrow().resources.map() != settings.map(|settings| &settings.map) {
+            self.replace(match (settings, cache) {
+                (None, _) => Resources::default(),
+                (Some(settings), Some(cache)) => cache.prepare(Some(&settings.map)),
+                (Some(settings), None) => Resources::unavailable(settings.map.clone()),
+            });
         }
-        entry.resources.clone()
+        self.0.borrow().resources.clone()
     }
 
-    pub(super) fn observe(&self, cx: &UiContext<'_, Editor>) {
-        let mut entry = self.0.borrow_mut();
-        if !entry.resources.pending() || entry.observation.is_some() {
-            return;
-        }
-        let resources = entry.resources.clone();
-        entry.observation = cx.spawn(move |cx| async move {
-            let _ = resources.acquire().await;
-            cx.update(|_| {});
+    fn replace(&self, resources: Resources) {
+        let previous = self.0.replace(Entry {
+            resources,
+            ..Default::default()
         });
+        drop(previous);
     }
 
-    fn take_failure(&self) -> bool {
-        let mut entry = self.0.borrow_mut();
-        if entry.failure_presented || entry.resources.error().is_none() {
-            return false;
+    /// Display consumers need a repaint when readiness changes. Unlike a
+    /// captured input, a display request has no awaiting caller to drive it.
+    fn request(
+        &self,
+        settings: Option<&FlatFieldSettings>,
+        cache: Option<&Arc<Cache>>,
+        executor: &Executor<'_>,
+    ) -> Resources {
+        let resources = self.resolve(settings, cache);
+        if resources.pending() && self.0.borrow().preparation.is_none() {
+            let pending = resources.clone();
+            let repaint = executor.clone();
+            let task = executor.spawn(async move {
+                let _ = pending.wait_until_ready().await;
+                repaint.request_repaint();
+            });
+            self.0.borrow_mut().preparation = task;
         }
-        entry.failure_presented = true;
-        true
+        resources
+    }
+
+    fn take_failure(
+        &self,
+        settings: Option<&FlatFieldSettings>,
+        cache: Option<&Arc<Cache>>,
+    ) -> bool {
+        self.resolve(settings, cache).error().is_some()
+            && !std::mem::replace(&mut self.0.borrow_mut().failure_presented, true)
     }
 }
 
@@ -119,9 +134,22 @@ impl Editor {
             .resolve(project.input.flat_field(), self.correction_cache().as_ref())
     }
 
+    pub(super) fn display_correction(&self, executor: &Executor<'_>) -> Resources {
+        let project = self.document.project_snapshot();
+        self.document.correction.request(
+            project.input.flat_field(),
+            self.correction_cache().as_ref(),
+            executor,
+        )
+    }
+
     pub(super) fn correction_feedback(&mut self) {
-        let _ = self.correction();
-        if self.document.correction.take_failure() {
+        let project = self.document.project_snapshot();
+        if self
+            .document
+            .correction
+            .take_failure(project.input.flat_field(), self.correction_cache().as_ref())
+        {
             self.document.source = true;
             self.preferences
                 .sections
@@ -145,6 +173,41 @@ mod tests {
         let settings = FlatFieldSettings::new("reference.dng", map);
         *document.project.input.flat_field_mut().unwrap() = Some(settings.clone());
         settings
+    }
+
+    #[test]
+    fn display_requests_share_preparation_and_repaint_once_without_an_awaiting_caller() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (device, _) = crate::editor::tests::fixture_gpu();
+        let map =
+            crate::flat_field::FlatField::from_nodes([0, 0, 64, 64], [2, 2], vec![DVec3::ONE; 4])
+                .unwrap();
+        let settings = FlatFieldSettings::new("reference.dng", Arc::new(map));
+
+        for cache in [Some(Arc::new(Cache::new(device))), None] {
+            let paints = Arc::new(AtomicUsize::new(0));
+            let observed = paints.clone();
+            let owner = RefCell::new(Some(()));
+            let mut app =
+                crate::application::test_support::TestApplication::new(&owner, move || {
+                    observed.fetch_add(1, Ordering::SeqCst);
+                });
+            let state = State::default();
+            let executor = app.access().executor();
+            let request = || state.request(Some(&settings), cache.as_ref(), &executor);
+            let first = request();
+            let second = request();
+            assert!(first.pending() && second.pending());
+            assert_eq!(paints.load(Ordering::SeqCst), 0);
+            app.run_until(std::time::Duration::from_secs(15), |_| !first.pending());
+            assert_eq!(second.prepared().is_some(), cache.is_some());
+            assert_eq!(second.error().is_some(), cache.is_none());
+            assert_eq!(paints.load(Ordering::SeqCst), 1);
+            assert!(!request().pending());
+            app.pump();
+            assert_eq!(paints.load(Ordering::SeqCst), 1);
+        }
     }
 
     #[test]

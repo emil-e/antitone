@@ -221,7 +221,11 @@ fn nominations_do_not_wait_for_correction_or_display() {
     editor.commit_project(edit).unwrap();
 
     let correction = crate::editor::correction::Resources::unavailable(settings.map);
-    editor.document.correction = correction.clone().into();
+    editor
+        .document
+        .correction
+        .publisher()
+        .publish(correction.clone());
     editor.display.renderer = None;
     editor.gpu = None;
 

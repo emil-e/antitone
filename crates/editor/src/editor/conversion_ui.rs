@@ -43,6 +43,45 @@ impl Editor {
         });
     }
 
+    fn flat_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
+        let correction = self.display_correction(&cx.executor());
+        let context = self.context(cx);
+        if self.document.flat.show(ui, &correction, &context)
+            && let Some(path) = crate::platform::menu::with_native_dialog(|| {
+                rfd::FileDialog::new()
+                    .set_title("Bare light · same lens, focus, aperture and light · without film")
+                    .add_filter("Camera RAW files", super::files::RAW_EXTENSIONS)
+                    .pick_file()
+            })
+        {
+            self.begin_flat_edit(path, None, cx);
+        }
+    }
+
+    pub(super) fn begin_flat_edit(
+        &mut self,
+        path: std::path::PathBuf,
+        region: Option<crate::raw::Rect>,
+        cx: &UiContext<'_, Self>,
+    ) {
+        let context = self.context(cx);
+        let sources = self.source_provider();
+        if self
+            .document
+            .flat
+            .open(
+                path,
+                region,
+                sources,
+                self.display.renderer.clone(),
+                &context,
+            )
+            .is_some()
+        {
+            self.enter_tool_view();
+        }
+    }
+
     fn film_white_balance_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let mut wb = self.document.project_snapshot().input.film_baseline().wb;
         let (responses, pick) = ui::white_balance_section(
