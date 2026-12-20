@@ -32,7 +32,16 @@ fn import_keeps_the_dust_owner_and_normal_edit_authority_decides_completion_conf
                 call.complete(Ok(SearchOutcome::Candidate([20, 0])));
                 settled(app);
                 app.read(|editor| {
-                    assert_eq!(editor.dust_repairs(source).unwrap().repairs().len(), 1)
+                    assert_eq!(
+                        editor
+                            .document
+                            .accepted()
+                            .dust_repairs(source)
+                            .unwrap()
+                            .repairs()
+                            .len(),
+                        1
+                    )
                 });
                 app.enter(|editor, cx| editor.add_raws(vec![second], cx));
                 app.run_until(Duration::from_secs(15), |editor| {
@@ -58,6 +67,7 @@ fn import_keeps_the_dust_owner_and_normal_edit_authority_decides_completion_conf
                     assert!(
                         editor
                             .document
+                            .accepted()
                             .project
                             .source(source)
                             .unwrap()
@@ -76,10 +86,11 @@ fn import_keeps_the_dust_owner_and_normal_edit_authority_decides_completion_conf
                 assert!(editor.dusting());
                 assert_eq!(editor.document.visit.current_source, Some(source));
                 assert!(view.upgrade().is_some());
-                assert_eq!(editor.document.project.sources.len(), 2);
+                assert_eq!(editor.document.accepted().project.sources.len(), 2);
                 assert_eq!(
                     editor
                         .document
+                        .accepted()
                         .project
                         .source(source)
                         .unwrap()
@@ -111,7 +122,7 @@ fn search_held_through_import_can_publish_after_import_releases_edit_authority()
             assert!(editor.dusting() && editor.dust_search_pending());
             assert!(!call.cancelled.is_cancelled());
             assert!(!editor.editing());
-            assert_eq!(editor.document.project.sources.len(), 2);
+            assert_eq!(editor.document.accepted().project.sources.len(), 2);
         });
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         settled(app);
@@ -119,8 +130,17 @@ fn search_held_through_import_can_publish_after_import_releases_edit_authority()
             assert!(editor.dusting());
             assert!(view.upgrade().is_some());
             assert_eq!(editor.document.visit.current_source, Some(source));
-            assert_eq!(editor.document.project.sources.len(), 2);
-            assert_eq!(editor.dust_repairs(source).unwrap().repairs().len(), 1);
+            assert_eq!(editor.document.accepted().project.sources.len(), 2);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()
+                    .len(),
+                1
+            );
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
                 Some("Dust mask")
@@ -138,26 +158,26 @@ fn cancelled_removal_keeps_the_search_but_confirmation_retires_it_and_late_resul
             queue(editor, [80, 80], cx);
         });
         let call = gate.next(app);
-        let before = app.read(|editor| editor.document.state.project.clone());
+        let before = app.read(|editor| editor.document.accepted().project.clone());
         app.enter(|editor, cx| editor.request_removal(cx));
         app.read(|editor| assert!(editor.dialogs.is_open() && editor.dust_search_pending()));
         app.update(|editor| editor.dialogs.answer_for_test("Cancel"));
         app.pump();
         assert!(!call.cancelled.is_cancelled());
         app.read(|editor| {
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(editor.dusting() && editor.dust_search_pending());
         });
         app.enter(|editor, cx| editor.request_removal(cx));
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
         app.run_until(Duration::from_secs(5), |editor| {
-            editor.document.project.source(source).is_err()
+            editor.document.accepted().project.source(source).is_err()
         });
         app.run_until(Duration::from_secs(5), |_| call.cancelled.is_cancelled());
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         app.pump();
         app.read(|editor| {
-            assert!(editor.document.project.sources.is_empty());
+            assert!(editor.document.accepted().project.sources.is_empty());
             assert!(!editor.dusting() && !editor.dust_search_pending());
             assert_eq!(
                 editor.history_label(history::Direction::Undo),

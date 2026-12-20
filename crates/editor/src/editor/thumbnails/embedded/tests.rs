@@ -64,7 +64,7 @@ fn wanted(document: &Document, index: usize) -> (usize, ImageKey, PathBuf) {
 fn complete(
     previews: &mut EmbeddedPreviews,
     (request, identity): (Request, Arc<AtomicBool>),
-    document: &crate::editor::document_scope::DocumentScope,
+    document: &Document,
     context: &egui::Context,
     available: bool,
 ) {
@@ -83,23 +83,24 @@ fn complete(
 
 #[test]
 fn visible_jpeg_pass_keeps_recent_navigation_feedback_until_budget_pressure() {
-    let document: crate::editor::document_scope::DocumentScope = fixture().into();
+    let scope: crate::editor::document_scope::DocumentScope = fixture().into();
+    let document = scope.accepted();
     let context = egui::Context::default();
     let mut previews = state();
     let wanted = vec![wanted(&document, 0), wanted(&document, 1)];
     previews.request_visible(&wanted);
     let first = previews
         .begin(
-            &document.state,
-            Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+            &document,
+            Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
         )
         .unwrap();
     previews.request_visible(&wanted);
     assert!(
         previews
             .begin(
-                &document.state,
-                Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+                &document,
+                Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
             )
             .is_none(),
         "only one current JPEG demand"
@@ -108,8 +109,8 @@ fn visible_jpeg_pass_keeps_recent_navigation_feedback_until_budget_pressure() {
     assert!(previews.get(&wanted[0].1.source).is_some());
     let second = previews
         .begin(
-            &document.state,
-            Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+            &document,
+            Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
         )
         .unwrap();
     complete(&mut previews, second, &document, &context, true);
@@ -128,8 +129,9 @@ fn visible_jpeg_pass_keeps_recent_navigation_feedback_until_budget_pressure() {
 
 #[test]
 fn camera_feedback_for_a_36_shot_roll_survives_scrolling_without_displacing_processed_cards() {
-    let mut document: crate::editor::document_scope::DocumentScope = fixture().into();
-    document.project.sources.truncate(36);
+    let mut scope: crate::editor::document_scope::DocumentScope = fixture().into();
+    scope.fixture().project.sources.truncate(36);
+    let document = scope.accepted();
     let context = egui::Context::default();
     let mut thumbnails = Thumbnails {
         embedded: state(),
@@ -141,8 +143,8 @@ fn camera_feedback_for_a_36_shot_roll_survives_scrolling_without_displacing_proc
         let (request, identity) = thumbnails
             .embedded
             .begin(
-                &document.state,
-                Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+                &document,
+                Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
             )
             .unwrap();
         assert!(thumbnails.embedded.complete(
@@ -166,8 +168,8 @@ fn camera_feedback_for_a_36_shot_roll_survives_scrolling_without_displacing_proc
             thumbnails
                 .embedded
                 .begin(
-                    &document.state,
-                    Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+                    &document,
+                    Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
                 )
                 .is_none(),
             "warm scrolling must not extract JPEGs again"
@@ -199,16 +201,17 @@ fn camera_feedback_for_a_36_shot_roll_survives_scrolling_without_displacing_proc
 
 #[test]
 fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_demand() {
-    let mut document: crate::editor::document_scope::DocumentScope = fixture().into();
-    document.project.sources.truncate(1);
+    let mut scope: crate::editor::document_scope::DocumentScope = fixture().into();
+    scope.fixture().project.sources.truncate(1);
+    let document = scope.accepted();
     let context = egui::Context::default();
     let wanted = vec![wanted(&document, 0)];
     let mut previews = state();
     previews.request_visible(&wanted);
     let request = previews
         .begin(
-            &document.state,
-            Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+            &document,
+            Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
         )
         .unwrap();
     complete(&mut previews, request, &document, &context, false);
@@ -216,8 +219,8 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
     assert!(
         previews
             .begin(
-                &document.state,
-                Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+                &document,
+                Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
             )
             .is_none(),
         "missing preview does not loop on each frame"
@@ -226,8 +229,8 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
     previews.request_visible(&wanted);
     let request = previews
         .begin(
-            &document.state,
-            Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+            &document,
+            Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
         )
         .unwrap();
     previews.cancel();
@@ -235,8 +238,8 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
     assert!(
         previews
             .begin(
-                &document.state,
-                Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+                &document,
+                Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
             )
             .is_none(),
         "cancellation cannot add another pending demand"
@@ -246,8 +249,8 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
     previews.request_visible(&wanted);
     let request = previews
         .begin(
-            &document.state,
-            Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+            &document,
+            Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
         )
         .unwrap();
     let (request, identity) = request;
@@ -268,7 +271,8 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
 
 #[test]
 fn critical_pressure_cancels_jpeg_installation_but_preserves_visible_textures() {
-    let document: crate::editor::document_scope::DocumentScope = fixture().into();
+    let scope: crate::editor::document_scope::DocumentScope = fixture().into();
+    let document = scope.accepted();
     let context = egui::Context::default();
     let wanted = vec![wanted(&document, 0), wanted(&document, 1)];
     let previews = state();
@@ -288,8 +292,8 @@ fn critical_pressure_cancels_jpeg_installation_but_preserves_visible_textures() 
     let request = thumbnails
         .embedded
         .begin(
-            &document.state,
-            Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+            &document,
+            Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
         )
         .unwrap();
     thumbnails.apply_test_budgets(memory::CacheBudgets {
@@ -308,30 +312,33 @@ fn critical_pressure_cancels_jpeg_installation_but_preserves_visible_textures() 
 fn retired_document_source_and_development_reject_previews() {
     let context = egui::Context::default();
     for stale in ["document", "source", "development", "cancel"] {
-        let mut document: crate::editor::document_scope::DocumentScope = fixture().into();
+        let mut scope: crate::editor::document_scope::DocumentScope = fixture().into();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("photo.ARW");
         std::fs::write(&path, b"initial").unwrap();
-        let id = document.project.sources[0].id;
-        document.project.source_mut(id).unwrap().path = path.clone();
-        document.capture_source_files().unwrap();
+        let id = scope.accepted().project.sources[0].id;
+        scope.fixture().project.source_mut(id).unwrap().path = path;
+        scope.fixture().capture_source_files().unwrap();
+        let document = scope.accepted();
         let wanted = vec![wanted(&document, 0)];
         let mut previews = state();
         previews.request_visible(&wanted);
         let request = previews
             .begin(
-                &document.state,
-                Some(crate::source::SourceLoader::new().provider(Some(document.cache.clone()))),
+                &document,
+                Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
             )
             .unwrap();
         match stale {
-            "document" => document = Document::default().into(),
-            "source" => document.project.remove_from_filmstrip(id).unwrap(),
-            "development" => document.project.input = crate::processing::InputSettings::Digital {},
+            "document" => scope = Document::default().into(),
+            "source" => scope.fixture().project.remove_from_filmstrip(id).unwrap(),
+            "development" => {
+                scope.fixture().project.input = crate::processing::InputSettings::Digital {}
+            }
             "cancel" => previews.cancel(),
             _ => unreachable!(),
         }
-        complete(&mut previews, request, &document, &context, true);
+        complete(&mut previews, request, &scope.accepted(), &context, true);
         assert!(!previews.pending());
         assert!(previews.entries.is_empty(), "{stale} must not install");
     }
@@ -339,13 +346,14 @@ fn retired_document_source_and_development_reject_previews() {
 
 #[test]
 fn a_replacement_rejects_completion_even_when_requesting_the_same_source() {
-    let document: crate::editor::document_scope::DocumentScope = fixture().into();
+    let scope: crate::editor::document_scope::DocumentScope = fixture().into();
+    let document = scope.accepted();
     let context = egui::Context::default();
     let mut original = state();
-    let (request, identity) = original.begin(&document.state, None).unwrap();
+    let (request, identity) = original.begin(&document, None).unwrap();
     let mut replacement = original.for_document();
     drop(original);
-    let successor = replacement.begin(&document.state, None).unwrap();
+    let successor = replacement.begin(&document, None).unwrap();
     assert_eq!(request.key, successor.0.key);
 
     assert!(!replacement.complete(
@@ -371,21 +379,22 @@ fn camera_images_and_badges_fit_polished_wells_and_clip_without_squeezing_or_hid
         for scale in [1., 2.] {
             for width in [700., 1100.] {
                 let mut editor = crate::editor::tests::fixture();
-                *editor.document = fixture();
+                editor.document.install(fixture());
                 editor.set_test_busy(true);
                 editor.preferences.filmstrip_height = height;
-                let before = editor.document.state.project.clone();
+                let before = editor.document.accepted().project.clone();
                 let context = egui::Context::default();
                 context.set_pixels_per_point(scale);
                 let textures: Vec<_> = editor
                     .document
+                    .accepted()
                     .project
                     .source_ids()
                     .enumerate()
                     .map(|(index, id)| {
                         let dimensions = [[160, 120], [120, 160], [160, 32]][index % 3];
                         (
-                            key(&editor.document, id).source,
+                            key(&editor.document.accepted(), id).source,
                             context.load_texture(
                                 "camera-layout",
                                 egui::ColorImage::filled(dimensions, egui::Color32::RED),
@@ -529,7 +538,7 @@ fn camera_images_and_badges_fit_polished_wells_and_clip_without_squeezing_or_hid
                 assert_eq!(badges, images);
                 assert_eq!(captions, wells.len());
                 assert_eq!(editor.preferences.filmstrip_height, height);
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert!(
                     editor.document.visit.source.ready.is_none()
                         && editor.document.visit.pending_preview.is_none()
@@ -592,14 +601,12 @@ fn sufficient_camera_preview_and_developed_card_have_matching_display_size() {
             let mut editor = Editor::state();
             editor.display.presentation =
                 Ok(pollster::block_on(Presentation::new(&device)).unwrap());
-            *editor.document = fixture();
-            editor.document.state.project.sources.truncate(1);
+            editor.document.install(fixture());
+            editor.document.fixture().project.sources.truncate(1);
             editor.preferences.filmstrip_height = height;
             editor.set_test_busy(true);
-            let key = key(
-                &editor.document,
-                editor.document.state.project.sources[0].id,
-            );
+            let document = editor.document.accepted();
+            let key = key(&document, document.project.sources[0].id);
             let context = egui::Context::default();
             context.set_pixels_per_point(scale);
             let texture = context.load_texture(
@@ -681,7 +688,7 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
     use crate::application::test_support::with_application;
 
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let id = editor.document.project.sources[0].id;
+    let id = editor.document.accepted().project.sources[0].id;
     editor.document.thumbnails = editor.thumbnails_without_disk();
     editor.memory_pressure = memory::Pressure::Normal;
     editor.set_cache_limits(cache_limits::CacheLimits {
@@ -695,7 +702,7 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
         egui::ColorImage::filled([8, 4], egui::Color32::RED),
         egui::TextureOptions::LINEAR,
     );
-    let accepted = key(&editor.document, id);
+    let accepted = key(&editor.document.accepted(), id);
     editor
         .document
         .thumbnails
@@ -747,22 +754,29 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
             editor
                 .document
                 .thumbnails
-                .ready_count(&editor.document, accepted.target)
+                .ready_count(&editor.document.accepted(), accepted.target)
                 == 1
         };
         app.run_until(Duration::from_secs(30), ready);
         app.update(|editor| {
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    editor.document.fixture_area(id),
+                    editor.document.accepted().fixture_area(id),
                     [2, 2],
                     vec![DVec3::splat(1.05); 4],
                 )
                 .unwrap(),
             );
-            *editor.document.project.input.flat_field_mut().unwrap() = Some(
-                crate::flat_field::FlatFieldSettings::new("reference.dng", map),
-            );
+            *editor
+                .document
+                .fixture()
+                .project
+                .input
+                .flat_field_mut()
+                .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
+                "reference.dng",
+                map,
+            ));
             editor.set_dmin(Some(DVec3::splat(0.8)));
             assert!(editor.correction().pending());
         });
@@ -792,7 +806,13 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
             let thumbnails = &mut editor.document.thumbnails;
             assert!(thumbnails.embedded.get(&accepted.source).is_some());
             thumbnails.processed.services = Some(Services::Controlled(commands));
-            editor.document.project.source_mut(id).unwrap().crop = Some(crate::crop::Crop {
+            editor
+                .document
+                .fixture()
+                .project
+                .source_mut(id)
+                .unwrap()
+                .crop = Some(crate::crop::Crop {
                 center: [128., 96.],
                 size: [64, 112],
                 angle: 0.,
@@ -818,14 +838,21 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
         assert_previous(app);
 
         app.update(|editor| {
-            let area = editor.document.fixture_area(id);
+            let area = editor.document.accepted().fixture_area(id);
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::splat(1.1); 4])
                     .unwrap(),
             );
-            *editor.document.project.input.flat_field_mut().unwrap() = Some(
-                crate::flat_field::FlatFieldSettings::new("reference.dng", map),
-            );
+            *editor
+                .document
+                .fixture()
+                .project
+                .input
+                .flat_field_mut()
+                .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
+                "reference.dng",
+                map,
+            ));
         });
         assert_previous(app);
 
@@ -837,15 +864,13 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
 #[test]
 fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_ready() {
     let mut editor = Editor::state();
-    *editor.document = fixture();
-    editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
-    let original = editor.document.state.project.clone();
+    editor.document.install(fixture());
+    editor.document.visit.current_source = Some(editor.document.accepted().project.sources[0].id);
+    let original = editor.document.accepted().project.clone();
     let context = egui::Context::default();
     context.enable_accesskit();
-    let image_key = key(
-        &editor.document,
-        editor.document.state.project.sources[0].id,
-    );
+    let document = editor.document.accepted();
+    let image_key = key(&document, document.project.sources[0].id);
     editor.document.thumbnails.embedded.entries.push((
         image_key.source.clone(),
         CameraImage::Ready(context.load_texture(
@@ -866,8 +891,8 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
             |ui| editor.filmstrip(ui, &crate::application::UiContext::render_only()),
         );
         output.textures_delta.clear();
-        let name = editor
-            .document
+        let document = editor.document.accepted();
+        let name = document
             .project
             .source(editor.document.visit.current_source.unwrap())
             .unwrap()
@@ -940,41 +965,44 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
             .get_proxy(&native_key)
             .is_none()
     );
-    assert_eq!(editor.document.state.project, original);
+    assert_eq!(editor.document.accepted().project, original);
     editor.set_dmin(Some(glam::DVec3::splat(0.5)));
     editor.document.source = false;
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
         .unwrap()
         .exposure = 2.;
-    let layers = editor
-        .document
-        .project
-        .source_mut(image_key.source.id)
-        .unwrap()
-        .adjustment_layers
-        .as_mut()
-        .unwrap();
-    layers
-        .edit(layers.records()[0].id, |layer| {
-            layer.grade = GradeSettings {
-                tone: crate::grade::ToneSettings {
-                    contrast: 1.2,
-                    pivot: 0.25,
-                    preserve_colour: 0.5,
-                    ..Default::default()
-                },
-                saturation: crate::grade::SaturationSettings {
-                    amount: 1.3,
-                    vibrance: 0.5,
-                },
-                ..GradeSettings::default()
-            }
-        })
-        .unwrap();
+    {
+        let mut document = editor.document.fixture();
+        let layers = document
+            .project
+            .source_mut(image_key.source.id)
+            .unwrap()
+            .adjustment_layers
+            .as_mut()
+            .unwrap();
+        layers
+            .edit(layers.records()[0].id, |layer| {
+                layer.grade = GradeSettings {
+                    tone: crate::grade::ToneSettings {
+                        contrast: 1.2,
+                        pivot: 0.25,
+                        preserve_colour: 0.5,
+                        ..Default::default()
+                    },
+                    saturation: crate::grade::SaturationSettings {
+                        amount: 1.3,
+                        vibrance: 0.5,
+                    },
+                    ..GradeSettings::default()
+                }
+            })
+            .unwrap();
+    }
     assert!(editor.calibration().is_some());
     assert!(
         frame(&mut editor)
@@ -1035,10 +1063,8 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         .await
         .unwrap()
     });
-    let image_key = key(
-        &editor.document,
-        editor.document.state.project.sources[0].id,
-    );
+    let document = editor.document.accepted();
+    let image_key = key(&document, document.project.sources[0].id);
     editor
         .document
         .thumbnails

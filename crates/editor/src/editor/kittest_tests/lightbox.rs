@@ -45,7 +45,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
             e.showing_lightbox()
                 && e.document
                     .thumbnails
-                    .ready_count(&e.document, e.document.target())
+                    .ready_count(&e.document.accepted(), e.document.target())
                     > 0
         });
         assert!(tile_rect(&h, "Frame 01.dng").bottom() < filmstrip_top(&h));
@@ -66,7 +66,13 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
             h.run_steps(3);
         }
         assert!(tile_rect(&h, "Frame 01.dng").width() < width);
-        let order = h.read(|e| e.document.project.source_ids().collect::<Vec<_>>());
+        let order = h.read(|e| {
+            e.document
+                .accepted()
+                .project
+                .source_ids()
+                .collect::<Vec<_>>()
+        });
         h.get_all_by_role_and_label(Role::Button, "Frame 01.dng")
             .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
             .unwrap()
@@ -115,8 +121,12 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         let (order, project) = h.read(|e| {
             assert!(e.canvas_frame.displayed.is_some());
             (
-                e.document.project.source_ids().collect::<Vec<_>>(),
-                e.document.state.project.clone(),
+                e.document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
+                e.document.accepted().project.clone(),
             )
         });
 
@@ -139,7 +149,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
                 !e.document.thumbnails.processed.has_pending(),
                 "warm switch queued render work"
             );
-            assert_eq!(e.document.state.project, project);
+            assert_eq!(e.document.accepted().project, project);
             let demand = e.document.thumbnails.visible_order();
             assert!(demand.contains(&order[14]));
             let unique: std::collections::HashSet<_> = demand.iter().collect();
@@ -172,7 +182,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
             assert!(e.showing_lightbox());
             assert!(e.canvas_frame.displayed.is_none());
             assert_eq!(
-                e.document.project.input.film_baseline(),
+                e.document.accepted().project.input.film_baseline(),
                 project.input.film_baseline()
             );
             assert_eq!(
@@ -238,7 +248,8 @@ fn photo_cards_focus_on_click_and_open_only_on_unmodified_double_click() {
             h.enter(|e, cx| e.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx));
             wait_opened_photo(&mut h);
             let (first, second) = h.read(|e| {
-                let mut ids = e.document.project.source_ids();
+                let document = e.document.accepted();
+                let mut ids = document.project.source_ids();
                 let first = ids.next().unwrap();
                 assert_eq!(e.document.visit.current_source, Some(first));
                 (first, ids.next().unwrap())
@@ -379,8 +390,8 @@ fn thumbnails_ready(editor: &Editor) -> bool {
     editor
         .document
         .thumbnails
-        .ready_count(&editor.document, editor.document.target())
-        == editor.document.project.sources.len()
+        .ready_count(&editor.document.accepted(), editor.document.target())
+        == editor.document.accepted().project.sources.len()
 }
 
 fn tile_rect(h: &Harness<'_, Editor>, name: &str) -> egui::Rect {

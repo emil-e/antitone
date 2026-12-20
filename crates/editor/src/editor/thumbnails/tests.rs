@@ -77,7 +77,7 @@ pub(super) fn complete_service_request(thumbnails: &mut Thumbnails, document: &D
     thumbnails.processed.pending = Some((ticket.clone(), key.clone()));
     match run_service_request(thumbnails, job) {
         Ok(outcome) => {
-            thumbnails.complete(outcome, document);
+            thumbnails.complete(outcome, document, key.target);
         }
         Err(_) => thumbnails.processed.stopped(ticket, key),
     }
@@ -172,6 +172,7 @@ fn queued_thumbnail_results_do_not_install_after_source_development_changes() {
             proper: false,
         },
         &document,
+        OutputTarget::DisplayP3,
     );
     assert!(thumbnails.processed.cache.entries.is_empty());
     assert!(thumbnails.processed.attempted_sources.is_empty());
@@ -293,6 +294,7 @@ fn repeated_failures_do_not_keep_obsolete_edits_alive() {
                 proper: true,
             },
             &document,
+            OutputTarget::DisplayP3,
         );
         assert!(previous.upgrade().is_none());
         assert!(current.upgrade().is_some());
@@ -344,6 +346,7 @@ fn cancelled_gpu_ticket_retires_logical_authority_and_stale_results_do_not_insta
             proper: false,
         },
         &document,
+        OutputTarget::DisplayP3,
     );
     assert_eq!(
         thumbnails.processed.pending.as_ref().map(|p| p.0.clone()),
@@ -359,6 +362,7 @@ fn cancelled_gpu_ticket_retires_logical_authority_and_stale_results_do_not_insta
             proper: true,
         },
         &document,
+        OutputTarget::DisplayP3,
     );
     assert!(thumbnails.processed.pending.is_none());
 }
@@ -379,6 +383,7 @@ fn changed_document_identity_rejects_result_and_typed_worker_stop_clears_pending
             proper: false,
         },
         &document,
+        OutputTarget::DisplayP3,
     );
     assert!(thumbnails.processed.cache.entries.is_empty());
     let (ticket, current) = typed_ticket(&mut thumbnails, key(&document, id));
@@ -400,8 +405,8 @@ fn filmstrip_resize_and_selection_preserve_project_state_and_loading_placeholder
     let editor = Editor::state();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            *editor.document = fixture();
-            let before = editor.document.state.project.clone();
+            editor.document.install(fixture());
+            let before = editor.document.accepted().project.clone();
             let context = egui::Context::default();
             context.enable_accesskit();
             let mut first_frame = true;
@@ -529,7 +534,7 @@ fn filmstrip_resize_and_selection_preserve_project_state_and_loading_placeholder
             drop(run);
             assert!(editor.document.visit.source.pending());
             assert!((editor.preferences.filmstrip_height - resized.height()).abs() < 1.);
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -538,7 +543,7 @@ fn filmstrip_resize_and_selection_preserve_project_state_and_loading_placeholder
 fn restored_filmstrip_height_survives_window_constraints_and_a_fresh_context() {
     let mut editor = crate::editor::tests::fixture();
     editor.preferences.filmstrip_height = 210.;
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     for context in [egui::Context::default(), egui::Context::default()] {
         for height in [800., 300., 20., 800.] {
             let mut output = context.run_ui(
@@ -568,16 +573,16 @@ fn restored_filmstrip_height_survives_window_constraints_and_a_fresh_context() {
             assert_eq!(editor.preferences.filmstrip_height, 210.);
         }
     }
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
 }
 
 #[test]
 fn a_tool_photograph_applies_only_to_its_card_and_only_for_that_pass() {
     let mut editor = Editor::state();
-    *editor.document = fixture();
+    editor.document.install(fixture());
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
-    let selected = editor.document.project.sources[0].id;
-    let other = editor.document.project.sources[1].id;
+    let selected = editor.document.accepted().project.sources[0].id;
+    let other = editor.document.accepted().project.sources[1].id;
     let accepted = editor.document.photograph_for(selected).unwrap();
     let mut draft = accepted.clone();
     draft.baseline.exposure += 0.25;
@@ -605,9 +610,10 @@ fn a_tool_photograph_applies_only_to_its_card_and_only_for_that_pass() {
             proper: true,
         }
     };
+    let target = editor.preview_target();
     let thumbnails = &mut editor.document.thumbnails;
     let current = request(thumbnails, "current draft");
-    thumbnails.complete(current, &snapshot);
+    thumbnails.complete(current, &snapshot, target);
     assert!(thumbnails.processed.cache.contains(&key));
 
     let late = request(thumbnails, "retired draft");
@@ -616,7 +622,7 @@ fn a_tool_photograph_applies_only_to_its_card_and_only_for_that_pass() {
         *editor.thumbnail_recipe(selected).unwrap().unwrap(),
         accepted
     );
-    editor.document.thumbnails.complete(late, &snapshot);
+    editor.document.thumbnails.complete(late, &snapshot, target);
     assert!(matches!(
         editor.document.thumbnails.processed.cache.get(&key),
         Some(Err(message)) if message == "current draft"
@@ -626,15 +632,10 @@ fn a_tool_photograph_applies_only_to_its_card_and_only_for_that_pass() {
 #[test]
 fn unavailable_source_parameters_cannot_fall_back_to_a_calibrated_positive() {
     let mut editor = Editor::state();
-    *editor.document = fixture();
+    editor.document.install(fixture());
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
 
-    let source = editor
-        .document
-        .project
-        .source(editor.document.project.sources[0].id)
-        .unwrap()
-        .clone();
+    let source = editor.document.accepted().project.sources[0].clone();
     assert!(
         editor.thumbnail_recipe(source.id).unwrap().is_some(),
         "ordinary calibrated cards must have a positive recipe"
@@ -665,7 +666,7 @@ fn unavailable_source_parameters_cannot_fall_back_to_a_calibrated_positive() {
 #[test]
 fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode() {
     let mut editor = Editor::state();
-    *editor.document = fixture();
+    editor.document.install(fixture());
     let instance = crate::gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     let (device, queue) = pollster::block_on(crate::gpu::submission::request_device(
@@ -676,11 +677,17 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     editor.initialize_viewer(
         crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue),
     );
-    let id = editor.document.state.project.sources[0].id;
-    let other = editor.document.state.project.sources[1].id;
+    let id = editor.document.accepted().project.sources[0].id;
+    let other = editor.document.accepted().project.sources[1].id;
     editor.document.visit.current_source = Some(id);
     editor.source_exposure = 3.;
-    let source = editor.document.state.project.source(id).unwrap().clone();
+    let source = editor
+        .document
+        .accepted()
+        .project
+        .source(id)
+        .unwrap()
+        .clone();
     let canvas =
         PhotographRequest::inspection(editor.source_parameters(editor.source_exposure).unwrap())
             .unwrap();
@@ -695,13 +702,13 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     let first = recipe(&editor, id);
     let other_before = recipe(&editor, other);
     assert_eq!(first.grade, source.grade_snapshot());
-    let unchanged_key = key(&editor.document, id);
+    let unchanged_key = key(&editor.document.accepted(), id);
     editor.source_white_balance = crate::raw::SourceWhiteBalance::AsShot;
     editor.source_exposure = -2.;
     assert_eq!(recipe(&editor, id), first);
-    assert_eq!(key(&editor.document, id), unchanged_key);
-    let record = &editor
-        .document
+    assert_eq!(key(&editor.document.accepted(), id), unchanged_key);
+    let document = editor.document.accepted();
+    let record = &document
         .project
         .source(id)
         .unwrap()
@@ -739,32 +746,44 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     assert_eq!(adjusted.grade.layers()[0].grade, editor.photo_settings());
     assert_ne!(adjusted, first);
     assert_eq!(recipe(&editor, other), other_before);
-    let accepted_key = key(&editor.document, id);
-    assert_ne!(accepted_key, unchanged_key, "the control value is accepted");
+    assert_eq!(key(&editor.document.accepted(), id), unchanged_key);
+    editor.photo_control(
+        ui::ControlResponse::action(egui::Id::new("test-photo-field"), false),
+        |_| unreachable!("release did not change the value"),
+    );
+    let accepted_key = key(&editor.document.accepted(), id);
+    assert_ne!(
+        accepted_key, unchanged_key,
+        "release accepts the control value"
+    );
+    assert_eq!(recipe(&editor, id), adjusted);
     let mut document_draft = editor.edit_project("Rendering settings").unwrap();
     let mut values = document_draft.values();
     values.input.film_baseline_mut().unwrap().exposure = 0.5;
     document_draft.replace(values);
     assert_ne!(recipe(&editor, other), other_before);
-    assert_eq!(key(&editor.document, id), accepted_key);
+    assert_eq!(key(&editor.document.accepted(), id), accepted_key);
     drop(document_draft);
-    let layers = editor
-        .document
-        .project
-        .source_mut(other)
-        .unwrap()
-        .adjustment_layers
-        .as_mut()
-        .unwrap();
-    layers
-        .edit(layers.records()[0].id, |layer| layer.grade.exposure = -1.25)
-        .unwrap();
+    {
+        let mut document = editor.document.fixture();
+        let layers = document
+            .project
+            .source_mut(other)
+            .unwrap()
+            .adjustment_layers
+            .as_mut()
+            .unwrap();
+        layers
+            .edit(layers.records()[0].id, |layer| layer.grade.exposure = -1.25)
+            .unwrap();
+    }
     let other_input = recipe(&editor, other);
     assert_eq!(other_input.grade.layers()[0].grade.exposure, -1.25);
     assert_eq!(
         other_input.grade,
         editor
             .document
+            .accepted()
             .project
             .source(other)
             .unwrap()
@@ -772,7 +791,8 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     );
 
     let mut edit = editor.edit_project("Project grade").unwrap();
-    edit.update(|project| project.grade.exposure = 0.75);
+    edit.update(|project| project.grade.exposure = 0.75)
+        .unwrap();
     editor.commit_project(edit).unwrap();
     for (source, prior) in [(id, adjusted), (other, other_input)] {
         let thumbnail = recipe(&editor, source);
@@ -782,19 +802,19 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
         assert_eq!(thumbnail.grade.layers(), prior.grade.layers());
         assert_eq!(thumbnail.neutral, prior.neutral);
     }
-    assert_ne!(key(&editor.document, id), accepted_key);
+    assert_ne!(key(&editor.document.accepted(), id), accepted_key);
 }
 
 #[test]
 fn uncalibrated_thumbnails_share_inspection_ev_without_changing_grade_or_cache_identity() {
     let mut editor = super::super::tests::fixture();
-    *editor.document = fixture();
+    editor.document.install(fixture());
     editor.set_dmin(None);
-    let id = editor.document.state.project.sources[0].id;
-    let other = editor.document.state.project.sources[1].id;
+    let id = editor.document.accepted().project.sources[0].id;
+    let other = editor.document.accepted().project.sources[1].id;
     editor.document.visit.current_source = Some(id);
-    let before = editor.document.state.project.clone();
-    let original_key = key(&editor.document, id);
+    let before = editor.document.accepted().project.clone();
+    let original_key = key(&editor.document.accepted(), id);
     for ev in [-16.0_f64, 0., 2., 16.] {
         editor.source_exposure = ev;
         let expected = PhotographRequest::Inspection(
@@ -807,13 +827,13 @@ fn uncalibrated_thumbnails_share_inspection_ev_without_changing_grade_or_cache_i
         );
         for id in [id, other] {
             let thumbnail = editor
-                .thumbnail_request(editor.document.state.project.source(id).unwrap())
+                .thumbnail_request(editor.document.accepted().project.source(id).unwrap())
                 .unwrap();
             assert!(thumbnail == expected, "source exposure {ev} for {id:?}");
         }
     }
-    assert_eq!(editor.document.state.project, before);
-    assert_eq!(key(&editor.document, id), original_key);
+    assert_eq!(editor.document.accepted().project, before);
+    assert_eq!(key(&editor.document.accepted(), id), original_key);
 }
 
 #[test]
@@ -836,23 +856,26 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
     );
     let ids = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .collect::<Vec<_>>();
     let sources =
         crate::source::SourceLoader::for_tests().provider(Some(editor.document.cache.clone()));
     for &id in &ids {
-        editor.document.inspect_fixture(id, sources.clone());
+        editor
+            .document
+            .accepted()
+            .inspect_fixture(id, sources.clone());
     }
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let keys = ids
         .iter()
-        .map(|id| key(&editor.document, *id))
+        .map(|id| key(&editor.document.accepted(), *id))
         .collect::<Vec<_>>();
     let request = |editor: &Editor, id| {
         editor
-            .thumbnail_request(editor.document.state.project.source(id).unwrap())
+            .thumbnail_request(editor.document.accepted().project.source(id).unwrap())
             .unwrap()
     };
     editor.source_exposure = 0.75;
@@ -873,10 +896,10 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
     }
     editor.source_exposure = -1.;
     assert!(red != request(&editor, ids[1]));
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
     assert_eq!(
         ids.iter()
-            .map(|id| key(&editor.document, *id))
+            .map(|id| key(&editor.document.accepted(), *id))
             .collect::<Vec<_>>(),
         keys
     );
@@ -910,8 +933,8 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         let source_ap1 = ready.developed.camera_to_ap1() * ready.developed.pixel(32, 32).unwrap();
         let balanced_ap1 = balanced.camera_to_ap1() * balanced.pixel(32, 32).unwrap();
         assert!((balanced_ap1 - source_ap1).abs().max_element() > 0.01);
-        let source = editor
-            .document
+        let document = editor.document.accepted();
+        let source = document
             .project
             .source(editor.document.visit.current_source.unwrap())
             .unwrap();
@@ -970,18 +993,21 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
         editor.initialize_viewer(
             crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue),
         );
-        editor.document.state.project.input = InputSettings::Digital {};
-        editor.document.import(&[path]).unwrap();
-        editor.document.project.input = InputSettings::Digital {};
+        {
+            let mut document = editor.document.fixture();
+            document.project.input = InputSettings::Digital {};
+            document.import(&[path]).unwrap();
+            document.project.input = InputSettings::Digital {};
+        }
         editor.document.source = true;
         editor.source_exposure = 0.37;
-        let id = editor.document.state.project.sources[0].id;
-        editor
-            .document
+        let document = editor.document.accepted();
+        let id = document.project.sources[0].id;
+        document
             .exposure_slot(id)
             .set(crate::exposure_reference::ReferenceExposure::Recorded(0.))
             .unwrap();
-        let source = editor.document.project.source(id).unwrap().clone();
+        let source = document.project.source(id).unwrap().clone();
         assert_eq!(
             crate::raw::RawFile::open(&source.path)
                 .unwrap()
@@ -1049,31 +1075,30 @@ fn critical_pressure_retires_gpu_ticket_once_and_drops_optional_images() {
 #[test]
 fn visible_then_eager_rendering_does_not_wait_for_working_view_preparation() {
     let mut editor = Editor::state();
-    *editor.document = fixture();
+    editor.document.install(fixture());
     editor.memory_pressure = memory::Pressure::Normal;
     editor.apply_cache_budgets();
-    let first = editor.document.state.project.sources[0].id;
+    let first = editor.document.accepted().project.sources[0].id;
     let last = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .next_back()
         .unwrap();
     for id in editor
         .document
+        .accepted()
         .project
         .source_ids()
         .collect::<Vec<_>>()
         .into_iter()
         .filter(|id| *id != first && *id != last)
     {
-        editor
-            .document
-            .thumbnails
-            .processed
-            .cache
-            .insert(key(&editor.document, id), Err("already visited".into()));
+        editor.document.thumbnails.processed.cache.insert(
+            key(&editor.document.accepted(), id),
+            Err("already visited".into()),
+        );
     }
     let (commands, requests) = mpsc::channel();
     editor.document.thumbnails.processed.services = Some(Services::Controlled(commands));
@@ -1108,7 +1133,7 @@ fn visible_then_eager_rendering_does_not_wait_for_working_view_preparation() {
 #[test]
 fn eager_zero_budget_pass_completes_unvisited_work_without_idle_or_eviction_loops() {
     let mut editor = Editor::state();
-    *editor.document = fixture();
+    editor.document.install(fixture());
     editor.memory_pressure = memory::Pressure::Normal;
     editor.apply_cache_budgets();
     editor.set_cache_limits(cache_limits::CacheLimits {
@@ -1116,7 +1141,7 @@ fn eager_zero_budget_pass_completes_unvisited_work_without_idle_or_eviction_loop
         gpu_bytes: 0,
     });
     editor.document.thumbnails.card_limit = 0;
-    let count = editor.document.state.project.sources.len();
+    let count = editor.document.accepted().project.sources.len();
     let (commands, requests) = mpsc::channel();
     editor.document.thumbnails.processed.services = Some(Services::Controlled(commands));
     let context = egui::Context::default();
@@ -1175,12 +1200,12 @@ fn eager_zero_budget_pass_completes_unvisited_work_without_idle_or_eviction_loop
 #[test]
 fn visible_work_advances_while_modal_input_remains_reserved() {
     let mut editor = Editor::state();
-    *editor.document = fixture();
+    editor.document.install(fixture());
     editor.memory_pressure = memory::Pressure::Warning;
     editor.apply_cache_budgets();
     let ids = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .take(2)
@@ -1215,7 +1240,7 @@ fn visible_work_advances_while_modal_input_remains_reserved() {
                         .thumbnails
                         .processed
                         .cache
-                        .contains(&key(&e.document, *id))
+                        .contains(&key(&e.document.accepted(), *id))
                 );
             }
             assert!(e.workspace_input.is_blocked());
@@ -1254,28 +1279,27 @@ fn worker_completion_wakes_an_awaiting_service_consumer_without_frame_polling() 
 
 fn eager_prefetch_fixture() -> (Editor, mpsc::Receiver<Submission>) {
     let mut editor = Editor::state();
-    *editor.document = fixture();
+    editor.document.install(fixture());
     let last = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .next_back()
         .unwrap();
     for id in editor
         .document
+        .accepted()
         .project
         .source_ids()
         .collect::<Vec<_>>()
         .into_iter()
         .filter(|id| *id != last)
     {
-        editor
-            .document
-            .thumbnails
-            .processed
-            .cache
-            .insert(key(&editor.document, id), Err("already visited".into()));
+        editor.document.thumbnails.processed.cache.insert(
+            key(&editor.document.accepted(), id),
+            Err("already visited".into()),
+        );
     }
     let (commands, requests) = mpsc::channel();
     editor.document.thumbnails.processed.services = Some(Services::Controlled(commands));
@@ -1370,9 +1394,55 @@ fn finish_submission(
 }
 
 #[test]
+fn card_completion_follows_the_working_grade_and_display_target_before_the_next_paint() {
+    let mut document = fixture();
+    document.project.sources.truncate(1);
+    document.project.set_dmin(Some([0.8; 3]));
+    document.project.rendering.display_target = OutputTarget::DisplayP3;
+    let id = document.project.sources[0].id;
+    let accepted = key(&document, id);
+    let mut editor = Editor::state();
+    editor.document.install(document);
+    let (mut thumbnails, requests) = controlled();
+    thumbnails.visible = vec![id];
+    editor.document.thumbnails = thumbnails;
+    let mut edit = editor.edit_project("Film baseline").unwrap();
+
+    crate::application::test_support::with_application(editor, |app| {
+        app.enter(|editor, cx| editor.advance_thumbnail_demand(cx));
+        let initial = take_submission(app, &requests);
+        assert_eq!(initial.job.key, accepted);
+
+        edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.5)
+            .unwrap();
+        finish_submission(initial, Err("superseded grade".into()), true);
+        let graded = take_submission(app, &requests);
+        let graded_key = graded.job.key.clone();
+        assert_eq!(graded_key.version.recipe().unwrap().baseline.exposure, 0.5);
+        assert!(!app.read(|e| e.document.thumbnails.processed.cache.contains(&accepted)));
+
+        edit.update(|project| project.rendering.display_target = OutputTarget::Srgb)
+            .unwrap();
+        finish_submission(graded, Err("superseded target".into()), true);
+        let current = take_submission(app, &requests);
+        let current_key = current.job.key.clone();
+        assert_eq!(current_key.target, OutputTarget::Srgb);
+        assert_eq!(current_key.version, graded_key.version);
+        assert!(!app.read(|e| e.document.thumbnails.processed.cache.contains(&graded_key)));
+
+        finish_submission(current, Err("current working card".into()), true);
+        app.run_until(Duration::from_secs(5), |editor| {
+            !editor.document.thumbnails.work.pending()
+        });
+        assert!(app.read(|e| e.document.thumbnails.processed.cache.contains(&current_key)));
+        assert_eq!(app.read(|e| key(&e.document.accepted(), id)), accepted);
+    });
+}
+
+#[test]
 fn offscreen_positive_demand_stays_cpu_only_without_space_for_its_complete_product() {
     let (mut editor, requests) = eager_prefetch_fixture();
-    editor.document.state.project.set_dmin(Some([0.8; 3]));
+    editor.document.fixture().project.set_dmin(Some([0.8; 3]));
     editor
         .document
         .thumbnails
@@ -1381,19 +1451,17 @@ fn offscreen_positive_demand_stays_cpu_only_without_space_for_its_complete_produ
         .retain(|_, _| false);
     let last = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .next_back()
         .unwrap();
-    for id in editor.document.state.project.source_ids() {
+    for id in editor.document.accepted().project.source_ids() {
         if id != last {
-            editor
-                .document
-                .thumbnails
-                .processed
-                .cache
-                .insert(key(&editor.document, id), Err("already visited".into()));
+            editor.document.thumbnails.processed.cache.insert(
+                key(&editor.document.accepted(), id),
+                Err("already visited".into()),
+            );
         }
     }
     editor.document.thumbnails.card_limit = 256 << 10;
@@ -1413,7 +1481,7 @@ fn offscreen_positive_demand_stays_cpu_only_without_space_for_its_complete_produ
 #[test]
 fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
     let (mut editor, requests) = eager_prefetch_fixture();
-    editor.document.state.project.set_dmin(Some([0.8; 3]));
+    editor.document.fixture().project.set_dmin(Some([0.8; 3]));
     editor
         .document
         .thumbnails
@@ -1422,19 +1490,17 @@ fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
         .retain(|_, _| false);
     let last = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .next_back()
         .unwrap();
-    for id in editor.document.state.project.source_ids() {
+    for id in editor.document.accepted().project.source_ids() {
         if id != last {
-            editor
-                .document
-                .thumbnails
-                .processed
-                .cache
-                .insert(key(&editor.document, id), Err("already visited".into()));
+            editor.document.thumbnails.processed.cache.insert(
+                key(&editor.document.accepted(), id),
+                Err("already visited".into()),
+            );
         }
     }
     let context = egui::Context::default();
@@ -1467,7 +1533,7 @@ fn view_activity_preserves_offscreen_work_but_a_visible_miss_takes_priority() {
     let (editor, requests) = eager_prefetch_fixture();
     let last = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .next_back()
@@ -1500,7 +1566,7 @@ fn view_activity_preserves_offscreen_work_but_a_visible_miss_takes_priority() {
                 "view activity does not retire unrelated thumbnail demand",
             )
         });
-        let first = app.read(|e| e.document.state.project.sources[0].id);
+        let first = app.read(|e| e.document.accepted().project.sources[0].id);
         app.enter(|e, cx| {
             e.document
                 .thumbnails
@@ -1546,7 +1612,7 @@ fn memory_pressure_suspends_eager_prefetch_without_blocking_visible_work() {
     ] {
         let (mut editor, requests) = eager_prefetch_fixture();
         if pressure != memory::Pressure::Normal {
-            let first = editor.document.project.sources[0].id;
+            let first = editor.document.accepted().project.sources[0].id;
             editor
                 .document
                 .thumbnails
@@ -1575,9 +1641,14 @@ fn memory_pressure_suspends_eager_prefetch_without_blocking_visible_work() {
             let submitted = take_submission(app, &requests);
             let expected = app.read(|e| {
                 if pressure == memory::Pressure::Normal {
-                    e.document.state.project.source_ids().next_back().unwrap()
+                    e.document
+                        .accepted()
+                        .project
+                        .source_ids()
+                        .next_back()
+                        .unwrap()
                 } else {
-                    e.document.state.project.sources[0].id
+                    e.document.accepted().project.sources[0].id
                 }
             });
             assert_eq!(submitted.job.key.source.id, expected);
@@ -1610,7 +1681,7 @@ fn hidden_filmstrip_requests_rendered_thumbnails_and_keeps_resource_backoff() {
         .retain(|_, _| false);
     let ids = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .collect::<Vec<_>>();
@@ -1658,7 +1729,7 @@ fn fullscreen_and_photo_switches_keep_document_owned_thumbnail_work() {
     let (mut editor, requests) = eager_prefetch_fixture();
     let target = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .next_back()
@@ -1672,18 +1743,16 @@ fn fullscreen_and_photo_switches_keep_document_owned_thumbnail_work() {
         .retain(|_, _| false);
     for id in editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .collect::<Vec<_>>()
     {
         if id != target {
-            editor
-                .document
-                .thumbnails
-                .processed
-                .cache
-                .insert(key(&editor.document, id), Err("already prepared".into()));
+            editor.document.thumbnails.processed.cache.insert(
+                key(&editor.document.accepted(), id),
+                Err("already prepared".into()),
+            );
         }
     }
     let context = egui::Context::default();
@@ -1755,7 +1824,7 @@ fn fullscreen_and_photo_switches_keep_document_owned_thumbnail_work() {
                     .thumbnails
                     .processed
                     .cache
-                    .contains(&key(&editor.document, target))
+                    .contains(&key(&editor.document.accepted(), target))
             );
         });
         assert!(
@@ -1769,7 +1838,7 @@ fn fullscreen_and_photo_switches_keep_document_owned_thumbnail_work() {
 fn modal_input_preserves_the_existing_current_visible_ticket() {
     let mut editor = super::super::tests::fixture();
     editor.document = editor.document.replacement(fixture());
-    let id = editor.document.state.project.sources[0].id;
+    let id = editor.document.accepted().project.sources[0].id;
     let (thumbnails, requests) = controlled();
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     crate::application::test_support::with_application(editor, |app| {
@@ -1811,20 +1880,18 @@ fn crop_draft_preserves_offscreen_rendering_and_its_completion() {
     super::super::tests::add_ready_fixture(&mut editor);
     let last = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .next_back()
         .unwrap();
-    let image_key = key(&editor.document, last);
-    for id in editor.document.state.project.source_ids() {
+    let image_key = key(&editor.document.accepted(), last);
+    for id in editor.document.accepted().project.source_ids() {
         if id != last {
-            editor
-                .document
-                .thumbnails
-                .processed
-                .cache
-                .insert(key(&editor.document, id), Err("already visited".into()));
+            editor.document.thumbnails.processed.cache.insert(
+                key(&editor.document.accepted(), id),
+                Err("already visited".into()),
+            );
         }
     }
     let context = egui::Context::default();
@@ -1910,20 +1977,20 @@ fn warm_normal_roll_survives_rapid_forward_and_reverse_scrolling() {
             .unwrap();
         let mut editor = Editor::state();
         editor.display.presentation = Ok(Presentation::new(&device).await.unwrap());
-        *editor.document = fixture();
+        editor.document.install(fixture());
         editor.document.thumbnails.processed.gpu = Some(thumbnail_renderer(
             &device,
             &queue,
             &crate::editor::display::DisplayFixture::for_device(&device),
         ));
-        editor.document.state.project.sources.truncate(36);
+        editor.document.fixture().project.sources.truncate(36);
         editor.set_cache_limits(cache_limits::CacheLimits {
             cpu_bytes: 0,
             gpu_bytes: 256 << 20,
         });
         for id in editor
             .document
-            .state
+            .accepted()
             .project
             .source_ids()
             .collect::<Vec<_>>()
@@ -1941,12 +2008,10 @@ fn warm_normal_roll_survives_rapid_forward_and_reverse_scrolling() {
                 .await
                 .unwrap(),
             );
-            editor
-                .document
-                .thumbnails
-                .processed
-                .cache
-                .insert(key(&editor.document, id), Ok(Product::camera(image)));
+            editor.document.thumbnails.processed.cache.insert(
+                key(&editor.document.accepted(), id),
+                Ok(Product::camera(image)),
+            );
         }
         let context = egui::Context::default();
         let mut names = std::collections::HashSet::new();
@@ -2002,13 +2067,12 @@ fn warm_normal_roll_survives_rapid_forward_and_reverse_scrolling() {
 
 #[test]
 fn critical_pressure_releases_the_seed_when_the_working_source_is_gone() {
-    let document: crate::editor::document_scope::DocumentScope = fixture().into();
+    let document = fixture();
     let source = document
         .project
         .source(document.project.sources[0].id)
         .unwrap();
     let mut thumbnails = Thumbnails::default();
-    thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.sources.set_budget(0);
     thumbnails.seed(
         document.source_key(source.id).unwrap().development(),
@@ -2031,8 +2095,13 @@ fn obsolete_scroll_work_is_replaced_once_without_dropping_valid_source_seeds() {
     let (thumbnails, requests) = controlled();
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     editor.document.thumbnails.seed(
-        editor.document.source_key(id).unwrap().development(),
-        FileKey::new(&editor.document.source_path(id).unwrap()),
+        editor
+            .document
+            .accepted()
+            .source_key(id)
+            .unwrap()
+            .development(),
+        FileKey::new(&editor.document.accepted().source_path(id).unwrap()),
         Arc::new(Proxy::from_cached([1, 1], vec![[1.; 4]], glam::DMat3::IDENTITY).unwrap()),
     );
     crate::application::test_support::with_application(editor, |app| {
@@ -2064,7 +2133,7 @@ fn obsolete_scroll_work_is_replaced_once_without_dropping_valid_source_seeds() {
                     .map(|p| p.0.clone()),
                 Some(replacement.job.ticket.clone())
             );
-            let key = key(&e.document, id).source.store_key().unwrap();
+            let key = key(&e.document.accepted(), id).source.store_key().unwrap();
             assert!(e.document.thumbnails.sources.get_proxy(&key).is_some());
         });
     });
@@ -2171,7 +2240,7 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
             .thumbnails
             .processed
             .cache
-            .insert(key(&editor.document, id), Ok(product));
+            .insert(key(&editor.document.accepted(), id), Ok(product));
         assert!(
             retained.upgrade().is_some(),
             "the fixture must actually retain an image"
@@ -2181,7 +2250,7 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
         let captured = editor.document.capture();
         let accepted = captured.project.clone();
         editor.document = editor.document.replacement(captured);
-        assert_eq!(editor.document.state.project, accepted);
+        assert_eq!(editor.document.accepted().project, accepted);
         assert!(
             retained.upgrade().is_none(),
             "the old document's thumbnail product survived"

@@ -8,11 +8,11 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
             if narrow {
                 set_layout(&mut h, egui::vec2(800., 600.), 270.);
             }
-            let before = h.read(|editor| editor.document.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             enter_numeric(&mut h, "Exposure", "1.25");
             let after = h.read(|editor| {
                 assert_eq!(editor.photo_settings().exposure, 1.25);
-                editor.document.project.clone()
+                editor.document.accepted().project.clone()
             });
             assert_ne!(before, after);
 
@@ -25,7 +25,7 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
                 shortcut(&mut h, redo);
                 h.read(|editor| {
                     assert_eq!(
-                        &editor.document.project,
+                        &editor.document.accepted().project,
                         if redo { &after } else { &before }
                     );
                     assert_eq!(
@@ -105,7 +105,7 @@ fn undo_waits_for_the_next_paint_instead_of_preparing_the_obsolete_grade() {
 fn numeric_text_is_private_and_tool_start_preserves_other_accepted_values() {
     for complete in [false, true] {
         setup(|mut h| {
-            let original = h.read(|editor| editor.document.project.clone());
+            let original = h.read(|editor| editor.document.accepted().project.clone());
             let source = h.read(|editor| editor.document.visit.current_source.unwrap());
             let number = egui::accesskit::Role::SpinButton;
             h.get_by_role_and_label(number, "Exposure").scroll_to_me();
@@ -115,7 +115,7 @@ fn numeric_text_is_private_and_tool_start_preserves_other_accepted_values() {
             h.event(egui::Event::Text("1.25".into()));
             h.step();
             h.read(|editor| {
-                assert_eq!(editor.document.project, original);
+                assert_eq!(editor.document.accepted().project, original);
                 assert_eq!(
                     editor.photo_settings().exposure,
                     0.,
@@ -135,11 +135,7 @@ fn numeric_text_is_private_and_tool_start_preserves_other_accepted_values() {
                 assert!(editor.document.crop_edit().is_some(), "{}", editor.status);
                 let mut expected = original.clone();
                 let exposure = editor.photo_settings().exposure;
-                if complete {
-                    assert_eq!(exposure, 1.25);
-                } else {
-                    assert!(exposure == 0. || exposure == 1.25);
-                }
+                assert_eq!(exposure, if complete { 1.25 } else { 0. });
                 let layers = expected
                     .source_mut(source)
                     .unwrap()
@@ -152,17 +148,18 @@ fn numeric_text_is_private_and_tool_start_preserves_other_accepted_values() {
                     })
                     .unwrap();
                 assert_eq!(
-                    editor.document.project, expected,
+                    editor.document.accepted().project,
+                    expected,
                     "no unrelated state changes on tool activation"
                 );
-                editor.document.project.clone()
+                editor.document.accepted().project.clone()
             });
             h.get_by_label("Cancel").click();
             h.try_run_realtime().unwrap();
-            h.read(|editor| assert_eq!(editor.document.project, accepted));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
             if accepted != original {
                 shortcut(&mut h, false);
-                h.read(|editor| assert_eq!(editor.document.project, original));
+                h.read(|editor| assert_eq!(editor.document.accepted().project, original));
             }
         });
     }
@@ -171,7 +168,7 @@ fn numeric_text_is_private_and_tool_start_preserves_other_accepted_values() {
 #[test]
 fn a_wheel_updates_from_a_completed_numeric_baseline_with_separate_undo() {
     setup(|mut h| {
-        let original = h.read(|editor| editor.document.project.clone());
+        let original = h.read(|editor| editor.document.accepted().project.clone());
         enter_numeric(&mut h, "Warmth", "0.25");
         let first_accepted = h.read(|editor| {
             assert_eq!(
@@ -181,10 +178,16 @@ fn a_wheel_updates_from_a_completed_numeric_baseline_with_separate_undo() {
                     tint: 0.
                 }
             );
-            editor.document.project.clone()
+            editor.document.accepted().project.clone()
         });
+        h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Warmth")
+            .click();
+        h.step();
+        h.event(egui::Event::Text("-0.75".into()));
+        h.step();
         h.get_by_label("White balance wheel").scroll_to_me();
         h.try_run_realtime().unwrap();
+        assert!(h.ctx.text_edit_focused());
         let start = h.get_by_label("White balance wheel").rect().center();
         let end = start + egui::vec2(12., -7.);
         h.input_mut().events.extend([
@@ -199,9 +202,10 @@ fn a_wheel_updates_from_a_completed_numeric_baseline_with_separate_undo() {
         ]);
         h.step();
         h.step();
-        h.read(|editor| {
-            assert_ne!(editor.document.project, first_accepted);
-            assert!(!editor.editing());
+        assert!(!h.ctx.text_edit_focused());
+        let preview = h.read(|editor| {
+            assert_eq!(editor.document.accepted().project, first_accepted);
+            assert!(editor.editing());
             assert_ne!(
                 editor.photo_settings().wb,
                 Balance {
@@ -210,6 +214,7 @@ fn a_wheel_updates_from_a_completed_numeric_baseline_with_separate_undo() {
                 },
                 "the wheel must actually preview a change"
             );
+            editor.document.project_snapshot()
         });
         h.event(egui::Event::PointerButton {
             pos: end,
@@ -218,18 +223,22 @@ fn a_wheel_updates_from_a_completed_numeric_baseline_with_separate_undo() {
             modifiers: egui::Modifiers::NONE,
         });
         h.step();
-        h.read(|editor| assert_ne!(editor.document.project, first_accepted));
+        h.read(|editor| {
+            assert!(!editor.editing());
+            assert_eq!(editor.document.accepted().project, preview);
+            assert_ne!(preview, first_accepted);
+        });
         shortcut(&mut h, false);
-        h.read(|editor| assert_eq!(editor.document.project, first_accepted));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, first_accepted));
         shortcut(&mut h, false);
-        h.read(|editor| assert_eq!(editor.document.project, original));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, original));
     });
 }
 
 #[test]
-fn dragging_a_numeric_value_uses_short_updates_and_one_undo_through_a_pause() {
+fn dragging_a_numeric_value_keeps_one_edit_and_one_undo_through_a_pause() {
     setup(|mut h| {
-        let original = h.read(|editor| editor.document.project.clone());
+        let original = h.read(|editor| editor.document.accepted().project.clone());
         let numeric = egui::accesskit::Role::SpinButton;
         h.get_by_role_and_label(numeric, "Exposure").scroll_to_me();
         h.try_run_realtime().unwrap();
@@ -251,29 +260,27 @@ fn dragging_a_numeric_value_uses_short_updates_and_one_undo_through_a_pause() {
                 0.,
                 "the numeric drag actually changes the preview"
             );
-            assert_ne!(editor.document.project, original);
-            assert!(!editor.editing());
-            assert!(editor.document_command_available());
+            assert_eq!(editor.document.accepted().project, original);
+            assert!(editor.editing());
+            assert!(!editor.document_command_available());
             editor.photo_settings().exposure
         });
-        let held = h.read(|editor| editor.document.project.clone());
+        let held = h.read(|editor| editor.document.project_snapshot());
         for _ in 0..3 {
             h.step();
         }
         h.read(|editor| {
             assert_eq!(editor.photo_settings().exposure, preview);
-            assert_eq!(editor.document.project, held);
-            assert!(
-                !editor.editing(),
-                "stationary input reserves no mutation authority"
-            );
+            assert_eq!(editor.document.accepted().project, original);
+            assert_eq!(editor.document.project_snapshot(), held);
+            assert!(editor.editing(), "the drag survives a stationary pointer");
         });
         let end = middle + egui::vec2(12., 0.);
         h.event(egui::Event::PointerMoved(end));
         h.step();
         let preview = h.read(|editor| {
             assert!(editor.photo_settings().exposure > preview);
-            assert_ne!(editor.document.project, original);
+            assert_eq!(editor.document.accepted().project, original);
             editor.photo_settings().exposure
         });
         h.event(egui::Event::PointerButton {
@@ -287,23 +294,24 @@ fn dragging_a_numeric_value_uses_short_updates_and_one_undo_through_a_pause() {
             assert_eq!(editor.photo_settings().exposure, preview);
             assert!(!editor.editing(), "release leaves no mutation authority");
             assert!(editor.document_command_available());
-            editor.document.project.clone()
+            editor.document.accepted().project.clone()
         });
+        assert_ne!(accepted, original);
         shortcut(&mut h, false);
-        h.read(|editor| assert_eq!(editor.document.project, original));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, original));
         shortcut(&mut h, true);
-        h.read(|editor| assert_eq!(editor.document.project, accepted));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
     });
 }
 
 #[test]
 fn a_precision_track_preserves_a_completed_numeric_baseline_and_has_its_own_undo() {
     setup(|mut h| {
-        let original = h.read(|editor| editor.document.project.clone());
+        let original = h.read(|editor| editor.document.accepted().project.clone());
         enter_numeric(&mut h, "Exposure", "1.25");
         let first_accepted = h.read(|editor| {
             assert_eq!(editor.photo_settings().exposure, 1.25);
-            editor.document.project.clone()
+            editor.document.accepted().project.clone()
         });
         let track = h
             .get_by_role_and_label(egui::accesskit::Role::Slider, "Exposure")
@@ -328,13 +336,14 @@ fn a_precision_track_preserves_a_completed_numeric_baseline_and_has_its_own_undo
         let end = start + egui::vec2(20., 0.);
         h.event(egui::Event::PointerMoved(end));
         h.step();
-        h.read(|editor| {
+        let preview = h.read(|editor| {
             assert!(
                 editor.photo_settings().exposure > 1.25,
                 "rightward fine travel increases the baseline"
             );
-            assert_ne!(editor.document.project, first_accepted);
-            assert!(!editor.editing());
+            assert_eq!(editor.document.accepted().project, first_accepted);
+            assert!(editor.editing());
+            editor.document.project_snapshot()
         });
         h.event(egui::Event::PointerButton {
             pos: end,
@@ -345,15 +354,16 @@ fn a_precision_track_preserves_a_completed_numeric_baseline_and_has_its_own_undo
         h.step();
         h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
         h.step();
+        h.read(|editor| assert_eq!(editor.document.accepted().project, preview));
         shortcut(&mut h, false);
-        h.read(|editor| assert_eq!(editor.document.project, first_accepted));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, first_accepted));
         shortcut(&mut h, false);
-        h.read(|editor| assert_eq!(editor.document.project, original));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, original));
     });
 }
 
 #[test]
-fn document_fields_accept_each_value_before_starting_the_next_in_both_paint_orders() {
+fn tab_and_enter_commit_document_fields_with_independent_undo_in_both_paint_orders() {
     for (first, text, second, next) in [
         ("Gamma", "1.1", "Exposure", "0.75"),
         ("Exposure", "0.75", "Gamma", "1.1"),
@@ -369,66 +379,65 @@ fn document_fields_accept_each_value_before_starting_the_next_in_both_paint_orde
                     .click();
                 h.try_run_realtime().unwrap();
             }
-            let original = h.read(|editor| editor.document.project.clone());
+            let original = h.read(|editor| editor.document.accepted().project.clone());
             h.get_by_role_and_label(role, first).scroll_to_me();
             h.try_run_realtime().unwrap();
             h.get_by_role_and_label(role, first).click();
             h.step();
             h.event(egui::Event::Text(text.into()));
             h.step();
-            h.read(|editor| assert_eq!(editor.document.project, original));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, original));
+            h.key_press(egui::Key::Tab);
+            h.step();
             h.get_by_role_and_label(role, second).scroll_to_me();
             h.try_run_realtime().unwrap();
             h.get_by_role_and_label(role, second).click();
             h.step();
             wait_for(&mut h, |e| !e.document.gamma_pivot.calculating());
             let first_accepted = h.read(|editor| {
+                let project = &editor.document.accepted().project;
                 if first == "Gamma" {
-                    assert_eq!(editor.document.project.input.gamma(), 1.1);
+                    assert_eq!(project.input.gamma(), 1.1);
                     assert_eq!(
-                        editor.document.project.input.film_baseline().exposure,
+                        project.input.film_baseline().exposure,
                         original.input.film_baseline().exposure
                     );
                 } else {
                     let mut expected = original.input.clone();
                     expected.film_baseline_mut().unwrap().exposure = 0.75;
-                    assert_eq!(editor.document.project.input, expected);
+                    assert_eq!(project.input, expected);
                 }
-                assert_eq!(editor.document.project.sources, original.sources);
-                editor.document.project.clone()
+                assert_eq!(project.sources, original.sources);
+                project.clone()
             });
             h.event(egui::Event::Text(next.into()));
             h.step();
-            h.read(|editor| assert_eq!(editor.document.project, first_accepted));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, first_accepted));
             h.key_press(egui::Key::Enter);
             h.step();
             wait_for(&mut h, |e| !e.document.gamma_pivot.calculating());
             h.read(|editor| {
-                assert_eq!(
-                    editor.document.project.input.gamma(),
-                    1.1,
-                    "{}",
-                    editor.status
-                );
-                assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
-                assert_eq!(editor.document.project.sources, original.sources);
+                let project = &editor.document.accepted().project;
+                assert_eq!(project.input.gamma(), 1.1, "{}", editor.status);
+                assert_eq!(project.input.film_baseline().exposure, 0.75);
+                assert_eq!(project.sources, original.sources);
             });
             shortcut(&mut h, false);
-            h.read(|editor| assert_eq!(editor.document.project, first_accepted));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, first_accepted));
             shortcut(&mut h, false);
-            h.read(|editor| assert_eq!(editor.document.project, original));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, original));
         });
     }
 }
 
 #[test]
-fn numeric_focus_transfer_accepts_each_field_with_independent_undo_in_both_paint_orders() {
+fn clicking_another_number_discards_the_first_fields_text_in_both_paint_orders() {
     for (first, text, second, next) in [
         ("Exposure", "1.25", "Contrast", "1.4"),
         ("Contrast", "1.4", "Exposure", "1.25"),
     ] {
         setup(|mut h| {
-            let original = h.read(|editor| editor.document.project.clone());
+            let original = h.read(|editor| editor.document.accepted().project.clone());
             let role = egui::accesskit::Role::SpinButton;
             h.get_by_role_and_label(role, first).scroll_to_me();
             h.try_run_realtime().unwrap();
@@ -436,47 +445,77 @@ fn numeric_focus_transfer_accepts_each_field_with_independent_undo_in_both_paint
             h.step();
             h.event(egui::Event::Text(text.into()));
             h.step();
-            h.read(|editor| assert_eq!(editor.document.project, original));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, original));
             h.get_by_role_and_label(role, second).scroll_to_me();
             h.try_run_realtime().unwrap();
             h.get_by_role_and_label(role, second).click();
             h.step();
-            let first_accepted = h.read(|editor| {
-                let id = editor.document.visit.current_source.unwrap();
-                let values = editor
-                    .document
-                    .project
-                    .source(id)
-                    .unwrap()
-                    .adjustment_layers
-                    .as_ref()
-                    .unwrap()
-                    .records()[0]
-                    .adjustment
-                    .grade;
-                if first == "Exposure" {
-                    assert_eq!(values.exposure, 1.25);
-                    assert_eq!(values.tone.contrast, 1.);
-                } else {
-                    assert_eq!(values.tone.contrast, 1.4);
-                    assert_eq!(values.exposure, 0.);
-                }
-                editor.document.project.clone()
-            });
+            h.read(|editor| assert_eq!(editor.document.accepted().project, original));
             h.event(egui::Event::Text(next.into()));
             h.step();
-            h.read(|editor| assert_eq!(editor.document.project, first_accepted));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, original));
             h.key_press(egui::Key::Enter);
             h.step();
             h.read(|editor| {
-                assert_eq!(editor.photo_settings().exposure, 1.25);
-                assert_eq!(editor.photo_settings().tone.contrast, 1.4);
-                assert_ne!(editor.document.project, first_accepted);
+                let grade = editor.photo_settings();
+                let expected = if second == "Exposure" {
+                    (1.25, 1.)
+                } else {
+                    (0., 1.4)
+                };
+                assert_eq!((grade.exposure, grade.tone.contrast), expected);
             });
             shortcut(&mut h, false);
-            h.read(|editor| assert_eq!(editor.document.project, first_accepted));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, original));
+        });
+    }
+}
+
+#[test]
+fn pressing_another_track_discards_text_and_only_commits_the_slider_in_both_paint_orders() {
+    for (field, text, track) in [
+        ("Exposure", "1.25", "Contrast"),
+        ("Contrast", "1.4", "Exposure"),
+    ] {
+        setup(|mut h| {
+            let original = h.read(|editor| editor.document.accepted().project.clone());
+            let spin = egui::accesskit::Role::SpinButton;
+            let slider = egui::accesskit::Role::Slider;
+            h.get_by_role_and_label(spin, field).scroll_to_me();
+            h.try_run_realtime().unwrap();
+            h.get_by_role_and_label(spin, field).click();
+            h.step();
+            h.event(egui::Event::Text(text.into()));
+            h.step();
+            h.get_by_role_and_label(slider, track).scroll_to_me();
+            h.try_run_realtime().unwrap();
+            assert!(h.ctx.text_edit_focused());
+            let rect = h.get_by_role_and_label(slider, track).rect();
+            let point = egui::pos2(rect.left() + 0.8 * rect.width(), rect.center().y);
+            h.event(egui::Event::PointerMoved(point));
+            for pressed in [true, false] {
+                h.event(egui::Event::PointerButton {
+                    pos: point,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                h.step();
+            }
+            h.read(|editor| {
+                let grade = editor.photo_settings();
+                assert!(!editor.editing());
+                if field == "Exposure" {
+                    assert_eq!(grade.exposure, 0.);
+                    assert_ne!(grade.tone.contrast, 1.);
+                } else {
+                    assert_eq!(grade.tone.contrast, 1.);
+                    assert_ne!(grade.exposure, 0.);
+                }
+            });
             shortcut(&mut h, false);
-            h.read(|editor| assert_eq!(editor.document.project, original));
+
+            h.read(|editor| assert_eq!(editor.document.accepted().project, original));
         });
     }
 }
@@ -485,14 +524,14 @@ fn numeric_focus_transfer_accepts_each_field_with_independent_undo_in_both_paint
 fn a_track_drag_after_numeric_completion_has_live_updates_and_separate_undo() {
     for (label, fraction) in [("Contrast", 0.8), ("Exposure", 0.8), ("Exposure", 0.5)] {
         setup(|mut h| {
-            let original = h.read(|editor| editor.document.project.clone());
+            let original = h.read(|editor| editor.document.accepted().project.clone());
             let role = egui::accesskit::Role::SpinButton;
             h.get_by_role_and_label(role, "Exposure").scroll_to_me();
             h.try_run_realtime().unwrap();
             h.get_by_role_and_label(role, "Exposure").click();
             h.step();
             enter_numeric(&mut h, "Exposure", "1.25");
-            let first_accepted = h.read(|editor| editor.document.project.clone());
+            let first_accepted = h.read(|editor| editor.document.accepted().project.clone());
             h.get_by_role_and_label(egui::accesskit::Role::Slider, label)
                 .scroll_to_me();
             h.try_run_realtime().unwrap();
@@ -509,12 +548,11 @@ fn a_track_drag_after_numeric_completion_has_live_updates_and_separate_undo() {
             });
             h.step();
             let clicked = h.read(|editor| {
-                assert!(!editor.editing());
-                assert_ne!(
-                    editor.document.project, first_accepted,
-                    "the admitted track changes accepted values"
-                );
-                editor.document.project.clone()
+                assert!(editor.editing());
+                assert_eq!(editor.document.accepted().project, first_accepted);
+                let preview = editor.document.project_snapshot();
+                assert_ne!(preview, first_accepted, "the track changes the preview");
+                preview
             });
             h.event(egui::Event::PointerButton {
                 pos: point,
@@ -525,26 +563,26 @@ fn a_track_drag_after_numeric_completion_has_live_updates_and_separate_undo() {
             h.step();
             h.read(|editor| {
                 assert!(!editor.editing());
-                assert_eq!(editor.document.project, clicked);
+                assert_eq!(editor.document.accepted().project, clicked);
             });
             shortcut(&mut h, false);
-            h.read(|editor| assert_eq!(editor.document.project, first_accepted));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, first_accepted));
             shortcut(&mut h, false);
-            h.read(|editor| assert_eq!(editor.document.project, original));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, original));
         });
     }
 }
 
 #[test]
-fn narrow_controls_keep_grouped_undo_without_reserving_workspace_commands() {
+fn narrow_controls_keep_grouped_undo_and_release_workspace_commands() {
     setup(|mut h| {
         set_layout(&mut h, egui::vec2(800., 600.), 270.);
-        let original = h.read(|editor| editor.document.project.clone());
+        let original = h.read(|editor| editor.document.accepted().project.clone());
         enter_numeric(&mut h, "Exposure", "1.25");
         let numeric = h.read(|editor| {
             assert!(!editor.editing());
             assert!(editor.document_command_available());
-            editor.document.project.clone()
+            editor.document.accepted().project.clone()
         });
         h.get_by_role_and_label(egui::accesskit::Role::Slider, "Contrast")
             .scroll_to_me();
@@ -560,9 +598,9 @@ fn narrow_controls_keep_grouped_undo_without_reserving_workspace_commands() {
             assert!(editor.document_command_available());
         });
         shortcut(&mut h, false);
-        h.read(|editor| assert_eq!(editor.document.project, numeric));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, numeric));
         shortcut(&mut h, false);
-        h.read(|editor| assert_eq!(editor.document.project, original));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, original));
     });
 }
 
@@ -614,7 +652,7 @@ fn native_history_actions_route_to_text_first_and_then_restore_the_accepted_phot
     use crate::platform::menu::Action;
     setup(|mut h| {
         h.update(host::App::native_menu_installed);
-        let original = h.read(|editor| editor.document.state.project.clone());
+        let original = h.read(|editor| editor.document.accepted().project.clone());
         h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Exposure")
             .scroll_to_me();
         h.try_run_realtime().unwrap();
@@ -627,7 +665,7 @@ fn native_history_actions_route_to_text_first_and_then_restore_the_accepted_phot
         h.read(|editor| assert_eq!(editor.application_menu_state().label(Action::Undo), "Undo"));
         native_action(&mut h, Action::Undo);
         assert!(h.ctx.text_edit_focused());
-        h.read(|editor| assert_eq!(editor.document.state.project, original));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, original));
         h.key_press(egui::Key::Enter);
         h.try_run_realtime().unwrap();
         h.read(|editor| {
@@ -648,7 +686,7 @@ fn native_history_actions_route_to_text_first_and_then_restore_the_accepted_phot
         h.key_press(egui::Key::Enter);
         h.try_run_realtime().unwrap();
         h.read(|editor| assert_eq!(editor.photo_settings().exposure, 1.5));
-        let accepted = h.read(|editor| editor.document.state.project.clone());
+        let accepted = h.read(|editor| editor.document.accepted().project.clone());
         h.read(|editor| {
             assert_eq!(
                 editor.application_menu_state().label(Action::Undo),
@@ -656,7 +694,7 @@ fn native_history_actions_route_to_text_first_and_then_restore_the_accepted_phot
             )
         });
         native_action(&mut h, Action::Undo);
-        h.read(|editor| assert_eq!(editor.document.state.project, original));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, original));
         h.read(|editor| {
             assert_eq!(
                 editor.application_menu_state().label(Action::Redo),
@@ -664,11 +702,49 @@ fn native_history_actions_route_to_text_first_and_then_restore_the_accepted_phot
             )
         });
         native_action(&mut h, Action::Redo);
-        h.read(|editor| assert_eq!(editor.document.state.project, accepted));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
         h.update(|editor| editor.begin_crop());
         native_action(&mut h, Action::Undo);
         h.read(|editor| assert!(editor.document.crop_edit().is_some()));
-        h.read(|editor| assert_eq!(editor.document.state.project, original));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, original));
+    });
+}
+
+#[test]
+fn escape_discards_a_held_slider_even_when_the_pointer_releases_later() {
+    setup(|mut h| {
+        let original = h.read(|editor| editor.document.accepted().project.clone());
+        enter_numeric(&mut h, "Exposure", "0.75");
+        let accepted = h.read(|editor| editor.document.accepted().project.clone());
+        let role = egui::accesskit::Role::Slider;
+        scroll_to_control(&mut h, role, "Exposure");
+        let rect = h.get_by_role_and_label(role, "Exposure").rect();
+        let point = rect.center() + egui::vec2(rect.width() * 0.2, 0.);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: point,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        h.hover_at(point);
+        h.event(button(true));
+        h.step();
+        h.read(|editor| {
+            assert!(editor.editing());
+            assert_ne!(editor.photo_settings().exposure, 0.75);
+            assert_eq!(editor.document.accepted().project, accepted);
+        });
+        h.key_press(egui::Key::Escape);
+        h.step();
+        h.read(|editor| {
+            assert!(!editor.editing());
+            assert_eq!(editor.document.project_snapshot(), accepted);
+        });
+        h.event(button(false));
+        h.step();
+        h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
+        shortcut(&mut h, false);
+        h.read(|editor| assert_eq!(editor.document.accepted().project, original));
     });
 }
 
@@ -678,6 +754,7 @@ fn native_history_actions_cannot_interrupt_a_held_slider_or_an_open_popup() {
     setup(|mut h| {
         h.update(host::App::native_menu_installed);
         enter_numeric(&mut h, "Exposure", "0.75");
+        let accepted = h.read(|editor| editor.document.accepted().project.clone());
         h.get_by_role_and_label(egui::accesskit::Role::Slider, "Exposure")
             .scroll_to_me();
         h.try_run_realtime().unwrap();
@@ -696,12 +773,15 @@ fn native_history_actions_cannot_interrupt_a_held_slider_or_an_open_popup() {
         h.step();
         h.hover_at(end);
         h.step();
-        let held = h.read(|editor| editor.document.state.project.clone());
+        let held = h.read(|editor| editor.document.project_snapshot());
         h.read(|editor| assert_ne!(editor.photo_settings().exposure, 0.75));
         h.read(|editor| assert!(!editor.application_menu_state().enabled(Action::Undo)));
         native_action(&mut h, Action::Undo);
-        h.read(|editor| assert_eq!(editor.document.state.project, held));
-        h.read(|editor| assert!(!editor.document.write.pending()));
+        h.read(|editor| {
+            assert_eq!(editor.document.accepted().project, accepted);
+            assert_eq!(editor.document.project_snapshot(), held);
+            assert!(!editor.document.write.pending());
+        });
         h.event(egui::Event::PointerButton {
             pos: end,
             button: egui::PointerButton::Primary,
@@ -709,6 +789,7 @@ fn native_history_actions_cannot_interrupt_a_held_slider_or_an_open_popup() {
             modifiers: egui::Modifiers::NONE,
         });
         h.step();
+        h.read(|editor| assert_eq!(editor.document.accepted().project, held));
         native_action(&mut h, Action::Undo);
         h.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.75));
 
@@ -718,11 +799,11 @@ fn native_history_actions_cannot_interrupt_a_held_slider_or_an_open_popup() {
         h.get_by_role_and_label(role, "Target").click();
         h.step();
         assert!(egui::Popup::is_any_open(&h.ctx));
-        let before_popup_undo = h.read(|editor| editor.document.state.project.clone());
+        let before_popup_undo = h.read(|editor| editor.document.accepted().project.clone());
         h.read(|editor| assert!(!editor.application_menu_state().enabled(Action::Undo)));
         native_action(&mut h, Action::Undo);
         assert!(egui::Popup::is_any_open(&h.ctx));
-        h.read(|editor| assert_eq!(editor.document.state.project, before_popup_undo));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before_popup_undo));
         h.read(|editor| assert!(!editor.document.write.pending()));
         h.key_press(egui::Key::Escape);
         h.step();
@@ -751,13 +832,13 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
             "History look".into(),
             Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
         ));
-        let original = h.read(|editor| editor.document.state.project.clone());
+        let original = h.read(|editor| editor.document.accepted().project.clone());
         h.enter(|editor, cx| {
             editor.select_treatment(treatments::Source::Loaded(chosen.clone()), cx)
         });
         wait_for(&mut h, |e| e.document.lut.pending.is_none());
         h.read(|editor| assert!(!editor.dialogs.is_open(), "{}", editor.status));
-        let accepted = h.read(|editor| editor.document.state.project.clone());
+        let accepted = h.read(|editor| editor.document.accepted().project.clone());
         assert!(Arc::ptr_eq(
             accepted.rendering.lut.as_ref().unwrap().lut(),
             chosen.lut()
@@ -769,14 +850,14 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
             )
         });
         native_action(&mut h, Action::Undo);
-        h.read(|editor| assert_eq!(editor.document.state.project, original));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, original));
         native_action(&mut h, Action::Redo);
-        h.read(|editor| assert_eq!(editor.document.state.project, accepted));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
         h.read(|editor| {
             assert!(Arc::ptr_eq(
                 editor
                     .document
-                    .state
+                    .accepted()
                     .project
                     .rendering
                     .lut
@@ -788,9 +869,9 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
         });
         h.update(|editor| editor.clear_lut());
         h.step();
-        h.read(|editor| assert!(editor.document.state.project.rendering.lut.is_none()));
+        h.read(|editor| assert!(editor.document.accepted().project.rendering.lut.is_none()));
         native_action(&mut h, Action::Undo);
-        h.read(|editor| assert_eq!(editor.document.state.project, accepted));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
         h.render().unwrap();
     });
 }
@@ -800,18 +881,17 @@ fn history_idle_navigation_and_cancelled_input_preserve_repair_bearing_versions(
     setup(|mut h| {
         h.update(|e| {
             let source = e.document.visit.current_source.unwrap();
-            let repairs = e.dust_repairs_mut(source);
             let support = crate::dust_repair::RepairMask::new(
                 [128, 128],
                 [64, 64],
                 (0..4096).map(|index| index % 2 == 0).collect(),
             )
             .unwrap();
-            repairs
+            e.dust_repairs_mut(source)
                 .insert(support, crate::dust_repair::RepairOrigin::Manual, [84, 0])
                 .unwrap();
         });
-        let original = h.read(|editor| editor.document.state.project.clone());
+        let original = h.read(|editor| editor.document.accepted().project.clone());
         let original_undo =
             h.read(|editor| editor.history_label(super::super::history::Direction::Undo));
         for _ in 0..3 {
@@ -821,7 +901,7 @@ fn history_idle_navigation_and_cancelled_input_preserve_repair_bearing_versions(
         stage(&mut h, "Photo");
         h.render().unwrap();
         h.read(|editor| {
-            assert_eq!(editor.document.project, original);
+            assert_eq!(editor.document.accepted().project, original);
             assert_eq!(
                 editor.history_label(super::super::history::Direction::Undo),
                 original_undo
@@ -847,7 +927,7 @@ fn history_idle_navigation_and_cancelled_input_preserve_repair_bearing_versions(
         h.key_press(egui::Key::Escape);
         h.step();
         h.try_run_realtime().unwrap();
-        h.read(|editor| assert_eq!(editor.document.state.project, original));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, original));
         h.read(|editor| {
             assert_eq!(
                 editor.history_label(super::super::history::Direction::Undo),
@@ -864,14 +944,14 @@ fn history_idle_navigation_and_cancelled_input_preserve_repair_bearing_versions(
             )
         });
         shortcut(&mut h, false);
-        h.read(|editor| assert_eq!(editor.document.state.project, original));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, original));
     });
 }
 
 #[test]
 fn history_slider_drag_is_one_edit_and_redo_restores_the_exact_accepted_grade() {
     setup(|mut h| {
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         h.get_by_role_and_label(egui::accesskit::Role::Slider, "Exposure")
             .scroll_to_me();
         h.try_run_realtime().unwrap();
@@ -899,17 +979,18 @@ fn history_slider_drag_is_one_edit_and_redo_restores_the_exact_accepted_grade() 
             modifiers: egui::Modifiers::NONE,
         });
         h.step();
-        let after = h.read(|editor| editor.document.state.project.clone());
+        let after = h.read(|editor| editor.document.accepted().project.clone());
         assert_ne!(after, before);
         shortcut(&mut h, false);
         h.read(|editor| {
             assert_eq!(
-                editor.document.state.project, before,
+                editor.document.accepted().project,
+                before,
                 "one undo must reverse the entire drag"
             )
         });
         shortcut(&mut h, true);
-        h.read(|editor| assert_eq!(editor.document.state.project, after));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, after));
         h.render().unwrap();
     });
 }
@@ -917,7 +998,7 @@ fn history_slider_drag_is_one_edit_and_redo_restores_the_exact_accepted_grade() 
 #[test]
 fn completed_numeric_and_orientation_edits_have_independent_undo() {
     setup(|mut h| {
-        let initial = h.read(|editor| editor.document.state.project.clone());
+        let initial = h.read(|editor| editor.document.accepted().project.clone());
         h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Exposure")
             .scroll_to_me();
         h.try_run_realtime().unwrap();
@@ -950,7 +1031,7 @@ fn completed_numeric_and_orientation_edits_have_independent_undo() {
         });
         h.read(|editor| assert_eq!(editor.photo_orientation(), Orientation::default()));
         shortcut(&mut h, false);
-        h.read(|editor| assert_eq!(editor.document.state.project, initial));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, initial));
     });
 }
 
@@ -992,8 +1073,9 @@ fn completed_numeric_edits_and_section_resets_have_independent_undo() {
 fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_its_basis() {
     setup(|mut h| {
         h.update(|editor| {
-            let id = editor.document.state.project.sources[0].id;
-            let source = editor.document.state.project.source_mut(id).unwrap();
+            let id = editor.document.accepted().project.sources[0].id;
+            let mut fixture = editor.document.fixture();
+            let source = fixture.project.source_mut(id).unwrap();
             let layers = source.adjustment_layers.as_mut().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
@@ -1007,7 +1089,7 @@ fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_i
                 )
                 .unwrap();
         });
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         h.get_by_label("roll-1.dng")
             .click_modifiers(egui::Modifiers::COMMAND);
         h.step();
@@ -1018,14 +1100,14 @@ fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_i
         h.get_by_label("Remove photos").click();
         h.step();
         wait_for(&mut h, |e| !e.interaction_blocked());
-        h.read(|editor| assert!(editor.document.state.project.sources.is_empty()));
+        h.read(|editor| assert!(editor.document.accepted().project.sources.is_empty()));
 
-        let removed = h.read(|editor| editor.document.state.project.clone());
+        let removed = h.read(|editor| editor.document.accepted().project.clone());
         shortcut(&mut h, false);
-        h.read(|editor| assert_eq!(editor.document.state.project, before));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         h.read(|editor| assert!(editor.document.visit.source.ready.is_some()));
         shortcut(&mut h, true);
-        h.read(|editor| assert_eq!(editor.document.state.project, removed));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, removed));
         h.read(|editor| assert!(editor.document.visit.source.ready.is_none()));
         h.render().unwrap();
     });
@@ -1037,7 +1119,7 @@ fn history_numeric_commit_navigation_menu_and_crop_draft_respect_input_ownership
         let edited_photo = h.read(|editor| editor.document.visit.current_source);
         enter_numeric(&mut h, "Exposure", "7.123456789012345");
         h.read(|editor| assert_eq!(editor.photo_settings().exposure, 7.123456789012345));
-        let accepted = h.read(|editor| editor.document.state.project.clone());
+        let accepted = h.read(|editor| editor.document.accepted().project.clone());
         h.get_by_label("roll-1.dng").click();
         h.step();
         wait_for(&mut h, |e| !e.interaction_blocked());
@@ -1055,7 +1137,7 @@ fn history_numeric_commit_navigation_menu_and_crop_draft_respect_input_ownership
         h.read(|editor| assert_eq!(editor.document.visit.current_source, edited_photo));
         h.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.));
         shortcut(&mut h, true);
-        h.read(|editor| assert_eq!(editor.document.state.project, accepted));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
         h.get_by_label("Crop & straighten").click();
         h.step();
         let crop = h.read(|editor| editor.document.crop_state().unwrap());
@@ -1069,7 +1151,7 @@ fn history_numeric_commit_navigation_menu_and_crop_draft_respect_input_ownership
         h.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.));
         shortcut(&mut h, true);
         h.read(|editor| {
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert!(std::rc::Rc::ptr_eq(
                 &crop,
                 &editor.document.crop_state().unwrap()
@@ -1088,7 +1170,7 @@ fn history_numeric_commit_navigation_menu_and_crop_draft_respect_input_ownership
         h.step();
         shortcut(&mut h, false);
         h.read(|editor| assert!(!editor.document.write.pending(), "numeric text owns Cmd-Z"));
-        h.read(|editor| assert_eq!(editor.document.state.project, accepted));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
         h.render().unwrap();
     });
 }

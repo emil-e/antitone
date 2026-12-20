@@ -24,10 +24,13 @@ fn relative_editor() -> (Editor, tempfile::TempDir, PathBuf) {
     );
     editor.document.source = false;
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-    editor.document.path = Some(old.join("grade.antitone"));
     let source = editor.document.visit.current_source.unwrap();
-    editor.document.project.source_mut(source).unwrap().path = "scans/frame.dng".into();
-    editor.document.capture_source_files().unwrap();
+    {
+        let mut document = editor.document.fixture();
+        document.path = Some(old.join("grade.antitone"));
+        document.project.source_mut(source).unwrap().path = "scans/frame.dng".into();
+        document.capture_source_files().unwrap();
+    }
     (editor, directory, new.join("grade.antitone"))
 }
 
@@ -62,6 +65,7 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
             let source = editor.document.visit.current_source.unwrap();
             let id = editor
                 .document
+                .accepted()
                 .project
                 .source(source)
                 .unwrap()
@@ -108,9 +112,10 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                 unreachable!()
             };
             editor.test_mask_preview(mask);
-            let accepted = editor.document.state.project.clone();
-            let locator = editor.document.source_path(source).unwrap();
-            let file = editor.document.file_key(&locator);
+            let original = editor.document.accepted();
+            let accepted = &original.project;
+            let locator = original.source_path(source).unwrap();
+            let file = original.file_key(&locator);
             let visit = editor.visit_lifetime();
             with_application(editor, |app| {
                 app.enter(|editor, cx| {
@@ -125,23 +130,15 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                     assert!(editor.masking());
                     assert!(visit.upgrade().is_some());
                     assert!(!editor.document.dirty());
+                    let document = editor.document.accepted();
                     assert_ne!(
-                        editor.document.project.source(source).unwrap().path,
+                        document.project.source(source).unwrap().path,
                         accepted.source(source).unwrap().path
                     );
+                    let path = document.source_path(source).unwrap();
+                    assert_eq!(document.file_key(&path), file);
                     assert_eq!(
-                        editor
-                            .document
-                            .file_key(&editor.document.source_path(source).unwrap()),
-                        file
-                    );
-                    assert_eq!(
-                        editor
-                            .document
-                            .source_path(source)
-                            .unwrap()
-                            .canonicalize()
-                            .unwrap(),
+                        path.canonicalize().unwrap(),
                         locator.canonicalize().unwrap()
                     );
                     assert_eq!(
@@ -161,7 +158,8 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                             .edit(id, |layer| layer.grade.exposure = 0.75)
                             .unwrap();
                         layers.rename(id, "Later name".into()).unwrap();
-                    });
+                    })
+                    .unwrap();
                     editor.commit_project(edit).unwrap();
                     if !creating {
                         assert!(editor.mask_preview_source().is_some());
@@ -170,7 +168,8 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                     assert!(editor.masking(), "{}", editor.status);
                     assert!(!editor.mask_dragging());
                     assert!(editor.document.dirty());
-                    let current = editor.document.project.source(source).unwrap();
+                    let document = editor.document.accepted();
+                    let current = document.project.source(source).unwrap();
                     assert_eq!(current.path, saved.source(source).unwrap().path);
                     let layers = current.adjustment_layers.as_ref().unwrap();
                     assert_eq!(layers.records()[0].adjustment.grade.exposure, 0.75);
@@ -188,10 +187,10 @@ fn creation_allocates_against_current_layers_after_history_without_reinstalling_
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
         let source = editor.document.visit.current_source.unwrap();
-        let id = editor
-            .document
+        let original = editor.document.accepted();
+        let id = original
             .ids
-            .layer(editor.document.project.source(source).unwrap())
+            .layer(original.project.source(source).unwrap())
             .unwrap();
         editor
             .edit_adjustment_layers(|layers| {
@@ -209,23 +208,13 @@ fn creation_allocates_against_current_layers_after_history_without_reinstalling_
         editor.begin_linear_mask(None);
         editor.test_mask_preview(geometry(&editor, false));
         editor.restore_history(history::Direction::Redo, &UiContext::render_only());
-        let before = editor
-            .document
-            .project
-            .source(source)
-            .unwrap()
-            .adjustment_layers
-            .clone()
-            .unwrap();
-        let id = AdjustmentLayerId(
-            editor
-                .document
-                .ids
-                .next_layer(editor.document.project.source(source).unwrap()),
-        );
+        let restored = editor.document.accepted();
+        let photo = restored.project.source(source).unwrap();
+        let before = photo.adjustment_layers.as_ref().unwrap();
+        let id = AdjustmentLayerId(restored.ids.next_layer(photo));
         editor.finish_mask(true);
-        let layers = editor
-            .document
+        let document = editor.document.accepted();
+        let layers = document
             .project
             .source(source)
             .unwrap()

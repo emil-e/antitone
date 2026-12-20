@@ -1,7 +1,7 @@
 use super::{
     ControlResponse, ParameterRow, SectionTool,
     icons::Icon,
-    interaction::{control_active, control_started},
+    interaction::{control_active, drag_cancelled},
 };
 use crate::color::{Balance, FILM_WB_LIMIT, ap1_to_cones, opponent, opponent_coordinates};
 use egui::{Color32, Response, Ui};
@@ -142,7 +142,7 @@ struct WheelDrag {
 }
 
 /// Hue ring with a position marker; always dragged relatively so radius only affects reach.
-fn wheel(ui: &mut Ui, kind: ColorControl, value: &mut Balance, size: f32) -> Response {
+fn wheel(ui: &mut Ui, kind: ColorControl, value: &mut Balance, size: f32) -> (Response, bool) {
     let (rect, response) =
         ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::click_and_drag());
     response.widget_info(|| {
@@ -207,11 +207,11 @@ fn wheel(ui: &mut Ui, kind: ColorControl, value: &mut Balance, size: f32) -> Res
     let mut drag = ui
         .ctx()
         .data_mut(|data| data.remove_temp::<WheelDrag>(drag_id));
-    let pointer_down = response.enabled() && response.is_pointer_button_down_on();
+    let cancelled = drag_cancelled(ui, &response);
+    let enabled = response.enabled() && !cancelled;
+    let pointer_down = enabled && response.is_pointer_button_down_on();
 
-    if response.enabled()
-        && let Some(pointer) = response.interact_pointer_pos()
-    {
+    if enabled && let Some(pointer) = response.interact_pointer_pos() {
         let (shift, pressed, origin) = ui.input(|input| {
             (
                 input.modifiers.shift,
@@ -259,9 +259,10 @@ fn wheel(ui: &mut Ui, kind: ColorControl, value: &mut Balance, size: f32) -> Res
         4.,
         ui.visuals().text_color(),
     );
-    response.on_hover_text(
+    let response = response.on_hover_text(
         "Drag to shift the balance; hold Shift for finer motion. Double-click resets.",
-    )
+    );
+    (response, cancelled)
 }
 
 /// Two numeric axes and a relative colour wheel, composed with ordinary egui layout.
@@ -332,13 +333,12 @@ impl BalanceControl {
                     })
                     .inner;
                 let before = *value;
-                let response = wheel(ui, self.kind, value, size);
+                let (response, cancelled) = wheel(ui, self.kind, value, size);
                 let wheel = ControlResponse {
                     id: response.id,
                     active: control_active(ui, &response),
-                    started: control_started(ui, &response),
                     enabled: response.enabled(),
-                    cancelled: false,
+                    cancelled,
                     changed: *value != before,
                 };
                 [axes[0], axes[1], wheel]

@@ -2,7 +2,7 @@ use super::{
     ControlResponse, INSPECTOR_ROW_HEIGHT, PARAMETER_GAP, PARAMETER_NUMERIC_WIDTH,
     PARAMETER_SLIDER_HEIGHT, icons,
     inspector::name_label,
-    interaction::{control_active, control_started},
+    interaction::{control_active, drag_cancelled},
     numeric_cancelled,
 };
 use egui::{Response, Ui};
@@ -143,13 +143,7 @@ mod tests;
 #[derive(Clone, Copy)]
 struct TrackInteraction {
     slider: egui::Id,
-    precision_drag: Option<PrecisionDrag>,
-}
-
-#[derive(Clone, Copy)]
-enum PrecisionDrag {
-    Active { start: f64 },
-    Interrupted,
+    precision_start: Option<f64>,
 }
 
 fn parameter_name(ui: &mut Ui, row: &ParameterRow<'_>) -> Response {
@@ -176,9 +170,8 @@ fn name_reset_gesture(ui: &Ui, label: &Response) -> bool {
 }
 
 /// The track: absolute drag normally, slow relative travel when the press began with Shift.
-fn track(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64, width: f32) -> Response {
-    let (shift, focused) = ui.input(|input| (input.modifiers.shift, input.focused));
-    let shift = shift && row.step_names.is_none();
+fn track(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64, width: f32) -> (Response, bool) {
+    let shift = ui.input(|input| input.modifiers.shift) && row.step_names.is_none();
     let step = if shift { row.step * 0.1 } else { row.step };
     ui.scope(|ui| {
         ui.spacing_mut().slider_width = width;
@@ -194,42 +187,39 @@ fn track(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64, width: f32) -> Re
 
         // Egui hit-tests the previous pass. Resolve the gesture before Slider uses the
         // value to paint the thumb and publish its accessibility state.
-        let mut precision_drag = None;
+        let mut precision_start = None;
         let mut precision_value = None;
+        let mut cancelled = None;
         if let Some(previous) = previous
             && let Some(response) = ui.ctx().read_response(previous.slider)
         {
-            let drag = if response.drag_started() {
-                shift.then_some(PrecisionDrag::Active { start: *value })
+            cancelled = Some(drag_cancelled(ui, &response));
+            let start = if response.drag_started() {
+                shift.then_some(*value)
             } else {
-                previous.precision_drag
+                previous.precision_start
             };
-            if let Some(drag) = drag {
-                // Neither release nor an interrupted drag may fall back to absolute input.
+            if let Some(start) = start {
+                // A precision release must not apply the absolute pointer position.
                 if response.interact_pointer_pos().is_some() {
                     precision_value = Some(*value);
                 }
-                if response.is_pointer_button_down_on() {
-                    precision_drag = Some(PrecisionDrag::Interrupted);
-                    if let PrecisionDrag::Active { start } = drag
-                        && focused
-                        && ui.is_enabled()
-                    {
-                        precision_drag = Some(drag);
-                        let span = range.end() - range.start();
-                        let travel = response.total_drag_delta().map_or(0., |delta| delta.x);
-                        // Keep typed values outside the track range available to precise motion.
-                        let adjusted = start + f64::from(travel) * span / f64::from(width) * 0.1;
-                        precision_value =
-                            Some(adjusted.clamp(*row.range.start(), *row.range.end()));
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::None);
-                    }
+                if response.is_pointer_button_down_on() && cancelled == Some(false) {
+                    precision_start = Some(start);
+                    let span = range.end() - range.start();
+                    let travel = response.total_drag_delta().map_or(0., |delta| delta.x);
+                    // Keep typed values outside the track range available to precise motion.
+                    let adjusted = start + f64::from(travel) * span / f64::from(width) * 0.1;
+                    precision_value = Some(adjusted.clamp(*row.range.start(), *row.range.end()));
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::None);
                 }
             }
         }
 
         let slider = egui::Slider::from_get_set(range, |candidate| {
-            if let Some(candidate) = candidate {
+            if let Some(candidate) = candidate
+                && cancelled != Some(true)
+            {
                 *value = precision_value.unwrap_or(candidate);
             }
             *value
@@ -247,11 +237,12 @@ fn track(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64, width: f32) -> Re
                 interaction_id,
                 TrackInteraction {
                     slider: response.id,
-                    precision_drag,
+                    precision_start,
                 },
             );
         });
-        response
+        let cancelled = cancelled.unwrap_or_else(|| drag_cancelled(ui, &response));
+        (response, cancelled)
     })
     .inner
 }
@@ -260,12 +251,7 @@ fn choice_index(value: f64, names: &[&str]) -> usize {
     (value.round() as usize).min(names.len() - 1)
 }
 
-fn numeric_field(
-    ui: &mut Ui,
-    row: &ParameterRow<'_>,
-    value: &mut f64,
-    height: f32,
-) -> (Response, bool) {
+fn numeric_field(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64, height: f32) -> Response {
     let previous = *value;
     let decimals = row.decimals;
     let numeric = ui
@@ -326,18 +312,17 @@ fn numeric_field(
             .inner
         })
         .inner;
-    let cancelled = numeric_cancelled(ui, &numeric);
-    if cancelled {
+    if numeric_cancelled(ui, &numeric) {
         *value = previous;
     }
-    (numeric, cancelled)
+    numeric
 }
 
 fn parameter_row(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64) -> ParameterResponse {
     ui.push_id(row.id, |ui| {
         let previous = *value;
         let mut reset = false;
-        let (slider, numeric, label, cancelled, slider_value, numeric_value) =
+        let ((slider, slider_cancelled), numeric, label, slider_value, numeric_value) =
             icons::row_at(ui, INSPECTOR_ROW_HEIGHT, |ui| {
                 ui.spacing_mut().item_spacing.x = PARAMETER_COLUMN_GAP;
                 let label = parameter_name(ui, row);
@@ -351,8 +336,7 @@ fn parameter_row(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64) -> Parame
                     .inner;
 
                 let mut numeric_value = previous;
-                let (numeric, cancelled) =
-                    numeric_field(ui, row, &mut numeric_value, INSPECTOR_ROW_HEIGHT - 2.);
+                let numeric = numeric_field(ui, row, &mut numeric_value, INSPECTOR_ROW_HEIGHT - 2.);
                 if row.default_value.is_some() {
                     numeric.clone().context_menu(|ui| {
                         if ui.button("Reset to default").clicked() {
@@ -361,31 +345,25 @@ fn parameter_row(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64) -> Parame
                         }
                     });
                 }
-                (
-                    slider,
-                    numeric,
-                    label,
-                    cancelled,
-                    slider_value,
-                    numeric_value,
-                )
+                (slider, numeric, label, slider_value, numeric_value)
             })
             .inner;
 
         let number = numeric.has_focus()
-            || numeric.lost_focus()
             || numeric.is_pointer_button_down_on()
             || numeric.dragged()
             || numeric.drag_stopped()
-            || cancelled
             || numeric_value != previous;
         let selected = if number { &numeric } else { &slider };
         let mut response = ControlResponse {
             id: selected.id,
             active: control_active(ui, selected),
-            started: control_started(ui, selected),
             enabled: selected.enabled(),
-            cancelled: number && cancelled,
+            cancelled: if number {
+                drag_cancelled(ui, &numeric)
+            } else {
+                slider_cancelled
+            },
             changed: false,
         };
         if response.enabled && !response.cancelled {

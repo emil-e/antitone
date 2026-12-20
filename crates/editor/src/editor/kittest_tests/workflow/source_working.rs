@@ -47,7 +47,7 @@ fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() 
                 .contains("Thumbnail unavailable")
         );
         harness.read(|editor| {
-            assert_eq!(editor.document.state.project, saved.project);
+            assert_eq!(editor.document.accepted().project, saved.project);
             assert_eq!(
                 editor.document.visit.current_source,
                 Some(saved.project.sources[0].id)
@@ -66,7 +66,7 @@ fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() 
                 editor.document.visit.current_source,
                 Some(saved.project.sources[1].id)
             );
-            assert_eq!(editor.document.state.project, saved.project);
+            assert_eq!(editor.document.accepted().project, saved.project);
             assert!(!editor.document.dirty());
         });
     });
@@ -78,7 +78,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
     let directory = tempfile::tempdir().unwrap();
     editor_harness_with_thumbnails(true, |mut h, _| {
         h.update(|editor| {
-            editor.document.project.input = crate::processing::InputSettings::Digital {};
+            editor.document.fixture().project.input = crate::processing::InputSettings::Digital {};
         });
         h.enter(|editor, cx| editor.add_raws(vec![file.path().into()], cx));
         wait_for(&mut h, |e| {
@@ -86,18 +86,27 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                 && e.document.visit.preview.working.support_ready()
                 && e.document
                     .thumbnails
-                    .ready_count(&e.document, e.document.target())
+                    .ready_count(&e.document.accepted(), e.document.target())
                     == 1
         });
         h.render().unwrap();
         let accepted = h.read(|editor| {
             assert!(!editor.document.source);
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.
+            );
             assert_eq!(editor.photo_settings().exposure, 0.);
             let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert_eq!(ready.developed.white_balance(), [4., 1., 2., 1.]);
             assert!(!ready.developed.metadata().uses_sdk());
-            editor.document.state.project.clone()
+            editor.document.accepted().project.clone()
         });
         h.get_by_label("View source").click();
         h.step();
@@ -120,9 +129,10 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                 bytemuck::bytes_of(&ProcessingParameters::source_inspection(1.).unwrap())
             );
 
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             let saved = editor
                 .document
+                .accepted()
                 .save(
                     &directory.path().join("digital.antitone"),
                     crate::project::Save::New,
@@ -160,10 +170,10 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
                 && e.document.visit.preview.working.support_ready()
                 && e.document
                     .thumbnails
-                    .ready_count(&e.document, e.document.target())
+                    .ready_count(&e.document.accepted(), e.document.target())
                     == 1
         });
-        let accepted = h.read(|editor| editor.document.state.project.clone());
+        let accepted = h.read(|editor| editor.document.accepted().project.clone());
         let developed = h.read(|editor| {
             editor
                 .document
@@ -235,7 +245,7 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
             h.read(|editor| {
                 assert_eq!(editor.source_white_balance, white);
                 assert_eq!(editor.source_exposure, ev);
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert!(Arc::ptr_eq(
                     &editor
                         .document
@@ -275,7 +285,7 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
         });
         wait_opened_photo(&mut harness);
         let selected = harness.enter(|editor, cx| {
-            let selected = editor.document.project.sources[1].id;
+            let selected = editor.document.accepted().project.sources[1].id;
             editor.browse_photo(selected, cx);
             editor.document.visit.preview.proxy_gate = Some(gate);
             selected
@@ -311,7 +321,7 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
                 && editor
                     .document
                     .thumbnails
-                    .ready_count(&editor.document, editor.document.target())
+                    .ready_count(&editor.document.accepted(), editor.document.target())
                     == 2
         });
         harness.read(|editor| assert!(editor.document.visit.preview.preparing_proxy()));
@@ -340,7 +350,7 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
             let cached = editor
                 .document
                 .thumbnails
-                .selected_preview(&editor.document.state, selected)
+                .selected_preview(&editor.document.accepted(), selected)
                 .unwrap()
                 .expect("the independent thumbnail worker supplied a cached fallback");
             let size = cached.proxy.size();
@@ -436,7 +446,8 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
         }
         harness.update(|editor| {
             if film {
-                editor.document.project.rendering.grain = GrainPreset::ThirtyFiveMm.settings();
+                editor.document.fixture().project.rendering.grain =
+                    GrainPreset::ThirtyFiveMm.settings();
                 editor.scopes.visible = true;
             } else {
                 editor.set_dmin(Some(DVec3::splat(0.7)));
@@ -447,7 +458,9 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
             e.document.visit.preview.working.support_ready()
         });
         let previous = harness.read(|editor| editor.document.visit.current_source.unwrap());
-        harness.enter(|editor, cx| editor.browse_photo(editor.document.project.sources[1].id, cx));
+        harness.enter(|editor, cx| {
+            editor.browse_photo(editor.document.accepted().project.sources[1].id, cx)
+        });
         // Deliver the fallback before parking physical-view acquisition.
         harness.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked()
@@ -459,10 +472,10 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
             assert!(editor.document.visit.source.ready.is_some());
             if film {
                 assert_eq!(
-                    editor.document.project.input,
+                    editor.document.accepted().project.input,
                     crate::processing::InputSettings::Digital {}
                 );
-                assert!(editor.document.project.rendering.grain.enabled);
+                assert!(editor.document.accepted().project.rendering.grain.enabled);
                 let ready = editor.document.visit.source.ready.as_ref().unwrap();
                 assert!(
                     editor
@@ -477,8 +490,14 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
                 );
             } else {
                 assert!(
-                    editor.document.project.input.is_negative()
-                        && editor.document.project.input.calibration().is_some()
+                    editor.document.accepted().project.input.is_negative()
+                        && editor
+                            .document
+                            .accepted()
+                            .project
+                            .input
+                            .calibration()
+                            .is_some()
                 );
             }
             assert!(
@@ -573,7 +592,7 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
         h.read(|editor| assert!(editor.document.source));
         h.render().unwrap();
         h.step();
-        let accepted = h.read(|editor| editor.document.state.project.clone());
+        let accepted = h.read(|editor| editor.document.accepted().project.clone());
         let development = h.read(|editor| {
             editor
                 .document
@@ -615,11 +634,11 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
             );
             assert!(!editor.document.visit.preview.working.preparing());
         });
-        h.read(|editor| assert_eq!(editor.document.state.project, accepted));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
 
         h.update(|editor| editor.set_dmin(Some(DVec3::splat(0.7))));
 
-        let calibrated = h.read(|editor| editor.document.state.project.clone());
+        let calibrated = h.read(|editor| editor.document.accepted().project.clone());
         for source in [false, true] {
             h.get_by_label("View source").click();
             h.step();
@@ -649,7 +668,7 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
                     &development
                 )
             });
-            h.read(|editor| assert_eq!(editor.document.state.project, calibrated));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, calibrated));
         }
         h.read(|editor| assert_eq!(editor.source_exposure, 0.37));
     });
@@ -688,7 +707,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
                 .clone()
         });
         assert!(retained.capture().is_inspection());
-        let mut project = harness.read(|editor| editor.document.state.project.clone());
+        let mut project = harness.read(|editor| editor.document.accepted().project.clone());
         for (index, delta) in [egui::vec2(400., 0.), egui::vec2(-800., 100.)]
             .into_iter()
             .enumerate()
@@ -777,7 +796,8 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
 
             harness.read(|editor| {
                 assert_eq!(
-                    editor.document.state.project, project,
+                    editor.document.accepted().project,
+                    project,
                     "inspection EV and navigation do not alter the document"
                 )
             });

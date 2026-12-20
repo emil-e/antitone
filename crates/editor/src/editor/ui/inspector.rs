@@ -909,12 +909,7 @@ fn section_impl<R, T: Copy>(
         }
         let body = if open {
             ui.add_space(INSPECTOR_BODY_GAP);
-            // A disclosure press steals numeric focus before its release toggles the section.
-            // Disabled parameter snapshots absorb that pending commit without editing the grade.
-            Some(
-                ui.add_enabled_ui(!header.is_pointer_button_down_on(), contents)
-                    .inner,
-            )
+            Some(ui.scope(contents).inner)
         } else {
             if !summary.is_empty() {
                 let summary = if changed {

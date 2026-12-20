@@ -20,7 +20,7 @@ use std::{
 fn tool_entry_replaces_the_owned_interaction_without_accepting_its_draft() {
     let sources = source_loading::SourceLoader::new();
     let editor = fixture(sources.clone());
-    let before = editor.document.project.clone();
+    let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.begin_crop();
@@ -60,14 +60,14 @@ fn tool_entry_replaces_the_owned_interaction_without_accepting_its_draft() {
                 "working modal rejects replacement"
             );
             editor.cancel_analysis();
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(editor.history_label(history::Direction::Undo).is_none());
         });
         app.pump();
         app.update(Editor::begin_crop);
         app.read(|editor| {
             assert!(editor.document.crop_edit().is_some());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
     sources.close();
@@ -83,7 +83,7 @@ fn changing_input_from_review_retires_its_projection_even_without_a_source_provi
         with_application(editor, |app| {
             app.enter(|editor, cx| editor.request_manual_analysis(cx));
             app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
-            let before = app.read(|editor| editor.document.project.clone());
+            let before = app.read(|editor| editor.document.accepted().project.clone());
             app.enter(|editor, cx| {
                 editor.request_input(InputSettings::Digital {}, cx);
                 assert!(editor.dialogs.is_open());
@@ -102,8 +102,11 @@ fn changing_input_from_review_retires_its_projection_even_without_a_source_provi
             app.read(|editor| {
                 assert!(editor.test_pick().is_none());
                 assert!(editor.scopes.visible && editor.preferences.scopes_visible);
-                assert_eq!(editor.document.project.input, InputSettings::Digital {});
-                assert_eq!(editor.document.project.sources, before.sources);
+                assert_eq!(
+                    editor.document.accepted().project.input,
+                    InputSettings::Digital {}
+                );
+                assert_eq!(editor.document.accepted().project.sources, before.sources);
                 if fail {
                     assert!(editor.document.visit.source.ready.is_none());
                     assert!(editor.status.get().contains("Source services unavailable"));
@@ -186,7 +189,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                 let probe = ContinuationProbe::default();
                 let (before, proposed) = app.enter(|editor, cx| {
                     let sources = editor.source_provider().unwrap();
-                    let before = editor.document.project.clone();
+                    let before = editor.document.accepted().project.clone();
                     if fitting {
                         let request = editor.analysis_request().unwrap();
                         let outcome = super::tests::outcome(&request);
@@ -244,7 +247,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                     app.read(|editor| {
                         assert!(editor.document.crop_edit().is_some());
                         assert!(!editor.interaction_blocked());
-                        assert_eq!(editor.document.project, before);
+                        assert_eq!(editor.document.accepted().project, before);
                     });
                     assert!(
                         pixels.upgrade().is_some(),
@@ -286,7 +289,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                     );
                     app.read(|editor| {
                         assert!(editor.document.crop_edit().is_some());
-                        assert_eq!(editor.document.project, before);
+                        assert_eq!(editor.document.accepted().project, before);
                         assert!(editor.history_label(history::Direction::Undo).is_none());
                     });
                 } else if let Some(proposed) = proposed {
@@ -294,12 +297,12 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         editor.document.analysis_operation().is_none()
                     });
                     app.read(|editor| {
-                        assert_eq!(editor.document.project, proposed);
+                        assert_eq!(editor.document.accepted().project, proposed);
                         assert!(editor.history_label(history::Direction::Undo).is_some());
                     });
                 } else {
                     app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
-                    app.read(|editor| assert_eq!(editor.document.project, before));
+                    app.read(|editor| assert_eq!(editor.document.accepted().project, before));
                 }
                 if !replace {
                     assert!(
@@ -325,6 +328,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
         roll.turn_clockwise();
         *editor
             .document
+            .fixture()
             .project
             .input
             .scan_orientation_mut()
@@ -339,7 +343,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
         assert_ne!(editor.normal_canvas_composition(area).unwrap(), uncropped);
         editor.document.visit.viewport.zoom = Some(1.75);
         let normal_viewport = editor.document.visit.viewport;
-        let before = editor.document.project.clone();
+        let before = editor.document.accepted().project.clone();
         with_application(editor, |app| {
             app.enter(|editor, cx| editor.request_manual_analysis(cx));
             app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
@@ -366,7 +370,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 assert_eq!(editor.document.visit.analysis_view.viewport, draft_viewport);
                 assert_eq!(editor.document.visit.viewport, normal_viewport);
                 assert_eq!(editor.document.source, source);
-                assert_eq!(editor.document.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 let cancellation = editor
                     .document
                     .analysis_operation()
@@ -378,7 +382,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 assert!(!editor.has_hosted_tool());
                 assert_eq!(editor.document.visit.viewport, normal_viewport);
                 assert_eq!(editor.document.source, source);
-                assert_eq!(editor.document.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert!(editor.history_label(Direction::Undo).is_none());
             });
         });
@@ -390,7 +394,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
 fn dismissing_while_joining_shared_regions_retires_work_and_reports_cancellation() {
     let sources = source_loading::SourceLoader::new();
     let mut editor = fixture(sources.clone());
-    let before = editor.document.project.clone();
+    let before = editor.document.accepted().project.clone();
     let (_reply, receive) = futures_channel::oneshot::channel();
     editor.document.spatial_reply = Some(receive);
     with_application(editor, |app| {
@@ -417,7 +421,7 @@ fn dismissing_while_joining_shared_regions_retires_work_and_reports_cancellation
                 "{}",
                 editor.status
             );
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(editor.history_label(Direction::Undo).is_none());
         });
     });

@@ -30,7 +30,7 @@ fn review_inputs(editor: &Editor) -> Inputs<'_> {
 pub(super) fn review_available(editor: &Editor) -> bool {
     editor.tool_start_available()
         && editor.document.visit.current_source.is_some()
-        && !editor.document.project.sources.is_empty()
+        && !editor.document.accepted().project.sources.is_empty()
 }
 
 fn capture_review(editor: &mut Editor, photos: Vec<SourceId>) -> Option<Draft> {
@@ -280,10 +280,12 @@ impl tool::Tool for AutoCropTool {
     }
 }
 
-fn apply_review(editor: &mut Editor, draft: &Draft) -> Result<(), Rejection> {
+fn apply_review(editor: &Editor, draft: &Draft) -> Result<(), Rejection> {
     let mut transaction = editor.edit_project("Auto-crop").map_err(Rejection::batch)?;
     let candidate = draft.candidate(&review_inputs(editor))?;
-    transaction.replace_snapshot(candidate);
+    transaction
+        .try_replace(candidate)
+        .map_err(Rejection::batch)?;
     editor.commit_project(transaction).map_err(Rejection::batch)
 }
 
@@ -299,7 +301,8 @@ impl Draft {
     }
 
     fn controls(&mut self, body: &mut ui::DrawerBody<'_>, editor: &mut Editor) {
-        if !editor.document.project.input.capabilities().auto_crop {
+        let inputs = review_inputs(editor);
+        if !inputs.document.project.input.capabilities().auto_crop {
             return;
         }
         body.status(&format!(
@@ -309,7 +312,6 @@ impl Draft {
         ));
         let mut show = self.show_outline;
         let mut margin = editor.auto_crop_margin;
-        let inputs = review_inputs(editor);
         let editable = !editor.interaction_blocked() && self.preview_valid(&inputs);
         if !self.entries.is_empty() {
             body.controls(|ui| {

@@ -29,8 +29,14 @@ fn filmstrip_frame(
 fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisition() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(None);
-    let id = editor.document.project.sources[0].id;
-    let source = editor.document.project.source(id).unwrap().clone();
+    let id = editor.document.accepted().project.sources[0].id;
+    let source = editor
+        .document
+        .accepted()
+        .project
+        .source(id)
+        .unwrap()
+        .clone();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [1 << 24, 0, 1, 1],
@@ -39,9 +45,16 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
         )
         .unwrap(),
     );
-    *editor.document.project.input.flat_field_mut().unwrap() = Some(
-        crate::flat_field::FlatFieldSettings::new("reference.dng", map),
-    );
+    *editor
+        .document
+        .fixture()
+        .project
+        .input
+        .flat_field_mut()
+        .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
+        "reference.dng",
+        map,
+    ));
     let correction = editor.correction();
     let failure = pollster::block_on(correction.clone().acquire())
         .err()
@@ -60,11 +73,12 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
         cpu_bytes: budgets.sources as u64,
         gpu_bytes: budgets.images as u64,
     });
-    let path = editor.document.source_path(id).unwrap();
+    let path = editor.document.accepted().source_path(id).unwrap();
     let key = editor.thumbnail_key(&source);
     assert!(matches!(key.version, Version::Camera));
     let job = service_job(&editor.document.thumbnails, key, path, true);
-    complete_service_request(&mut editor.document.thumbnails, &editor.document.state, job);
+    let document = editor.document.accepted();
+    complete_service_request(&mut editor.document.thumbnails, &document, job);
     let context = egui::Context::default();
     with_application(editor, |app| {
         let frame = filmstrip_frame(app, &context, budgets);
@@ -76,7 +90,15 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
             "failed correction must leave an actual source-inspection paint available"
         );
         let captured = app.read(|editor| {
-            assert!(editor.document.project.input.flat_field().is_some());
+            assert!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .flat_field()
+                    .is_some()
+            );
             assert_eq!(editor.correction().error(), Some(failure.as_str()));
             editor.capture_source_context().unwrap()
         });
@@ -92,19 +114,32 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
 fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_correction() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(None);
-    let id = editor.document.project.sources[0].id;
-    let source = editor.document.project.source(id).unwrap().clone();
+    let id = editor.document.accepted().project.sources[0].id;
+    let source = editor
+        .document
+        .accepted()
+        .project
+        .source(id)
+        .unwrap()
+        .clone();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            editor.document.state.fixture_area(source.id),
+            editor.document.accepted().fixture_area(source.id),
             [2, 2],
             vec![glam::DVec3::splat(1.2); 4],
         )
         .unwrap(),
     );
-    *editor.document.project.input.flat_field_mut().unwrap() = Some(
-        crate::flat_field::FlatFieldSettings::new("reference.dng", map),
-    );
+    *editor
+        .document
+        .fixture()
+        .project
+        .input
+        .flat_field_mut()
+        .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
+        "reference.dng",
+        map,
+    ));
     editor.document.thumbnails = editor.thumbnails_without_disk();
     let budgets = memory::CacheBudgets::new(
         cache_limits::CacheLimits {
@@ -120,11 +155,12 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
     });
     let correction = editor.correction();
     assert!(correction.pending());
-    let path = editor.document.source_path(id).unwrap();
+    let path = editor.document.accepted().source_path(id).unwrap();
     let key = editor.thumbnail_key(&source);
     assert!(matches!(key.version, Version::Camera));
     let job = service_job(&editor.document.thumbnails, key.clone(), path, true);
-    complete_service_request(&mut editor.document.thumbnails, &editor.document.state, job);
+    let document = editor.document.accepted();
+    complete_service_request(&mut editor.document.thumbnails, &document, job);
     assert!(
         editor
             .document
@@ -168,23 +204,36 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
 fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(Some(glam::DVec3::splat(0.8)));
-    let id = editor.document.project.sources[0].id;
-    let source = editor.document.project.source(id).unwrap().clone();
+    let id = editor.document.accepted().project.sources[0].id;
+    let source = editor
+        .document
+        .accepted()
+        .project
+        .source(id)
+        .unwrap()
+        .clone();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            editor.document.state.fixture_area(source.id),
+            editor.document.accepted().fixture_area(source.id),
             [2, 2],
             vec![glam::DVec3::new(1.1, 0.9, 1.05); 4],
         )
         .unwrap(),
     );
-    *editor.document.project.input.flat_field_mut().unwrap() = Some(
-        crate::flat_field::FlatFieldSettings::new("reference.dng", map.clone()),
-    );
+    *editor
+        .document
+        .fixture()
+        .project
+        .input
+        .flat_field_mut()
+        .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
+        "reference.dng",
+        map.clone(),
+    ));
     let thumbnails = editor.thumbnails_without_disk();
     let correction = editor.correction();
     assert!(correction.pending());
-    let path = editor.document.source_path(id).unwrap();
+    let path = editor.document.accepted().source_path(id).unwrap();
     let key = editor.thumbnail_key(&source);
     assert_eq!(key.field(), Some(&map));
     assert!(matches!(key.version, Version::Graded(_)));
@@ -213,7 +262,13 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
         }
         app.pump();
         app.read(|results| assert!(results.is_empty()));
-        *editor.document.project.input.flat_field_mut().unwrap() = None;
+        *editor
+            .document
+            .fixture()
+            .project
+            .input
+            .flat_field_mut()
+            .unwrap() = None;
         assert!(editor.correction().map().is_none());
         cancelled.cancel();
         assert!(correction.pending());

@@ -42,7 +42,9 @@ fn ready(h: &mut Harness<'_, Editor>, count: usize) {
 }
 
 fn pixels(e: &Editor, source: SourceId, id: RepairId) -> usize {
-    e.dust_repairs(source)
+    e.document
+        .accepted()
+        .dust_repairs(source)
         .unwrap()
         .repairs()
         .iter()
@@ -70,7 +72,7 @@ fn key(h: &mut Harness<'_, Editor>, key: egui::Key) {
 fn dust_drawer_shows_the_first_step_while_viewer_help_leads_with_tool_gestures() {
     tools::calibrated_harness(|mut h| {
         set_layout(&mut h, egui::vec2(800., 600.), 270.);
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         let role = egui::accesskit::Role::Button;
         h.get_by_role_and_label(role, "Dust repair").click();
         h.step();
@@ -112,7 +114,7 @@ fn dust_drawer_shows_the_first_step_while_viewer_help_leads_with_tool_gestures()
         assert!(!egui::Popup::is_any_open(&h.ctx));
         h.read(|editor| {
             assert!(editor.dusting(), "closing help does not exit the tool");
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -120,7 +122,7 @@ fn dust_drawer_shows_the_first_step_while_viewer_help_leads_with_tool_gestures()
 #[test]
 fn brush_size_accepts_typed_pixels_without_finishing_dust_repair() {
     tools::calibrated_harness(|mut h| {
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Dust repair")
             .click();
         h.step();
@@ -128,7 +130,7 @@ fn brush_size_accepts_typed_pixels_without_finishing_dust_repair() {
         h.read(|editor| {
             assert_eq!(editor.document.visit.dust.brush_size, 31);
             assert!(editor.dusting());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -144,21 +146,38 @@ fn neighboring_dust_strokes_across_tabs_keep_full_masks_and_undo_separately() {
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         ready(&mut h, 1);
         let source = h.read(|e| e.document.visit.current_source.unwrap());
-        let first = h.read(|e| e.dust_repairs(source).unwrap().repairs()[0].clone());
+        let first = h.read(|e| {
+            e.document
+                .accepted()
+                .dust_repairs(source)
+                .unwrap()
+                .repairs()[0]
+                .clone()
+        });
         stage(&mut h, "Rendering");
         h.read(|e| assert!(e.dusting()));
         h.get_by_role_and_label(egui::accesskit::Role::Slider, "Brush size");
         click(&mut h, egui::pos2(114., 32.), egui::Modifiers::NONE);
         ready(&mut h, 2);
         h.read(|e| {
-            let repairs = e.dust_repairs(source).unwrap().repairs();
+            let document = e.document.accepted();
+            let repairs = document.dust_repairs(source).unwrap().repairs();
             assert_eq!(repairs[0], first);
             assert!(repairs[1].mask.intersects(&first.mask));
             assert_ne!(repairs[1].id, first.id);
         });
         h.enter(|e, cx| e.restore_history(Direction::Undo, cx));
         ready(&mut h, 1);
-        h.read(|e| assert_eq!(e.dust_repairs(source).unwrap().repairs(), &[first]));
+        h.read(|e| {
+            assert_eq!(
+                e.document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs(),
+                &[first]
+            )
+        });
     });
 }
 
@@ -171,7 +190,7 @@ fn delete_targets_the_focused_canvas_or_filmstrip() {
         h.step();
         let (source, name) = h.read(|editor| {
             let id = editor.document.visit.current_source.unwrap();
-            let path = editor.document.source_path(id).unwrap();
+            let path = editor.document.accepted().source_path(id).unwrap();
             (id, path.file_name().unwrap().to_string_lossy().into_owned())
         });
         let point = egui::pos2(96., 32.);
@@ -190,14 +209,24 @@ fn delete_targets_the_focused_canvas_or_filmstrip() {
             assert!(editor.dusting());
             assert!(!editor.dialogs.is_open());
             assert_eq!(editor.selected_dust_repair(), Some(repair));
-            assert_eq!(editor.dust_repairs(source).unwrap().repairs().len(), 1);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()
+                    .len(),
+                1
+            );
         });
 
         click(&mut h, point, egui::Modifiers::NONE);
         key(&mut h, egui::Key::Backspace);
         h.read(|editor| {
             assert!(!editor.dialogs.is_open());
-            let photo = editor.document.state.project.source(source).unwrap();
+            let document = editor.document.accepted();
+            let photo = document.project.source(source).unwrap();
             assert!(photo.repairs.repairs().is_empty());
         });
     });
@@ -284,7 +313,7 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         h.step();
         h.try_run_realtime().unwrap();
         let source = h.read(|editor| editor.document.visit.current_source.unwrap());
-        let project = h.read(|editor| editor.document.state.project.clone());
+        let project = h.read(|editor| editor.document.accepted().project.clone());
         h.read(|editor| assert!(editor.document.dirty()));
         h.read(|editor| assert!(editor.dusting()));
         h.read(|editor| assert!(editor.test_pick().is_none()));
@@ -400,12 +429,13 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
             egui::CursorIcon::Crosshair
         );
         assert!(brush_ring_at(&h, empty));
-        h.read(|editor| assert_ne!(editor.document.state.project, project));
+        h.read(|editor| assert_ne!(editor.document.accepted().project, project));
         h.read(|editor| assert!(editor.document.dirty()));
         h.read(|editor| assert!(editor.test_pick().is_none()));
         h.update(|editor| {
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -415,6 +445,7 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         h.update(|editor| {
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -463,7 +494,12 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
             donor.y as i32 - target.y as i32,
         ];
         let point = h.read(|editor| {
-            editor.dust_repairs(source).unwrap().repairs()[0]
+            editor
+                .document
+                .accepted()
+                .dust_repairs(source)
+                .unwrap()
+                .repairs()[0]
                 .mask
                 .selected_points()
                 .next()
@@ -488,7 +524,13 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         );
         h.read(|editor| {
             assert_eq!(
-                editor.dust_repairs(source).unwrap().repairs()[0].offset,
+                editor
+                    .document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()[0]
+                    .offset,
                 desired
             )
         });
@@ -533,7 +575,18 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         h.read(|editor| assert_eq!(editor.selected_dust_repair(), Some(RepairId(1))));
         key(&mut h, egui::Key::Delete);
         h.read(|editor| assert!(!editor.dialogs.is_open()));
-        h.read(|editor| assert_eq!(editor.dust_repairs(source).unwrap().repairs().len(), 1));
+        h.read(|editor| {
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()
+                    .len(),
+                1
+            )
+        });
         ready(&mut h, 1);
         let remaining = h.read(|editor| editor.dust_images()[0].clone());
         h.get_by_label("100%").click();
@@ -569,7 +622,7 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         h.read(|editor| assert!(!remaining.same_definition(&editor.dust_images()[0])));
         h.get_by_label("Reset dust repairs").click();
         h.step();
-        h.read(|editor| assert!(editor.dust_repairs(source).is_none()));
+        h.read(|editor| assert!(editor.document.accepted().dust_repairs(source).is_none()));
         ready(&mut h, 0);
         h.get_by_label("Done").click();
         h.step();
@@ -588,7 +641,7 @@ fn accepted_repairs_remain_in_the_painted_image_after_crop_replaces_dust() {
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         ready(&mut h, 1);
         let evaluated = h.read(|e| e.dust_images()[0].clone());
-        let before = h.read(|e| e.document.state.project.clone());
+        let before = h.read(|e| e.document.accepted().project.clone());
         let history = h.read(|e| e.history_label(Direction::Undo));
         for phase in ["dust-tool", "dust-replaced-by-crop", "dust-closed-normal"] {
             if phase == "dust-replaced-by-crop" {
@@ -604,7 +657,7 @@ fn accepted_repairs_remain_in_the_painted_image_after_crop_replaces_dust() {
             let canvas = h.read(|e| {
                 assert_eq!(e.dusting(), phase == "dust-tool");
                 assert_eq!(e.cropping(), phase == "dust-replaced-by-crop");
-                assert_eq!(e.document.state.project, before);
+                assert_eq!(e.document.accepted().project, before);
                 assert_eq!(e.history_label(Direction::Undo), history);
                 let view = e.document.visit.preview.working.displayed.as_ref().unwrap();
                 let repairs = &view.capture().recipe().unwrap().repairs;
@@ -650,7 +703,7 @@ fn source_view_keeps_dust_identity_and_done_available_without_applying_repairs()
         ready(&mut h, 0);
         let (before, history) = h.read(|editor| {
             (
-                editor.document.state.project.clone(),
+                editor.document.accepted().project.clone(),
                 editor.history_label(Direction::Undo),
             )
         });
@@ -673,7 +726,7 @@ fn source_view_keeps_dust_identity_and_done_available_without_applying_repairs()
         h.step();
         h.read(|editor| {
             assert!(!editor.dusting());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.history_label(Direction::Undo), history);
         });
     });
@@ -697,10 +750,18 @@ fn fullscreen_adds_dust_repairs_and_keeps_them_after_exit_and_done() {
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         ready(&mut h, 1);
         let source = h.read(|editor| editor.document.visit.current_source.unwrap());
-        let first = h.read(|editor| editor.dust_repairs(source).unwrap().repairs()[0].clone());
+        let first = h.read(|editor| {
+            editor
+                .document
+                .accepted()
+                .dust_repairs(source)
+                .unwrap()
+                .repairs()[0]
+                .clone()
+        });
         let (project, history, viewport) = h.read(|editor| {
             (
-                editor.document.state.project.clone(),
+                editor.document.accepted().project.clone(),
                 editor.history_label(Direction::Undo).map(str::to_owned),
                 editor.document.visit.viewport,
             )
@@ -722,10 +783,11 @@ fn fullscreen_adds_dust_repairs_and_keeps_them_after_exit_and_done() {
             h.read(|editor| {
                 assert_eq!(editor.document.source, source_view);
                 assert!(editor.dusting());
-                assert_eq!(editor.document.state.project, project);
+                assert_eq!(editor.document.accepted().project, project);
                 assert_eq!(editor.history_label(Direction::Undo), history.as_deref());
                 assert_eq!(editor.document.visit.viewport, viewport);
-                let repairs = editor.dust_repairs(source).unwrap().repairs();
+                let document = editor.document.accepted();
+                let repairs = document.dust_repairs(source).unwrap().repairs();
                 assert_eq!(repairs.len(), 1);
                 assert_eq!(repairs[0], first);
             });
@@ -737,20 +799,38 @@ fn fullscreen_adds_dust_repairs_and_keeps_them_after_exit_and_done() {
         click(&mut h, egui::pos2(32., 96.), egui::Modifiers::NONE);
         ready(&mut h, 2);
         h.read(|editor| {
-            assert_eq!(editor.dust_repairs(source).unwrap().repairs().len(), 2);
-            assert_eq!(editor.dust_repairs(source).unwrap().repairs()[0], first);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()
+                    .len(),
+                2
+            );
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()[0],
+                first
+            );
             assert_eq!(editor.document.visit.dust.brush_size, brush);
         });
-        let project = h.read(|editor| editor.document.state.project.clone());
+        let project = h.read(|editor| editor.document.accepted().project.clone());
         key(&mut h, egui::Key::F);
         h.update(|editor| editor.fullscreen_changed(false));
         h.step();
         h.read(|editor| assert!(editor.fullscreen.is_none()));
         h.read(|editor| assert!(editor.dusting()));
-        h.read(|editor| assert_eq!(editor.document.state.project, project));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, project));
         h.get_by_label("Done").click();
         h.step();
-        let stored = h.read(|editor| serde_json::to_value(&editor.document.state.project).unwrap());
+        let stored =
+            h.read(|editor| serde_json::to_value(&editor.document.accepted().project).unwrap());
         assert_eq!(stored, serde_json::to_value(&project).unwrap());
         ready(&mut h, 2);
         assert!(
@@ -825,7 +905,16 @@ fn navigating_back_to_a_repaired_photo_keeps_inactive_dust_artwork_hidden() {
         ready(&mut h, 1);
         h.read(|editor| {
             assert!(!editor.dusting());
-            assert_eq!(editor.dust_repairs(source).unwrap().repairs().len(), 1);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()
+                    .len(),
+                1
+            );
         });
         assert!(
             !artwork(&h),

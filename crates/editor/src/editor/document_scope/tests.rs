@@ -43,7 +43,7 @@ impl crate::editor::tool::Tool for OwnedInteraction {
 
 #[test]
 fn captured_accepted_snapshots_do_not_include_or_retain_a_scope_draft() {
-    let mut editor = crate::editor::Editor::state();
+    let editor = crate::editor::Editor::state();
     let mut edit = editor.edit_project("Rendering settings").unwrap();
     let mut values = edit.values();
     values.input.film_baseline_mut().unwrap().exposure = 1.;
@@ -151,17 +151,18 @@ fn unrelated_features_leave_the_tool_alive_until_its_moved_host_drops() {
 fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.document.project.set_gamma(1.25);
+    editor.document.fixture().project.set_gamma(1.25);
     let before = editor.history_snapshot();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
         .unwrap()
         .exposure = 0.25;
     editor.record_edit(before, "Exposure", None);
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let source = editor
         .document
         .visit
@@ -208,7 +209,7 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
                     .developed,
                 &source
             ));
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(
                 editor.history_label(crate::editor::history::Direction::Undo),
                 Some("Exposure")
@@ -269,6 +270,7 @@ fn successful_save_keeps_visit_history_and_later_edits_while_rebasing_the_writte
     let before = editor.history_snapshot();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -287,6 +289,7 @@ fn successful_save_keeps_visit_history_and_later_edits_while_rebasing_the_writte
     let before = editor.history_snapshot();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -297,7 +300,13 @@ fn successful_save_keeps_visit_history_and_later_edits_while_rebasing_the_writte
     let store = editor.document.cache.clone();
     editor.document.accept_save(saved);
     assert_eq!(
-        editor.document.state.project.input.film_baseline().exposure,
+        editor
+            .document
+            .accepted()
+            .project
+            .input
+            .film_baseline()
+            .exposure,
         0.5
     );
     assert!(editor.document.dirty());

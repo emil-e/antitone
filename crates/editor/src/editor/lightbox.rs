@@ -73,7 +73,8 @@ impl Editor {
         let preferred_width = TILE_WIDTHS[self.document.lightbox.size];
         let mut action = None;
         let active = self.document.visit.current_source;
-        let order: Vec<_> = self.document.project.source_ids().collect();
+        let document = self.document.accepted();
+        let order: Vec<_> = document.project.source_ids().collect();
         let tiles = ui.id().with("lightbox-photo");
         egui::Frame::new().inner_margin(12).show(ui, |ui| {
             let width = ui.available_width().max(1.);
@@ -106,10 +107,10 @@ impl Editor {
                     let first = row * columns;
                     let last = (first + columns).min(order.len());
                     for (column, &id) in order[first..last].iter().enumerate() {
-                        let Ok(source) = self.document.project.source(id) else {
+                        let Ok(source) = document.project.source(id) else {
                             continue;
                         };
-                        let Ok(path) = self.document.source_path(id) else {
+                        let Ok(path) = document.source_path(id) else {
                             continue;
                         };
                         let card = layout.begin(

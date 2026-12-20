@@ -20,19 +20,25 @@ pub(in crate::editor) fn focused_delete(response: &Response, workspace: &Workspa
     })
 }
 
-/// egui 0.36 retains cancelled text for a second lost-focus pass; reject both writes.
+/// DragValue parses on any loss of focus, even a pass after the field was
+/// dismissed. Only accept text confirmed while this field owned the keyboard.
 pub(in crate::editor) fn numeric_cancelled(ui: &Ui, response: &Response) -> bool {
-    let id = response.id.with("cancelled-numeric-edit");
-    let cancelled = ui
-        .ctx()
-        .data_mut(|data| data.remove_temp::<bool>(id))
-        .unwrap_or(false);
-    let cancelling = ui.input(|input| input.key_pressed(egui::Key::Escape))
-        && (response.lost_focus() || ui.memory(|memory| memory.had_focus_last_frame(response.id)));
-    if cancelling {
-        ui.ctx().data_mut(|data| data.insert_temp(id, true));
+    if response.has_focus()
+        && !response.contains_pointer()
+        && ui.input(|i| i.pointer.primary_pressed())
+    {
+        response.surrender_focus();
     }
-    cancelled || cancelling
+    // egui transfers focus on Tab now, but on Shift-Tab in the next pass.
+    let tab = ui.input(|i| i.key_pressed(Key::Tab));
+    let id = response.id.with("back-tab");
+    let back_tab = ui.data_mut(|data| data.remove_temp::<bool>(id).is_some());
+    if tab && response.has_focus() && !response.gained_focus() {
+        ui.data_mut(|data| data.insert_temp(id, true));
+    }
+    let confirmed = ui.memory(|m| m.had_focus_last_frame(response.id))
+        && (tab || back_tab || ui.input(|i| i.key_pressed(Key::Enter)));
+    response.lost_focus() && !confirmed
 }
 
 pub(super) fn control_active(ui: &Ui, response: &Response) -> bool {
@@ -55,10 +61,52 @@ pub(super) fn control_active(ui: &Ui, response: &Response) -> bool {
             || keyboard)
 }
 
-pub(super) fn control_started(ui: &Ui, response: &Response) -> bool {
-    response.gained_focus()
-        || (response.is_pointer_button_down_on()
-            && ui.input(|input| input.pointer.primary_pressed()))
+/// Observe cancellation independently of which shortcut or popup consumed Escape.
+pub(in crate::editor) fn control_interrupted(input: &egui::InputState) -> bool {
+    !input.focused
+        || input.raw.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::Key {
+                    key: Key::Escape,
+                    pressed: true,
+                    ..
+                }
+            )
+        })
+}
+
+/// A press can outlast the widget's participation: egui may continue reporting
+/// pointer motion even after a disabled, hidden or cancelled pass.
+pub(super) fn drag_cancelled(ui: &Ui, response: &Response) -> bool {
+    if !response.is_pointer_button_down_on() && !response.drag_stopped() {
+        return false;
+    }
+    let (pressed, held, interrupted) = ui.input(|input| {
+        // Escape stops egui's drag without releasing the button. The response
+        // still carries a final pointer position that a slider can write back.
+        let aborted = response.drag_stopped() && !input.pointer.primary_released();
+        (
+            input.pointer.primary_pressed(),
+            response.is_pointer_button_down_on() && input.pointer.primary_down(),
+            aborted || control_interrupted(input),
+        )
+    });
+
+    let id = response.id.with("active-control-press");
+    let pass = ui.ctx().cumulative_pass_nr();
+    let enabled = ui.is_enabled() && response.enabled();
+    ui.data_mut(|data| {
+        let previous = data.remove_temp::<u64>(id);
+        let continuing = previous.is_some_and(|last| last + 1 == pass);
+        if interrupted || !enabled || (!pressed && !continuing) {
+            return true;
+        }
+        if held {
+            data.insert_temp(id, pass);
+        }
+        false
+    })
 }
 
 /// Interaction reported by a value widget; feature code validates and publishes its value.
@@ -66,8 +114,6 @@ pub(super) fn control_started(ui: &Ui, response: &Response) -> bool {
 pub(in crate::editor) struct ControlResponse {
     pub id: egui::Id,
     pub active: bool,
-    /// Starts a distinct undo gesture, not an editing reservation.
-    pub started: bool,
     pub cancelled: bool,
     pub changed: bool,
     pub enabled: bool,
@@ -79,7 +125,6 @@ impl ControlResponse {
         Self {
             id: response.id,
             active: false,
-            started: false,
             cancelled: false,
             changed: response.changed(),
             enabled: response.enabled(),
@@ -90,7 +135,6 @@ impl ControlResponse {
         Self {
             id,
             active: false,
-            started: false,
             cancelled: false,
             changed,
             enabled: true,

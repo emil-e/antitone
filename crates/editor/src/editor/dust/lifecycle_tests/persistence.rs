@@ -4,13 +4,15 @@ fn saved_editor() -> (Editor, tempfile::TempDir) {
     let mut e = editor();
 
     let directory = tempfile::tempdir().unwrap();
-    *e.document = e
+    let saved = e
         .document
+        .accepted()
         .save(
             &directory.path().join("dust.antitone"),
             crate::project::Save::New,
         )
         .unwrap();
+    e.document.install(saved);
     assert!(!e.document.dirty());
     (e, directory)
 }
@@ -21,11 +23,11 @@ fn released_edits_dirty_the_document_but_selection_drafts_and_noops_do_not() {
     crate::application::test_support::with_application(e, |app| {
         let source = app.enter(|e, cx| {
             let source = e.document.visit.current_source.unwrap();
-            let baseline = e.document.state.project.clone();
+            let baseline = e.document.accepted().project.clone();
             e.document.dust.selected.remove(&source);
             e.select_dust_repair(RepairId(1));
             assert_eq!(e.selected_dust_repair(), Some(RepairId(1)));
-            assert_eq!(e.document.state.project, baseline);
+            assert_eq!(e.document.accepted().project, baseline);
             assert!(!e.document.dirty());
 
             e.begin_dust_mask(Some(RepairId(1)));
@@ -35,7 +37,7 @@ fn released_edits_dirty_the_document_but_selection_drafts_and_noops_do_not() {
                 .unwrap()
                 .pixels
                 .insert([54, 50]);
-            assert_eq!(e.document.state.project, baseline);
+            assert_eq!(e.document.accepted().project, baseline);
             assert!(!e.document.dirty());
 
             e.cancel_dust_mask();
@@ -64,22 +66,23 @@ fn released_edits_dirty_the_document_but_selection_drafts_and_noops_do_not() {
         app.run_until(Duration::from_secs(5), |e| !e.dust_search_pending());
         app.update(|e| {
             assert!(e.document.dirty());
-            let changed = e.document.state.project.clone();
-            *e.document = e
-                .document
+            let changed = e.document.accepted();
+            let saved = changed
                 .save(
-                    e.document.path.as_deref().unwrap(),
+                    changed.path.as_deref().unwrap(),
                     crate::project::Save::Replace,
                 )
                 .unwrap();
+            e.document.install(saved);
             assert!(!e.document.dirty());
 
             e.select_dust_repair(RepairId(1));
             e.delete_selected_dust_repair();
             assert!(e.document.dirty());
-            assert!(e.dust_repairs(source).is_none());
-            assert_ne!(e.document.state.project, changed);
-            let set = &e.document.state.project.source(source).unwrap().repairs;
+            assert!(e.document.accepted().dust_repairs(source).is_none());
+            assert_ne!(e.document.accepted().project, changed.project);
+            let document = e.document.accepted();
+            let set = &document.project.source(source).unwrap().repairs;
             assert_eq!(serde_json::to_value(set).unwrap(), serde_json::json!([]));
         });
     });
@@ -102,8 +105,13 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
                 .set_mask(RepairId(1), support.clone())
                 .unwrap();
             let path = directory.path().join("margins.antitone");
-            *e.document = e.document.save(&path, crate::project::Save::New).unwrap();
-            e.document.state.project = crate::project::Project::load(&path).unwrap().into();
+            let saved = e
+                .document
+                .accepted()
+                .save(&path, crate::project::Save::New)
+                .unwrap();
+            e.document.install(saved);
+            e.document.fixture().project = crate::project::Project::load(&path).unwrap().into();
 
             let capture = e.document.dust_preview().unwrap();
             let demand = e.document.visit.preview.revision();
@@ -116,7 +124,15 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
 
             assert!(!e.document.dirty());
             assert!(e.document.visit.preview.revision() == demand);
-            assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].mask, support);
+            assert_eq!(
+                e.document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()[0]
+                    .mask,
+                support
+            );
             assert_eq!(e.document.dust_preview().unwrap(), capture);
         });
     });
@@ -155,7 +171,12 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
             assert!(e.interaction_blocked() && e.document.write.pending());
             assert!(!e.document.visit.preview.working.idle());
             assert_eq!(
-                e.document.project.source(source).unwrap().repairs,
+                e.document
+                    .accepted()
+                    .project
+                    .source(source)
+                    .unwrap()
+                    .repairs,
                 captured.project.source(source).unwrap().repairs
             );
         });
@@ -176,6 +197,7 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
             assert!(!e.document.dirty());
             let saved = e
                 .document
+                .accepted()
                 .save(&path, crate::project::Save::Replace)
                 .unwrap();
             e.document.accept_save(saved);
@@ -183,7 +205,7 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
             let reopened = Document::open(&path).unwrap();
             assert_eq!(
                 reopened.project,
-                crate::editor::tests::project_for_save(&e.document.state)
+                crate::editor::tests::project_for_save(&e.document.accepted())
             );
             assert_eq!(
                 reopened
@@ -217,21 +239,29 @@ fn save_as_baselines_only_its_snapshot_and_failures_preserve_later_edits_and_exi
         let bytes = std::fs::read(&path).unwrap();
         let before = app.enter(|e, cx| {
             assert!(e.document.dirty());
-            assert_eq!(e.document.path.as_deref(), Some(path.as_path()));
-            assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].offset, [32, 0]);
+            assert_eq!(e.document.accepted().path.as_deref(), Some(path.as_path()));
+            assert_eq!(
+                e.document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()[0]
+                    .offset,
+                [32, 0]
+            );
             e.dust_repairs_mut(source)
                 .set_offset(RepairId(1), [30, 0])
                 .unwrap();
             assert!(!e.document.dirty());
             e.reset_dust_repairs(source);
-            let before = e.document.project.clone();
+            let before = e.document.accepted().project.clone();
             drop(e.start_save(path.clone(), crate::project::Save::New, cx));
             assert!(e.document.write.pending());
             before
         });
         app.run_until(Duration::from_secs(10), |e| !e.document.write.pending());
         app.read(|e| {
-            assert_eq!(e.document.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(e.document.dirty());
             assert!(e.dialogs.is_open());
         });

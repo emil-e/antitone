@@ -34,7 +34,10 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
         grain::painted(&mut h);
         stage(&mut h, "Rendering");
         h.read(|editor| {
-            assert_eq!(editor.document.project.rendering, project.rendering);
+            assert_eq!(
+                editor.document.accepted().project.rendering,
+                project.rendering
+            );
             assert!(!editor.document.dirty());
         });
 
@@ -43,7 +46,7 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
             ("Enable", "film emulation size", "Size", "0.05"),
             ("Enable halation", "halation size", "Core size", "0.100"),
         ] {
-            let before = h.read(|editor| editor.document.project.rendering.clone());
+            let before = h.read(|editor| editor.document.accepted().project.rendering.clone());
             let spin = egui::accesskit::Role::SpinButton;
             scroll_to_control(&mut h, spin, field);
             h.get_by_role_and_label(spin, field).click();
@@ -53,7 +56,7 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
             h.get_by_role_and_label(checkbox, toggle).click();
             h.step();
             h.read(|editor| {
-                assert_eq!(editor.document.project.rendering, before);
+                assert_eq!(editor.document.accepted().project.rendering, before);
                 assert!(editor.status.get().contains(reason), "{}", editor.status);
             });
 
@@ -64,7 +67,7 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
         }
         grain::painted(&mut h);
         h.read(|editor| {
-            let rendering = &editor.document.project.rendering;
+            let rendering = &editor.document.accepted().project.rendering;
             assert!(rendering.grain.enabled && rendering.halation.enabled);
             assert_eq!(rendering.grain.size, 0.05);
             assert_eq!(rendering.halation.size, 0.1);
@@ -74,7 +77,16 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
         enter_numeric(&mut h, "Strength", "0.6");
         grain::painted(&mut h);
         h.read(|editor| {
-            assert_eq!(editor.document.project.rendering.halation.strength, 0.6);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .rendering
+                    .halation
+                    .strength,
+                0.6
+            );
             assert!(editor.preview_failure_status().is_none());
         });
     });
@@ -90,7 +102,8 @@ fn digital_halation_controls_route_and_persist_independently_of_grain() {
         h.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital {}, cx));
         wait_for(&mut h, |e| {
             !e.interaction_blocked()
-                && e.document.project.input == crate::processing::InputSettings::Digital {}
+                && e.document.accepted().project.input
+                    == crate::processing::InputSettings::Digital {}
         });
 
         let checkbox = egui::accesskit::Role::CheckBox;
@@ -100,16 +113,17 @@ fn digital_halation_controls_route_and_persist_independently_of_grain() {
         enter_numeric(&mut h, "Core size", "0.400");
         enter_numeric(&mut h, "Strength", "0.37");
         let accepted = h.read(|e| {
-            let halation = e.document.project.rendering.halation;
-            assert!(halation.enabled && !e.document.project.rendering.grain.enabled);
+            let halation = e.document.accepted().project.rendering.halation;
+            assert!(halation.enabled && !e.document.accepted().project.rendering.grain.enabled);
             assert_eq!(halation.size, 0.4);
             assert_eq!(halation.strength, 0.37);
 
             let recipe = e.document.photograph().unwrap();
             assert_eq!(recipe.halation, halation);
-            let reopened: crate::project::Project =
-                serde_json::from_str(&serde_json::to_string(&e.document.state.project).unwrap())
-                    .unwrap();
+            let reopened: crate::project::Project = serde_json::from_str(
+                &serde_json::to_string(&e.document.accepted().project).unwrap(),
+            )
+            .unwrap();
             assert_eq!(reopened.rendering.halation, halation);
             halation
         });
@@ -118,14 +132,14 @@ fn digital_halation_controls_route_and_persist_independently_of_grain() {
         h.get_by_role_and_label(checkbox, "Enable halation").click();
         h.step();
         h.read(|e| {
-            assert!(!e.document.project.rendering.halation.enabled);
+            assert!(!e.document.accepted().project.rendering.halation.enabled);
             assert_eq!(
-                e.document.project.rendering.halation.strength,
+                e.document.accepted().project.rendering.halation.strength,
                 accepted.strength
             );
         });
         h.enter(|e, cx| e.restore_history(super::super::history::Direction::Undo, cx));
         wait_for(&mut h, |e| !e.interaction_blocked());
-        h.read(|e| assert_eq!(e.document.project.rendering.halation, accepted));
+        h.read(|e| assert_eq!(e.document.accepted().project.rendering.halation, accepted));
     });
 }

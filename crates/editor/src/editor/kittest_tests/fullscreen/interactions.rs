@@ -5,7 +5,7 @@ fn floating_cancel_retires_only_crop_and_keeps_accepted_state() {
     super::super::tools::calibrated_harness(|mut h| {
         stage(&mut h, "Photo");
         super::super::tools::crop_draft(&mut h);
-        let project = h.read(|editor| editor.document.state.project.clone());
+        let project = h.read(|editor| editor.document.accepted().project.clone());
         key(&mut h, egui::Key::F);
         reveal(&mut h);
         h.ctx.all_styles_mut(|style| {
@@ -36,7 +36,7 @@ fn floating_cancel_retires_only_crop_and_keeps_accepted_state() {
         h.read(|editor| {
             assert!(editor.fullscreen_requested());
             assert!(!editor.cropping());
-            assert_eq!(editor.document.state.project, project);
+            assert_eq!(editor.document.accepted().project, project);
         });
     });
 }
@@ -119,7 +119,7 @@ fn crop_handles_and_floating_actions_edit_the_same_draft_fullscreen() {
             native(&mut h, false);
             stage(&mut h, "Photo");
             let initial = super::super::tools::crop_draft(&mut h);
-            let project = h.read(|editor| editor.document.state.project.clone());
+            let project = h.read(|editor| editor.document.accepted().project.clone());
             key(&mut h, egui::Key::F);
             native(&mut h, true);
             wait_for(&mut h, |editor| editor.canvas_frame.displayed.is_some());
@@ -137,7 +137,7 @@ fn crop_handles_and_floating_actions_edit_the_same_draft_fullscreen() {
             drag(&mut h, corner, corner + egui::vec2(24., 18.));
             let edited = h.read(|editor| editor.document.crop_edit().unwrap().draft);
             assert_ne!(edited, initial, "fullscreen handles must change the draft");
-            h.read(|editor| assert_eq!(editor.document.state.project, project));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, project));
             reveal(&mut h);
             save_capture(&h.render().unwrap(), &format!("fullscreen-crop-{suffix}"));
             key(&mut h, egui::Key::Escape);
@@ -147,7 +147,7 @@ fn crop_handles_and_floating_actions_edit_the_same_draft_fullscreen() {
             h.read(|editor| {
                 assert!(editor.fullscreen.is_none());
                 assert_eq!(editor.document.crop_edit().unwrap().draft, edited);
-                assert_eq!(editor.document.state.project, project);
+                assert_eq!(editor.document.accepted().project, project);
             });
             key(&mut h, egui::Key::F);
             native(&mut h, true);

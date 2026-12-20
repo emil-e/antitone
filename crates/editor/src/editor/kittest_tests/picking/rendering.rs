@@ -110,10 +110,13 @@ fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
                 toe: 1.1,
                 shoulder: 0.01,
             });
-            let baseline = editor.document.project.input.film_baseline_mut().unwrap();
-            baseline.wb.warmth = 0.2;
-            baseline.exposure = 0.5;
-            editor.document.state.project.clone()
+            {
+                let mut fixture = editor.document.fixture();
+                let baseline = fixture.project.input.film_baseline_mut().unwrap();
+                baseline.wb.warmth = 0.2;
+                baseline.exposure = 0.5;
+            }
+            editor.document.accepted().project.clone()
         });
         let mut expected = before.clone();
         let Some(FilmInterpretation::Negative {
@@ -138,7 +141,7 @@ fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
         h.get_by_role_and_label(Role::Button, reset).click();
         h.step();
         h.read(|editor| {
-            assert_eq!(editor.document.state.project, expected);
+            assert_eq!(editor.document.accepted().project, expected);
             assert!(editor.document.source);
             assert!(!editor.document.gamma_pivot.calculating());
             assert_eq!(editor.history_label(Direction::Undo), Some(reset));
@@ -147,14 +150,14 @@ fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
         let completed = solve.completed.clone();
         solve.run();
         completed.wait(&mut h.application);
-        h.read(|editor| assert_eq!(editor.document.state.project, before));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 
 #[test]
 fn working_rendering_progresses_while_modal_input_is_reserved() {
     editor_harness(|mut h, _| {
-        h.update(|editor| editor.document.project.input = InputSettings::Digital {});
+        h.update(|editor| editor.document.fixture().project.input = InputSettings::Digital {});
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut h);
         open(&mut h, PickerCase::Wb);
@@ -270,7 +273,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
                                 .clone(),
                             editor.canvas_frame.layout.unwrap().0.composition,
                             editor.document.visit.viewport,
-                            editor.document.project.clone(),
+                            editor.document.accepted().project.clone(),
                         )
                     });
                     open(&mut h, kind);
@@ -291,7 +294,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
                             ),
                             "opening {kind:?} must retain the rendered image"
                         );
-                        assert_eq!(editor.document.project, project);
+                        assert_eq!(editor.document.accepted().project, project);
                     });
                     h.get_by_label("View source").click();
                     h.step();
@@ -331,7 +334,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
                         assert!(editor.test_pick().is_none());
                         assert_eq!(editor.document.visit.viewport, navigated);
                         assert_eq!(editor.document.source, !source);
-                        assert_eq!(editor.document.project, project);
+                        assert_eq!(editor.document.accepted().project, project);
                     });
                 }
             }

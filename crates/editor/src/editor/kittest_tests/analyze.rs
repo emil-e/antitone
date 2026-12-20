@@ -123,7 +123,7 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
             shown.frame().composition,
             Composition::new(
                 editor.document.visit.source.ready.as_ref().unwrap().area(),
-                editor.document.project.input.scan_orientation(),
+                editor.document.accepted().project.input.scan_orientation(),
                 editor.photo_orientation(),
             )
             .unwrap(),
@@ -166,6 +166,7 @@ fn visit_photo(harness: &mut Harness<'_, Editor>, id: SourceId) {
     let label = harness.read(|editor| {
         editor
             .document
+            .accepted()
             .project
             .source(id)
             .unwrap()
@@ -185,7 +186,7 @@ fn visit_photo(harness: &mut Harness<'_, Editor>, id: SourceId) {
 }
 
 fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
-    let mut project = harness.read(|editor| editor.document.state.project.clone());
+    let mut project = harness.read(|editor| editor.document.accepted().project.clone());
     stage(harness, "Rendering");
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         select_target(harness, target);
@@ -231,7 +232,7 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
                 }
             ),
         );
-        harness.read(|editor| assert_eq!(editor.document.state.project, project));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
     }
     stage(harness, "Conversion");
 }
@@ -244,29 +245,20 @@ fn exercise_analyze(
 ) {
     harness.update(|editor| {
         editor.set_gamma(0.7);
-        editor
-            .document
-            .project
-            .input
-            .film_baseline_mut()
-            .unwrap()
-            .exposure = -0.75;
-        let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
-            ..
-        } = &mut editor.document.project.input
-        else {
-            panic!("Analyze fixture must use Negative");
-        };
-        dmin.get_or_insert(DVec3::new(0.2, 0.15, 0.1));
+        {
+            let input = &mut editor.document.fixture().project.input;
+            input.film_baseline_mut().unwrap().exposure = -0.75;
+            let crate::processing::InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
+                ..
+            } = input
+            else {
+                panic!("Analyze fixture must use Negative");
+            };
+            dmin.get_or_insert(DVec3::new(0.2, 0.15, 0.1));
+            input.scan_orientation_mut().unwrap().turn_clockwise();
+        }
         editor.document.source = false;
-        editor
-            .document
-            .project
-            .input
-            .scan_orientation_mut()
-            .unwrap()
-            .turn_clockwise();
         editor.photo_orientation_mut().flip_horizontal = true;
         *editor.photo_crop_mut() = Some(
             Crop::from_region(picture)
@@ -287,6 +279,7 @@ fn exercise_analyze(
         let ids = adjustment_layers::install_layers(editor);
         let mut layers = editor
             .document
+            .accepted()
             .project
             .source(editor.document.visit.current_source.unwrap())
             .unwrap()
@@ -301,42 +294,43 @@ fn exercise_analyze(
             .unwrap();
         for id in editor
             .document
-            .state
+            .accepted()
             .project
             .source_ids()
             .collect::<Vec<_>>()
         {
             editor
                 .document
+                .fixture()
                 .project
                 .source_mut(id)
                 .unwrap()
                 .adjustment_layers = Some(layers.clone());
-            editor.document.seed_fixture_ids(id);
+            editor.document.accepted().seed_fixture_ids(id);
         }
         editor.select_adjustment_layer(super::super::adjustment_layers::Target::Layer(ids[0]));
 
-        serde_json::to_value(&editor.document.project).unwrap();
+        serde_json::to_value(&editor.document.accepted().project).unwrap();
     });
     harness.step();
-    let before = harness.read(|editor| editor.document.state.project.clone());
+    let before = harness.read(|editor| editor.document.accepted().project.clone());
     let correction = harness.read(|editor| editor.correction().prepared().cloned());
     open_recovery(harness);
     draw_region(harness, picture);
-    harness.read(|editor| assert_eq!(editor.document.state.project, before));
+    harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
     harness.key_press(egui::Key::Escape);
     harness.step();
     harness.read(|editor| assert!(editor.document.analysis_review().is_none()));
     harness.read(|editor| assert!(!editor.analysis_fitting()));
     harness.read(|editor| assert!(editor.status.get().contains("grade unchanged")));
-    harness.read(|editor| assert_eq!(editor.document.state.project, before));
+    harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
 
     open_recovery(harness);
     draw_region(harness, picture);
     // Keep fitting queued at physical admission until the Cancel control is exercised.
     let admission = crate::background::testing::pause();
     confirm(harness);
-    harness.read(|editor| assert_eq!(editor.document.state.project, before));
+    harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
     harness.update(|editor| editor.activities.elapse(Duration::from_secs(1)));
     for _ in 0..3 {
         harness.step();
@@ -353,13 +347,13 @@ fn exercise_analyze(
                 .is_cancelled(),
             "Cancel must retire the captured fit before physical admission is released"
         );
-        assert_eq!(editor.document.state.project, before);
+        assert_eq!(editor.document.accepted().project, before);
     });
     drop(admission);
     wait_for(harness, |editor| !editor.interaction_blocked());
     harness.read(|editor| assert!(!editor.analysis_fitting()));
     harness.read(|editor| assert_eq!(editor.status.get(), "Analysis cancelled"));
-    harness.read(|editor| assert_eq!(editor.document.state.project, before));
+    harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
 
     open_recovery(harness);
     let selected = before.sources[1].id;
@@ -367,7 +361,7 @@ fn exercise_analyze(
     draw_region(harness, picture);
     harness.update(|editor| rebate.install(editor));
     confirm(harness);
-    harness.read(|editor| assert_eq!(editor.document.state.project, before));
+    harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
     wait_for(harness, |editor| !editor.interaction_blocked());
     harness.read(|editor| assert!(!editor.analysis_fitting()));
     harness.read(|editor| {
@@ -378,7 +372,8 @@ fn exercise_analyze(
         )
     });
     harness.read(|editor| {
-        let photo = editor.document.project.source(selected).unwrap();
+        let document = editor.document.accepted();
+        let photo = document.project.source(selected).unwrap();
         let global = &photo.adjustment_layers.as_ref().unwrap().records()[0];
         assert_eq!(
             editor.adjustment_layer_target(),
@@ -386,7 +381,7 @@ fn exercise_analyze(
         );
     });
     harness.read(|editor| {
-        let after = &editor.document.state.project;
+        let after = &editor.document.accepted().project;
         assert_eq!(
             after.source_ids().collect::<Vec<_>>(),
             before.source_ids().collect::<Vec<_>>()
@@ -487,7 +482,7 @@ fn exercise_analyze(
             .unwrap();
     });
 
-    let failed = harness.read(|editor| editor.document.state.project.clone());
+    let failed = harness.read(|editor| editor.document.accepted().project.clone());
     open_recovery(harness);
     let tiny_picture = Rect {
         x: picture.x + 8,
@@ -508,7 +503,7 @@ fn exercise_analyze(
             editor.status
         )
     });
-    harness.read(|editor| assert_eq!(editor.document.state.project, failed));
+    harness.read(|editor| assert_eq!(editor.document.accepted().project, failed));
     harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(selected)));
     harness.read(|editor| assert!(editor.document.visit.source.ready.is_some()));
     harness.read(|editor| assert!(editor.preference_store.is_none()));
@@ -534,7 +529,7 @@ fn automatic_analysis_confirms_replacing_edits_on_another_photo_and_undo_restore
         });
         wait_opened_photo(&mut h);
         h.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 1.25));
-        let before = h.read(|editor| editor.document.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         let selected = before.sources[1].id;
         visit_photo(&mut h, selected);
         // Only the unselected scan has picture support. The fit still grades both.
@@ -549,7 +544,7 @@ fn automatic_analysis_confirms_replacing_edits_on_another_photo_and_undo_restore
             h.read(|editor| {
                 assert!(editor.workspace_input.is_blocked());
                 assert!(editor.document.analysis_operation().is_none());
-                assert_eq!(editor.document.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             for label in ["Cancel", "Analyze roll"] {
                 let button = h.get_by_role_and_label(egui::accesskit::Role::Button, label);
@@ -569,14 +564,14 @@ fn automatic_analysis_confirms_replacing_edits_on_another_photo_and_undo_restore
                 !editor.interaction_blocked() && editor.document.analysis_operation().is_none()
             });
             if action == "Cancel" {
-                h.read(|editor| assert_eq!(editor.document.project, before));
+                h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             }
         }
 
         h.read(|editor| {
             assert!(editor.calibration().is_some(), "{}", editor.status);
             assert_eq!(editor.document.visit.current_source, Some(selected));
-            for source in &editor.document.project.sources {
+            for source in &editor.document.accepted().project.sources {
                 let layers = source.adjustment_layers.as_ref().unwrap().records();
                 assert_eq!(layers.len(), 1);
                 assert_eq!(
@@ -592,7 +587,7 @@ fn automatic_analysis_confirms_replacing_edits_on_another_photo_and_undo_restore
         h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
         h.step();
         wait_opened_photo(&mut h);
-        h.read(|editor| assert_eq!(editor.document.project, before));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 
@@ -614,7 +609,7 @@ fn automatic_analysis_asks_before_replacing_a_renamed_or_removed_global_layer() 
                     })
                     .unwrap()
             });
-            let before = h.read(|editor| editor.document.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             click_analyze(&mut h);
             wait_for(&mut h, |editor| editor.dialogs.is_open());
             h.get_by_label("Replace Photo edits?");
@@ -622,7 +617,7 @@ fn automatic_analysis_asks_before_replacing_a_renamed_or_removed_global_layer() 
             h.get_by_label("Cancel").click();
             h.step();
             wait_for(&mut h, |editor| !editor.interaction_blocked());
-            h.read(|editor| assert_eq!(editor.document.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         }
     });
 }
@@ -634,7 +629,7 @@ fn automatic_analysis_without_picture_support_requires_one_area_not_one_per_phot
             editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx)
         });
         wait_opened_photo(&mut h);
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         visit_photo(&mut h, before.sources[1].id);
         h.update(|editor| install_roll_support(editor, None));
         click_analyze(&mut h);
@@ -647,7 +642,7 @@ fn automatic_analysis_without_picture_support_requires_one_area_not_one_per_phot
         h.step();
         h.read(|editor| {
             assert!(!editor.analysis_fitting());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
         visit_photo(&mut h, before.sources[0].id);
         h.get_by_label("Draw inside the film borders.");
@@ -683,13 +678,14 @@ fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitti
             editor.photo_orientation_mut().flip_horizontal = true;
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .scan_orientation_mut()
                 .unwrap()
                 .turn_clockwise();
         });
-        let before = h.read(|editor| editor.document.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         open_recovery(&mut h);
         // The 496×496 and 368×304 active areas both start at (8, 8). Take
         // x=1/8..5/8 and y=2/8..7/8 in scan coordinates despite the display transforms.
@@ -740,7 +736,7 @@ fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitti
                 editor.status
             );
             assert!(editor.document.analysis_operation().is_none());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -755,7 +751,7 @@ fn analyze_consequence_and_sampling_guidance_stay_visible_after_fullscreen_idle(
         set_layout(&mut h, egui::vec2(800., 600.), 270.);
         h.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 1.25));
         open_recovery(&mut h);
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
 
         let check_warning = |h: &Harness<'_, Editor>| {
             let warning = h.get_by_label(
@@ -788,7 +784,7 @@ fn analyze_consequence_and_sampling_guidance_stay_visible_after_fullscreen_idle(
         h.read(|editor| {
             assert!(editor.fullscreen.is_none());
             assert!(editor.document.analysis_review().is_some());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -803,6 +799,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         harness.update(|editor| {
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .scan_orientation_mut()
@@ -812,7 +809,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
         });
 
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         let first = harness.read(|editor| editor.document.visit.current_source);
         let scopes_visible = harness.read(|editor| editor.scopes.visible);
         open_recovery(&mut harness);
@@ -828,7 +825,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
                 .find(|(source, _)| *source == id)
                 .unwrap();
             let coverage = crate::scan_regions::Areas::coverage(*outline).unwrap();
-            let active = harness.read(|editor| editor.document.state.fixture_area(id));
+            let active = harness.read(|editor| editor.document.accepted().fixture_area(id));
             assert_eq!(coverage.exact_rectangle(active.into()), Some(ROLL_PICTURE));
         }
         for (id, composition) in &preview.images.compositions {
@@ -837,7 +834,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
                 *composition,
                 Composition::new(
                     harness
-                        .read(|editor| editor.document.state.fixture_area(source.id))
+                        .read(|editor| editor.document.accepted().fixture_area(source.id))
                         .into(),
                     before.input.scan_orientation(),
                     source.orientation.unwrap_or_default(),
@@ -849,7 +846,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         wait_for(&mut harness, |e| {
             e.document
                 .thumbnails
-                .ready_count(&e.document, e.document.target())
+                .ready_count(&e.document.accepted(), e.document.target())
                 == 2
         });
         for (layout, size) in [
@@ -911,7 +908,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
                 &harness.render().unwrap(),
                 &format!("analyze-review-{layout}-picture-offscreen"),
             );
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             stage(&mut harness, "Photo");
             for role in [
                 egui::accesskit::Role::Slider,
@@ -941,7 +938,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
                     .accesskit_node()
                     .is_disabled()
             );
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             stage(&mut harness, "Conversion");
         }
         assert_eq!(
@@ -957,7 +954,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         drag(&mut harness, corner, corner + egui::vec2(12., 12.));
         let edited = harness.read(|editor| editor.test_pick_region().unwrap());
         assert_ne!(edited, prior);
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         let visit = harness.read(|editor| editor.visit_lifetime());
         let original = harness.read(|editor| {
             editor
@@ -996,7 +993,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             assert!(view.capture().is_inspection());
         });
         harness.read(|editor| assert_eq!(editor.test_pick_region(), Some(edited)));
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         for (key, index) in [(egui::Key::ArrowLeft, 0), (egui::Key::ArrowRight, 1)] {
             harness.key_press(key);
             harness.step();
@@ -1006,11 +1003,11 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             harness.read(|editor| {
                 assert_eq!(
                     editor.document.visit.current_source,
-                    Some(editor.document.project.sources[index].id)
+                    Some(editor.document.accepted().project.sources[index].id)
                 );
                 assert!(editor.document.analysis_review().is_some());
                 assert_eq!(editor.test_pick_region(), Some(edited));
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
         }
         harness.get_by_label("Cancel").click();
@@ -1019,12 +1016,12 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         harness.read(|editor| {
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(editor.document.project.sources[1].id)
+                Some(editor.document.accepted().project.sources[1].id)
             )
         });
         harness.read(|editor| assert_eq!(editor.scopes.visible, scopes_visible));
         harness.read(|editor| assert_eq!(editor.preferences.scopes_visible, scopes_visible));
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 

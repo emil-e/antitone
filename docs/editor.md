@@ -22,7 +22,9 @@ Dock and system Quit enter the same unsaved-change guard as menu Quit: the edito
 
 ## Accepted state and drafts
 
-The accepted project is the saved-state and history authority. An edit owns a working project or document candidate; rendering observes its project weakly. Acquisition fails while another edit is live. Controls use short updates; undo grouping spans a gesture without retaining mutation authority. Features check acquired data and retained targets before committing; Film baseline controls and layer value/list edits remain available when calibration or rendering is unavailable. The edit publishes the version with history. Dropping the owner withdraws its preview without restoring an old accepted snapshot. Photo edits belong to the visit; Conversion, Project and Rendering edits belong to the document. Readers and history share immutable project versions, with copy-on-write mutation.
+[Editing](../crates/editor/src/editor/editing/session.rs) exposes two views of a document. Read the **accepted** version for history, dirty checks, saving and export. Read the **effective** version for controls and rendering: it includes the live edit’s latest successful update. Both are immutable snapshots. A tool’s private proposal belongs to neither.
+
+Only one edit can own a working version. Commit publishes it with history; dropping the edit withdraws its preview. Leaving a photo also withdraws that visit’s edit and rejects a late commit, even after returning to the same photo. Conversion, Project and Rendering edits belong to the document. Features validate their inputs and targets before committing. Film baseline and layer edits remain available even when calibration or rendering is unavailable.
 
 Crop, dragged picker rectangles and reference areas are drafts until Apply. Accepted state changes only after validation. Cancel discards the draft. Changing inspector tabs preserves these drafts; browsing to another photo retires photo-owned drafts without accepting them. Local gradients accept a validated release. Save/Save As captures the accepted project; Export captures accepted edits on confirmation. Private drafts and pending searches do not participate in capture or unsaved-change decisions. New/Open/Close/Quit protect accepted changes through Save/Discard/Cancel; successful departure retires unfinished proposals without applying them. Cancelled transitions and failed Open preserve surviving owners, subject to ordinary pointer interruption. Later accepted edits remain live without rewriting the written baseline or frozen export request.
 
@@ -54,7 +56,7 @@ Undo/Redo restores accepted Film settings, including the baseline, orientation a
 
 **Hold midtone colour** is on by default for a calibrated negative. The pin toggles compensation for future manual gamma and balance adjustments without changing the grade or history. Each gesture captures the selected photo when it first changes gamma; browsing does not change the grade or retarget a pending edit.
 
-Manual gamma controls display their proposal while the shared GPU response runs off-thread. The photograph retains its accepted gamma/WB pair until the pivot publishes the captured gamma, balance and compensating Film white balance together. The calculation survives browsing and tab changes; leaving the input mode retires it. Continuous adjustments share one history entry. Replay restores accepted values without compensating again. [Processing](processing.md#gamma-colour-pivot) owns the measurement and numerical model.
+Manual gamma controls display their proposal while the GPU calculation runs off-thread. Each solved preview shows gamma, balance and compensating Film white balance together. Release commits the pair once. If the final result is still pending, it can finish after browsing or changing tabs and applies to the then-current project through an ordinary edit. Leaving the input mode retires it. Replay restores accepted values without compensating again. [Processing](processing.md#gamma-colour-pivot) owns the measurement and numerical model.
 
 ### Auto-orient roll applies Photo turns directly
 
@@ -104,7 +106,9 @@ A continuous gesture is one action; numeric text commits, resets and commands ar
 
 ## Numeric edits own their input
 
-A displayed number is not necessarily a rounded stored value. Controls preserve precise values while the user reads or redraws them; only a deliberate edit may change processing. Slider and wheel changes are accepted as they arrive and grouped into one undo action; numeric text commits on Enter or ordinary focus loss. Incomplete numeric text stays private to its widget until completion. Moving between numeric fields completes the outgoing field; each completed field is independently undoable. Unfinished text follows its widget's lifetime; ordinary focus loss can complete it before the widget leaves. Escape cancels text editing before it can cancel an image tool.
+A displayed number is not necessarily a rounded stored value. Controls preserve precise values while the user reads or redraws them; only a deliberate edit may change processing. Slider, numeric drag and wheel gestures preview one working edit and commit on release, even if the last response reports no change. Escape, window focus loss or hiding the control before release discards the preview. Continuing the same press cannot restart it.
+
+Enter or Tab confirms numeric text. Clicking elsewhere or pressing Escape discards it. A tool’s Apply button uses the previewed value, not unconfirmed text. Escape cancels text editing before it can cancel an image tool.
 
 Colour wheels drag relative to the accepted value; holding Shift gives ten-times finer motion without a jump when Shift changes. Popovers, numeric controls and toolbar gestures own input ahead of the canvas, so one action cannot also pan, pick or apply a draft.
 
@@ -275,7 +279,7 @@ The [workspace](../crates/editor/src/editor/workspace.rs) composes the header, f
 
 Features compose `editor::ui` components through body closures and ordinary egui layout, owning availability, accepted/draft state and dispatch. [ParameterRow](../crates/editor/src/editor/ui/parameter.rs) receives an explicit identity, label, bounds and value options together at its call site; shared spacing and gestures stay inside the component. [Balance presentation](../crates/editor/src/editor/ui/balance.rs) supplies the wheel and shared White balance section. Photo and Project share [photographic controls](../crates/editor/src/editor/ui/grade.rs). Each supplies its own edit routing and section preference keys. Only Photo supplies a white balance picker for these controls. Non-numeric controls use the fixed-name inspector row where they share that layout, and ordinary themed egui controls inside it.
 
-Shared value widgets bound manual values and return interaction responses. Features declare the edit owner (project or current photo) and undo label when routing those responses to [control edits](../crates/editor/src/editor/editing.rs). Completed inputs are independently undoable, with continuous gestures grouped as one action. Inspector dropdowns fill the section width, with truncation rather than value-dependent sizing.
+Shared value widgets bound manual values and return interaction responses. Features declare the edit owner (project or current photo) and undo label when routing those responses to [control edits](../crates/editor/src/editor/editing/controls.rs). Route unchanged responses too: they can keep a gesture alive or end it. Inspector dropdowns fill the section width, with truncation rather than value-dependent sizing.
 
 Use [`Segments`](../crates/editor/src/editor/ui/segments.rs) for a short set of mutually exclusive choices. The compact layout uses icons with tooltips; the fill-width layout shows labels. Give each segment an accessible name and keep commands and popup actions outside the frame.
 

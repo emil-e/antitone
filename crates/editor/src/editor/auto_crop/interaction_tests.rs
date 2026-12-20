@@ -13,13 +13,13 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
     for polled in [false, true] {
         for failed in [false, true] {
             let (editor, _files) = unprepared_fixture();
-            let accepted = editor.document.state.project.clone();
+            let accepted = editor.document.accepted().project.clone();
             with_application(editor, |app| {
                 let (reply, metadata, old) = app.enter(|editor, cx| {
                     let (reply, metadata) = hold_preparation(editor);
                     start_review(
                         editor,
-                        editor.document.project.source_ids().collect::<Vec<_>>(),
+                        editor.document.accepted().project.source_ids().collect(),
                         cx,
                     );
                     assert!(editor.document.auto_crop_tool.is_active());
@@ -63,7 +63,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                         "a retired batch cannot finish its successor"
                     );
                     assert!(!editor.document.auto_crop.active());
-                    assert_eq!(editor.document.state.project, accepted);
+                    assert_eq!(editor.document.accepted().project, accepted);
                 });
                 assert_eq!(successor.borrow().draft.size, [17, 19]);
 
@@ -71,7 +71,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                     let held = hold_preparation(editor);
                     start_review(
                         editor,
-                        editor.document.project.source_ids().collect::<Vec<_>>(),
+                        editor.document.accepted().project.source_ids().collect(),
                         cx,
                     );
                     held
@@ -84,6 +84,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                     assert!(
                         editor
                             .document
+                            .accepted()
                             .project
                             .sources
                             .iter()
@@ -113,7 +114,7 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
                 editor.document.spatial_reply = Some(receive);
                 start_review(
                     editor,
-                    editor.document.project.source_ids().collect::<Vec<_>>(),
+                    editor.document.accepted().project.source_ids().collect(),
                     cx,
                 );
                 let state = editor.document.auto_crop.current().unwrap();
@@ -130,7 +131,7 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
             app.read(|editor| {
                 assert!(!editor.document.auto_crop.active());
                 assert!(editor.document.spatial_preparing.is_none());
-                assert!(editor.document.project.sources.is_empty());
+                assert!(editor.document.accepted().project.sources.is_empty());
                 assert_eq!(editor.history_label(history::Direction::Undo), None);
             });
         });
@@ -142,7 +143,7 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
     for foreign in [false, true] {
         let (mut editor, directory) = super::tests::fixture();
         let id = editor.document.visit.current_source.unwrap();
-        let path = editor.document.source_path(id).unwrap();
+        let path = editor.document.accepted().source_path(id).unwrap();
         let alias = directory.path().join("alias");
         std::fs::create_dir(&alias).unwrap();
         let locator = alias.join("..").join(path.file_name().unwrap());
@@ -154,7 +155,7 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
             ready.key.file().clone()
         };
         ready.key = crate::source::SourceKey::for_load(&locator, file, ready.key.development());
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         editor.begin_auto_crop_review(vec![id]);
         if foreign {
             assert!(!editor.auto_crop_valid());
@@ -169,7 +170,7 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
                     .enabled
             );
             editor.finish_auto_crop(true);
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.history_label(history::Direction::Undo), None);
         } else {
             assert!(
@@ -178,7 +179,16 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
             );
             assert!(editor.auto_crop_preview(id).is_some());
             editor.finish_auto_crop(true);
-            assert!(editor.document.project.source(id).unwrap().crop.is_some());
+            assert!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .source(id)
+                    .unwrap()
+                    .crop
+                    .is_some()
+            );
             assert!(!editor.document.auto_crop.active());
             assert_eq!(
                 editor.history_label(history::Direction::Undo),

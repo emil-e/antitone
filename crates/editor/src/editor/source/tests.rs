@@ -36,7 +36,7 @@ fn fixture_document(name: &str) -> (DocumentScope, crate::project::SourceId) {
     let mut document = Document::default();
     document.import(std::slice::from_ref(&path)).unwrap();
     let document: DocumentScope = document.into();
-    let id = document.project.sources[0].id;
+    let id = document.accepted().project.sources[0].id;
     (document, id)
 }
 
@@ -113,15 +113,18 @@ fn acquisition_preserves_source_identity_and_pixels_without_editor_or_gpu() {
     let (document, id) = fixture_document("patches.dng");
     let scheduler = source_loading::SourceLoader::new();
     let load = acquire(
-        &document,
+        &document.accepted(),
         id,
         scheduler.provider(Some(document.cache.clone())),
     )
     .unwrap();
     let (photo, _) = pollster::block_on(load).unwrap();
     assert_eq!(document.cache.charges().retained, 0);
-    assert_eq!(photo.key, document.source_key(id).unwrap());
-    assert_eq!(photo.key.path(), document.source_path(id).unwrap());
+    assert_eq!(photo.key, document.accepted().source_key(id).unwrap());
+    assert_eq!(
+        photo.key.path(),
+        document.accepted().source_path(id).unwrap()
+    );
     let scan = photo.developed;
     let shared = pollster::block_on(source_loading::SourceProvider::load_source(
         &scheduler,
@@ -160,14 +163,17 @@ fn acquisition_preserves_source_identity_and_pixels_without_editor_or_gpu() {
 #[test]
 fn incompatible_requests_reject_without_rewriting_document_authority() {
     let (document, id) = fixture_document("patches.dng");
-    let accepted = document.project.clone();
-    let developed =
-        DevelopedSource::open(&document.source_path(id).unwrap(), Some([2., 1., 1., 1.])).unwrap();
+    let accepted = document.accepted().project.clone();
+    let developed = DevelopedSource::open(
+        &document.accepted().source_path(id).unwrap(),
+        Some([2., 1., 1., 1.]),
+    )
+    .unwrap();
 
     let loader = source_loading::SourceLoader::new();
 
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
-    let load = acquire(&document, id, provider).unwrap();
+    let load = acquire(&document.accepted(), id, provider).unwrap();
     let waiter = std::thread::spawn(move || pollster::block_on(load));
     let held = control.wait(Duration::from_secs(5));
     assert!(held.complete(Ok(developed)));
@@ -177,7 +183,7 @@ fn incompatible_requests_reject_without_rewriting_document_authority() {
         "{:?}",
         result.err()
     );
-    assert_eq!(document.project, accepted);
+    assert_eq!(document.accepted().project, accepted);
     assert_eq!(document.cache.charges().retained, 0);
 }
 
@@ -188,7 +194,8 @@ fn dropping_the_operation_owner_retires_held_source_and_releases_document_retent
         let cache = Arc::downgrade(&document.cache);
         let scheduler = source_loading::SourceLoader::new();
         let (provider, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
-        let mut load = Box::pin(acquire(&document, id, document.cache.provider(provider)).unwrap());
+        let mut load =
+            Box::pin(acquire(&document.accepted(), id, document.cache.provider(provider)).unwrap());
         assert!(pollster::block_on(futures_lite::future::poll_once(&mut load)).is_none());
         let mut document = Some(document);
         let held = control.wait(Duration::from_secs(5));
@@ -207,7 +214,7 @@ fn cacheless_acquisition_is_lazy_and_drops_its_waiter_with_the_future() {
         let (document, id) = fixture_document("patches.dng");
         let scheduler = source_loading::SourceLoader::new();
         let (provider, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
-        let mut load = Box::pin(acquire(&document, id, provider.clone()).unwrap());
+        let mut load = Box::pin(acquire(&document.accepted(), id, provider.clone()).unwrap());
         let cache = Arc::downgrade(&document.cache);
         drop(document);
         assert!(cache.upgrade().is_none());

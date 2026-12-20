@@ -150,7 +150,7 @@ fn region_preparation_blocks_stage_navigation_until_cancelled() {
     editor_harness(|mut harness, _| {
         harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut harness);
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         let held = harness.update(|editor| {
             editor.document.cache = Arc::new(crate::source::SourceCache::new(0));
             editor.document.sampling_inputs.evict_all();
@@ -181,7 +181,7 @@ fn region_preparation_blocks_stage_navigation_until_cancelled() {
             editor.document.spatial_preparing.is_none() && !editor.interaction_blocked()
         });
         assert!(load.is_retired());
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         stage(&mut harness, "Photo");
     });
 }

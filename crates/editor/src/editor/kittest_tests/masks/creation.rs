@@ -9,7 +9,7 @@ fn creation_has_a_compact_drawer_with_cancel_and_no_apply_step() {
         ] {
             set_layout(&mut h, size, width);
             for radial in [false, true] {
-                let before = h.read(|editor| editor.document.state.project.clone());
+                let before = h.read(|editor| editor.document.accepted().project.clone());
                 let history = h.read(|editor| {
                     editor
                         .history_label(crate::editor::history::Direction::Undo)
@@ -65,7 +65,7 @@ fn creation_has_a_compact_drawer_with_cancel_and_no_apply_step() {
                 click(&mut h, "Cancel");
                 h.read(|editor| {
                     assert!(!editor.masking());
-                    assert_eq!(editor.document.state.project, before);
+                    assert_eq!(editor.document.accepted().project, before);
                     assert_eq!(
                         editor.history_label(crate::editor::history::Direction::Undo),
                         history.as_deref()
@@ -107,24 +107,30 @@ fn creation_allows_roll_grading_and_cancel_retains_it() {
         for (radial, exposure) in [(false, "0.25"), (true, "0.5")] {
             controls(&mut h, false);
             arm(&mut h, radial);
-            let before = h.read(|editor| editor.document.state.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             stage(&mut h, "Conversion");
             controls(&mut h, false);
             h.read(|editor| {
                 assert!(editor.creating_mask());
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             workflow::enter_numeric(&mut h, "Exposure", exposure);
             let graded = h.read(|editor| {
                 assert!(editor.creating_mask());
-                editor.document.project.clone()
+                editor.document.accepted().project.clone()
             });
             click(&mut h, "Cancel");
             controls(&mut h, false);
-            h.read(|editor| assert_eq!(editor.document.project, graded));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, graded));
             h.read(|editor| {
                 assert_eq!(
-                    editor.document.project.input.film_baseline().exposure,
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .input
+                        .film_baseline()
+                        .exposure,
                     exposure.parse::<f64>().unwrap()
                 )
             });
@@ -271,7 +277,7 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
     workflow::calibrated_workflow(|mut h, _, _directory| {
         for radial in [false, true] {
             arm(&mut h, radial);
-            let before = h.read(|editor| editor.document.state.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
             let status = h.read(|editor| editor.status.get());
             pointer(&mut h, image.center(), true);
@@ -280,7 +286,7 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
             h.read(|editor| {
                 assert!(editor.creating_mask() && !editor.mask_dragging());
                 assert_eq!(editor.status.get(), status);
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             hold_drag(
                 &mut h,
@@ -289,7 +295,7 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
             );
             h.read(|editor| {
                 assert!(editor.mask_dragging());
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             save_capture(
                 &h.render().unwrap(),
@@ -322,9 +328,8 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
                     .adjustment_layers
                     .as_ref()
                     .unwrap();
-                let layers = editor
-                    .document
-                    .state
+                let document = editor.document.accepted();
+                let layers = document
                     .project
                     .source(source)
                     .unwrap()
@@ -342,7 +347,7 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
                     editor.adjustment_layer_target(),
                     super::super::super::adjustment_layers::Target::Layer(created[0].id)
                 );
-                editor.document.state.project.clone()
+                editor.document.accepted().project.clone()
             });
             h.read(|editor| {
                 assert!(
@@ -354,14 +359,14 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
             h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
             h.step();
             wait_for(&mut h, |editor| !editor.interaction_blocked());
-            h.read(|editor| assert_eq!(editor.document.state.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             h.key_press_modifiers(
                 egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
                 egui::Key::Z,
             );
             h.step();
             wait_for(&mut h, |editor| !editor.interaction_blocked());
-            h.read(|editor| assert_eq!(editor.document.state.project, accepted));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
 
             arm(&mut h, radial);
             let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
@@ -384,7 +389,7 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
                     "late physical release must not end the successor"
                 );
                 assert!(!editor.masking());
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
             });
             click(&mut h, "Cancel");
             h.read(|editor| assert!(!editor.cropping()));

@@ -95,8 +95,10 @@ impl Editor {
         let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
             return;
         };
-        edit.update(|project| project.rendering.display_target = target);
-        self.commit_control(edit, response);
+        match edit.update(|project| project.rendering.display_target = target) {
+            Ok(()) => self.commit_control(edit, response),
+            Err(error) => self.status.set(format!("Edit rejected: {error}")),
+        }
     }
 }
 
@@ -108,14 +110,16 @@ mod tests {
     #[test]
     fn target_edit_neither_requires_a_camera_nor_checks_texture() {
         let mut editor = crate::editor::tests::fixture();
-        assert!(editor.document.project.sources.is_empty());
+        assert!(editor.document.accepted().project.sources.is_empty());
         // Inject invalid settings so a texture check would reject the target edit.
-        let rendering = &mut editor.document.project.rendering;
-        rendering.grain.enabled = true;
-        rendering.grain.size = grain::MAX_SIZE + 1.;
-        rendering.halation.enabled = true;
-        rendering.halation.size = halation::MAX_SIZE + 1.;
-        let mut expected = editor.document.project.rendering.clone();
+        {
+            let rendering = &mut editor.document.fixture().project.rendering;
+            rendering.grain.enabled = true;
+            rendering.grain.size = grain::MAX_SIZE + 1.;
+            rendering.halation.enabled = true;
+            rendering.halation.size = halation::MAX_SIZE + 1.;
+        }
+        let mut expected = editor.document.accepted().project.rendering.clone();
         expected.display_target = OutputTarget::Srgb;
 
         editor.set_preview_target(
@@ -123,7 +127,7 @@ mod tests {
             OutputTarget::Srgb,
         );
 
-        assert_eq!(editor.document.project.rendering, expected);
+        assert_eq!(editor.document.accepted().project.rendering, expected);
         assert!(!editor.editing());
         assert_eq!(
             editor.history_label(crate::editor::history::Direction::Undo),

@@ -198,14 +198,14 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                         crate::editor::display::DisplayFixture::for_device(&device)
                             .renderer(&queue),
                     );
-                    *editor.document = super::tests::fixture();
+                    editor.document.install(super::tests::fixture());
                     editor.document.thumbnails.processed.gpu = Some(thumbnail_renderer(
                         &device,
                         &queue,
                         &crate::editor::display::DisplayFixture::for_device(&device),
                     ));
                     if let Some(contrast) = contrast {
-                        for source in &mut editor.document.state.project.sources {
+                        for source in &mut editor.document.fixture().project.sources {
                             let layers = source.adjustment_layers.as_mut().unwrap();
                             layers
                                 .edit(layers.records()[0].id, |layer| {
@@ -229,16 +229,16 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                     }
                     editor.set_test_busy(true);
                     editor.preferences.filmstrip_height = height;
-                    let before = editor.document.state.project.clone();
+                    let before = editor.document.accepted().project.clone();
                     for id in editor
                         .document
-                        .state
+                        .accepted()
                         .project
                         .source_ids()
                         .collect::<Vec<_>>()
                     {
                         editor.document.thumbnails.processed.cache.insert(
-                            super::tests::key(&editor.document, id),
+                            super::tests::key(&editor.document.accepted(), id),
                             Ok(Product::camera(image.clone())),
                         );
                     }
@@ -357,7 +357,7 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                         [true, true],
                         "must exercise both scroll edges at {height}pt / {scale}x"
                     );
-                    assert_eq!(editor.document.state.project, before);
+                    assert_eq!(editor.document.accepted().project, before);
                     assert_eq!(editor.preferences.filmstrip_height, height);
                 }
             }

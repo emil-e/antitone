@@ -372,7 +372,7 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
     let mut editor = Editor::state();
     super::super::tests::add_ready_fixture(&mut editor);
 
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let viewport = editor.document.visit.viewport;
     let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     let invalid = Crop {
@@ -392,7 +392,7 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
     );
     assert!(editor.photo_crop().is_none());
     assert_eq!(editor.document.visit.viewport, viewport);
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
     assert!(editor.history_label(history::Direction::Undo).is_none());
     let valid = Crop {
         size: [400, 300],
@@ -409,7 +409,7 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
     assert_eq!(
         editor
             .document
-            .state
+            .accepted()
             .project
             .source(editor.document.visit.current_source.unwrap())
             .unwrap()
@@ -489,11 +489,12 @@ fn document_and_photo_installations_follow_their_scopes_without_synthetic_action
 fn history_keeps_document_and_photo_tools_installed_without_synthetic_actions() {
     for placement in [Placement::Document, Placement::Photo] {
         let mut editor = crate::editor::tests::fixture();
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         let mut edit = editor.edit_project("Exposure").unwrap();
-        edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75);
+        edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75)
+            .unwrap();
         editor.commit_project(edit).unwrap();
-        let after = editor.document.state.project.clone();
+        let after = editor.document.accepted().project.clone();
         let dropped = Rc::new(Cell::new(0));
         let actions = Rc::new(Cell::new(0));
         editor
@@ -504,7 +505,7 @@ fn history_keeps_document_and_photo_tools_installed_without_synthetic_actions() 
             (history::Direction::Redo, &after),
         ] {
             editor.restore_history(direction, &UiContext::render_only());
-            assert_eq!(&editor.document.state.project, expected);
+            assert_eq!(&editor.document.accepted().project, expected);
             assert_eq!(editor.tool_presentation().unwrap().identity.title, "Probe");
             assert_eq!(dropped.get(), 0);
             assert_eq!(actions.get(), 0);
@@ -718,7 +719,13 @@ fn ordinary_photo_orientation_and_crop_acceptance_share_geometry_history() {
     );
     let id = editor.document.visit.current_source.unwrap();
     assert_eq!(
-        editor.document.project.source(id).unwrap().orientation,
+        editor
+            .document
+            .accepted()
+            .project
+            .source(id)
+            .unwrap()
+            .orientation,
         Some(editor.photo_orientation())
     );
     let area = editor.document.visit.source.ready.as_ref().unwrap().area();
@@ -728,7 +735,10 @@ fn ordinary_photo_orientation_and_crop_acceptance_share_geometry_history() {
     };
     editor.accept_crop(crop).unwrap();
     assert_eq!(editor.history_label(history::Direction::Undo), Some("Crop"));
-    assert_eq!(editor.document.project.source(id).unwrap().crop, Some(crop));
+    assert_eq!(
+        editor.document.accepted().project.source(id).unwrap().crop,
+        Some(crop)
+    );
     assert_eq!(editor.photo_crop(), Some(crop));
 }
 

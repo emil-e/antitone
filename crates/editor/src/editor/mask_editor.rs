@@ -307,7 +307,7 @@ impl Editor {
             return None;
         };
         self.document
-            .state
+            .accepted()
             .project
             .source(self.document.visit.current_source?)
             .ok()?
@@ -329,7 +329,7 @@ impl Editor {
     pub(super) fn mask_tool_available(&self) -> bool {
         self.tool_start_available()
             && self.selected_area().is_some()
-            && self.document.project.input.ready()
+            && self.document.accepted().project.input.ready()
     }
 
     fn begin_mask(&mut self, kind: Kind, id: Option<AdjustmentLayerId>) {
@@ -428,11 +428,12 @@ impl Editor {
             .visit
             .current_source
             .ok_or(Error::InvalidParameter("no selected photo"))?;
-        let project = self.document.project.clone();
-        let ids = self.document.ids.clone();
+        let document = self.document.accepted();
         let mut accepted = None;
         self.edit_adjustment_layers(|layers| {
-            accepted = Some(edit.apply(layers, above, || ids.layer(project.source(source)?))?);
+            accepted = Some(edit.apply(layers, above, || {
+                document.ids.layer(document.project.source(source)?)
+            })?);
             Ok(())
         })?;
         Ok(accepted.expect("mask applied"))
@@ -453,7 +454,7 @@ impl Editor {
         let active = self.mask_edit().expect("active mask tool");
         let composition = Composition::with_crop(
             self.selected_area().expect("source area"),
-            self.document.project.input.scan_orientation(),
+            self.document.accepted().project.input.scan_orientation(),
             self.photo_orientation(),
             self.photo_crop(),
         )

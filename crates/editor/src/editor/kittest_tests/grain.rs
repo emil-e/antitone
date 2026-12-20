@@ -69,7 +69,7 @@ fn out_of_range_grain_controls_reopen_render_and_remain_editable() {
         stage(&mut h, "Rendering");
         h.read(|editor| {
             assert_eq!(
-                editor.document.project.rendering.grain,
+                editor.document.accepted().project.rendering.grain,
                 project.rendering.grain
             );
             assert!(!editor.document.dirty());
@@ -77,11 +77,16 @@ fn out_of_range_grain_controls_reopen_render_and_remain_editable() {
         });
 
         enter_numeric(&mut h, "Amount", "0.07");
-        h.read(|editor| assert_eq!(editor.document.project.rendering.grain.colour, -0.5));
+        h.read(|editor| {
+            assert_eq!(
+                editor.document.accepted().project.rendering.grain.colour,
+                -0.5
+            )
+        });
         enter_numeric(&mut h, "Colour", "0.7");
         painted(&mut h);
         h.read(|editor| {
-            let grain = editor.document.project.rendering.grain;
+            let grain = editor.document.accepted().project.rendering.grain;
             assert_eq!(
                 grain,
                 GrainSettings {
@@ -125,7 +130,8 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             h.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital {}, cx));
             wait_for(&mut h, |e| {
                 !e.interaction_blocked()
-                    && e.document.project.input == crate::processing::InputSettings::Digital {}
+                    && e.document.accepted().project.input
+                        == crate::processing::InputSettings::Digital {}
             });
             let directory = tempfile::tempdir().unwrap();
             h.input_mut()
@@ -136,8 +142,8 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             h.update(|e| {
                 e.document.source = false;
                 e.document.set_target(OutputTarget::Srgb);
-                e.document.project.rendering.grain = GrainSettings::default();
-                e.document.project.rendering.halation =
+                e.document.fixture().project.rendering.grain = GrainSettings::default();
+                e.document.fixture().project.rendering.halation =
                     crate::photographic::stages::halation::HalationSettings {
                         enabled: true,
                         ..Default::default()
@@ -145,7 +151,7 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             });
             stage(&mut h, "Rendering");
             painted(&mut h);
-            let before_collapse = h.read(|e| e.document.project.clone());
+            let before_collapse = h.read(|e| e.document.accepted().project.clone());
             h.get_by_label("Film texture").scroll_to_me();
             h.try_run_realtime().unwrap();
             h.get_by_label("Film texture").click();
@@ -165,7 +171,8 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             );
             h.read(|e| {
                 assert_eq!(
-                    e.document.project, before_collapse,
+                    e.document.accepted().project,
+                    before_collapse,
                     "collapsing Film must not bypass or reset its effects"
                 )
             });
@@ -183,24 +190,17 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             }
             select_preset(&mut h, "Medium format");
             h.read(|e| {
+                let rendering = &e.document.accepted().project.rendering;
                 assert!(
-                    !e.document.project.rendering.grain.enabled,
+                    !rendering.grain.enabled,
                     "choosing a format is not a master enable"
                 );
-                assert!(e.document.project.rendering.halation.enabled);
-                assert!(
-                    (e.document.project.rendering.grain.size - 0.017142857142857144).abs() < 1e-14
-                );
-                assert!(
-                    (e.document.project.rendering.grain.image_sigma - 0.017142857142857144).abs()
-                        < 1e-14
-                );
-                assert!(
-                    (e.document.project.rendering.halation.size - 0.046714285714285715).abs()
-                        < 1e-14
-                );
-                assert_eq!(e.document.project.rendering.grain.amount, 0.065);
-                assert_eq!(e.document.project.rendering.halation.strength, 0.54);
+                assert!(rendering.halation.enabled);
+                assert!((rendering.grain.size - 0.017142857142857144).abs() < 1e-14);
+                assert!((rendering.grain.image_sigma - 0.017142857142857144).abs() < 1e-14);
+                assert!((rendering.halation.size - 0.046714285714285715).abs() < 1e-14);
+                assert_eq!(rendering.grain.amount, 0.065);
+                assert_eq!(rendering.halation.strength, 0.54);
             });
             h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Enable")
                 .scroll_to_me();
@@ -209,7 +209,7 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
                 .click();
             h.step();
             h.update(|e| {
-                e.document.project.rendering.grain.image_sigma *= 0.5;
+                e.document.fixture().project.rendering.grain.image_sigma *= 0.5;
             });
             enter_numeric(&mut h, "Size", "0.090");
             h.try_run_realtime().unwrap();
@@ -217,26 +217,22 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             h.try_run_realtime().unwrap();
             painted(&mut h);
             h.read(|e| {
+                let project = &e.document.accepted().project;
                 assert_eq!(
-                    e.document.project.rendering.grain.size, 0.090,
+                    project.rendering.grain.size, 0.090,
                     "fixed units, not a format multiplier"
                 );
-                assert!((e.document.project.rendering.grain.image_sigma - 0.045).abs() < 1e-14);
-                assert_eq!(e.document.project.rendering.grain.amount, 0.071);
-                assert!(!GrainPreset::MediumFormat.matches(
-                    e.document.project.rendering.grain,
-                    e.document.project.rendering.halation
-                ));
-                assert!(e.document.dirty());
-                let reopened: crate::project::Project = serde_json::from_str(
-                    &serde_json::to_string(&e.document.state.project).unwrap(),
-                )
-                .unwrap();
-                assert_eq!(reopened.rendering.grain, e.document.project.rendering.grain);
-                assert_eq!(
-                    reopened.rendering.halation,
-                    e.document.project.rendering.halation
+                assert!((project.rendering.grain.image_sigma - 0.045).abs() < 1e-14);
+                assert_eq!(project.rendering.grain.amount, 0.071);
+                assert!(
+                    !GrainPreset::MediumFormat
+                        .matches(project.rendering.grain, project.rendering.halation)
                 );
+                assert!(e.document.dirty());
+                let reopened: crate::project::Project =
+                    serde_json::from_str(&serde_json::to_string(project).unwrap()).unwrap();
+                assert_eq!(reopened.rendering.grain, project.rendering.grain);
+                assert_eq!(reopened.rendering.halation, project.rendering.halation);
                 assert_eq!(e.document.target(), OutputTarget::Srgb);
             });
             if scale == 1. {
@@ -253,13 +249,11 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
                 Some("Custom")
             );
             let saved_values = h.read(|e| {
-                (
-                    e.document.project.rendering.grain,
-                    e.document.project.rendering.halation,
-                )
+                let rendering = &e.document.accepted().project.rendering;
+                (rendering.grain, rendering.halation)
             });
             let path = directory.path().join(format!("film-{scale}.antitone"));
-            h.update(|e| e.document.path = Some(path.clone()));
+            h.update(|e| e.document.fixture().path = Some(path.clone()));
             native_file_action(&mut h, crate::platform::menu::Action::Save);
             wait_for(&mut h, |e| !e.interaction_blocked());
             h.read(|e| assert!(!e.document.dirty(), "{}", e.status));
@@ -277,13 +271,8 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             stage(&mut h, "Rendering");
             painted(&mut h);
             h.read(|e| {
-                assert_eq!(
-                    (
-                        e.document.project.rendering.grain,
-                        e.document.project.rendering.halation
-                    ),
-                    saved_values
-                );
+                let rendering = &e.document.accepted().project.rendering;
+                assert_eq!((rendering.grain, rendering.halation), saved_values);
             });
             assert_eq!(
                 h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Preset")
@@ -312,42 +301,31 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             h.step();
             h.try_run_realtime().unwrap();
             h.read(|e| {
-                assert_eq!(e.document.project.rendering.grain.size, 0.040);
+                let rendering = &e.document.accepted().project.rendering;
+                assert_eq!(rendering.grain.size, 0.040);
                 assert!(
-                    (e.document.project.rendering.grain.image_sigma - 0.020).abs() < 1e-14,
+                    (rendering.grain.image_sigma - 0.020).abs() < 1e-14,
                     "reset Size preserves the saved relationship rather than guessing a preset"
                 );
-                assert_eq!(e.document.project.rendering.halation, saved_values.1);
+                assert_eq!(rendering.halation, saved_values.1);
             });
             let previous = h.read(|e| {
-                (
-                    e.document.project.rendering.grain,
-                    e.document.project.rendering.halation,
-                )
+                let rendering = &e.document.accepted().project.rendering;
+                (rendering.grain, rendering.halation)
             });
             select_preset(&mut h, "35mm");
             h.enter(|e, cx| e.restore_history(super::super::history::Direction::Undo, cx));
             wait_for(&mut h, |e| !e.interaction_blocked());
             h.read(|e| {
-                assert_eq!(
-                    (
-                        e.document.project.rendering.grain,
-                        e.document.project.rendering.halation
-                    ),
-                    previous
-                );
+                let rendering = &e.document.accepted().project.rendering;
+                assert_eq!((rendering.grain, rendering.halation), previous);
             });
             h.enter(|e, cx| e.restore_history(super::super::history::Direction::Redo, cx));
             wait_for(&mut h, |e| !e.interaction_blocked());
             h.read(|e| {
-                assert!(
-                    e.document.project.rendering.grain.enabled
-                        && e.document.project.rendering.halation.enabled
-                );
-                assert!(GrainPreset::ThirtyFiveMm.matches(
-                    e.document.project.rendering.grain,
-                    e.document.project.rendering.halation
-                ));
+                let rendering = &e.document.accepted().project.rendering;
+                assert!(rendering.grain.enabled && rendering.halation.enabled);
+                assert!(GrainPreset::ThirtyFiveMm.matches(rendering.grain, rendering.halation));
             });
             select_preset(&mut h, "Medium format");
             enter_numeric(&mut h, "Amount", "0.071");
@@ -355,7 +333,8 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             select_preset(&mut h, "Medium format");
             h.read(|e| {
                 assert_eq!(
-                    e.document.project.rendering.grain.amount, 0.065,
+                    e.document.accepted().project.rendering.grain.amount,
+                    0.065,
                     "reapplying the selected preset restores actual starting values"
                 )
             });

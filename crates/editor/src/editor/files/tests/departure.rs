@@ -9,7 +9,7 @@ fn ready() -> Editor {
 }
 
 fn save_baseline(editor: &mut Editor, path: &std::path::Path) {
-    *editor.document = editor
+    *editor.document.fixture() = editor
         .document
         .capture()
         .save(path, crate::project::Save::New)
@@ -44,7 +44,7 @@ fn clean_new_and_close_accept_unapplied_crop_or_armed_mask_without_a_draft_loss_
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("saved.antitone");
             save_baseline(&mut editor, &path);
-            let accepted = editor.document.state.project.clone();
+            let accepted = editor.document.accepted().project.clone();
             if mask {
                 editor.begin_radial_mask(None);
                 assert!(editor.creating_mask());
@@ -64,12 +64,12 @@ fn clean_new_and_close_accept_unapplied_crop_or_armed_mask_without_a_draft_loss_
                 app.read(|editor| {
                     assert!(!editor.dialogs.is_open() && !editor.document.write.pending());
                     if action == FileAction::New {
-                        assert!(editor.document.project.sources.is_empty());
+                        assert!(editor.document.accepted().project.sources.is_empty());
                         assert!(!editor.has_hosted_tool());
                         assert!(!editor.document.dirty());
                     } else {
                         assert!(editor.allow_close);
-                        assert_eq!(editor.document.state.project, accepted);
+                        assert_eq!(editor.document.accepted().project, accepted);
                     }
                 });
             });
@@ -86,15 +86,16 @@ fn dirty_departure_keeps_save_discard_cancel_and_never_applies_the_crop_proposal
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("saved.antitone");
             save_baseline(&mut editor, &path);
-            let saved = editor.document.state.project.clone();
+            let saved = editor.document.accepted().project.clone();
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
                 .unwrap()
                 .exposure = 0.75;
-            let accepted = editor.document.state.project.clone();
+            let accepted = editor.document.accepted().project.clone();
             let draft = draft_crop(&mut editor);
             with_application(editor, |app| {
                 app.enter(|editor, cx| editor.file_action(action, &egui::Context::default(), cx));
@@ -102,7 +103,7 @@ fn dirty_departure_keeps_save_discard_cancel_and_never_applies_the_crop_proposal
                 app.read(|editor| {
                     assert!(!editor.allow_close);
                     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
-                    assert_eq!(editor.document.state.project, accepted);
+                    assert_eq!(editor.document.accepted().project, accepted);
                 });
                 app.update(|editor| editor.dialogs.answer_for_test(answer));
                 settle(app);
@@ -110,14 +111,14 @@ fn dirty_departure_keeps_save_discard_cancel_and_never_applies_the_crop_proposal
                     if answer == "Cancel" {
                         assert!(!editor.allow_close);
                         assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
-                        assert_eq!(editor.document.state.project, accepted);
+                        assert_eq!(editor.document.accepted().project, accepted);
                         assert!(editor.document.dirty());
                     } else if action == FileAction::New {
                         assert!(!editor.has_hosted_tool());
-                        assert!(editor.document.project.sources.is_empty());
+                        assert!(editor.document.accepted().project.sources.is_empty());
                     } else {
                         assert!(editor.allow_close);
-                        assert_eq!(editor.document.state.project, accepted);
+                        assert_eq!(editor.document.accepted().project, accepted);
                     }
                     assert!(!editor.dialogs.is_open());
                 });
@@ -144,13 +145,14 @@ fn failed_open_after_discard_preserves_the_original_document_and_crop_proposal()
         if dirty {
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
                 .unwrap()
                 .exposure = 0.75;
         }
-        let accepted = editor.document.state.project.clone();
+        let accepted = editor.document.accepted().project.clone();
         let draft = draft_crop(&mut editor);
         let view = editor.visit_lifetime();
         with_application(editor, |app| {
@@ -168,8 +170,8 @@ fn failed_open_after_discard_preserves_the_original_document_and_crop_proposal()
             }
             settle(app);
             app.read(|editor| {
-                assert_eq!(editor.document.path.as_ref(), Some(&path));
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().path.as_ref(), Some(&path));
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert!(view.upgrade().is_some());
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert_eq!(editor.document.dirty(), dirty);
@@ -192,7 +194,7 @@ fn native_fallback_and_viewport_departure_routes_keep_the_dirty_crop_until_the_d
         with_application(editor, |app| {
             ui_frame(app, &context, vec![]);
             let (accepted, draft) = app.update(|editor| {
-                let accepted = editor.document.state.project.clone();
+                let accepted = editor.document.accepted().project.clone();
                 let draft = draft_crop(editor);
                 if route < 3 {
                     host::App::native_menu_installed(editor);
@@ -244,14 +246,14 @@ fn native_fallback_and_viewport_departure_routes_keep_the_dirty_crop_until_the_d
             }
             app.run_until(Duration::from_secs(5), |editor| editor.dialogs.is_open());
             app.read(|editor| {
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert!(!editor.allow_close);
             });
             app.update(|editor| editor.dialogs.answer_for_test("Cancel"));
             settle(app);
             app.read(|editor| {
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert_eq!(
                     host::App::quit_state(editor),
@@ -267,7 +269,7 @@ fn failed_open_keeps_a_picker_waiting_but_successful_new_retires_its_continuatio
     let mut editor = ready();
     let directory = tempfile::tempdir().unwrap();
     save_baseline(&mut editor, &directory.path().join("saved.antitone"));
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.begin_test_picker(crate::editor::tests::PickerCase::Dmin, cx)
@@ -286,7 +288,7 @@ fn failed_open_keeps_a_picker_waiting_but_successful_new_retires_its_continuatio
         settle(app);
         app.read(|editor| {
             assert_eq!(editor.test_pick(), display);
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
         app.update(|editor| editor.dialogs.answer_for_test("OK"));
         app.enter(|editor, cx| editor.file_action(FileAction::New, &egui::Context::default(), cx));
@@ -302,7 +304,7 @@ fn failed_open_keeps_a_picker_waiting_but_successful_new_retires_its_continuatio
                     .as_ref()
                     .is_none_or(|task| task.is_finished())
             );
-            assert!(editor.document.project.sources.is_empty());
+            assert!(editor.document.accepted().project.sources.is_empty());
             assert_eq!(editor.history_label(history::Direction::Undo), None);
         });
     });
@@ -311,8 +313,8 @@ fn failed_open_keeps_a_picker_waiting_but_successful_new_retires_its_continuatio
 #[test]
 fn live_edit_and_input_reservation_reject_direct_departure_without_retiring_their_owners() {
     for reserved in [false, true] {
-        let mut editor = ready();
-        let before = editor.document.state.project.clone();
+        let editor = ready();
+        let before = editor.document.accepted().project.clone();
         let edit = (!reserved).then(|| editor.edit_project("Held edit").unwrap());
         let block = reserved.then(|| editor.workspace_input.block());
         with_application(editor, |app| {
@@ -322,7 +324,7 @@ fn live_edit_and_input_reservation_reject_direct_departure_without_retiring_thei
                         assert!(!editor.application_menu_state().enabled(command));
                     }
                     editor.file_action(action, &egui::Context::default(), cx);
-                    assert_eq!(editor.document.state.project, before);
+                    assert_eq!(editor.document.accepted().project, before);
                     assert!(
                         !editor.document.files.pending()
                             && !editor.dialogs.is_open()
@@ -343,7 +345,7 @@ fn live_edit_and_input_reservation_reject_direct_departure_without_retiring_thei
             app.run_until(Duration::from_secs(15), |editor| editor.dialogs.is_open());
             app.update(|editor| editor.dialogs.answer_for_test("Discard changes"));
             settle(app);
-            app.read(|editor| assert!(editor.document.project.sources.is_empty()));
+            app.read(|editor| assert!(editor.document.accepted().project.sources.is_empty()));
         });
     }
 }

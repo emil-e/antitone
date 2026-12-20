@@ -9,6 +9,9 @@ use std::{
 
 #[cfg(test)]
 mod authoring_tests;
+pub(super) mod controls;
+pub(super) mod session;
+pub(super) use controls::ControlScope;
 #[cfg(test)]
 mod tests;
 
@@ -133,7 +136,7 @@ impl<T> Edit<T> {
     pub(super) fn description(&self) -> (&'static str, Option<crate::project::SourceId>) {
         (self.label, self.photo)
     }
-    pub(in crate::editor) fn replace_snapshot(&mut self, values: Arc<T>) {
+    fn replace_snapshot(&mut self, values: Arc<T>) {
         *self.values.borrow_mut() = values;
     }
     pub(super) fn into_snapshot(self) -> Arc<T> {
@@ -146,12 +149,21 @@ impl<T> Edit<T> {
     }
 }
 
+impl DocumentEdit {
+    pub(in crate::editor) fn replace_document(&mut self, document: Document) {
+        self.replace_snapshot(Arc::new(document));
+    }
+}
+
+#[cfg(test)]
 impl<T: Clone> Edit<T> {
-    pub(in crate::editor) fn update<R>(&mut self, update: impl FnOnce(&mut T) -> R) -> R {
-        update(Arc::make_mut(&mut self.values.borrow_mut()))
+    pub(in crate::editor) fn update_fixture<R>(&mut self, update: impl FnOnce(&mut T) -> R) -> R {
+        let mut next = self.values.borrow().clone();
+        let result = update(Arc::make_mut(&mut next));
+        self.replace_snapshot(next);
+        result
     }
 
-    #[cfg(test)]
     pub(in crate::editor) fn values(&self) -> T {
         self.values.borrow().as_ref().clone()
     }
@@ -177,90 +189,43 @@ impl Editor {
         &mut self,
         label: &'static str,
     ) -> Result<DocumentEdit, Error> {
-        if self.editing() {
-            return Err(Error::InvalidParameter("finish or cancel the current edit"));
-        }
-        let edit = Edit::from_snapshot(Arc::new(self.document.capture()), label, None);
-        self.document.document_preview = edit.preview();
-        Ok(edit)
+        self.document.editing.edit_document(label)
     }
 
     pub(in crate::editor) fn owns_document_edit(&self, edit: &DocumentEdit) -> bool {
-        self.document.document_preview.same_edit(&edit.preview())
+        self.document.editing.owns_document_edit(edit)
     }
 
     pub(in crate::editor) fn commit_document(&mut self, edit: DocumentEdit) -> Result<(), Error> {
-        if !self.owns_document_edit(&edit) {
-            return Err(Error::InvalidParameter("edit scope has retired"));
-        }
-        let before = self.document.state.project.clone();
-        let (label, photo) = edit.description();
-        self.document
-            .install(Arc::unwrap_or_clone(edit.into_snapshot()));
-        self.record_edit(before, label, photo);
+        self.document.editing.commit_document(edit)?;
+        self.document.retain_source_evidence();
         Ok(())
     }
 
     pub(in crate::editor) fn edit_project(
-        &mut self,
+        &self,
         label: &'static str,
     ) -> Result<ProjectEdit, Error> {
-        if self.editing() {
-            return Err(Error::InvalidParameter("finish or cancel the current edit"));
-        }
-        let edit = Edit::from_snapshot(self.document.state.project.snapshot(), label, None);
-        self.document.project_preview = edit.preview();
-        Ok(edit)
+        self.document.editing.writer().edit(label)
     }
 
-    pub(in crate::editor) fn edit_photo(
-        &mut self,
-        label: &'static str,
-    ) -> Result<ProjectEdit, Error> {
-        if self.editing() {
-            return Err(Error::InvalidParameter("finish or cancel the current edit"));
-        }
-        let source = self
-            .document
-            .visit
+    pub(in crate::editor) fn edit_photo(&self, label: &'static str) -> Result<ProjectEdit, Error> {
+        let visit = &self.document.visit;
+        let photo = visit
             .current_source
             .ok_or(Error::InvalidParameter("no photo"))?;
-        let edit = Edit::from_snapshot(self.document.state.project.snapshot(), label, Some(source));
-        self.document.visit.project_preview = edit.preview();
-        Ok(edit)
+        self.document
+            .editing
+            .edit_photo(label, photo, &visit.lifetime)
     }
 
-    pub(in crate::editor) fn commit_project(&mut self, edit: ProjectEdit) -> Result<(), Error> {
-        self.commit_project_in_group(edit, None)
-    }
-
-    fn commit_project_in_group(
-        &mut self,
-        edit: ProjectEdit,
-        group: Option<egui::Id>,
-    ) -> Result<(), Error> {
-        let preview = edit.preview();
-        let current = if self.document.project_preview.active() {
-            &self.document.project_preview
-        } else {
-            &self.document.visit.project_preview
-        };
-        if !current.same_edit(&preview) {
-            return Err(Error::InvalidParameter("edit scope has retired"));
-        }
-        let project = preview.snapshot().expect("owned edit");
-        if project.as_ref() == self.document.state.project.as_ref() {
-            return Ok(());
-        }
-        let (label, photo) = edit.description();
-        let project = ProjectVersion::from(edit.into_snapshot());
-        let before = std::mem::replace(&mut self.document.state.project, project);
-        self.record_edit_in_group(before, label, photo, group);
-        Ok(())
+    pub(in crate::editor) fn commit_project(&self, edit: ProjectEdit) -> Result<(), Error> {
+        self.document.editing.writer().commit(edit)
     }
 }
 
 impl Editor {
+    #[cfg(test)]
     pub(super) fn photo_settings(&self) -> GradeSettings {
         let project = self.document.project_snapshot();
         let Some(source) = self.document.visit.current_source else {
@@ -285,7 +250,7 @@ impl Editor {
             panic!("selected layer")
         };
         self.document
-            .state
+            .fixture()
             .project
             .source_mut(source)
             .expect("selected source")
@@ -306,15 +271,15 @@ impl Editor {
     }
 
     #[cfg(test)]
-    pub(super) fn photo_crop_mut(&mut self) -> &mut Option<Crop> {
+    pub(super) fn photo_crop_mut(&mut self) -> std::cell::RefMut<'_, Option<Crop>> {
         let id = self.document.visit.current_source.expect("selected photo");
-        &mut self
-            .document
-            .state
-            .project
-            .source_mut(id)
-            .expect("selected source")
-            .crop
+        std::cell::RefMut::map(self.document.fixture(), |document| {
+            &mut document
+                .project
+                .source_mut(id)
+                .expect("selected source")
+                .crop
+        })
     }
 
     pub(super) fn photo_orientation(&self) -> Orientation {
@@ -323,104 +288,26 @@ impl Editor {
             .visit
             .current_source
             .and_then(|id| project.source(id).ok())
-            .map(|source| self.document.photo_orientation_for(source))
+            .map(|source| self.document.accepted().photo_orientation_for(source))
             .unwrap_or_default()
     }
 
     #[cfg(test)]
-    pub(super) fn photo_orientation_mut(&mut self) -> &mut Orientation {
+    pub(super) fn photo_orientation_mut(&mut self) -> std::cell::RefMut<'_, Orientation> {
         let id = self.document.visit.current_source.expect("selected photo");
         let orientation = self.photo_orientation();
-        self.document
-            .state
-            .project
-            .source_mut(id)
-            .expect("selected source")
-            .orientation
-            .get_or_insert(orientation)
+        std::cell::RefMut::map(self.document.fixture(), |document| {
+            document
+                .project
+                .source_mut(id)
+                .expect("selected source")
+                .orientation
+                .get_or_insert(orientation)
+        })
     }
 
     pub(super) fn editing(&self) -> bool {
-        self.document.document_preview.active()
-            || self.document.project_preview.active()
-            || self.document.visit.project_preview.active()
-    }
-
-    pub(super) fn control_initial(
-        &self,
-        response: ui::ControlResponse,
-        scope: ControlScope,
-    ) -> ProjectVersion {
-        if response.started {
-            return self.document.state.project.clone();
-        }
-        let photo = scope.history_photo(self);
-        self.document
-            .history
-            .control_initial(response.id, photo, &self.document.state.project)
-            .unwrap_or_else(|| self.document.state.project.clone())
-    }
-
-    pub(super) fn begin_control(
-        &mut self,
-        response: ui::ControlResponse,
-        scope: ControlScope,
-    ) -> Option<ProjectEdit> {
-        if response.started {
-            self.document.history.finish_group();
-        }
-        if response.cancelled {
-            if let Some(initial) = self.document.history.control_initial(
-                response.id,
-                scope.history_photo(self),
-                &self.document.state.project,
-            ) && let Ok(mut edit) = scope.edit(self)
-            {
-                edit.replace_snapshot(initial.snapshot());
-                self.commit_control(edit, response);
-            }
-            self.document.history.finish_control(response.id);
-            return None;
-        }
-        if !response.active && !response.changed {
-            self.document.history.finish_control(response.id);
-        }
-        if !response.enabled || !response.changed {
-            return None;
-        }
-        scope.edit(self).ok()
-    }
-
-    pub(super) fn commit_control(&mut self, edit: ProjectEdit, response: ui::ControlResponse) {
-        if let Err(error) = self.commit_project_in_group(edit, Some(response.id)) {
-            self.status.set(format!("Edit rejected: {error}"));
-        }
-        if !response.active {
-            self.document.history.finish_control(response.id);
-        }
-    }
-}
-
-/// A control's edit owner and undo label, regardless of where it is displayed.
-#[derive(Clone, Copy)]
-pub(super) enum ControlScope {
-    Project(&'static str),
-    CurrentPhoto(&'static str),
-}
-
-impl ControlScope {
-    fn history_photo(self, editor: &Editor) -> Option<SourceId> {
-        match self {
-            Self::Project(_) => None,
-            Self::CurrentPhoto(_) => editor.document.visit.current_source,
-        }
-    }
-
-    fn edit(self, editor: &mut Editor) -> Result<ProjectEdit, Error> {
-        match self {
-            Self::Project(label) => editor.edit_project(label),
-            Self::CurrentPhoto(label) => editor.edit_photo(label),
-        }
+        self.document.editing.busy()
     }
 }
 
@@ -463,7 +350,7 @@ impl Editor {
                 source.orientation = Some(orientation);
             }
             source.crop = crop;
-        });
+        })?;
         self.commit_project(draft)?;
         self.document.visit.viewport.fit();
         Ok(())

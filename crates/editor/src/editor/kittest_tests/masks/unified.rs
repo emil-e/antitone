@@ -13,6 +13,7 @@ fn row_icon_actions_preserve_selection_and_show_active_and_bypassed_states() {
                 let source = editor.document.visit.current_source.unwrap();
                 editor
                     .document
+                    .fixture()
                     .project
                     .source_mut(source)
                     .unwrap()
@@ -75,13 +76,13 @@ fn row_icon_actions_preserve_selection_and_show_active_and_bypassed_states() {
             h.event(egui::Event::PointerGone);
             h.step();
             save_capture(&h.render().unwrap(), &format!("mask-row-icons-{layout}"));
-            let accepted = h.read(|editor| editor.document.project.clone());
+            let accepted = h.read(|editor| editor.document.accepted().project.clone());
             let history =
                 h.read(|editor| editor.history_label(crate::editor::history::Direction::Undo));
             adjustment_layers::click(&mut h, "Edit Sky");
             h.read(|editor| {
                 assert!(!editor.masking());
-                assert_eq!(editor.document.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(
                     editor.history_label(crate::editor::history::Direction::Undo),
                     history
@@ -134,10 +135,10 @@ fn a_new_mask_remains_in_the_same_editor_for_grading_and_refinement() {
             let accepted = h.read(|editor| {
                 assert!(editor.masking());
                 assert_eq!(editor.photo_settings().exposure, 0.25);
-                editor.document.project.clone()
+                editor.document.accepted().project.clone()
             });
             click(&mut h, "Done");
-            h.read(|editor| assert_eq!(editor.document.project, accepted));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
             assert!(
                 owner.upgrade().is_none(),
                 "Done retires the same tool that created the layer"

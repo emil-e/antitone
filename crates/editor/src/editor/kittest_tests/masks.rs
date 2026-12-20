@@ -69,7 +69,7 @@ fn endpoint(editor: &Editor) -> egui::Pos2 {
 #[test]
 fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
     workflow::calibrated_workflow(|mut harness, _, _directory| {
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         arm(&mut harness, false);
         let image = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
         pointer(&mut harness, image.center(), true);
@@ -80,18 +80,18 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
                 "a rejected zero-size creation remains retryable"
             )
         });
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         hold_drag(
             &mut harness,
             image.center() - egui::vec2(80., 40.),
             image.center() + egui::vec2(80., 40.),
         );
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         harness.read(|editor| assert!(editor.mask_creation().unwrap().borrow().dragging()));
         harness.key_press(egui::Key::Escape);
         harness.step();
         pointer(&mut harness, image.center() + egui::vec2(80., 40.), false);
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         harness.read(|editor| assert!(!editor.masking()));
         arm(&mut harness, false);
         let image = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
@@ -137,7 +137,7 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
                 0.25
             )
         });
-        harness.read(|editor| serde_json::to_value(&editor.document.project).unwrap());
+        harness.read(|editor| serde_json::to_value(&editor.document.accepted().project).unwrap());
     });
 }
 
@@ -148,6 +148,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             let area = editor.document.visit.source.ready.as_ref().unwrap().area();
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .scan_orientation_mut()
@@ -172,7 +173,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
         ] {
             set_layout(&mut harness, size, width);
             workflow::wait_settled(&mut harness);
-            let before = harness.read(|editor| editor.document.state.project.clone());
+            let before = harness.read(|editor| editor.document.accepted().project.clone());
             let (input, snapshot, layout, start) = harness.read(|editor| {
                 let input = editor.document.photograph().unwrap();
                 let snapshot = input.grade.clone();
@@ -183,7 +184,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             let end = egui::pos2(layout.canvas.right() - 8., layout.canvas.bottom() - 12.);
             hold_drag(&mut harness, start, end);
             harness.read(|editor| assert!(editor.mask_dragging()));
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             let (preview, preview_end, original_end) = harness.read(|editor| {
                 let preview = editor.expected_preview().unwrap();
                 assert_ne!(preview.clone(), input.clone());
@@ -233,7 +234,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
                     0.25
                 )
             });
-            let accepted = harness.read(|editor| editor.document.state.project.clone());
+            let accepted = harness.read(|editor| editor.document.accepted().project.clone());
             let start = harness.read(endpoint);
             hold_drag(&mut harness, start, start - egui::vec2(20., 20.));
             harness.key_press(egui::Key::Escape);
@@ -241,7 +242,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             pointer(&mut harness, start - egui::vec2(20., 20.), false);
             harness.read(|editor| {
                 assert!(!editor.masking());
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
             });
             click(&mut harness, "Edit Linear 2");
             let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
@@ -250,7 +251,8 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             harness.read(|editor| assert!(editor.masking() && !editor.mask_dragging()));
             harness.read(|editor| {
                 assert_eq!(
-                    editor.document.state.project, accepted,
+                    editor.document.accepted().project,
+                    accepted,
                     "outside drags never redraw an existing mask"
                 )
             });
@@ -268,7 +270,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
 #[test]
 fn creation_popup_escape_and_dust_keep_canvas_ownership_unambiguous() {
     workflow::calibrated_workflow(|mut harness, _, _directory| {
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         arm(&mut harness, false);
         click(&mut harness, "Viewer help");
         harness.key_press(egui::Key::Escape);
@@ -277,7 +279,7 @@ fn creation_popup_escape_and_dust_keep_canvas_ownership_unambiguous() {
         harness.key_press(egui::Key::Escape);
         harness.step();
         harness.read(|editor| assert!(!editor.masking()));
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         click(&mut harness, "Dust repair");
         harness.read(|editor| assert!(editor.dusting()));
         assert!(
@@ -291,7 +293,7 @@ fn creation_popup_escape_and_dust_keep_canvas_ownership_unambiguous() {
         harness.read(|editor| {
             assert!(!editor.dusting());
             assert!(editor.creating_mask());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
         harness.key_press(egui::Key::Escape);
         harness.step();
@@ -309,7 +311,7 @@ fn creation_popup_escape_and_dust_keep_canvas_ownership_unambiguous() {
 fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
     workflow::calibrated_workflow(|mut h, _, _directory| {
         for radial in [false, true] {
-            let before = h.read(|editor| editor.document.state.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             arm(&mut h, radial);
             for name in ["Conversion", "Rendering"] {
                 stage(&mut h, name);
@@ -327,7 +329,7 @@ fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
                     image.center() - egui::vec2(30., 30.),
                     image.center() + egui::vec2(30., 30.),
                 );
-                h.read(|editor| assert_eq!(editor.document.state.project, before));
+                h.read(|editor| assert_eq!(editor.document.accepted().project, before));
                 h.read(|editor| {
                     assert!(editor.creating_mask() && !editor.mask_dragging());
                     assert!(editor.mask_preview_source().is_none());
@@ -367,7 +369,7 @@ fn armed_gradient_creation_ends_on_pointer_or_keyboard_photo_departure() {
             set_layout(&mut harness, size, width);
             for radial in [false, true] {
                 for keyboard in [false, true] {
-                    let before = harness.read(|editor| editor.document.state.project.clone());
+                    let before = harness.read(|editor| editor.document.accepted().project.clone());
                     let history = harness.read(|editor| editor.history_label(Direction::Undo));
                     arm(&mut harness, radial);
                     harness.read(|editor| assert!(editor.creating_mask()));
@@ -377,7 +379,7 @@ fn armed_gradient_creation_ends_on_pointer_or_keyboard_photo_departure() {
                     depart(&mut harness, keyboard);
                     harness.read(|editor| {
                         assert!(!editor.masking() && !editor.has_hosted_tool());
-                        assert_eq!(editor.document.state.project, before);
+                        assert_eq!(editor.document.accepted().project, before);
                         assert_eq!(editor.history_label(Direction::Undo), history);
                     });
                     return_to_photo(&mut harness);
@@ -417,7 +419,7 @@ fn keyboard_departure_discards_held_creation_and_refinement_before_a_late_releas
                     } else {
                         first
                     };
-                    let before = harness.read(|editor| editor.document.state.project.clone());
+                    let before = harness.read(|editor| editor.document.accepted().project.clone());
                     let history = harness.read(|editor| editor.history_label(Direction::Undo));
                     let end = start + egui::vec2(25., 20.);
                     hold_drag(&mut harness, start, end);
@@ -430,13 +432,13 @@ fn keyboard_departure_discards_held_creation_and_refinement_before_a_late_releas
                     harness.try_run_realtime().unwrap();
                     harness.read(|editor| {
                         assert!(!editor.masking());
-                        assert_eq!(editor.document.state.project, before);
+                        assert_eq!(editor.document.accepted().project, before);
                         assert_eq!(editor.history_label(Direction::Undo), history);
                     });
                     return_to_photo(&mut harness);
                     harness.read(|editor| {
                         assert!(!editor.masking());
-                        assert_eq!(editor.document.state.project, before);
+                        assert_eq!(editor.document.accepted().project, before);
                     });
                 }
             }
@@ -541,6 +543,7 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
                 assert_eq!(
                     editor
                         .document
+                        .accepted()
                         .project
                         .source(editor.document.visit.current_source.unwrap())
                         .unwrap()
@@ -571,7 +574,7 @@ fn fullscreen_keeps_the_mask_gesture_and_accepts_release_in_the_current_view() {
             };
             end
         });
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         harness.key_press(egui::Key::F);
         harness.step();
         harness.read(|editor| assert!(editor.fullscreen.is_none()));
@@ -581,14 +584,14 @@ fn fullscreen_keeps_the_mask_gesture_and_accepts_release_in_the_current_view() {
         harness.read(|editor| assert!(editor.fullscreen.is_some()));
         harness.read(|editor| {
             assert!(editor.mask_dragging());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
         let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
         let end = layout.image.center() + egui::vec2(80., 50.);
         let source_end = layout.source_point(end);
         pointer(&mut harness, end, false);
         let accepted = harness.read(|editor| {
-            assert_ne!(editor.document.state.project, before);
+            assert_ne!(editor.document.accepted().project, before);
             let mask = accepted_mask(editor);
             let AdjustmentLayerCoverage::Linear { start, end } = mask else {
                 unreachable!()

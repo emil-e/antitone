@@ -12,8 +12,8 @@ use crate::{
 #[test]
 fn selection_snapshot_undo_and_redo_need_no_renderer_or_worker_turn() {
     let mut editor = fixture();
-    editor.document.project.rendering.lut = Some(tests::asset(0.5));
-    let before = editor.document.project.clone();
+    editor.document.fixture().project.rendering.lut = Some(tests::asset(0.5));
+    let before = editor.document.accepted().project.clone();
     let negative = Some(Negative::from_id("kodak_portra_400").unwrap());
     let a = Selection::Frontier(frontier::Selection {
         negative,
@@ -30,18 +30,18 @@ fn selection_snapshot_undo_and_redo_need_no_renderer_or_worker_turn() {
             editor.select_reproduction(Some(b));
             assert_eq!(captured.project.rendering.reproduction, Some(a.record()));
             assert_eq!(
-                editor.document.project.rendering.reproduction,
+                editor.document.accepted().project.rendering.reproduction,
                 Some(b.record())
             );
             assert_eq!(editor.history_label(Direction::Undo), Some("Reproduction"));
             assert!(editor.activities.view().is_none());
 
             editor.restore_history(Direction::Undo, cx);
-            assert_eq!(editor.document.project, captured.project);
+            assert_eq!(editor.document.accepted().project, captured.project);
             editor.restore_history(Direction::Undo, cx);
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             editor.restore_history(Direction::Redo, cx);
-            assert_eq!(editor.document.project, captured.project);
+            assert_eq!(editor.document.accepted().project, captured.project);
             assert!(!editor.dialogs.is_open());
         });
     });
@@ -57,17 +57,17 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
     crate::editor::tests::with_registered_photo(&mut editor);
     editor.set_dmin(Some(DVec3::splat(0.8)));
     let imported = tests::asset(0.35);
-    editor.document.project.rendering.lut = Some(imported.clone());
+    editor.document.fixture().project.rendering.lut = Some(imported.clone());
     let print = Selection::BlackAndWhitePrint(
         crate::colour_treatments::monochrome::Paper::default().into(),
     );
     editor.select_reproduction(Some(print));
-    let accepted = editor.document.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     assert_eq!(accepted.rendering.reproduction, Some(print.record()));
     assert!(editor.project_display_issue().is_none());
 
     let id = accepted.source_ids().next().unwrap();
-    let recipe = Arc::new(editor.document.image_recipe(id).unwrap());
+    let recipe = Arc::new(editor.document.accepted().image_recipe(id).unwrap());
     let proxy = crate::scan::CameraPixels::from_cached(
         [12, 8],
         vec![[0.3, 0.2, 0.1, 0.]; 12 * 8],
@@ -101,7 +101,7 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
         issue.cause()
     );
     assert!(issue.cause().to_string().contains("limits"));
-    assert_eq!(editor.document.project, accepted);
+    assert_eq!(editor.document.accepted().project, accepted);
     assert_eq!(editor.history_label(Direction::Undo), Some("Reproduction"));
 
     editor.select_reproduction(None);
@@ -116,13 +116,13 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
 #[test]
 fn a_reproduction_edit_does_not_displace_a_live_control() {
     let mut editor = fixture();
-    let before = editor.document.project.clone();
+    let before = editor.document.accepted().project.clone();
     let edit = editor.edit_project("Live control").unwrap();
     let selection = Selection::BlackAndWhitePrint(
         crate::colour_treatments::monochrome::Paper::default().into(),
     );
     editor.select_reproduction(Some(selection));
-    assert_eq!(editor.document.project, before);
+    assert_eq!(editor.document.accepted().project, before);
     assert!(edit.preview().active());
     assert!(editor.dialogs.is_open());
     assert!(editor.history_label(Direction::Undo).is_none());

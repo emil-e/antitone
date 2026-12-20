@@ -121,7 +121,7 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
     editor.source_exposure = 2.;
     let region = patch(&editor);
     let measured = measured_reference(&editor, region);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let mut expected = before.as_ref().clone();
     expected.set_dmin(Some(measured.to_array()));
 
@@ -129,7 +129,7 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
         app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Dmin, cx));
         app.pump();
         app.read(|editor| {
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(editor.calibration().is_none());
             assert!(!editor.interaction_blocked());
         });
@@ -141,7 +141,7 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
             !editor.interaction_blocked()
         });
         app.read(|editor| {
-            assert_eq!(*editor.document.state.project, expected);
+            assert_eq!(*editor.document.accepted().project, expected);
             assert_eq!(
                 editor.history_label(Direction::Undo),
                 Some("Calibration pick")
@@ -157,10 +157,10 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
         });
         app.enter(|editor, cx| {
             editor.restore_history(Direction::Undo, cx);
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(editor.calibration().is_none());
             editor.restore_history(Direction::Redo, cx);
-            assert_eq!(*editor.document.state.project, expected);
+            assert_eq!(*editor.document.accepted().project, expected);
         });
     });
 }
@@ -183,28 +183,20 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
     let dmin = camera * spans.exp();
     editor.load_input(Calibration { dmin }.into());
     editor.set_gamma(0.92);
-    editor
-        .document
-        .project
-        .input
-        .film_baseline_mut()
-        .unwrap()
-        .exposure = 0.5;
-    editor
-        .document
-        .project
-        .input
-        .film_baseline_mut()
-        .unwrap()
-        .wb
-        .warmth = 0.2;
+    {
+        let mut fixture = editor.document.fixture();
+        let baseline = fixture.project.input.film_baseline_mut().unwrap();
+        baseline.exposure = 0.5;
+        baseline.wb.warmth = 0.2;
+    }
     editor.set_test_photo_settings(|photo| photo.wb.tint = 0.2);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let input = editor.input();
 
     let mut edit = editor.edit_project("Dmin").unwrap();
     let changed = dmin * DVec3::new(1.1, 0.9, 1.);
-    edit.update(|project| project.set_dmin(Some(changed.to_array())));
+    edit.update(|project| project.set_dmin(Some(changed.to_array())))
+        .unwrap();
     editor.commit_project(edit).unwrap();
 
     with_application(editor, |app| {
@@ -236,19 +228,19 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
                 unreachable!();
             };
             *gamma_balance = negative.gamma_balance;
-            assert_eq!(*editor.document.state.project, expected);
+            assert_eq!(*editor.document.accepted().project, expected);
             assert_eq!(editor.status.get(), "Gamma balance set");
             assert_eq!(
                 editor.history_label(Direction::Undo),
                 Some("Set gamma balance from patch")
             );
-            editor.document.state.project.clone()
+            editor.document.accepted().project.clone()
         });
         app.enter(|editor, cx| {
             editor.restore_history(Direction::Undo, cx);
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             editor.restore_history(Direction::Redo, cx);
-            assert_eq!(editor.document.state.project, after);
+            assert_eq!(editor.document.accepted().project, after);
         });
     });
 }
@@ -266,13 +258,14 @@ fn gamma_picker_rejects_lighter_patches_and_out_of_range_balance_without_editing
         editor.load_input(Calibration { dmin }.into());
         editor
             .document
+            .fixture()
             .project
             .input
             .film_baseline_mut()
             .unwrap()
             .wb
             .warmth = 0.2;
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         let undo = editor.history_label(Direction::Undo).map(str::to_owned);
         with_application(editor, |app| {
             app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Gamma, cx));
@@ -286,7 +279,7 @@ fn gamma_picker_rejects_lighter_patches_and_out_of_range_balance_without_editing
             });
             app.read(|editor| {
                 assert!(editor.status.get().contains(reason), "{}", editor.status);
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.history_label(Direction::Undo), undo.as_deref());
             });
         });

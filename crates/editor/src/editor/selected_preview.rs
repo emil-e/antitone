@@ -98,7 +98,10 @@ impl Editor {
             .pending_preview
             .as_ref()
             .is_some_and(|preview| {
-                !preview.current_source(&self.document, self.document.visit.current_source)
+                !preview.current_source(
+                    &self.document.accepted(),
+                    self.document.visit.current_source,
+                )
             })
         {
             self.document.visit.pending_preview = None;

@@ -195,15 +195,16 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let scheduler = source_loading::SourceLoader::new();
         let sources = scheduler.provider(None);
         let sampling_inputs = scope.sampling_inputs.access();
+        let document = scope.accepted();
         let mut acquired_matrices = Vec::new();
-        for id in scope.project.source_ids() {
+        for id in document.project.source_ids() {
             let (photo, _) = pollster::block_on(
-                crate::editor::source::acquire(&scope, id, sources.clone()).unwrap(),
+                crate::editor::source::acquire(&document, id, sources.clone()).unwrap(),
             )
             .unwrap();
             let matrix = photo.developed.camera_to_ap1();
             let samples = pollster::block_on(sampling_inputs.acquire(
-                &scope.state,
+                &document,
                 id,
                 sources.clone(),
                 &Cancellation::default(),
@@ -219,11 +220,11 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
                 glam::DMat3::from_cols_array_2d(&samples.key.development().camera_to_ap1),
             );
             acquired_matrices.push(matrix);
-            assert_eq!(&samples.key, &scope.state.source_key(id).unwrap());
+            assert_eq!(&samples.key, &document.source_key(id).unwrap());
         }
         assert_eq!(acquired_matrices[0] != acquired_matrices[1], mixed_matrices);
-        for (id, matrix) in scope.project.source_ids().zip(&acquired_matrices) {
-            let resolved = scope.known_development(id).unwrap();
+        for (id, matrix) in document.project.source_ids().zip(&acquired_matrices) {
+            let resolved = document.known_development(id).unwrap();
             assert_eq!(
                 glam::DMat3::from_cols_array_2d(&resolved.camera_to_ap1),
                 *matrix,
@@ -238,7 +239,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
                 )
                 .unwrap(),
             );
-            *scope.project.input.flat_field_mut().unwrap() = Some(
+            *scope.fixture().project.input.flat_field_mut().unwrap() = Some(
                 crate::flat_field::FlatFieldSettings::new("reference.dng", map),
             );
         }

@@ -82,7 +82,7 @@ fn wheel_press_alone_does_not_move_the_marker_and_disabled_wheels_are_read_only(
                     },
                     |ui| {
                         ui.add_enabled_ui(enabled, |ui| {
-                            response = Some(wheel(ui, kind, &mut balance, TEST_WHEEL));
+                            response = Some(wheel(ui, kind, &mut balance, TEST_WHEEL).0);
                         });
                     },
                 );
@@ -129,7 +129,7 @@ fn wheel_frame(
         },
         |ui| {
             ui.add_enabled_ui(enabled, |ui| {
-                response = Some(wheel(ui, kind, balance, TEST_WHEEL));
+                response = Some(wheel(ui, kind, balance, TEST_WHEEL).0);
             });
         },
     );
@@ -333,6 +333,41 @@ fn wheel_modifier_changes_keep_motion_relative_until_release() {
         );
         assert_eq!(balance, before, "a click without motion is not an edit");
     }
+}
+
+#[test]
+fn a_wheel_cannot_resume_a_cancelled_drag_before_release() {
+    let context = egui::Context::default();
+    let mut value = Balance::default();
+    let draw = |value: &mut Balance, events| {
+        wheel_frame(
+            &context,
+            value,
+            ColorControl::WhiteBalance,
+            true,
+            events,
+            egui::Modifiers::NONE,
+        )
+    };
+    let start = draw(&mut value, vec![]).rect.center();
+    draw(&mut value, pointer(start, true));
+    draw(
+        &mut value,
+        vec![egui::Event::PointerMoved(start + egui::vec2(12., 0.))],
+    );
+    assert_ne!(value, Balance::default());
+    draw(
+        &mut value,
+        vec![crate::editor::ui::test_support::key_event(
+            egui::Key::Escape,
+            egui::Modifiers::NONE,
+        )],
+    );
+    value = Balance::default();
+    let end = start + egui::vec2(20., 0.);
+    draw(&mut value, vec![egui::Event::PointerMoved(end)]);
+    draw(&mut value, pointer(end, false));
+    assert_eq!(value, Balance::default());
 }
 
 #[test]

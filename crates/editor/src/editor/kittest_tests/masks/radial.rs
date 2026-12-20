@@ -5,12 +5,9 @@ use glam::DVec2;
 fn seed(editor: &mut Editor) {
     adjustment_layers::install_layers(editor);
     let area = editor.document.visit.source.ready.as_ref().unwrap().area();
-    let source = editor
-        .document
-        .state
-        .project
-        .source_mut(editor.document.visit.current_source.unwrap())
-        .unwrap();
+    let id = editor.document.visit.current_source.unwrap();
+    let mut document = editor.document.fixture();
+    let source = document.project.source_mut(id).unwrap();
     let layers = source.adjustment_layers.as_mut().unwrap();
     layers
         .edit(layers.records()[0].id, |layer| {
@@ -64,7 +61,7 @@ fn radial_release_accepts_defaults_and_hard_edges_while_escape_discards_tiny_ges
             (egui::vec2(800., 600.), 270.),
         ] {
             set_layout(&mut harness, size, width);
-            let before = harness.read(|editor| editor.document.state.project.clone());
+            let before = harness.read(|editor| editor.document.accepted().project.clone());
             arm(&mut harness, true);
             let center =
                 harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
@@ -78,7 +75,7 @@ fn radial_release_accepts_defaults_and_hard_edges_while_escape_discards_tiny_ges
             harness.key_press(egui::Key::Escape);
             harness.step();
             pointer(&mut harness, center + egui::vec2(0.01, 0.02), false);
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             arm(&mut harness, true);
             let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
             let pressed = layout.image.center();
@@ -123,7 +120,8 @@ fn radial_release_accepts_defaults_and_hard_edges_while_escape_discards_tiny_ges
             };
             assert_eq!(feather, 0.);
             harness.read(|editor| assert!(editor.masking() && !editor.mask_dragging()));
-            harness.read(|editor| serde_json::to_value(&editor.document.project).unwrap());
+            harness
+                .read(|editor| serde_json::to_value(&editor.document.accepted().project).unwrap());
         }
     });
 }
@@ -136,6 +134,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
             let area = editor.document.visit.source.ready.as_ref().unwrap().area();
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .scan_orientation_mut()
@@ -153,7 +152,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
             set_layout(&mut harness, size, width);
             click(&mut harness, "Edit Sky");
             workflow::wait_settled(&mut harness);
-            let before = harness.read(|editor| editor.document.state.project.clone());
+            let before = harness.read(|editor| editor.document.accepted().project.clone());
             let original = harness.read(accepted_mask);
             let center_screen = harness.read(|editor| screen(editor, point(original, DVec2::ZERO)));
             harness.read(|editor| assert!(editor.masking(), "mask tool unavailable"));
@@ -179,7 +178,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
                 center_screen,
                 center_screen + egui::vec2(20., -15.),
             );
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             harness.read(|editor| {
                 assert!(
                     editor.mask_preview_source().is_some(),
@@ -198,7 +197,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
             pointer(&mut harness, center_screen + egui::vec2(20., -15.), false);
             harness.read(|editor| {
                 assert!(!editor.masking());
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             click(&mut harness, "Edit Sky");
             let axis = harness.read(|editor| screen(editor, point(original, DVec2::X)));
@@ -310,7 +309,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
             });
             harness.read(|editor| {
                 assert_eq!(
-                    editor.document.state.project,
+                    editor.document.accepted().project,
                     expected,
                     "IDs, allocator, photographic values, other layers and composition survive geometry edits"
                 );

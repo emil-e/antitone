@@ -169,7 +169,7 @@ impl Editor {
             && !self.workspace_input.is_blocked()
             && !self.editing()
             && !self.allow_close
-            && self.document.project.input.ready()
+            && self.document.accepted().project.input.ready()
     }
 
     pub(super) fn return_external(&mut self, cx: &UiContext<'_, Self>) {
@@ -188,7 +188,7 @@ impl Editor {
             if session
                 .requested
                 .iter()
-                .any(|id| !self.document.project.contains_source(*id))
+                .any(|id| !self.document.accepted().project.contains_source(*id))
             {
                 return Err(Error::Project(
                     "a requested photograph was removed from the roll".into(),
@@ -196,7 +196,7 @@ impl Editor {
             }
             let options = session
                 .destination
-                .output(&self.document, self.document.target())?;
+                .output(&self.document.accepted(), self.document.target())?;
             Ok::<_, Error>((
                 self.document.capture(),
                 self.capture_output(&options, session.requested.to_vec())?,
@@ -359,7 +359,7 @@ mod tests {
                 editor.document.external_edit.session.is_some()
             });
             app.read(|editor| {
-                let project = &editor.document.project;
+                let project = &editor.document.accepted().project;
                 assert_eq!(project.rendering.reproduction.as_ref(), Some(&record));
                 assert!(editor.project_display_issue().is_none());
                 assert!(!editor.dialogs.is_open());
@@ -385,7 +385,7 @@ mod tests {
         let target = Arc::new(DestinationStub);
         let weak = Arc::downgrade(&target);
         let mut scope = DocumentScope::from(document);
-        let session = Session::new(&scope, vec![id], target).unwrap();
+        let session = Session::new(&scope.accepted(), vec![id], target).unwrap();
         scope.external_edit.session = Some(Arc::new(session));
         let snapshot = scope.capture();
         let replacement = scope.replacement(snapshot.clone());

@@ -159,7 +159,7 @@ fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
 #[test]
 fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
     let mut editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
-    let id = editor.document.project.sources[1].id;
+    let id = editor.document.accepted().project.sources[1].id;
     let loader = source::SourceLoader::new();
     let captured = editor.document.capture();
     let job = editor.document.sampling_inputs.access();
@@ -209,7 +209,7 @@ fn unrelated_document_publication_keeps_a_pending_grid_eligible_for_retention() 
     use crate::editor::source::provider_fixture::ProviderFixture;
 
     let mut editor = authored_fixture(&["roll-0.dng"]);
-    let id = editor.document.project.sources[0].id;
+    let id = editor.document.accepted().project.sources[0].id;
     let captured = editor.document.capture();
     let sampler = editor.document.sampling_inputs.access();
     let loader = source::SourceLoader::new();

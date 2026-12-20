@@ -432,7 +432,7 @@ impl Thumbnails {
             .count()
     }
 
-    fn complete(&mut self, outcome: Outcome, document: &Document) -> bool {
+    fn complete(&mut self, outcome: Outcome, document: &Document, target: OutputTarget) -> bool {
         let source_current = document
             .project
             .source(outcome.key.source.id)
@@ -440,6 +440,9 @@ impl Thumbnails {
             .is_some_and(|source| SourceKey::for_document(source, document) == outcome.key.source);
         let preview = &self.preview;
         self.processed.complete(outcome, source_current, |key| {
+            if key.target != target {
+                return false;
+            }
             match preview.photograph_for(key.source.id) {
                 Some(recipe) => key.version.recipe() == Some(recipe),
                 None => key.current_recipe(document),
@@ -466,7 +469,7 @@ impl Editor {
     fn thumbnail_key(&self, source: &Source) -> ImageKey {
         let key = SourceKey {
             id: source.id,
-            facts: self.document.photo_facts(source),
+            facts: self.document.accepted().photo_facts(source),
             mode: crate::photo_acquisition::development_request(self.input().interpretation()).mode,
         };
         let version = if key.development().is_ok() {
@@ -929,24 +932,23 @@ fn start_next_embedded_preview(
 
     let sources = document.thumbnails.source_provider();
     let presentation = context.clone();
-    document.thumbnails.embedded.start(
-        &document.state,
-        sources,
-        context,
-        cx,
-        move |cx, finished| {
+    let accepted = document.accepted();
+    document
+        .thumbnails
+        .embedded
+        .start(&accepted, sources, context, cx, move |cx, finished| {
             cx.update(|editor| {
                 let document = &mut editor.document;
+                let accepted = document.accepted();
                 if document
                     .thumbnails
                     .embedded
-                    .complete(finished, &document.state, &presentation)
+                    .complete(finished, &accepted, &presentation)
                 {
                     start_next_embedded_preview(editor, &presentation, &cx);
                 }
             });
-        },
-    );
+        });
 }
 
 impl Editor {
@@ -959,6 +961,7 @@ impl Editor {
     ) {
         let locator = self
             .document
+            .accepted()
             .source_path(key.source.id)
             .expect("thumbnail locator");
         let sources = self.document.thumbnails.source_provider();
@@ -985,7 +988,8 @@ impl Editor {
                             log::warn!(error = error.to_string().as_str(); "thumbnail_proxy_publication_failed");
                         }
                         let current = editor.document.effective_document();
-                        editor.document.thumbnails.complete(outcome, &current)
+                        let target = editor.preview_target();
+                        editor.document.thumbnails.complete(outcome, &current, target)
                     }
                     Err(_) => {
                         editor.document.thumbnails.processed.stopped(completion, fallback);
@@ -1015,9 +1019,10 @@ impl Editor {
         now: std::time::Instant,
         continuing: bool,
     ) {
+        let document = self.document.accepted();
         let mut protected = Vec::new();
         for id in &self.document.thumbnails.visible {
-            if let Ok(source) = self.document.state.project.source(*id) {
+            if let Ok(source) = document.project.source(*id) {
                 protected.push(self.thumbnail_key(source));
             }
         }
@@ -1031,6 +1036,7 @@ impl Editor {
         continuing: bool,
         protected: Vec<ImageKey>,
     ) {
+        let document = self.document.accepted();
         let visible = self.document.thumbnails.visible.clone();
         let pressure = self.document.thumbnails.pressure;
         let eager = pressure == memory::Pressure::Normal;
@@ -1039,7 +1045,7 @@ impl Editor {
             let current = if visible {
                 protected.contains(key)
             } else {
-                self.document
+                document
                     .project
                     .source(key.source.id)
                     .ok()
@@ -1060,8 +1066,8 @@ impl Editor {
         {
             return;
         }
-        let project = self.document.state.project.clone();
-        let eager_ids = project
+        let eager_ids = document
+            .project
             .source_ids()
             .filter(|id| eager && !visible.contains(id));
         let candidates = protected
@@ -1071,8 +1077,7 @@ impl Editor {
         for (id, visible_key) in candidates {
             let visible = visible_key.is_some();
             let key = visible_key.unwrap_or_else(|| {
-                let source = self
-                    .document
+                let source = document
                     .project
                     .source(id)
                     .expect("thumbnail demand source");

@@ -20,7 +20,7 @@ fn pending_stroke_shows_no_donor_and_accepts_one_result_after_real_search() {
             .click();
         h.step();
         wait_for(&mut h, |e| e.document.visit.preview.working.idle());
-        let before = h.read(|e| e.document.state.project.clone());
+        let before = h.read(|e| e.document.accepted().project.clone());
         let dirty = h.read(|e| e.document.dirty());
         let admission = crate::background::testing::pause();
         h.update(|e| e.document.visit.dust.brush_size = 12);
@@ -28,7 +28,7 @@ fn pending_stroke_shows_no_donor_and_accepts_one_result_after_real_search() {
         h.step();
         h.read(|e| {
             assert!(e.dust_search_pending());
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert_eq!(e.document.dirty(), dirty);
             assert!(e.dust_donor_regions().is_empty());
             assert!(e.document_command_available());
@@ -69,7 +69,15 @@ fn pending_stroke_shows_no_donor_and_accepts_one_result_after_real_search() {
         h.read(|e| {
             assert!(!e.dust_search_pending());
             let source = e.document.visit.current_source.unwrap();
-            assert_eq!(e.dust_repairs(source).unwrap().repairs().len(), 1);
+            assert_eq!(
+                e.document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()
+                    .len(),
+                1
+            );
             assert!(!e.dust_donor_regions().is_empty());
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),
@@ -104,7 +112,7 @@ fn leaving_the_photo_discards_pending_artwork_and_returning_can_apply_a_fresh_st
         h.read(|editor| {
             assert!(editor.dust_search_pending());
             assert!(!editor.pending_dust_strokes().is_empty());
-            assert!(editor.dust_repairs(source).is_none());
+            assert!(editor.document.accepted().dust_repairs(source).is_none());
         });
         h.get_by_label("other.dng").click();
         h.step();
@@ -125,7 +133,7 @@ fn leaving_the_photo_discards_pending_artwork_and_returning_can_apply_a_fresh_st
         });
         h.read(|editor| {
             assert_eq!(editor.document.visit.current_source, Some(source));
-            assert!(editor.dust_repairs(source).is_none());
+            assert!(editor.document.accepted().dust_repairs(source).is_none());
             assert!(editor.pending_dust_strokes().is_empty());
             assert_eq!(
                 editor.history_label(crate::editor::history::Direction::Undo),
@@ -137,7 +145,18 @@ fn leaving_the_photo_discards_pending_artwork_and_returning_can_apply_a_fresh_st
         h.step();
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         ready(&mut h, 1);
-        h.read(|editor| assert_eq!(editor.dust_repairs(source).unwrap().repairs().len(), 1));
+        h.read(|editor| {
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()
+                    .len(),
+                1
+            )
+        });
     });
 }
 
@@ -148,10 +167,10 @@ fn undo_redo_keeps_dust_open_and_the_next_pointer_stroke_authors_another_repair(
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Dust repair")
             .click();
         h.step();
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         ready(&mut h, 1);
-        let repaired = h.read(|editor| editor.document.state.project.clone());
+        let repaired = h.read(|editor| editor.document.accepted().project.clone());
         assert_ne!(before, repaired);
         for (redo, expected) in [(false, &before), (true, &repaired)] {
             h.key_press_modifiers(
@@ -165,7 +184,7 @@ fn undo_redo_keeps_dust_open_and_the_next_pointer_stroke_authors_another_repair(
             h.step();
             ready(&mut h, usize::from(redo));
             h.read(|editor| {
-                assert_eq!(&editor.document.state.project, expected);
+                assert_eq!(&editor.document.accepted().project, expected);
                 assert!(editor.dusting());
             });
             h.get_by_label("Active tool: Dust repair");
@@ -189,7 +208,7 @@ fn dust_done_keys_keep_accepted_repairs_and_retire_pending_searches() {
         h.step();
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         ready(&mut h, 1);
-        let accepted = h.read(|editor| editor.document.state.project.clone());
+        let accepted = h.read(|editor| editor.document.accepted().project.clone());
 
         for shortcut in [egui::Key::Enter, egui::Key::Escape] {
             let done = h.get_by_role_and_label(egui::accesskit::Role::Button, "Done");
@@ -202,7 +221,7 @@ fn dust_done_keys_keep_accepted_repairs_and_retire_pending_searches() {
             h.read(|editor| {
                 assert!(!editor.dusting(), "{shortcut:?} must invoke Done");
                 assert!(!editor.dust_search_pending());
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
             });
 
             drop(admission);
@@ -231,10 +250,11 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
         let admission = crate::background::testing::pause();
         let timing = h.update(|e| {
             let source = e.document.visit.current_source.unwrap();
+            let document = e.document.accepted();
             e.document.visit.pending_preview = Some(
                 e.document
                     .thumbnails
-                    .selected_preview(&e.document.state, source)
+                    .selected_preview(&document, source)
                     .unwrap()
                     .expect("selected camera preview is cached"),
             );
@@ -324,7 +344,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_dust() {
             editor
                 .document
                 .thumbnails
-                .ready_count(&editor.document, editor.document.target())
+                .ready_count(&editor.document.accepted(), editor.document.target())
                 == 1
         });
         let source = h.read(|editor| editor.document.visit.current_source.unwrap());
@@ -334,6 +354,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_dust() {
         let repair = h.update(|editor| {
             editor
                 .document
+                .fixture()
                 .project
                 .source_mut(source)
                 .unwrap()
@@ -406,6 +427,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_dust() {
         h.update(|editor| {
             editor
                 .document
+                .fixture()
                 .project
                 .source_mut(source)
                 .unwrap()
@@ -434,6 +456,7 @@ fn failed_repair_outline(h: &Harness<'_, Editor>) -> bool {
 fn assert_navigation_preview(h: &Harness<'_, Editor>) {
     let name = h.read(|e| {
         e.document
+            .accepted()
             .source_path(e.document.visit.current_source.unwrap())
             .unwrap()
             .file_name()
@@ -475,7 +498,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
                 toe: 1.,
                 shoulder: 0.,
             });
-            editor.document.state.project.rendering.lut = Some(look.clone());
+            editor.document.fixture().project.rendering.lut = Some(look.clone());
         });
         h.step();
         stage(&mut h, "Photo");
@@ -485,10 +508,11 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         let saved = h.read(|editor| {
             editor
                 .document
+                .accepted()
                 .save(&path, crate::project::Save::New)
                 .unwrap()
         });
-        h.update(|editor| *editor.document = saved);
+        h.update(|editor| editor.document.install(saved));
 
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Dust repair")
             .click();
@@ -500,8 +524,15 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         ready(&mut h, 2);
 
         let source = h.read(|editor| editor.document.visit.current_source.unwrap());
-        let first_offset =
-            h.read(|editor| editor.dust_repairs(source).unwrap().repairs()[0].offset);
+        let first_offset = h.read(|editor| {
+            editor
+                .document
+                .accepted()
+                .dust_repairs(source)
+                .unwrap()
+                .repairs()[0]
+                .offset
+        });
         let region = h.read(|editor| editor.dust_donor_regions().remove(0));
         let point = region.mask.selected_points().next().unwrap();
         let offset = [
@@ -523,13 +554,25 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         h.read(|editor| assert!(editor.document.dirty()));
         h.read(|editor| {
             assert_eq!(
-                editor.dust_repairs(source).unwrap().repairs()[0].offset,
+                editor
+                    .document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()[0]
+                    .offset,
                 first_offset
             )
         });
         h.read(|editor| {
             assert_eq!(
-                editor.dust_repairs(source).unwrap().repairs()[1].offset,
+                editor
+                    .document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()[1]
+                    .offset,
                 [50, 50]
             )
         });
@@ -539,7 +582,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
             .iter()
             .map(|repair| repair.pixels())
             .collect::<Vec<_>>();
-        let expected = h.read(|editor| editor.document.state.project.clone());
+        let expected = h.read(|editor| editor.document.accepted().project.clone());
         h.read(|editor| {
             assert!(
                 editor
@@ -552,7 +595,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         h.step();
         h.read(|editor| {
             assert!(!editor.dusting());
-            assert_eq!(editor.document.state.project, expected);
+            assert_eq!(editor.document.accepted().project, expected);
         });
         native_file_action(&mut h, crate::platform::menu::Action::New);
         h.run();
@@ -565,7 +608,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         h.get_by_label("Cancel").click();
         h.run();
         h.read(|editor| assert!(!editor.document.files.pending()));
-        h.read(|editor| assert_eq!(editor.document.state.project, expected));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         let persisted =
             h.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
         save_existing_project(&mut h);
@@ -573,18 +616,18 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
 
         native_file_action(&mut h, crate::platform::menu::Action::New);
         wait_for(&mut h, |e| !e.interaction_blocked());
-        h.read(|editor| assert!(editor.document.state.project.sources.is_empty()));
+        h.read(|editor| assert!(editor.document.accepted().project.sources.is_empty()));
         open_project(&mut h, path.clone());
         wait_opened_photo(&mut h);
         let expected = persisted;
-        h.read(|editor| assert_eq!(editor.document.state.project, expected));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         h.read(|editor| assert!(!editor.document.dirty()));
         h.read(|editor| assert_eq!(editor.selected_dust_repair(), None));
         ready(&mut h, 2);
         wait_for(&mut h, |e| {
             e.document
                 .thumbnails
-                .ready_count(&e.document, e.document.target())
+                .ready_count(&e.document.accepted(), e.document.target())
                 == 1
         });
         let restored = h.read(|editor| editor.dust_images());
@@ -619,7 +662,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         let scope_binding = h.read(|editor| editor.scope_request().unwrap());
         let scope = scope_binding.view().clone();
         assert!(Arc::ptr_eq(&scope, &view));
-        let raw_path = h.read(|editor| editor.document.source_path(source).unwrap());
+        let raw_path = h.read(|editor| editor.document.accepted().source_path(source).unwrap());
         let scan = DevelopedSource::open(&raw_path, expected.acquisition_wb()).unwrap();
         let recipe = expected
             .image_recipe_for_native(source, &scan, None)
@@ -716,7 +759,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         wait_for(&mut h, |e| !e.document.files.opening());
         h.get_by_label("OK").click();
         wait_for(&mut h, Editor::document_command_available);
-        h.read(|editor| assert_eq!(editor.document.state.project, expected));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         h.read(|editor| assert!(restored[0].same_definition(&editor.dust_images()[0])));
         h.read(|editor| {
             assert!(Arc::ptr_eq(

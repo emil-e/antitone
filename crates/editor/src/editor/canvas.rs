@@ -206,15 +206,16 @@ impl Editor {
 
         let bar_zoom = self.show_viewer_bar(ui, cx);
         let fullscreen = self.fullscreen.is_some();
+        let empty = self.document.accepted().project.sources.is_empty();
         match self.document.viewer_mode {
-            Mode::Lightbox if !self.document.project.sources.is_empty() => {
+            Mode::Lightbox if !empty => {
                 ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx))
             }
             Mode::Photo | Mode::Lightbox => {
                 let zoom = bar_zoom
                     .or(menu_zoom)
                     .or_else(|| self.photo_zoom_shortcut(ui));
-                if !self.has_hosted_tool() && self.document.project.sources.is_empty() {
+                if !self.has_hosted_tool() && empty {
                     self.canvas_frame = Frame::default();
                     ui::viewer_surface(ui, fullscreen, |ui| {
                         let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
@@ -263,7 +264,7 @@ impl Editor {
         let photo_orientation = if self.document.visit.current_source == Some(source.id) {
             self.photo_orientation()
         } else {
-            self.document.photo_orientation_for(source)
+            self.document.accepted().photo_orientation_for(source)
         };
         let crop = if self.document.visit.current_source == Some(source.id) {
             self.photo_crop()
@@ -272,7 +273,7 @@ impl Editor {
         };
         Composition::with_crop(
             area,
-            self.document.project.input.scan_orientation(),
+            self.document.project_snapshot().input.scan_orientation(),
             photo_orientation,
             crop,
         )
@@ -281,7 +282,7 @@ impl Editor {
     pub(super) fn normal_canvas_composition(&self, area: Rect) -> Result<Composition, Error> {
         Composition::with_crop(
             area,
-            self.document.project.input.scan_orientation(),
+            self.document.project_snapshot().input.scan_orientation(),
             self.photo_orientation(),
             self.photo_crop(),
         )

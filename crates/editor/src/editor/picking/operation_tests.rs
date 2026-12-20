@@ -72,7 +72,7 @@ fn an_unlisted_caller_awaits_the_whole_interaction_and_receives_its_own_value_ty
     let requested = region(&editor);
     let source = editor.source_context().unwrap().source;
     let expected = crate::sampling::camera::reference_coverage(&source, None, requested).unwrap();
-    let before = editor.document.project.clone();
+    let before = editor.document.accepted().project.clone();
     let image = editor.source_context().unwrap().source;
     let called = Arc::new(AtomicBool::new(false));
     with_application(editor, |app| {
@@ -108,7 +108,7 @@ fn an_unlisted_caller_awaits_the_whole_interaction_and_receives_its_own_value_ty
             }))
         );
         assert!(called.load(Ordering::Relaxed));
-        app.read(|editor| assert_eq!(editor.document.project, before));
+        app.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 
@@ -343,7 +343,7 @@ fn retirement_withdraws_running_work_without_releasing_its_physical_inputs() {
         editor.document.cache.set_budget(0);
         let image = editor.source_context().unwrap().source;
         let source = Arc::downgrade(&image);
-        let before = editor.document.project.clone();
+        let before = editor.document.accepted().project.clone();
         let gate = testing::Gate::install(&mut editor);
         let resumed = Rc::new(Cell::new(false));
         with_application(editor, |app| {
@@ -403,7 +403,7 @@ fn retirement_withdraws_running_work_without_releasing_its_physical_inputs() {
             app.read(|editor| {
                 assert!(editor.cropping());
                 assert!(editor.activities.view().is_none());
-                assert_eq!(editor.document.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
         });
     }

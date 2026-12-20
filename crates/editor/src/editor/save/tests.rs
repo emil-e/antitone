@@ -12,7 +12,7 @@ fn editor() -> (Editor, crate::source::SourceLoader) {
     let mut document = Document::default();
     document.import(&[path]).unwrap();
     editor.document.install(document);
-    editor.document.visit.current_source = editor.document.state.project.source_ids().next();
+    editor.document.visit.current_source = editor.document.accepted().project.source_ids().next();
     let scheduler = crate::source::SourceLoader::new();
     editor.source_backend = Some(scheduler.provider(None));
     (editor, scheduler)
@@ -30,12 +30,14 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
                 e.visit_lifetime(),
                 e.document.cache.clone(),
                 e.document
+                    .accepted()
                     .source_path(e.document.visit.current_source.unwrap())
                     .unwrap(),
             )
         });
         app.enter(|e, access| {
             e.document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -48,6 +50,7 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
         app.update(|e| {
             let before = e.history_snapshot();
             e.document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -66,7 +69,10 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
             0.25
         );
         app.read(|e| {
-            assert_eq!(e.document.state.project.input.film_baseline().exposure, 0.5);
+            assert_eq!(
+                e.document.accepted().project.input.film_baseline().exposure,
+                0.5
+            );
             assert!(e.document.dirty());
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),
@@ -76,6 +82,7 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
             assert!(Arc::ptr_eq(&e.document.cache, &store));
             assert_eq!(
                 e.document
+                    .accepted()
                     .source_path(e.document.visit.current_source.unwrap())
                     .unwrap(),
                 locator
@@ -95,9 +102,10 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
     let raw =
         crate::preview_fixture::append(base.path(), [32, 32], &[128; 32 * 32 * 3], true, Some(2));
     let mut editor = Editor::state();
-    editor.document.project.input = crate::processing::InputSettings::Digital {};
+    editor.document.fixture().project.input = crate::processing::InputSettings::Digital {};
     let id = editor
         .document
+        .fixture()
         .register(Source::new(raw.path().to_owned()))
         .unwrap();
     let loader = crate::source::SourceLoader::new();
@@ -110,8 +118,8 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
         app.pump();
         let measured = app.read(|e| {
             assert!(e.document.write.pending());
-            let photo = crate::editor::prepare_source(&e.document, id, &loader, None);
-            assert!(e.document.image_recipe(id).is_ok());
+            let photo = crate::editor::prepare_source(&e.document.accepted(), id, &loader, None);
+            assert!(e.document.accepted().image_recipe(id).is_ok());
             let Some(crate::exposure_reference::ReferenceExposure::Matched(exposure)) =
                 photo.reference
             else {
@@ -152,11 +160,11 @@ fn failed_live_save_preserves_destination_dirty_state_and_guarded_transition() {
                 access,
             );
         });
-        let accepted = app.read(|e| e.document.state.project.clone());
+        let accepted = app.read(|e| e.document.accepted().project.clone());
         app.run_until(Duration::from_secs(15), |e| !e.document.write.pending());
         assert_eq!(std::fs::read(&path).unwrap(), b"existing destination");
         app.read(|e| {
-            assert_eq!(e.document.state.project, accepted);
+            assert_eq!(e.document.accepted().project, accepted);
             assert!(e.document.dirty());
             assert!(e.document.files.closing());
             assert!(!e.document.write.pending() && !e.allow_close);
@@ -194,7 +202,7 @@ fn retiring_queued_write_drops_its_continuation_and_cannot_finish_a_new_operatio
         app.read(|e| {
             assert!(!e.document.write.pending());
             assert!(!e.interaction_blocked() && e.activities.view().is_none());
-            assert!(e.document.project.sources.is_empty());
+            assert!(e.document.accepted().project.sources.is_empty());
             assert!(!e.allow_close);
             assert!(!e.dialogs.is_open());
         });
@@ -257,7 +265,7 @@ fn successful_save_continues_new_open_and_close_without_another_ui_pass() {
                     access,
                 );
 
-                e.document.state.project.clone()
+                e.document.accepted().project.clone()
             });
             app.run_until(Duration::from_secs(15), |e| {
                 !e.interaction_blocked() && !e.document.write.pending()
@@ -269,15 +277,15 @@ fn successful_save_continues_new_open_and_close_without_another_ui_pass() {
                 match &transition {
                     Transition::New => {
                         assert!(
-                            e.document.state.project.sources.is_empty()
-                                && e.document.path.is_none()
+                            e.document.accepted().project.sources.is_empty()
+                                && e.document.accepted().path.is_none()
                         );
                         assert!(store.upgrade().is_none() && !e.allow_close);
                     }
                     Transition::Open(path) => {
-                        assert_eq!(e.document.path.as_ref(), Some(path));
+                        assert_eq!(e.document.accepted().path.as_ref(), Some(path));
                         assert!(
-                            e.document.state.project.sources.is_empty()
+                            e.document.accepted().project.sources.is_empty()
                                 && store.upgrade().is_none()
                                 && !e.allow_close
                         );
@@ -287,8 +295,8 @@ fn successful_save_continues_new_open_and_close_without_another_ui_pass() {
                             e.application_quit_state(),
                             crate::platform::host::QuitState::Approved
                         );
-                        assert_eq!(e.document.path.as_ref(), Some(&written));
-                        assert_eq!(e.document.state.project, captured);
+                        assert_eq!(e.document.accepted().path.as_ref(), Some(&written));
+                        assert_eq!(e.document.accepted().project, captured);
                         assert!(!e.document.dirty() && store.upgrade().is_some());
                         assert!(!e.document_command_available());
                     }
@@ -314,14 +322,14 @@ fn failed_open_after_successful_save_keeps_the_written_document_without_a_ui_pas
                 access,
             );
 
-            e.document.state.project.clone()
+            e.document.accepted().project.clone()
         });
         app.run_until(Duration::from_secs(15), |e| {
             !e.document.files.pending() && !e.document.write.pending()
         });
         app.read(|e| {
-            assert_eq!(e.document.path.as_ref(), Some(&written));
-            assert_eq!(e.document.state.project, accepted);
+            assert_eq!(e.document.accepted().path.as_ref(), Some(&written));
+            assert_eq!(e.document.accepted().project, accepted);
             assert!(!e.document.dirty() && !e.allow_close);
             let notice = e.dialogs.message().expect("Open failed without a notice");
             assert!(notice.details.contains("missing.antitone"));

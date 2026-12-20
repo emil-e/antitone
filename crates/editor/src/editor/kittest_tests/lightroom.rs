@@ -130,14 +130,26 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
             editor.set_dmin(Some(DVec3::splat(0.8)));
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
                 .unwrap()
                 .exposure = 0.25;
-            let ids = editor.document.project.source_ids().collect::<Vec<_>>();
+            let ids = editor
+                .document
+                .accepted()
+                .project
+                .source_ids()
+                .collect::<Vec<_>>();
             for (id, size) in ids.into_iter().zip([[16, 12], [20, 16]]) {
-                editor.document.project.source_mut(id).unwrap().crop = Some(Crop {
+                editor
+                    .document
+                    .fixture()
+                    .project
+                    .source_mut(id)
+                    .unwrap()
+                    .crop = Some(Crop {
                     center: [120., 100.],
                     size,
                     angle: 0.,
@@ -162,9 +174,9 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
                 glam::DMat3::IDENTITY,
             );
             assert_eq!(editor.preview_target(), OutputTarget::DisplayP3);
-            let id = editor.document.project.sources[0].id;
-            let crop = editor
-                .document
+            let id = editor.document.accepted().project.sources[0].id;
+            let mut fixture = editor.document.fixture();
+            let crop = fixture
                 .project
                 .source_mut(id)
                 .unwrap()
@@ -216,10 +228,19 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
         h.enter(|editor, cx| editor.open_external(input, cx));
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
-            assert_eq!(editor.document.project.sources.len(), 2);
+            assert_eq!(editor.document.accepted().project.sources.len(), 2);
             assert_eq!(editor.document.active_index(), Some(1));
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.25);
-            assert_eq!(editor.document.project, saved);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.25
+            );
+            assert_eq!(editor.document.accepted().project, saved);
         });
         // Browsing changes neither the requested source nor the return scope.
         h.enter(|editor, cx| editor.select_roll_photo(0, egui::Modifiers::NONE, cx));
@@ -249,12 +270,13 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
         h.step();
         h.read(|editor| {
             assert!(editor.document.external_edit.session.is_none());
-            assert_eq!(editor.document.project, saved);
+            assert_eq!(editor.document.accepted().project, saved);
         });
         assert!(h.query_by_label("Send to Lightroom").is_none());
         h.update(|editor| {
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -311,7 +333,13 @@ fn lightroom_send_failure_leaves_the_project_unsaved_and_publishes_no_receipt() 
                 )
             });
             editor.set_dmin(Some(DVec3::splat(0.8)));
-            editor.document.project.source_mut(current).unwrap().crop = Some(Crop {
+            editor
+                .document
+                .fixture()
+                .project
+                .source_mut(current)
+                .unwrap()
+                .crop = Some(Crop {
                 center: [120., 100.],
                 size: [16, 16],
                 angle: 0.,

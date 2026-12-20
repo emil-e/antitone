@@ -62,7 +62,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
         });
         harness.update(|editor| {
             assert_eq!(
-                editor.document.state.project,
+                editor.document.accepted().project,
                 crate::editor::tests::project_for_save(&saved)
             );
             assert!(!editor.document.dirty());
@@ -127,7 +127,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
                 Some(saved.project.sources[1].id)
             );
             assert_eq!(
-                editor.document.state.project,
+                editor.document.accepted().project,
                 crate::editor::tests::project_for_save(&saved)
             );
             assert!(
@@ -188,7 +188,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
             assert!(!displayed.view().capture().is_inspection());
             assert!(displayed.view().capture().correction_map().is_none());
             assert_eq!(
-                editor.document.project,
+                editor.document.accepted().project,
                 crate::editor::tests::project_for_save(&saved)
             );
             assert!(!editor.document.dirty());
@@ -213,7 +213,7 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
                 .unwrap();
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    editor.document.state.fixture_area(source.id),
+                    editor.document.accepted().fixture_area(source.id),
                     [2, 2],
                     vec![DVec3::splat(1e37); 4],
                 )
@@ -237,7 +237,7 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
         });
         harness.read(|editor| {
             assert_eq!(
-                editor.document.project,
+                editor.document.accepted().project,
                 crate::editor::tests::project_for_save(&saved)
             );
             assert!(!editor.document.dirty());
@@ -270,12 +270,19 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
         });
         harness.read(|editor| {
             assert_eq!(
-                editor.document.project.input.flat_field().unwrap().map,
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .flat_field()
+                    .unwrap()
+                    .map,
                 saved.project.input.flat_field().unwrap().map
             );
             assert!(editor.correction().prepared().is_some());
             assert_eq!(
-                editor.document.project,
+                editor.document.accepted().project,
                 crate::editor::tests::project_for_save(&saved)
             );
             assert!(!editor.document.dirty());
@@ -300,7 +307,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
             let id = source.id;
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    editor.document.state.fixture_area(source.id),
+                    editor.document.accepted().fixture_area(source.id),
                     [2, 2],
                     vec![DVec3::splat(1.2); 4],
                 )
@@ -320,7 +327,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
             let display = editor.canvas_frame.displayed.as_ref().unwrap();
             assert_eq!(display.view().capture().correction_map(), Some(&map));
             assert!(!display.view().capture().is_inspection());
-            editor.document.project.clone()
+            editor.document.accepted().project.clone()
         });
 
         harness.get_by_label(BYPASS_PREVIEW).click();
@@ -330,7 +337,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
             let display = editor.canvas_frame.displayed.as_ref().unwrap();
             assert!(display.view().capture().correction_map().is_none());
             assert!(!display.view().capture().is_inspection());
-            assert_eq!(editor.document.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert!(!editor.document.dirty());
             assert!(
                 editor
@@ -395,7 +402,17 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
             assert!(!editor.preview_bypasses_flat_field());
             let display = editor.canvas_frame.displayed.as_ref().unwrap();
             assert_eq!(display.view().capture().correction_map(), Some(&map));
-            assert_eq!(editor.document.project.input.flat_field().unwrap().map, map);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .flat_field()
+                    .unwrap()
+                    .map,
+                map
+            );
             assert!(!editor.document.dirty());
         });
     });
@@ -724,7 +741,7 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
                 e.gamma(),
                 e.document.visit.current_source,
                 e.document.visit.viewport,
-                e.document.state.project.input.flat_field().cloned(),
+                e.document.accepted().project.input.flat_field().cloned(),
             )
         });
         let desired = old_gamma * 0.99;
@@ -750,16 +767,16 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
         harness.step();
         harness.read(|e| {
             assert!((e.gamma() - desired).abs() < 1e-12, "{}", e.status);
-            assert_eq!(e.document.state.project.input.gamma(), e.gamma());
+            assert_eq!(e.document.accepted().project.input.gamma(), e.gamma());
             assert!(e.interaction_blocked() && e.document.flat_correction.is_some());
         });
         harness.run_until(Duration::from_secs(20), |e| !e.interaction_blocked());
         harness.read(|e| {
-            assert!(e.document.state.project.input.flat_field().is_none());
+            assert!(e.document.accepted().project.input.flat_field().is_none());
             assert!(e.source_context().unwrap().correction.map().is_none());
             assert_eq!(e.document.visit.current_source, selected);
             assert_eq!(e.document.visit.viewport, viewport);
-            assert!((e.document.state.project.input.gamma() - desired).abs() < 1e-12);
+            assert!((e.document.accepted().project.input.gamma() - desired).abs() < 1e-12);
         });
         let check_displayed = |harness: &mut Harness<'_, Editor>, corrected| {
             harness.step();
@@ -774,10 +791,10 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
         harness.run_until(Duration::from_secs(20), |e| !e.interaction_blocked());
         harness.read(|e| {
             assert_eq!(
-                e.document.state.project.input.flat_field(),
+                e.document.accepted().project.input.flat_field(),
                 correction.as_ref()
             );
-            assert!((e.document.state.project.input.gamma() - desired).abs() < 1e-12);
+            assert!((e.document.accepted().project.input.gamma() - desired).abs() < 1e-12);
         });
         check_displayed(&mut harness, true);
     });
@@ -798,7 +815,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                 editor.status
             )
         });
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         let selected = harness.read(|editor| editor.document.visit.current_source);
         harness.get_by_label("Flat-field correction").click();
         harness.step();
@@ -895,7 +912,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         assert!(shrunk.width < moved.width && shrunk.height < moved.height);
         harness.get_by_label("Cancel").click();
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
         harness.enter(|editor, cx| editor.begin_flat_edit(reference.clone(), None, cx));
         wait_for(&mut harness, |e| !e.interaction_blocked());
@@ -940,25 +957,25 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             assert_eq!(
                 editor
                     .document
-                    .state
+                    .accepted()
                     .project
                     .source_ids()
                     .collect::<Vec<_>>(),
                 before.source_ids().collect::<Vec<_>>()
             )
         });
-        harness.read(|editor| assert_eq!(editor.document.state.project.dmin(), before.dmin()));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project.dmin(), before.dmin()));
         let settings = harness.read(|editor| {
             editor
                 .document
-                .state
+                .accepted()
                 .project
                 .input
                 .flat_field()
                 .cloned()
                 .unwrap()
         });
-        let configured = harness.read(|editor| editor.document.state.project.clone());
+        let configured = harness.read(|editor| editor.document.accepted().project.clone());
         harness.get_by_label("Pick Dmin (film base)").scroll_to_me();
         harness.try_run_realtime().unwrap();
         harness.get_by_label("Pick Dmin (film base)").click();
@@ -974,15 +991,15 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         );
         harness.get_by_label("Cancel").click();
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.state.project, configured));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, configured));
         assert_eq!(
             settings.map.area(),
             [accepted.x, accepted.y, accepted.width, accepted.height]
         );
         harness.read(|editor| {
-            assert!(editor.document.find_source(&reference).is_none());
+            assert!(editor.document.accepted().find_source(&reference).is_none());
         });
-        let wb = harness.read(|editor| editor.document.project.acquisition_wb());
+        let wb = harness.read(|editor| editor.document.accepted().project.acquisition_wb());
         let scan = DevelopedSource::open(&fixture("illuminated-patches.dng"), wb).unwrap();
         let scan_field = Some(settings.map.clone());
         let [x, y, w, h] = settings.map.area();
@@ -1014,7 +1031,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         let (base, before_gamma) = harness.read(|editor| {
             (
                 editor.dmin().unwrap(),
-                editor.document.project.input.film_baseline(),
+                editor.document.accepted().project.input.film_baseline(),
             )
         });
         let (region, expected_gammas) = patches
@@ -1041,7 +1058,10 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.read(|editor| {
             let negative = editor.input().negative_input().unwrap();
             let actual = negative.channel_gammas().unwrap();
-            assert_eq!(editor.document.project.input.film_baseline(), before_gamma);
+            assert_eq!(
+                editor.document.accepted().project.input.film_baseline(),
+                before_gamma
+            );
             assert!(
                 (actual - expected_gammas).abs().max_element() < 2e-6,
                 "{actual:?} != {expected_gammas:?}"
@@ -1051,6 +1071,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.update(|editor| {
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -1063,7 +1084,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         let (editor_input, roll, photo) = harness.read(|editor| {
             (
                 editor.input(),
-                editor.document.project.input.film_baseline(),
+                editor.document.accepted().project.input.film_baseline(),
                 editor.photo_settings(),
             )
         });
@@ -1118,7 +1139,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                     Ok(())
                 })
                 .unwrap();
-            serde_json::to_value(&editor.document.project).unwrap();
+            serde_json::to_value(&editor.document.accepted().project).unwrap();
         });
         if harness.read(|editor| editor.document.source) {
             harness.get_by_label("View source").click();
@@ -1129,7 +1150,10 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             select_target(&mut harness, target);
             wait_settled(&mut harness);
             wait_for(&mut harness, |e| {
-                e.document.thumbnails.ready_count(&e.document, target) > 0
+                e.document
+                    .thumbnails
+                    .ready_count(&e.document.accepted(), target)
+                    > 0
             });
             let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
             assert!(geometry.canvas.expand(0.1).contains_rect(geometry.image));
@@ -1180,7 +1204,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.read(|editor| assert_eq!(editor.document.visit.viewport.zoom, Some(1.)));
         show_bypass(&mut harness);
         let viewport = harness.read(|editor| editor.document.visit.viewport);
-        let corrected = harness.read(|editor| editor.document.state.project.clone());
+        let corrected = harness.read(|editor| editor.document.accepted().project.clone());
         for bypass in [true, false] {
             harness.get_by_label(BYPASS_PREVIEW).click();
             harness.step();
@@ -1200,7 +1224,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                 assert!(editor.document.source);
                 assert_eq!(editor.source_exposure, 2.);
                 assert_eq!(editor.document.visit.viewport, viewport);
-                assert_eq!(editor.document.state.project, corrected);
+                assert_eq!(editor.document.accepted().project, corrected);
             });
         }
         wait_settled(&mut harness);
@@ -1286,7 +1310,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.read(|editor| assert!(editor.correction().prepared().is_none()));
         let mut cleared = live;
         *cleared.input.flat_field_mut().unwrap() = None;
-        harness.read(|editor| assert_eq!(editor.document.state.project, cleared));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, cleared));
         let mut cleared = saved.clone();
         *cleared.input.flat_field_mut().unwrap() = None;
         open_project(
@@ -1299,7 +1323,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.get_by_label("Discard changes").click();
         harness.step();
         wait_opened_photo(&mut harness);
-        harness.read(|editor| assert_eq!(editor.document.state.project, saved));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, saved));
         harness.read(|editor| {
             assert_eq!(
                 editor.correction().prepared().unwrap().field().clone(),
@@ -1310,7 +1334,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         wait_for(&mut harness, |e| {
             e.document
                 .thumbnails
-                .ready_count(&e.document, e.document.target())
+                .ready_count(&e.document.accepted(), e.document.target())
                 > 0
         });
         set_layout(&mut harness, egui::vec2(800., 600.), 270.);
@@ -1321,7 +1345,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.get_by_label("Reset Flat-field correction").click();
         harness.step();
         wait_for(&mut harness, |e| !e.interaction_blocked());
-        harness.read(|editor| assert_eq!(editor.document.state.project, cleared));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, cleared));
         assert!(
             !harness
                 .get_by_label("Choose reference…")
@@ -1360,7 +1384,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         save_capture(&png, "correction-setup-narrow-offscreen");
         harness.get_by_label("Cancel").click();
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.state.project, cleared));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, cleared));
         harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
         harness.enter(|editor, cx| editor.begin_flat_edit(reference.clone(), None, cx));
         wait_for(&mut harness, |e| !e.interaction_blocked());
@@ -1376,7 +1400,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             let mut expected = cleared.clone();
             let reapplied = editor
                 .document
-                .state
+                .accepted()
                 .project
                 .input
                 .flat_field()
@@ -1385,7 +1409,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             assert_eq!(reapplied.reference_name, settings.reference_name);
             *expected.input.flat_field_mut().unwrap() = Some(reapplied);
             serde_json::to_value(&expected).unwrap();
-            assert_eq!(editor.document.state.project, expected);
+            assert_eq!(editor.document.accepted().project, expected);
         });
         std::fs::remove_file(&reference).unwrap();
         open_project(
@@ -1398,7 +1422,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.get_by_label("Discard changes").click();
         harness.step();
         wait_opened_photo(&mut harness);
-        harness.read(|editor| assert_eq!(editor.document.state.project, saved));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, saved));
         harness.read(|editor| assert!(editor.correction().prepared().is_some()));
         harness
             .get_by_label("Reset Flat-field correction")
@@ -1408,7 +1432,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.step();
         wait_for(&mut harness, |e| !e.interaction_blocked());
         harness.read(|editor| {
-            assert_eq!(editor.document.state.project, cleared);
+            assert_eq!(editor.document.accepted().project, cleared);
             assert!(editor.correction().prepared().is_none());
             assert!(editor.document.visit.source.ready.is_some());
             assert!(!editor.dialogs.is_open(), "{}", editor.status);

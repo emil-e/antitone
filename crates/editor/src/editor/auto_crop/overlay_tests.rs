@@ -178,9 +178,9 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         editor.canvas_frame.layout.unwrap().0
     };
     assert_eq!(paint(&mut editor).composition.crop(), accepted);
-    let project = editor.document.state.project.clone();
+    let project = editor.document.accepted().project.clone();
     let viewport = editor.document.visit.viewport;
-    editor.begin_auto_crop_review(editor.document.project.source_ids().collect::<Vec<_>>());
+    editor.begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());
     assert!(editor.auto_crop_context());
     let area = editor.document.visit.source.ready.as_ref().unwrap().area();
     let layout = paint(&mut editor);
@@ -199,7 +199,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         "moving the outline does not reframe the displayed source"
     );
     assert_eq!(editor.document.visit.viewport, viewport);
-    assert_eq!(editor.document.state.project, project);
+    assert_eq!(editor.document.accepted().project, project);
     editor
         .document
         .auto_crop
@@ -222,9 +222,9 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         "normal viewing uses accepted framing after retirement"
     );
     assert_eq!(editor.document.visit.viewport, viewport);
-    assert_eq!(editor.document.state.project, project);
+    assert_eq!(editor.document.accepted().project, project);
 
-    editor.begin_auto_crop_review(editor.document.project.source_ids().collect::<Vec<_>>());
+    editor.begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());
     editor.begin_crop();
     assert!(editor.document.crop_edit().is_some() && !editor.auto_crop_context());
     editor.finish_auto_crop(false);
@@ -233,5 +233,5 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         "a retired batch cannot dismiss its successor"
     );
     editor.hosted_action(tool::Action::Dismiss);
-    assert_eq!(editor.document.state.project, project);
+    assert_eq!(editor.document.accepted().project, project);
 }

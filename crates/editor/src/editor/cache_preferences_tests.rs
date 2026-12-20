@@ -4,7 +4,7 @@ use cache_limits::{CacheLimits, MIB};
 #[test]
 fn restored_limits_control_caches_without_changing_project_or_recomputing_defaults() {
     let mut editor = tests::fixture();
-    let project = serde_json::to_value(&editor.document.state.project).unwrap();
+    let project = serde_json::to_value(&editor.document.accepted().project).unwrap();
     let limits = CacheLimits {
         cpu_bytes: 37 * MIB,
         gpu_bytes: 0,
@@ -22,7 +22,7 @@ fn restored_limits_control_caches_without_changing_project_or_recomputing_defaul
     reopened.apply_preferences(preferences);
     assert_eq!(reopened.cache_limits(), limits);
     assert_eq!(
-        serde_json::to_value(&editor.document.state.project).unwrap(),
+        serde_json::to_value(&editor.document.accepted().project).unwrap(),
         project
     );
 }
@@ -41,7 +41,7 @@ fn cache_controls_are_named_and_reset_persists_without_changing_the_project() {
     let mut preferences = preferences::Preferences::default();
     preferences.cache_limits = Some(limits);
     editor.apply_preferences(preferences);
-    let project = serde_json::to_value(&editor.document.state.project).unwrap();
+    let project = serde_json::to_value(&editor.document.accepted().project).unwrap();
     let context = egui::Context::default();
     context.enable_accesskit();
     let mut frame = |events, enabled| {
@@ -162,7 +162,7 @@ fn cache_controls_are_named_and_reset_persists_without_changing_the_project() {
         Some(editor.cache_limits())
     );
     assert_eq!(
-        serde_json::to_value(&editor.document.state.project).unwrap(),
+        serde_json::to_value(&editor.document.accepted().project).unwrap(),
         project
     );
 }

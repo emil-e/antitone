@@ -40,7 +40,7 @@ impl Editor {
             return None;
         };
         self.document
-            .state
+            .accepted()
             .project
             .source(self.document.visit.current_source?)
             .ok()?
@@ -50,52 +50,11 @@ impl Editor {
             .map(|record| record.adjustment.grade)
     }
 
-    pub(super) fn overlay_adjustment_layer_settings(
-        &self,
-        source: &mut Source,
-        photo: GradeSettings,
-    ) -> Result<(), Error> {
-        if self.document.visit.current_source == Some(source.id)
-            && let Target::Layer(id) = self.adjustment_layer_target()
-            && let Some(layers) = source.adjustment_layers.as_mut()
-            && layers.get(id).is_some()
-        {
-            let draft = if self.editing() {
-                self.document
-                    .project_snapshot()
-                    .source(source.id)
-                    .ok()
-                    .and_then(|source| source.adjustment_layers.as_ref())
-                    .and_then(|layers| layers.get(id))
-                    .map(|record| record.adjustment)
-            } else {
-                None
-            };
-            layers.edit(id, |layer| {
-                if let Some(adjustment) = draft {
-                    *layer = adjustment;
-                }
-                layer.grade = photo;
-            })?;
-        }
-        Ok(())
-    }
-
-    #[cfg(test)]
-    pub(super) fn adjustment_layer_snapshot(
-        &self,
-        source: &Source,
-        photo: GradeSettings,
-    ) -> Result<GradingSnapshot, Error> {
-        let mut candidate = source.clone();
-        self.overlay_adjustment_layer_settings(&mut candidate, photo)?;
-        Ok(candidate.grade_snapshot())
-    }
-
     pub(super) fn adjustment_layer_target(&self) -> Target {
         let source = self.document.visit.current_source;
+        let accepted = self.document.accepted();
         let layers = source
-            .and_then(|id| self.document.state.project.source(id).ok())
+            .and_then(|id| accepted.project.source(id).ok())
             .and_then(|source| source.adjustment_layers.as_ref());
         let selection = &self.document.visit.adjustment_layers.selected;
         let selected = selection
@@ -133,7 +92,7 @@ impl Editor {
                 .current_source
                 .filter(|source| {
                     self.document
-                        .state
+                        .accepted()
                         .project
                         .source(*source)
                         .is_ok_and(|source| {
@@ -176,20 +135,14 @@ impl Editor {
             .visit
             .current_source
             .ok_or(Error::InvalidParameter("no selected source"))?;
-        let source = self.document.state.project.source(id)?;
-        let mut candidate = source.clone();
-        self.overlay_adjustment_layer_settings(&mut candidate, self.photo_settings())?;
-        edit(
-            candidate
-                .adjustment_layers
-                .get_or_insert_with(Default::default),
-        )?;
-        draft.update(|project| {
-            project
-                .source_mut(id)
-                .expect("current edit source")
-                .adjustment_layers = candidate.adjustment_layers;
-        });
+        draft.try_update(|project| {
+            edit(
+                project
+                    .source_mut(id)?
+                    .adjustment_layers
+                    .get_or_insert_with(Default::default),
+            )
+        })?;
         self.commit_project(draft)
     }
 
@@ -210,7 +163,7 @@ impl Editor {
             return;
         };
         if response.changed {
-            let result = edit.update(|project| -> Result<(), Error> {
+            let result = edit.try_update(|project| -> Result<(), Error> {
                 let source = project.source_mut(source)?;
                 source
                     .adjustment_layers

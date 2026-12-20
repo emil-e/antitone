@@ -35,7 +35,7 @@ fn unavailable_output_services_and_analysis_device_leave_no_working_feedback() {
     for export in [true, false] {
         let mut editor = fixture();
         add_ready_fixture(&mut editor);
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, access| {
                 if export {
@@ -53,7 +53,7 @@ fn unavailable_output_services_and_analysis_device_leave_no_working_feedback() {
             app.run_until(Duration::from_secs(5), |e| !e.interaction_blocked());
             app.read(|editor| {
                 assert!(!editor.document.write.pending());
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             app.pump();
             app.read(|editor| {
@@ -69,7 +69,7 @@ fn export_activity_closes_before_awaited_failure_feedback() {
     crate::application::test_support::with_application(editor, |app| {
         let before = app.enter(|editor, cx| {
             add_ready_fixture(editor);
-            let before = editor.document.state.project.clone();
+            let before = editor.document.accepted().project.clone();
             editor.export(
                 "output.exr".into(),
                 OutputFormat::Exr(ExrPrecision::Full),
@@ -94,7 +94,7 @@ fn export_activity_closes_before_awaited_failure_feedback() {
                 editor.dialogs.message().unwrap().details,
                 "Export services unavailable"
             );
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -199,7 +199,12 @@ fn retired_analysis_progress_and_cancel_actions_cannot_touch_the_new_task() {
             editor.document.spatial_reply = Some(receive);
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
                 cx,
             );
             assert!(!editor.analysis_fitting());

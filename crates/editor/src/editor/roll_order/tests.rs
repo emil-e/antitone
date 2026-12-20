@@ -22,18 +22,18 @@ fn fixture(names: &[&str]) -> (Editor, tempfile::TempDir) {
         })
         .collect();
     let mut editor = editor_with_source_provider();
-    editor.document.import(&paths).unwrap();
+    editor.document.fixture().import(&paths).unwrap();
     (editor, directory)
 }
 
 #[test]
 fn property_sorts_are_stable_and_keep_undated_photos_last_in_both_directions() {
     let (editor, _directory) = fixture(&["frame10.dng", "Frame2.dng", "frame3.dng", "frame1.dng"]);
-    let [a, b, c, d] = editor.document.project.source_ids().collect::<Vec<_>>()[..] else {
+    let project = &editor.document.accepted().project;
+    let [a, b, c, d] = project.source_ids().collect::<Vec<_>>()[..] else {
         panic!("four photos")
     };
 
-    let project = &editor.document.project;
     assert_eq!(by_name(project, false), [d, b, c, a]);
     assert_eq!(by_name(project, true), [a, c, b, d]);
     let dates = || {
@@ -115,7 +115,7 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
         let visit = app.enter(|e, cx| {
             e.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             let visit = e.visit_lifetime();
-            assert!(e.document.source_key(new).is_err());
+            assert!(e.document.accepted().source_key(new).is_err());
             e.sort_photos(Sort::CaptureNewest, cx);
             assert!(e.document.roll_order.sorting());
             assert!(!e.interaction_blocked());
@@ -129,13 +129,14 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
 
         app.read(|e| {
             assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]);
+            let document = e.document.accepted();
             assert!(
-                e.document
-                    .photo_facts(e.document.project.source(old).unwrap())
+                document
+                    .photo_facts(document.project.source(old).unwrap())
                     .initial_orientation()
                     .is_none()
             );
-            assert!(e.document.known_development(old).is_err());
+            assert!(document.known_development(old).is_err());
             assert_eq!(e.export_ids(Scope::Selected), [old, missing]);
             assert_eq!(e.document.visit.current_source, Some(old));
             assert_eq!(
@@ -202,10 +203,12 @@ fn file_dates_from_development_are_reused_across_input_modes_without_orientation
         std::fs::copy(raw.path(), &path).unwrap();
         let id = editor
             .document
+            .fixture()
             .register(crate::project::Source::new(path.clone()))
             .unwrap();
-        let source = editor.document.project.source(id).unwrap();
-        let file = editor.document.state.file_key(&path);
+        let document = editor.document.accepted();
+        let source = document.project.source(id).unwrap();
+        let file = document.file_key(&path);
         let request = InspectionRequest::new(
             path.clone(),
             file,
@@ -213,19 +216,13 @@ fn file_dates_from_development_are_reused_across_input_modes_without_orientation
         );
         let provider = editor.source_provider().unwrap();
         pollster::block_on(provider.inspect(request)).unwrap();
-        assert!(
-            editor
-                .document
-                .photo_facts(source)
-                .initial_orientation()
-                .is_none()
-        );
+        assert!(document.photo_facts(source).initial_orientation().is_none());
         std::fs::remove_file(path).unwrap();
         id
     };
     let newer = register("newer.dng", &newer);
     let older = register("older.dng", &older);
-    editor.document.project.input = crate::processing::InputSettings::Digital {};
+    editor.document.fixture().project.input = crate::processing::InputSettings::Digital {};
     crate::application::test_support::with_application(editor, |app| {
         let mut sort = || {
             app.enter(|e, cx| e.sort_photos(Sort::CaptureOldest, cx));
@@ -247,18 +244,19 @@ fn file_dates_from_development_are_reused_across_input_modes_without_orientation
 #[test]
 fn header_completion_does_not_change_order_without_a_sort_command() {
     let (mut editor, directory) = fixture(&["frame10.dng", "frame2.dng"]);
-    let first = editor.document.project.sources[0].id;
+    let first = editor.document.accepted().project.sources[0].id;
     let other = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
     let path = directory.path().join("uninspected.dng");
     std::fs::copy(other.path(), &path).unwrap();
     let last = editor
         .document
+        .fixture()
         .register(crate::project::Source::new(path.clone()))
         .unwrap();
-    let file = editor.document.state.file_key(&path);
     let cache = editor.document.cache.clone();
     let captured = editor.document.capture();
-    let sorted = by_name(&editor.document.project, false);
+    let file = captured.file_key(&path);
+    let sorted = by_name(&captured.project, false);
     let sources = editor.source_provider().unwrap();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| e.sort_photos(Sort::NameAscending, cx));
@@ -290,6 +288,7 @@ fn cancelling_or_changing_the_roll_while_reading_dates_cannot_publish_a_sort() {
                     e.activities.view().unwrap().request_cancel();
                 } else {
                     e.document
+                        .fixture()
                         .register(crate::project::Source::new("added.dng".into()))
                         .unwrap();
                 }
@@ -315,7 +314,13 @@ fn cancelling_or_changing_the_roll_while_reading_dates_cannot_publish_a_sort() {
 fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
     let (mut editor, directory) =
         fixture(&["frame10.dng", "frame2.dng", "frame3.dng", "frame1.dng"]);
-    let [a, b, c, d] = editor.document.project.source_ids().collect::<Vec<_>>()[..] else {
+    let [a, b, c, d] = editor
+        .document
+        .accepted()
+        .project
+        .source_ids()
+        .collect::<Vec<_>>()[..]
+    else {
         panic!("four photos")
     };
     editor.document.visit.current_source = Some(a);
@@ -331,7 +336,7 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
             draft.scope = Scope::All;
             let export = editor.capture_export(&draft).unwrap();
             editor.document.roll_order.drag = Some(Drag::new(
-                editor.document.project.source_ids().collect(),
+                editor.document.accepted().project.source_ids().collect(),
                 d,
                 &editor.document.roll_selection,
                 String::new(),
@@ -339,7 +344,12 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
             ));
             editor.drop_photo_order(2);
             assert_eq!(
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
                 [b, d, a, c]
             );
             assert_eq!(editor.export_ids(Scope::Selected), [d, a]);
@@ -358,7 +368,12 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
 
             editor.restore_history(Direction::Undo, cx);
             assert_eq!(
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
                 [d, b, c, a]
             );
             assert_eq!(editor.document.visit.current_source, Some(a));
@@ -368,7 +383,12 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
 
             editor.restore_history(Direction::Redo, cx);
             assert_eq!(
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
                 [b, d, a, c]
             );
         });
@@ -378,7 +398,13 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
 #[test]
 fn dropping_at_the_same_position_is_not_an_edit() {
     let (mut editor, _directory) = fixture(&["frame10.dng", "frame2.dng"]);
-    let [a, b] = editor.document.project.source_ids().collect::<Vec<_>>()[..] else {
+    let [a, b] = editor
+        .document
+        .accepted()
+        .project
+        .source_ids()
+        .collect::<Vec<_>>()[..]
+    else {
         panic!("two photos")
     };
     editor.document.roll_order.drag = Some(Drag::new(
@@ -390,7 +416,12 @@ fn dropping_at_the_same_position_is_not_an_edit() {
     ));
     editor.drop_photo_order(0);
     assert_eq!(
-        editor.document.project.source_ids().collect::<Vec<_>>(),
+        editor
+            .document
+            .accepted()
+            .project
+            .source_ids()
+            .collect::<Vec<_>>(),
         [a, b]
     );
 

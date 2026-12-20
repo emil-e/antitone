@@ -28,12 +28,25 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
         )
         .unwrap(),
     );
-    *editor.document.project.input.flat_field_mut().unwrap() = Some(
-        crate::flat_field::FlatFieldSettings::new("measurement-reference.dng", map.clone()),
-    );
+    *editor
+        .document
+        .fixture()
+        .project
+        .input
+        .flat_field_mut()
+        .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
+        "measurement-reference.dng",
+        map.clone(),
+    ));
     let captured = editor.correction();
     let input = editor.capture_source_context().unwrap();
-    *editor.document.project.input.flat_field_mut().unwrap() = None;
+    *editor
+        .document
+        .fixture()
+        .project
+        .input
+        .flat_field_mut()
+        .unwrap() = None;
     let gpu = editor.gpu.clone().unwrap();
     drop(editor);
 
@@ -109,10 +122,11 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
         let mut editor = Editor::state();
         let id = editor
             .document
+            .fixture()
             .register(crate::project::Source::new(path.clone()))
             .unwrap();
         let ready = crate::editor::prepare_source(
-            &editor.document,
+            &editor.document.accepted(),
             id,
             &crate::source::SourceLoader::new(),
             None,
@@ -198,7 +212,7 @@ fn cancelling_an_unpolled_measurement_releases_its_input_without_admission() {
             .unwrap()
             .developed,
     );
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     crate::application::test_support::with_application(editor, |app| {
         let tasks = app.access();
         app.update(|editor| editor.begin_test_picker(PickerCase::Dmin, &tasks));
@@ -217,7 +231,7 @@ fn cancelling_an_unpolled_measurement_releases_its_input_without_admission() {
         app.pump();
         app.read(|editor| {
             assert!(!editor.measurement_pending() && !editor.interaction_blocked());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
         assert!(source.upgrade().is_none());
     });
@@ -238,7 +252,7 @@ fn service_rejection_retires_the_pick_without_changing_processing_or_history() {
     let expected_error = crate::sampling::camera::reference_coverage(&source, None, region)
         .expect_err("coverage outside the sensor must be rejected")
         .to_string();
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
@@ -258,7 +272,7 @@ fn service_rejection_retires_the_pick_without_changing_processing_or_history() {
             assert_eq!(editor.status.get(), expected_error);
             assert!(editor.test_pick().is_none() && !editor.measurement_pending());
             assert!(editor.activities.view().is_none());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(
                 editor.history_label(crate::editor::history::Direction::Undo),
                 undo.as_deref()
@@ -291,6 +305,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
         editor.source_backend = Some(provider);
         let replacement = editor
             .document
+            .fixture()
             .register(crate::project::Source::new(fixture("patches.dng")))
             .unwrap();
         let hold = crate::background::testing::pause();
@@ -374,7 +389,7 @@ fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() 
             .unwrap()
             .developed,
     );
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let gate = testing::Gate::install(&mut editor);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Dmin, cx));
@@ -399,7 +414,7 @@ fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() 
         app.read(|editor| {
             assert!(!editor.measurement_pending() && !editor.interaction_blocked());
             assert!(editor.test_pick().is_none());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
         call.run();
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -412,7 +427,7 @@ fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() 
             std::thread::sleep(Duration::from_millis(1));
         }
         app.read(|editor| {
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(!editor.measurement_pending() && !editor.interaction_blocked());
         });
     });
@@ -527,7 +542,7 @@ fn pending_source_acquisition_does_not_block_independent_work() {
     drop(context);
 
     let id = editor.document.visit.current_source.unwrap();
-    let key = editor.document.source_key(id).unwrap();
+    let key = editor.document.accepted().source_key(id).unwrap();
     editor.document.cache.set_budget(0);
     editor.document.visit.source.ready = None;
     assert!(

@@ -10,8 +10,8 @@ use crate::colour_treatments::{
 pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, prefix: &str) {
     std::fs::create_dir_all(directory).unwrap();
     stage(harness, "Rendering");
-    let input = harness.read(|e| e.document.project.input.clone());
-    let grain = harness.read(|e| e.document.project.rendering.grain);
+    let input = harness.read(|e| e.document.accepted().project.input.clone());
+    let grain = harness.read(|e| e.document.accepted().project.rendering.grain);
     let mut routes = vec![
         ("bypass".to_owned(), None),
         (
@@ -54,16 +54,18 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
         harness.update(|e| e.select_reproduction(selection));
         settle_view(harness);
         wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
+            let document = e.document.accepted();
             e.document
                 .thumbnails
-                .ready_count(&e.document, e.document.target())
-                == e.document.project.sources.len()
+                .ready_count(&document, e.document.target())
+                == document.project.sources.len()
         });
         harness.read(|e| {
-            assert_eq!(e.document.project.input, input);
-            assert_eq!(e.document.project.rendering.grain, grain);
+            let project = &e.document.accepted().project;
+            assert_eq!(project.input, input);
+            assert_eq!(project.rendering.grain, grain);
             assert_eq!(
-                e.document.project.rendering.reproduction,
+                project.rendering.reproduction,
                 selection.map(ReproductionSelection::record),
                 "requested {name} material was not accepted",
             );
@@ -84,7 +86,7 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
         let project = harness.read(|e| {
             assert!(!e.dialogs.is_open());
             assert!(!e.document.dirty());
-            e.document.state.project.clone()
+            e.document.accepted().project.clone()
         });
         assert_eq!(
             crate::project::Project::load(&path).unwrap().rendering,
@@ -148,7 +150,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
             assert!(e.project_display_issue().is_none());
             assert!(!e.dialogs.is_open());
             assert_eq!(
-                e.document.project.rendering.reproduction,
+                e.document.accepted().project.rendering.reproduction,
                 Some(ReproductionSelection::from(colour).record())
             );
         });
@@ -161,7 +163,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
             .click();
         harness.step();
         settle_view(&mut harness);
-        harness.read(|e| assert!(e.document.project.rendering.grain.enabled));
+        harness.read(|e| assert!(e.document.accepted().project.rendering.grain.enabled));
         capture(&mut harness, "digital-film-paper-texture");
     });
 }

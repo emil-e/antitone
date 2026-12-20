@@ -71,6 +71,7 @@ fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
         for (index, kind) in [(0, Kind::Linear), (1, Kind::Radial)] {
             let id = editor
                 .document
+                .accepted()
                 .project
                 .source(source)
                 .unwrap()
@@ -102,7 +103,7 @@ fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
                 Kind::Linear => editor.begin_linear_mask(Some(id)),
                 Kind::Radial => editor.begin_radial_mask(Some(id)),
             }
-            let before = editor.document.state.project.clone();
+            let before = editor.document.accepted().project.clone();
             let history = editor
                 .history_label(history::Direction::Undo)
                 .map(str::to_owned);
@@ -112,7 +113,7 @@ fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
             editor.finish_mask(true);
             assert!(editor.masking() && !editor.mask_dragging());
             assert_eq!(editor.selected_mask().unwrap().mask, original);
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
                 history.as_deref()
@@ -129,6 +130,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
         editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let id = editor
             .document
+            .accepted()
             .project
             .source(editor.document.visit.current_source.unwrap())
             .unwrap()
@@ -211,6 +213,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
         editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let id = editor
             .document
+            .accepted()
             .project
             .source(editor.document.visit.current_source.unwrap())
             .unwrap()
@@ -221,7 +224,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
             .id;
         editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
         editor.document.visit.adjustment_layers.show_coverage = true;
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         let input = editor.prepared_positive_recipe().unwrap();
         let layout = editor.canvas_frame.layout.unwrap().0;
         editor.begin_linear_mask(Some(id));
@@ -239,7 +242,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
         assert!(editor.masking());
         assert!(editor.has_hosted_tool());
         assert!(editor.mask_preview_source().is_none());
-        assert_eq!(editor.document.state.project, before);
+        assert_eq!(editor.document.accepted().project, before);
         assert_eq!(input.as_ref(), &editor.document.photograph().unwrap());
         let context = egui::Context::default();
         let mut output = context.run_ui(Default::default(), |ui| editor.paint_mask(ui, layout));
@@ -274,7 +277,7 @@ fn inverse_mapping_keeps_subpixel_precision_at_large_source_origins() {
 fn creation_draft_keeps_ids_and_navigation_until_accepted() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         editor.begin_linear_mask(None);
         assert!(editor.creating_mask());
         assert!(editor.mask_preview_geometry().is_none());
@@ -286,7 +289,7 @@ fn creation_draft_keeps_ids_and_navigation_until_accepted() {
             end: SourcePoint([141., 90.]),
         });
         assert!(draft.borrow().valid());
-        assert_eq!(editor.document.state.project, before);
+        assert_eq!(editor.document.accepted().project, before);
         editor.document.visit.viewport.zoom = Some(3.);
         let viewport = editor.document.visit.viewport;
         let retired = Rc::downgrade(&draft);
@@ -295,7 +298,7 @@ fn creation_draft_keeps_ids_and_navigation_until_accepted() {
         assert!(retired.upgrade().is_none());
         assert!(!editor.masking());
         assert_eq!(editor.document.visit.viewport, viewport);
-        assert_eq!(editor.document.state.project, before);
+        assert_eq!(editor.document.accepted().project, before);
     });
 }
 
@@ -304,20 +307,11 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
         let source = editor.document.visit.current_source.unwrap();
-        let records = editor
-            .document
-            .project
-            .source(source)
-            .unwrap()
-            .adjustment_layers
-            .as_ref()
-            .unwrap()
-            .clone();
+        let original = editor.document.accepted();
+        let photo = original.project.source(source).unwrap();
+        let records = photo.adjustment_layers.as_ref().unwrap();
         let id = records.records()[0].id;
-        let next_id = editor
-            .document
-            .ids
-            .next_layer(editor.document.project.source(source).unwrap());
+        let next_id = original.ids.next_layer(photo);
         let input = editor.prepared_positive_recipe().unwrap();
         let snapshot = input.grade.clone();
         editor.begin_linear_mask(Some(id));
@@ -329,21 +323,10 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
         editor.test_mask_preview(mask);
         editor.finish_mask(true);
         assert!(editor.mask_preview_geometry().is_none());
-        let accepted = editor
-            .document
-            .project
-            .source(source)
-            .unwrap()
-            .adjustment_layers
-            .as_ref()
-            .unwrap();
-        assert_eq!(
-            editor
-                .document
-                .ids
-                .next_layer(editor.document.project.source(source).unwrap()),
-            next_id
-        );
+        let document = editor.document.accepted();
+        let photo = document.project.source(source).unwrap();
+        let accepted = photo.adjustment_layers.as_ref().unwrap();
+        assert_eq!(document.ids.next_layer(photo), next_id);
         assert_eq!(accepted.records()[0].id, id);
         assert_eq!(
             accepted.records()[0].adjustment.grade,
@@ -355,7 +338,7 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             adjustment_layers::Target::Layer(id)
         );
         assert_eq!(&input.grade, &snapshot);
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         editor.begin_linear_mask(Some(id));
         editor.test_mask_preview(AdjustmentLayerCoverage::Linear {
             start: SourcePoint([0., 0.]),
@@ -366,9 +349,9 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             editor.mask_preview_geometry().is_none(),
             "rejected refinements return to the accepted selected mask"
         );
-        assert_eq!(editor.document.state.project, before);
+        assert_eq!(editor.document.accepted().project, before);
         editor.finish_mask(false);
-        assert_eq!(editor.document.state.project, before);
+        assert_eq!(editor.document.accepted().project, before);
         editor.begin_linear_mask(Some(id));
         let changed_mask = AdjustmentLayerCoverage::Linear {
             start: SourcePoint([100., 70.]),
@@ -377,12 +360,13 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
         editor.test_mask_preview(changed_mask);
         editor
             .document
+            .fixture()
             .project
             .input
             .film_baseline_mut()
             .unwrap()
             .exposure += 0.1;
-        let mut expected = editor.document.project.clone();
+        let mut expected = editor.document.accepted().project.clone();
         let layers = expected
             .source_mut(source)
             .unwrap()
@@ -395,6 +379,6 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
         assert!(editor.mask_preview_source().is_some());
         editor.finish_mask(true);
         assert!(editor.mask_preview_geometry().is_none());
-        assert_eq!(editor.document.state.project, expected);
+        assert_eq!(editor.document.accepted().project, expected);
     });
 }

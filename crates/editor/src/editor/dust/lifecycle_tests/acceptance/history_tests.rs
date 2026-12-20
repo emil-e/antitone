@@ -6,10 +6,10 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
         with_search(editor(), |app, gate| {
             let (source, target) = app.enter(|e, cx| {
                 let source = e.document.visit.current_source.unwrap();
-                let target = e
-                    .document
+                let document = e.document.accepted();
+                let target = document
                     .ids
-                    .repair(e.document.project.source(source).unwrap())
+                    .repair(document.project.source(source).unwrap())
                     .unwrap();
                 let mut edit = e.edit_photo("Repair A").unwrap();
                 edit.update(|project| {
@@ -24,7 +24,8 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
                             offset: [20, 0],
                         })
                         .unwrap();
-                });
+                })
+                .unwrap();
                 e.commit_project(edit).unwrap();
                 e.begin_dust_cleanup();
                 queue(e, [110, 80], cx);
@@ -58,7 +59,8 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
             call.complete(Ok(SearchOutcome::Candidate([20, 0])));
             settled(app);
             let replacement = app.read(|e| {
-                let repair = e
+                let document = e.document.accepted();
+                let repair = document
                     .dust_repairs(source)
                     .unwrap()
                     .repairs()
@@ -68,9 +70,13 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
                 assert!(repair.id.0 > target.0, "Undo must not reissue A's ID");
                 assert_eq!(
                     e.effective_dust_repairs(source),
-                    e.dust_repairs(source).unwrap().repairs()
+                    e.document
+                        .accepted()
+                        .dust_repairs(source)
+                        .unwrap()
+                        .repairs()
                 );
-                e.document.state.project.clone()
+                e.document.accepted().project.clone()
             });
             app.enter(|e, cx| {
                 if donor {
@@ -82,7 +88,7 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
                     !e.dust_search_pending(),
                     "a stale gesture must not start a new search"
                 );
-                assert_eq!(e.document.state.project, replacement);
+                assert_eq!(e.document.accepted().project, replacement);
                 assert!(e.dusting());
                 assert!(
                     e.status.get().contains("changed during gesture"),
@@ -97,7 +103,7 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
 #[test]
 fn completed_repair_undo_redo_preserves_the_dust_owner_and_can_continue_drawing() {
     with_search(editor(), |app, gate| {
-        let before = app.read(|e| e.document.state.project.clone());
+        let before = app.read(|e| e.document.accepted().project.clone());
         let interaction = app.enter(|e, cx| {
             e.begin_dust_cleanup();
             e.document.visit.dust.brush_size = 17;
@@ -108,7 +114,7 @@ fn completed_repair_undo_redo_preserves_the_dust_owner_and_can_continue_drawing(
             .complete(Ok(SearchOutcome::Candidate([20, 0])));
         settled(app);
         app.update(|e| e.dust_session().unwrap().edit.borrow_mut().show_masks = false);
-        let after = app.read(|e| e.document.state.project.clone());
+        let after = app.read(|e| e.document.accepted().project.clone());
         assert_ne!(before, after);
         for (direction, expected) in [
             (history::Direction::Undo, &before),
@@ -116,7 +122,7 @@ fn completed_repair_undo_redo_preserves_the_dust_owner_and_can_continue_drawing(
         ] {
             app.enter(|e, cx| e.restore_history(direction, cx));
             app.read(|e| {
-                assert_eq!(&e.document.state.project, expected);
+                assert_eq!(&e.document.accepted().project, expected);
                 assert!(Weak::ptr_eq(
                     &interaction,
                     &Rc::downgrade(&e.dust_session().unwrap())
@@ -133,7 +139,9 @@ fn completed_repair_undo_redo_preserves_the_dust_owner_and_can_continue_drawing(
         settled(app);
         app.read(|e| {
             assert_eq!(
-                e.dust_repairs(e.document.visit.current_source.unwrap())
+                e.document
+                    .accepted()
+                    .dust_repairs(e.document.visit.current_source.unwrap())
                     .unwrap()
                     .repairs()
                     .len(),
@@ -150,10 +158,11 @@ fn completed_repair_undo_redo_preserves_the_dust_owner_and_can_continue_drawing(
 #[test]
 fn pending_search_survives_compatible_history_and_publishes_into_the_restored_grade() {
     with_search(editor(), |app, gate| {
-        let before = app.read(|e| e.document.state.project.clone());
+        let before = app.read(|e| e.document.accepted().project.clone());
         let interaction = app.enter(|e, cx| {
             let mut edit = e.edit_project("Exposure").unwrap();
-            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75);
+            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75)
+                .unwrap();
             e.commit_project(edit).unwrap();
             e.begin_dust_cleanup();
             queue(e, [80, 80], cx);
@@ -162,7 +171,7 @@ fn pending_search_survives_compatible_history_and_publishes_into_the_restored_gr
         let call = gate.next(app);
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
         app.read(|e| {
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(e.dust_search_pending());
             assert!(Weak::ptr_eq(
                 &interaction,
@@ -175,11 +184,13 @@ fn pending_search_survives_compatible_history_and_publishes_into_the_restored_gr
         settled(app);
         app.read(|e| {
             assert_eq!(
-                e.document.project.input.film_baseline().exposure,
+                e.document.accepted().project.input.film_baseline().exposure,
                 before.input.film_baseline().exposure
             );
             assert_eq!(
-                e.dust_repairs(e.document.visit.current_source.unwrap())
+                e.document
+                    .accepted()
+                    .dust_repairs(e.document.visit.current_source.unwrap())
                     .unwrap()
                     .repairs()
                     .len(),
@@ -189,7 +200,7 @@ fn pending_search_survives_compatible_history_and_publishes_into_the_restored_gr
             assert_eq!(e.history_label(history::Direction::Redo), None);
         });
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
-        app.read(|e| assert_eq!(e.document.state.project, before));
+        app.read(|e| assert_eq!(e.document.accepted().project, before));
     });
 }
 
@@ -197,7 +208,7 @@ fn pending_search_survives_compatible_history_and_publishes_into_the_restored_gr
 fn pending_search_cannot_publish_after_history_changes_its_neutral_input_or_repair_target() {
     for change_input in [false, true] {
         with_search(editor(), |app, gate| {
-            let before = app.read(|e| e.document.state.project.clone());
+            let before = app.read(|e| e.document.accepted().project.clone());
             let interaction = app.enter(|e, cx| {
                 let source = e.document.visit.current_source.unwrap();
                 let mut edit = e.edit_project("Search basis").unwrap();
@@ -212,7 +223,8 @@ fn pending_search_cannot_publish_after_history_changes_its_neutral_input_or_repa
                             .set_offset(RepairId(1), [40, 0])
                             .unwrap();
                     }
-                });
+                })
+                .unwrap();
                 e.commit_project(edit).unwrap();
                 e.begin_dust_cleanup();
                 if change_input {
@@ -224,12 +236,12 @@ fn pending_search_cannot_publish_after_history_changes_its_neutral_input_or_repa
             });
             let call = gate.next(app);
             app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
-            app.read(|e| assert_eq!(e.document.state.project, before));
+            app.read(|e| assert_eq!(e.document.accepted().project, before));
             assert!(!call.cancelled.is_cancelled());
             call.complete(Ok(SearchOutcome::Candidate([20, 0])));
             settled(app);
             app.read(|e| {
-                assert_eq!(e.document.state.project, before);
+                assert_eq!(e.document.accepted().project, before);
                 assert_eq!(e.history_label(history::Direction::Undo), None);
                 assert_eq!(
                     e.history_label(history::Direction::Redo),
@@ -255,7 +267,7 @@ fn redo_removal_prevents_a_pending_support_change_from_resurrecting_the_repair()
         app.enter(|e, cx| {
             let source = e.document.visit.current_source.unwrap();
             let mut edit = e.edit_photo("Remove repair").unwrap();
-            edit.update(|project| {
+            edit.try_update(|project| {
                 project
                     .source_mut(source)
                     .unwrap()
@@ -270,11 +282,11 @@ fn redo_removal_prevents_a_pending_support_change_from_resurrecting_the_repair()
         });
         let call = gate.next(app);
         app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
-        let removed = app.read(|e| e.document.state.project.clone());
+        let removed = app.read(|e| e.document.accepted().project.clone());
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         settled(app);
         app.read(|e| {
-            assert_eq!(e.document.state.project, removed);
+            assert_eq!(e.document.accepted().project, removed);
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Remove repair")

@@ -35,7 +35,14 @@ fn editor(
         let mut editor = crate::editor::tests::fixture();
         editor.display.presentation = Ok(Presentation::new(&device).await.unwrap());
         editor.document = editor.document.replacement(document);
-        editor.set_dmin(editor.document.state.project.dmin().map(DVec3::from_array));
+        editor.set_dmin(
+            editor
+                .document
+                .accepted()
+                .project
+                .dmin()
+                .map(DVec3::from_array),
+        );
 
         editor.document.thumbnails = (Thumbnails::with_developments(
             device.clone(),
@@ -96,13 +103,13 @@ fn visible_then_eager_demand_finishes_without_paint_at_zero_optional_limits() {
                 editor
                     .document
                     .thumbnails
-                    .ready_count(&editor.document, editor.document.target()),
+                    .ready_count(&editor.document.accepted(), editor.document.target()),
                 1
             );
             assert!(editor.document.thumbnails.processed.pending.is_none());
             assert_eq!(editor.document.cache.charges().retained, 0);
-            for id in editor.document.state.project.source_ids() {
-                let key = tests::key(&editor.document, id);
+            for id in editor.document.accepted().project.source_ids() {
+                let key = tests::key(&editor.document.accepted(), id);
                 assert!(
                     disk::DiskCache::at(disk.path().to_owned())
                         .load(&key.source)
@@ -129,8 +136,9 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
     let pass = |editor: &mut Editor, ids: [SourceId; 2]| {
         let mut demand = ThumbnailProvider::begin(editor, Preview::default(), &context);
         let images = ids.map(|id| {
-            let photo = editor.document.project.source(id).unwrap();
-            let path = editor.document.source_path(id).unwrap();
+            let document = editor.document.accepted();
+            let photo = document.project.source(id).unwrap();
+            let path = document.source_path(id).unwrap();
             demand.lookup(editor, photo, &path).thumbnail.map(|result| {
                 result.map(|thumbnail| match thumbnail.pixels {
                     ThumbnailPixels::Finished(texture) => texture,
@@ -216,7 +224,9 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     assert!(Arc::ptr_eq(&cache.get_proxy(&unity_key).unwrap(), &unity));
 
     let mut draft = editor.edit_project("Digital input").unwrap();
-    draft.update(|project| project.input = InputSettings::Digital {});
+    draft
+        .update(|project| project.input = InputSettings::Digital {})
+        .unwrap();
     let cold = editor.thumbnail_key(&source);
     assert!(matches!(cold.version, Version::Camera));
     let acquired = pollster::block_on(crate::thumbnails::prepare_proxy(
@@ -282,7 +292,7 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
             editor
                 .document
                 .thumbnails
-                .ready_count(&editor.document, editor.document.target())
+                .ready_count(&editor.document.accepted(), editor.document.target())
         };
         app.run_until(Duration::from_secs(30), |editor| ready_count(editor) == 2);
 
@@ -297,7 +307,7 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
             // A different control produces another key and supersedes the waiting recipe.
             editor
                 .document
-                .state
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -308,7 +318,8 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
             assert!(!editor.document.thumbnails.work.pending());
             assert_eq!(ready_count(editor), 0);
             for id in &visible {
-                let source = editor.document.state.project.source(*id).unwrap();
+                let document = editor.document.accepted();
+                let source = document.project.source(*id).unwrap();
                 let wanted = editor.thumbnail_key(source);
                 assert!(
                     editor
@@ -377,7 +388,7 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
                     editor
                         .document
                         .thumbnails
-                        .ready_count(&editor.document, editor.document.target()),
+                        .ready_count(&editor.document.accepted(), editor.document.target()),
                     2
                 );
                 assert!(
@@ -449,7 +460,7 @@ fn a_closed_producer_retires_its_request_and_reports_failure_for_current_and_lat
             assert!(editor.document.thumbnails.processed.services.is_none());
             assert!(editor.document.thumbnails.processed.pending.is_none());
             for id in &ids[..2] {
-                let key = tests::key(&editor.document, *id);
+                let key = tests::key(&editor.document.accepted(), *id);
                 assert!(
                     editor
                         .document
@@ -468,7 +479,7 @@ fn a_closed_producer_retires_its_request_and_reports_failure_for_current_and_lat
         app.enter(|editor, cx| {
             editor.document.thumbnails.visible = vec![ids[2]];
             editor.advance_thumbnail_demand(cx);
-            let key = tests::key(&editor.document, ids[2]);
+            let key = tests::key(&editor.document.accepted(), ids[2]);
             assert!(
                 editor
                     .document
@@ -519,8 +530,8 @@ fn zero_retention_prepares_offscreen_cpu_disk_work_without_gpu_residency_or_pain
                     .is_empty()
             );
             assert_eq!(editor.document.cache.charges().retained, 0);
-            for id in editor.document.state.project.source_ids() {
-                let key = tests::key(&editor.document, id);
+            for id in editor.document.accepted().project.source_ids() {
+                let key = tests::key(&editor.document.accepted(), id);
                 assert!(
                     disk::DiskCache::at(disk.path().to_owned())
                         .load(&key.source)
@@ -564,7 +575,7 @@ fn retiring_visible_gpu_demand_keeps_document_cpu_completion_and_disk_publicatio
             !editor.document.thumbnails.work.pending()
         });
         app.read(|editor| {
-            let key = tests::key(&editor.document, first);
+            let key = tests::key(&editor.document.accepted(), first);
             assert!(
                 editor
                     .document
@@ -627,10 +638,8 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
             !editor.document.thumbnails.work.pending()
         });
         app.read(|editor| {
-            let current = tests::key(
-                &editor.document,
-                editor.document.state.project.sources[0].id,
-            );
+            let document = editor.document.accepted();
+            let current = tests::key(&document, document.project.sources[0].id);
             assert_eq!(
                 editor.document.thumbnails.processed.attempted_sources,
                 vec![current.source.clone()]
@@ -701,7 +710,7 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
             .unwrap();
         assert_eq!(file, &crate::source::FileKey::new(&path));
         app.read(|editor| {
-            assert!(editor.document.project.sources.is_empty());
+            assert!(editor.document.accepted().project.sources.is_empty());
             assert!(!editor.document.thumbnails.work.pending());
         });
     });

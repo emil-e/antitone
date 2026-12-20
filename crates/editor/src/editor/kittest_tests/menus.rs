@@ -34,7 +34,7 @@ fn menu_and_viewer_buttons_step_zoom_from_actual_size() {
 }
 
 #[test]
-fn settings_close_commits_its_number_and_native_select_all_keeps_text_focus() {
+fn settings_close_discards_private_text_and_preserves_a_confirmed_cache_limit() {
     editor_harness(|mut harness, _| {
         harness.try_run_realtime().unwrap();
         let directory = tempfile::tempdir().unwrap();
@@ -42,7 +42,7 @@ fn settings_close_commits_its_number_and_native_select_all_keeps_text_focus() {
         let defaults = harness.read(Editor::cache_limits);
         let store = preferences::Store::open(path.clone(), defaults).unwrap().0;
         harness.update(|editor| editor.preference_store = Some(store));
-        let project = harness.read(|editor| editor.document.state.project.clone());
+        let project = harness.read(|editor| editor.document.accepted().project.clone());
         harness.update(host::App::native_menu_installed);
         native_action(&mut harness, Action::Settings);
         let role = egui::accesskit::Role::SpinButton;
@@ -56,6 +56,13 @@ fn settings_close_commits_its_number_and_native_select_all_keeps_text_focus() {
         harness.event(egui::Event::Text("37".into()));
         harness.step();
         assert!(!path.exists(), "editing has not committed yet");
+        harness.key_press(egui::Key::Enter);
+        harness.try_run_realtime().unwrap();
+        harness.get_by_role_and_label(role, "CPU cache").click();
+        harness.step();
+        harness.event(egui::Event::Text("64".into()));
+        harness.step();
+        assert!(harness.ctx.text_edit_focused());
         native_action(&mut harness, Action::Close);
         harness.read(|editor| assert!(editor.panel.is_none()));
         harness.read(|editor| assert!(!editor.allow_close));
@@ -65,7 +72,7 @@ fn settings_close_commits_its_number_and_native_select_all_keeps_text_focus() {
             .1
             .cache_limits;
         harness.read(|editor| assert_eq!(saved_limits, Some(editor.cache_limits())));
-        harness.read(|editor| assert_eq!(editor.document.state.project, project));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
     });
 }
 
@@ -166,7 +173,7 @@ fn help_opens_the_user_guide_without_covering_the_workspace() {
     editor_harness(|mut harness, _| {
         harness.update(host::App::native_menu_installed);
         harness.try_run_realtime().unwrap();
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
 
         harness.update(|editor| host::App::menu_action(editor, Action::Help));
         harness.step();
@@ -177,7 +184,7 @@ fn help_opens_the_user_guide_without_covering_the_workspace() {
         harness.read(|editor| {
             assert!(editor.panel.is_none());
             assert!(!editor.workspace_input.is_blocked());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -234,7 +241,7 @@ fn about_links_open_the_project_credits_and_notices_without_dismissing_the_panel
 fn application_panels_can_be_closed_at_both_layouts_without_editing_the_document() {
     editor_harness(|mut harness, _| {
         harness.try_run_realtime().unwrap();
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         harness.update(host::App::native_menu_installed);
         for (layout, size) in [
             ("normal", egui::vec2(1100., 800.)),
@@ -257,7 +264,7 @@ fn application_panels_can_be_closed_at_both_layouts_without_editing_the_document
                 harness.read(|editor| {
                     assert!(editor.panel.is_none(), "{name} did not close at {layout}")
                 });
-                harness.read(|editor| assert_eq!(editor.document.state.project, before));
+                harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             }
         }
     });

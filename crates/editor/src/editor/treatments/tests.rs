@@ -59,7 +59,7 @@ fn captured_choice_accepts_without_paint_and_records_only_accepted_content() {
     let (e, scheduler) = editor();
     let selected = asset(0.4);
     with_application(e, |app| {
-        let mut expected = app.read(|e| e.document.state.project.clone());
+        let mut expected = app.read(|e| e.document.accepted().project.clone());
         app.enter(|e, access| {
             e.select_treatment(Source::Loaded(selected.clone()), access);
         });
@@ -68,7 +68,7 @@ fn captured_choice_accepts_without_paint_and_records_only_accepted_content() {
         });
         expected.rendering.lut = Some(selected.clone());
         app.read(|e| {
-            assert_eq!(e.document.state.project, expected);
+            assert_eq!(e.document.accepted().project, expected);
             assert_eq!(e.treatments.loaded, vec![selected]);
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),
@@ -96,7 +96,7 @@ fn awaited_choices_keep_a_unique_session_list_and_one_undoable_accepted_selectio
             });
             app.read(|e| {
                 assert_eq!(
-                    e.document.state.project.rendering.lut.as_ref(),
+                    e.document.accepted().project.rendering.lut.as_ref(),
                     Some(chosen)
                 )
             });
@@ -105,14 +105,14 @@ fn awaited_choices_keep_a_unique_session_list_and_one_undoable_accepted_selectio
         app.read(|e| assert_loaded_assets(e, &list));
         app.update(Editor::clear_lut);
         app.read(|e| {
-            assert!(e.document.state.project.rendering.lut.is_none());
+            assert!(e.document.accepted().project.rendering.lut.is_none());
             assert_loaded_assets(e, &list);
         });
         app.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
             assert_eq!(
-                e.document.state.project.rendering.lut,
+                e.document.accepted().project.rendering.lut,
                 Some(renamed.clone())
             );
             assert_loaded_assets(e, &list);
@@ -125,7 +125,7 @@ fn awaited_choices_keep_a_unique_session_list_and_one_undoable_accepted_selectio
         ] {
             app.enter(|e, cx| e.restore_history(direction, cx));
             app.read(|e| {
-                assert_eq!(e.document.state.project.rendering.lut, Some(accepted));
+                assert_eq!(e.document.accepted().project.rendering.lut, Some(accepted));
                 assert_loaded_assets(e, &list);
             });
         }
@@ -139,9 +139,9 @@ fn cancelling_a_prepared_value_retires_its_continuation_instead_of_accepting_it(
         let (mut e, scheduler) = editor();
         let accepted = asset(0.2);
         let selected = asset(0.7);
-        e.document.state.project.rendering.lut = Some(accepted.clone());
+        e.document.fixture().project.rendering.lut = Some(accepted.clone());
         e.remember_imported_lut();
-        let before = e.document.state.project.clone();
+        let before = e.document.accepted().project.clone();
         let (prepared, ready) = std::sync::mpsc::channel();
         let (release, resume) = std::sync::mpsc::channel();
         let (finished, done) = std::sync::mpsc::channel();
@@ -171,7 +171,7 @@ fn cancelling_a_prepared_value_retires_its_continuation_instead_of_accepting_it(
                 assert_eq!(e.document.lut.pending.is_none(), cancelled);
                 assert!(!e.interaction_blocked());
                 assert!(!e.workspace_input.is_blocked());
-                assert_eq!(e.document.state.project, before);
+                assert_eq!(e.document.accepted().project, before);
             });
             if cancelled {
                 app.pump();
@@ -185,7 +185,7 @@ fn cancelling_a_prepared_value_retires_its_continuation_instead_of_accepting_it(
             app.read(|e| {
                 assert!(!e.interaction_blocked() && e.activities.view().is_none());
                 if cancelled {
-                    assert_eq!(e.document.state.project, before);
+                    assert_eq!(e.document.accepted().project, before);
                     assert_eq!(e.treatments.loaded, vec![accepted]);
                     assert!(
                         e.history_label(crate::editor::history::Direction::Undo)
@@ -193,7 +193,7 @@ fn cancelling_a_prepared_value_retires_its_continuation_instead_of_accepting_it(
                     );
                 } else {
                     assert_eq!(
-                        e.document.state.project.rendering.lut,
+                        e.document.accepted().project.rendering.lut,
                         Some(selected.clone())
                     );
                     assert_loaded_assets(e, &[accepted, selected]);
@@ -225,9 +225,9 @@ fn device_preflight_rejects_an_unsupported_asset_without_remembering_or_recordin
         1024
     );
     let accepted = asset(0.2);
-    e.document.state.project.rendering.lut = Some(accepted.clone());
+    e.document.fixture().project.rendering.lut = Some(accepted.clone());
     e.remember_imported_lut();
-    let before = e.document.state.project.clone();
+    let before = e.document.accepted().project.clone();
     let unsupported = Arc::new(LutAsset::new(
         "Too large for this device".into(),
         Arc::new(
@@ -240,7 +240,7 @@ fn device_preflight_rejects_an_unsupported_asset_without_remembering_or_recordin
             e.document.lut.pending.is_none()
         });
         app.read(|e| {
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert_eq!(e.treatments.loaded, vec![accepted.clone()]);
             assert!(
                 e.history_label(crate::editor::history::Direction::Undo)
@@ -258,7 +258,7 @@ fn device_preflight_rejects_an_unsupported_asset_without_remembering_or_recordin
             e.document.lut.pending.is_none()
         });
         app.read(|e| {
-            assert_eq!(e.document.state.project.rendering.lut, Some(supported));
+            assert_eq!(e.document.accepted().project.rendering.lut, Some(supported));
             assert!(!e.dialogs.is_open());
         });
     });
@@ -284,14 +284,14 @@ fn import_and_loaded_reselection_need_no_original_file_and_failures_preserve_the
         });
         let accepted = app.read(|e| {
             e.document
-                .state
+                .accepted()
                 .project
                 .rendering
                 .lut
                 .clone()
                 .expect("valid imported LUT")
         });
-        let before = app.read(|e| e.document.state.project.clone());
+        let before = app.read(|e| e.document.accepted().project.clone());
         std::fs::write(&path, "LUT_1D_SIZE 2\n0 0 0\n1 1 1\n").unwrap();
         app.enter(|e, access| {
             e.select_treatment(Source::Imported(path.clone()), access);
@@ -300,7 +300,7 @@ fn import_and_loaded_reselection_need_no_original_file_and_failures_preserve_the
             e.document.lut.pending.is_none()
         });
         app.read(|e| {
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert_eq!(e.treatments.loaded, vec![accepted.clone()]);
             assert_eq!(
                 e.dialogs.message().unwrap().title,
@@ -321,7 +321,13 @@ fn import_and_loaded_reselection_need_no_original_file_and_failures_preserve_the
                 FailureCase::Treatment.title()
             );
             assert!(Arc::ptr_eq(
-                e.document.state.project.rendering.lut.as_ref().unwrap(),
+                e.document
+                    .accepted()
+                    .project
+                    .rendering
+                    .lut
+                    .as_ref()
+                    .unwrap(),
                 &accepted
             ));
         });
@@ -335,7 +341,13 @@ fn import_and_loaded_reselection_need_no_original_file_and_failures_preserve_the
         });
         app.read(|e| {
             assert_eq!(
-                e.document.state.project.rendering.lut.as_ref().unwrap(),
+                e.document
+                    .accepted()
+                    .project
+                    .rendering
+                    .lut
+                    .as_ref()
+                    .unwrap(),
                 &accepted
             );
             assert_eq!(e.treatments.loaded.len(), 1);
@@ -350,14 +362,14 @@ fn a_completed_look_rejects_overlap_without_waiting_or_changing_its_owner() {
     let (e, scheduler) = editor();
     with_application(e, |app| {
         let predecessor = app.enter(|editor, _| editor.edit_project("Existing").unwrap());
-        let before = app.read(|editor| editor.document.project.clone());
+        let before = app.read(|editor| editor.document.accepted().project.clone());
         app.enter(|editor, cx| editor.select_treatment(Source::Loaded(asset(0.7)), cx));
         app.run_until(Duration::from_secs(5), |editor| {
             editor.document.lut.pending.is_none()
         });
         app.read(|editor| {
             assert!(editor.activities.view().is_none());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(
                 editor.dialogs.is_open(),
                 "the rejected publication is reported"
@@ -372,8 +384,8 @@ fn a_completed_look_rejects_overlap_without_waiting_or_changing_its_owner() {
 #[test]
 fn user_cancel_retires_queued_work_without_changing_the_accepted_look() {
     let (mut e, scheduler) = editor();
-    e.document.state.project.rendering.lut = Some(asset(0.2));
-    let before = e.document.state.project.clone();
+    e.document.fixture().project.rendering.lut = Some(asset(0.2));
+    let before = e.document.accepted().project.clone();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
         let activity = app.enter(|e, cx| {
@@ -389,12 +401,12 @@ fn user_cancel_retires_queued_work_without_changing_the_accepted_look() {
                     && e.document.lut.pending.is_none()
                     && e.activities.view().is_none()
             );
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(e.treatments.loaded.is_empty());
         });
         drop(hold);
         app.pump();
-        app.read(|e| assert_eq!(e.document.state.project, before));
+        app.read(|e| assert_eq!(e.document.accepted().project, before));
     });
     scheduler.close();
 }
@@ -422,7 +434,10 @@ fn superseded_look_drops_queued_input_but_the_current_operation_survives_photo_r
             e.document.lut.pending.is_none()
         });
         app.read(|e| {
-            assert_eq!(e.document.state.project.rendering.lut, Some(chosen.clone()));
+            assert_eq!(
+                e.document.accepted().project.rendering.lut,
+                Some(chosen.clone())
+            );
             assert_eq!(e.treatments.loaded, vec![chosen]);
             assert!(!e.dialogs.is_open());
         });
@@ -434,7 +449,7 @@ fn superseded_look_drops_queued_input_but_the_current_operation_survives_photo_r
 fn document_transition_retires_look_but_keeps_session_comparison_assets() {
     let (mut e, scheduler) = editor();
     let previous = asset(0.2);
-    e.document.state.project.rendering.lut = Some(previous.clone());
+    e.document.fixture().project.rendering.lut = Some(previous.clone());
     e.remember_imported_lut();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
@@ -445,12 +460,12 @@ fn document_transition_retires_look_but_keeps_session_comparison_assets() {
         });
         app.read(|e| {
             assert!(!e.interaction_blocked());
-            assert!(e.document.state.project.rendering.lut.is_none());
+            assert!(e.document.accepted().project.rendering.lut.is_none());
         });
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
-            assert!(e.document.state.project.rendering.lut.is_none());
+            assert!(e.document.accepted().project.rendering.lut.is_none());
             assert_eq!(e.treatments.loaded, vec![previous]);
         });
     });
@@ -477,7 +492,7 @@ fn owner_and_application_retirement_release_unpolled_and_queued_inputs() {
                     app.pump();
                 }
                 assert!(weak.upgrade().is_none());
-                app.read(|e| assert!(e.document.state.project.rendering.lut.is_none()));
+                app.read(|e| assert!(e.document.accepted().project.rendering.lut.is_none()));
                 drop(hold);
             });
             scheduler.close();
@@ -488,7 +503,7 @@ fn owner_and_application_retirement_release_unpolled_and_queued_inputs() {
 #[test]
 fn unavailable_look_service_restores_idle_feedback_without_changing_the_project() {
     let e = fixture();
-    let before = e.document.state.project.clone();
+    let before = e.document.accepted().project.clone();
     with_application(e, |app| {
         app.enter(|e, access| {
             e.select_treatment(Source::Loaded(asset(0.4)), access);
@@ -496,7 +511,7 @@ fn unavailable_look_service_restores_idle_feedback_without_changing_the_project(
         });
         app.run_until(Duration::from_secs(5), |e| e.document.lut.pending.is_none());
         app.read(|e| {
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(!e.interaction_blocked() && e.activities.view().is_none());
             assert_eq!(
                 e.dialogs.message().unwrap().title,
@@ -537,10 +552,11 @@ fn opening_retains_an_imported_lut_that_exceeds_device_limits() {
         app.enter(|e, cx| e.open_project(path.clone(), cx));
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
-            assert_eq!(e.document.state.project, project);
-            assert_eq!(e.document.path.as_ref(), Some(&path));
-            assert!(!e.document.dirty());
-            let lut = e.document.project.rendering.lut.as_ref().unwrap();
+            assert_eq!(e.document.accepted().project, project);
+            assert_eq!(e.document.accepted().path.as_ref(), Some(&path));
+            assert!(!e.document.accepted().dirty());
+            let document = e.document.accepted();
+            let lut = document.project.rendering.lut.as_ref().unwrap();
             assert!(crate::photographic::stages::look::Lut::new(&device, lut.lut()).is_err());
         });
     });
@@ -569,9 +585,9 @@ fn open_keeps_catalogue_intent_and_only_warns_for_unavailable_records_before_ren
             app.enter(|e, cx| e.open_project(path, cx));
             app.run_until(Duration::from_secs(30), |e| !e.document.files.opening());
             app.read(|e| {
-                assert_eq!(e.document.project, project);
-                assert!(!e.document.dirty());
-                let captured = e.document.project.rendering.luts();
+                assert_eq!(e.document.accepted().project, project);
+                assert!(!e.document.accepted().dirty());
+                let captured = e.document.accepted().project.rendering.luts();
                 assert_eq!(captured.lut.as_ref(), Some(&imported));
                 assert_eq!(captured.reproduction.as_ref(), Some(&record));
                 if available {
@@ -599,7 +615,7 @@ fn completing_preparation_preserves_a_notice_reported_while_it_was_running() {
     let (mut editor, scheduler) = editor();
     let selected = asset(0.7);
 
-    let before = editor.document.project.clone();
+    let before = editor.document.accepted().project.clone();
 
     let (prepared, ready) = std::sync::mpsc::channel();
     let (release, resume) = std::sync::mpsc::channel();
@@ -623,7 +639,7 @@ fn completing_preparation_preserves_a_notice_reported_while_it_was_running() {
         app.read(|editor| {
             assert!(editor.document.lut.pending.is_some());
             assert_eq!(editor.dialogs.message().unwrap().details, message.details);
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
         release.send(()).unwrap();
         app.run_until(Duration::from_secs(15), |editor| {
@@ -631,7 +647,7 @@ fn completing_preparation_preserves_a_notice_reported_while_it_was_running() {
         });
         app.read(|editor| {
             assert_eq!(
-                editor.document.project.rendering.lut,
+                editor.document.accepted().project.rendering.lut,
                 Some(selected.clone())
             );
             assert!(editor.dialogs.is_open());
@@ -645,7 +661,7 @@ fn completing_preparation_preserves_a_notice_reported_while_it_was_running() {
         app.read(|editor| {
             assert!(!editor.dialogs.is_open());
             assert_eq!(
-                editor.document.project.rendering.lut,
+                editor.document.accepted().project.rendering.lut,
                 Some(selected.clone())
             );
         });
@@ -719,7 +735,7 @@ fn positive_input_adopts_look_but_source_inspection_cannot() {
     let capture = |editor: &Editor| editor.document.photograph().unwrap();
     let unlooked = capture(&editor);
     let look = identity_asset();
-    editor.document.project.rendering.lut = Some(look.clone());
+    editor.document.fixture().project.rendering.lut = Some(look.clone());
     let looked = capture(&editor);
     assert_eq!(looked.luts.lut.as_ref(), Some(&look));
     assert_eq!(unlooked.neutral, looked.neutral);

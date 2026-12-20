@@ -110,7 +110,7 @@ impl Editor {
                 .document
                 .visit
                 .current_source
-                .is_some_and(|id| self.document.project.source(id).is_ok())
+                .is_some_and(|id| self.document.accepted().project.source(id).is_ok())
     }
 
     #[cfg(test)]
@@ -351,7 +351,7 @@ mod tests {
                 height: area.height - 20,
             }));
             editor.document.source = source;
-            let project = editor.document.project.clone();
+            let project = editor.document.accepted().project.clone();
             let canvas = egui::Rect::from_min_size(egui::pos2(20., 30.), egui::vec2(800., 600.));
             let normal = editor.normal_canvas_composition(area).unwrap();
             let viewport = &mut editor.document.visit.viewport;
@@ -386,7 +386,7 @@ mod tests {
                     assert!(!editor.picking());
                     assert_eq!(editor.document.source, !source);
                     assert_eq!(editor.document.visit.viewport, navigated);
-                    assert_eq!(editor.document.project, project);
+                    assert_eq!(editor.document.accepted().project, project);
                 })
             });
         }

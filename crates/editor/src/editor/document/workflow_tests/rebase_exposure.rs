@@ -127,7 +127,10 @@ fn reopening_and_saving_again_keep_the_source_baseline() {
                     .as_ref(),
                 Some(&ReferenceExposure::Recorded(baseline.ev()))
             );
-            assert_eq!(e.document.state.project.input.film_baseline().exposure, 0.);
+            assert_eq!(
+                e.document.accepted().project.input.film_baseline().exposure,
+                0.
+            );
             e.document
                 .capture()
                 .save(&saved_again, crate::project::Save::New)
@@ -163,7 +166,11 @@ fn relative_save_as_preserves_recorded_normalization_without_render_admission() 
     assert_zero_baseline_admits(&document, id);
     let scope: crate::editor::document_scope::DocumentScope = document.into();
 
-    scope.exposure_slot(id).set(reference(3.)).unwrap();
+    scope
+        .accepted()
+        .exposure_slot(id)
+        .set(reference(3.))
+        .unwrap();
     let snapshot = scope.capture();
     assert!(
         crate::editor::tests::photograph(&snapshot, id, &Default::default()).is_err(),
@@ -196,15 +203,17 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
     range_stack(&mut document, offscreen);
     assert_zero_baseline_admits(&document, offscreen);
     editor.document.install(document);
-    let historical = editor.document.state.project.clone();
+    let historical = editor.document.accepted().project.clone();
 
     editor
         .document
+        .accepted()
         .exposure_slot(offscreen)
         .set(reference(3.))
         .unwrap();
     editor
         .document
+        .fixture()
         .project
         .remove_from_filmstrip(offscreen)
         .unwrap();
@@ -214,12 +223,12 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
     assert_eq!(target.project.source(offscreen).unwrap().starting_ev, None);
     assert_eq!(target.exposure_slot(offscreen).get(), Some(&reference(3.)));
     editor.document.visit.current_source = Some(selected);
-    editor.document.history = Default::default();
+    *editor.document.editing.history_mut() = Default::default();
     editor.record_edit(target.project.clone(), "Remove photo", None);
     with_application(editor, |app| {
         app.enter(|e, cx| {
             e.restore_history(crate::editor::history::Direction::Undo, cx);
-            assert_eq!(e.document.state.project, target.project);
+            assert_eq!(e.document.accepted().project, target.project);
             assert!(
                 e.history_label(crate::editor::history::Direction::Undo)
                     .is_none()
@@ -243,12 +252,12 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
             let reopened = Document::open(&output).unwrap();
             assert_eq!(reopened.project, saved.project);
             assert!(crate::editor::tests::photograph(&reopened, offscreen, &limits).is_err());
-            assert_eq!(e.document.state.project, target.project);
+            assert_eq!(e.document.accepted().project, target.project);
         });
         app.run_until(Duration::from_secs(15), |e| {
             !e.document.visit.source.pending()
         });
-        app.read(|e| assert_eq!(e.document.state.project, target.project));
+        app.read(|e| assert_eq!(e.document.accepted().project, target.project));
     });
     loader.close();
 }
@@ -260,8 +269,7 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
     let replacement = crate::exposure_fixture::neutral_dng(2.3);
     let loader = source_loading::SourceLoader::new();
     let mut editor = editor(loader.clone());
-    editor.document.project.input = InputSettings::Digital {};
-    editor.document.state.project.input = InputSettings::Digital {};
+    editor.document.fixture().project.input = InputSettings::Digital {};
     with_application(editor, |app| {
         for path in [first.path(), removed.path()] {
             app.enter(|e, cx| e.add_raws(vec![path.to_owned()], cx));
@@ -269,7 +277,7 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
                 !e.interaction_blocked() && !e.document.visit.source.pending()
             });
         }
-        let removed_id = app.read(|e| e.document.state.project.sources[1].id);
+        let removed_id = app.read(|e| e.document.accepted().project.sources[1].id);
         app.enter(|e, cx| e.browse_photo(removed_id, cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
@@ -295,15 +303,15 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
-        app.read(|e| assert_eq!(e.document.state.project.sources.len(), 1));
+        app.read(|e| assert_eq!(e.document.accepted().project.sources.len(), 1));
         app.enter(|e, cx| e.add_raws(vec![replacement.path().to_owned()], cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
         app.read(|e| {
-            assert!(e.document.state.project.sources[1].id.0 > removed_id.0);
+            assert!(e.document.accepted().project.sources[1].id.0 > removed_id.0);
         });
-        app.enter(|e, cx| e.browse_photo(e.document.project.sources[1].id, cx));
+        app.enter(|e, cx| e.browse_photo(e.document.accepted().project.sources[1].id, cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });

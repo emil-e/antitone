@@ -125,7 +125,7 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                 h.update(|editor| editor.document.source = source_preference);
                 h.step();
                 let viewport = h.read(|editor| editor.document.visit.viewport);
-                let before = h.read(|editor| editor.document.state.project.clone());
+                let before = h.read(|editor| editor.document.accepted().project.clone());
                 open(&mut h, kind);
                 h.read(|editor| {
                     assert!(editor.picking());
@@ -156,7 +156,7 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                 );
                 h.read(|editor| {
                     assert!(editor.test_pick_region().is_some());
-                    assert_eq!(editor.document.state.project, before);
+                    assert_eq!(editor.document.accepted().project, before);
                 });
                 h.event(egui::Event::PointerGone);
                 h.step();
@@ -181,7 +181,7 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                     assert!(editor.test_pick().is_none());
                     assert_eq!(editor.document.source, source_preference);
                     assert_eq!(editor.document.visit.viewport, viewport);
-                    assert_eq!(editor.document.state.project, before);
+                    assert_eq!(editor.document.accepted().project, before);
                 });
             }
         }
@@ -200,7 +200,7 @@ fn apply_keeps_the_current_view_and_measurement_uses_only_cancellable_activity()
             h.run_steps(3);
             let before = h.read(|editor| {
                 (
-                    editor.document.project.clone(),
+                    editor.document.accepted().project.clone(),
                     editor.document.visit.viewport,
                 )
             });
@@ -220,7 +220,7 @@ fn apply_keeps_the_current_view_and_measurement_uses_only_cancellable_activity()
                 assert!(!editor.document.source);
                 assert_eq!(editor.document.visit.viewport, before.1);
                 assert!(editor.measurement_pending() && editor.interaction_blocked());
-                assert_eq!(editor.document.project, before.0);
+                assert_eq!(editor.document.accepted().project, before.0);
             });
             assert!(
                 h.query_by_role_and_label(egui::accesskit::Role::Button, "Apply")
@@ -241,7 +241,7 @@ fn apply_keeps_the_current_view_and_measurement_uses_only_cancellable_activity()
             completed.wait(&mut h.application);
             h.read(|editor| {
                 assert!(editor.activities.view().is_none());
-                assert_eq!(editor.document.project, before.0);
+                assert_eq!(editor.document.accepted().project, before.0);
             });
         }
     });

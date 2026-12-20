@@ -69,7 +69,7 @@ impl Editor {
         let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
             return;
         };
-        let result = edit.update(|project| {
+        let result = edit.try_update(|project| {
             let baseline = project
                 .input
                 .film_baseline_mut()
@@ -217,7 +217,7 @@ fn edit_noise_reduction(
     let Some(mut edit) = editor.begin_control(response, CONTROL_SCOPE) else {
         return;
     };
-    let result = edit.update(|project| {
+    let result = edit.try_update(|project| {
         let InputSettings::Film {
             noise_reduction, ..
         } = &mut project.input

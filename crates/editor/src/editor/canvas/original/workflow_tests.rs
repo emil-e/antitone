@@ -2,7 +2,7 @@ use super::*;
 use crate::application::test_support::with_application;
 use crate::editor::OutputTarget;
 use crate::editor::ViewRequest;
-use crate::editor::canvas::tests::pending_correction;
+use crate::editor::canvas::tests::{pending_correction, set_fixture_correction};
 use crate::photographic::parameters::ProcessingParameters;
 use std::time::{Duration, Instant};
 
@@ -107,7 +107,7 @@ fn original_request_awaits_its_captured_correction_without_an_inspector_observer
         app.enter(|editor, cx| {
             start(&mut original, editor, wanted.clone(), cx);
         });
-        app.update(|editor| *editor.document.project.input.flat_field_mut().unwrap() = None);
+        app.update(|editor| set_fixture_correction(editor, None));
         app.run_until(Duration::from_secs(15), |_| resources.prepared().is_some());
         assert!(original.refining() && original.settled().is_none());
         assert!(!original.failed());
@@ -178,7 +178,13 @@ fn replacing_an_original_request_does_not_dispatch_its_unpolled_correction() {
         });
         assert!(resources.pending());
         app.enter(|editor, cx| {
-            *editor.document.project.input.flat_field_mut().unwrap() = None;
+            *editor
+                .document
+                .fixture()
+                .project
+                .input
+                .flat_field_mut()
+                .unwrap() = None;
             start(&mut original, editor, demand_input(0.2).0, cx);
         });
         app.run_until(Duration::from_secs(15), |_| original.settled().is_some());

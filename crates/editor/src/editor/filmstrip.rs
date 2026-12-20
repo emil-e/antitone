@@ -97,7 +97,8 @@ fn show_cards(
 ) -> Actions {
     let mut actions = Actions::default();
     let resized_height = panel(ui, editor.preferences.filmstrip_height, |ui, layout| {
-        let project = editor.document.state.project.clone();
+        let document = editor.document.accepted();
+        let project = &document.project;
         let can_drag = ui.is_enabled() && project.sources.len() > 1 && editor.reorder_available();
         let gap = ToolBar::GAP;
         let size = ((ui.available_height() - gap) * 0.5)
@@ -180,7 +181,7 @@ fn show_cards(
                     let starts_drag =
                         can_drag && card.response.drag_started_by(egui::PointerButton::Primary);
                     let source = project.source(id).expect("filmstrip source");
-                    let path = editor.document.source_path(id).expect("filmstrip locator");
+                    let path = document.source_path(id).expect("filmstrip locator");
                     let contents = thumbnails::card::Card {
                         image: thumbnails.lookup(editor, source, &path),
                         warning: preview

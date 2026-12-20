@@ -95,7 +95,8 @@ impl Editor {
             |row| format!("Layers: {}", layer_label(row)),
         );
 
-        let gradients = self.tool_start_available() && self.document.project.input.ready();
+        let gradients =
+            self.tool_start_available() && self.document.accepted().project.input.ready();
         let tools = [
             (
                 ui::SectionTool {
@@ -360,10 +361,8 @@ impl Editor {
             Target::None => None,
         };
         let result = (|| {
-            let id = self
-                .document
-                .ids
-                .layer(self.document.project.source(source)?)?;
+            let document = self.document.accepted();
+            let id = document.ids.layer(document.project.source(source)?)?;
             let record = AdjustmentLayerRecord {
                 id,
                 name: format!("Global {}", id.0),
@@ -405,6 +404,7 @@ impl Editor {
         self.select_layer_from_list(Target::Layer(id));
         let rename = self
             .document
+            .accepted()
             .project
             .source(source)
             .ok()
@@ -460,7 +460,7 @@ impl Editor {
         id: AdjustmentLayerId,
         cx: &UiContext<'_, Self>,
     ) -> Result<(), Error> {
-        let source = self.document.project.source(source)?.clone();
+        let source = self.document.accepted().project.source(source)?.clone();
         let record = source
             .adjustment_layers
             .as_ref()
@@ -478,7 +478,7 @@ impl Editor {
             }
             cx.update(|editor| {
                 if editor.document.visit.current_source != Some(source.id)
-                    || editor.document.project.source(source.id).ok() != Some(&source)
+                    || editor.document.accepted().project.source(source.id).ok() != Some(&source)
                 {
                     editor.status.set("Adjustment changed; deletion cancelled");
                     return;

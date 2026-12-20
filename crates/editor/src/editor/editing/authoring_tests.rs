@@ -8,7 +8,13 @@ fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
         |roll| roll.exposure = 1.25,
     );
     assert_eq!(
-        editor.document.project.input.film_baseline().exposure,
+        editor
+            .document
+            .accepted()
+            .project
+            .input
+            .film_baseline()
+            .exposure,
         1.25,
         "{}",
         editor.status
@@ -31,8 +37,11 @@ fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
         warmth: 0.15,
         tint: -0.08,
     };
-    white_balance::set_film_white_balance(editor, balance).unwrap();
-    assert_eq!(editor.document.project.input.film_baseline().wb, balance);
+    white_balance::set_film_white_balance(&editor.document.editing.writer(), balance).unwrap();
+    assert_eq!(
+        editor.document.accepted().project.input.film_baseline().wb,
+        balance
+    );
 
     editor.photo_control(
         ui::ControlResponse::action(egui::Id::new("layer-authoring"), true),
@@ -55,12 +64,12 @@ fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
     white_balance::set_layer(editor, balance, target).unwrap();
     assert_eq!(editor.photo_settings().wb, balance);
 
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     editor.photo_control(
         ui::ControlResponse::action(egui::Id::new("invalid-layer"), true),
         |layer| layer.grade.tone.contrast = f64::NAN,
     );
-    assert_eq!(editor.document.state.project, accepted);
+    assert_eq!(editor.document.accepted().project, accepted);
 }
 
 #[test]
@@ -71,7 +80,7 @@ fn authoring_supported_controls_does_not_require_valid_film_base() {
             if let InputSettings::Film {
                 interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                 ..
-            } = &mut editor.document.project.input
+            } = &mut editor.document.fixture().project.input
             {
                 *dmin = if missing { None } else { Some(DVec3::ZERO) };
             }
@@ -79,11 +88,11 @@ fn authoring_supported_controls_does_not_require_valid_film_base() {
                 app.enter(|editor, cx| {
                     author_supported_controls(editor, cx);
                     assert!(editor.prepared_positive_recipe().is_err());
-                    let accepted = editor.document.state.project.clone();
+                    let accepted = editor.document.accepted().project.clone();
                     editor.restore_history(history::Direction::Undo, cx);
-                    assert_ne!(editor.document.state.project, accepted);
+                    assert_ne!(editor.document.accepted().project, accepted);
                     editor.restore_history(history::Direction::Redo, cx);
-                    assert_eq!(editor.document.state.project, accepted);
+                    assert_eq!(editor.document.accepted().project, accepted);
                 });
             });
         }
@@ -97,15 +106,18 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
             let (mut editor, device, _) = processing::tests::fixture().await;
             let current = editor.document.visit.current_source.unwrap();
             let source = if offscreen {
-                let mut other = editor.document.project.source(current).unwrap().clone();
+                let mut document = editor.document.fixture();
+                let mut other = document.project.source(current).unwrap().clone();
+                let development = document.known_development(current).unwrap();
                 other.id = SourceId(0);
                 other.path = "offscreen-authoring.ARW".into();
-                editor.document.project.add_source(other).unwrap()
+                document.register_resolved(other, development).unwrap()
             } else {
                 current
             };
             let layer = editor
                 .document
+                .fixture()
                 .project
                 .source_mut(source)
                 .unwrap()
@@ -128,20 +140,21 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
                     },
                 )
                 .unwrap();
+            let accepted = editor.document.accepted();
             let (_, grading) = processing::source_stages(
                 Some(&device),
                 editor.input(),
-                editor.document.project.input.film_baseline(),
-                editor.document.project.source(source).unwrap(),
-                editor.document.state.fixture_area(current),
+                accepted.project.input.film_baseline(),
+                accepted.project.source(source).unwrap(),
+                accepted.fixture_area(current),
             )
             .unwrap();
             let mask = grading.snapshot().layers().last().unwrap().mask;
             crate::application::test_support::with_application(editor, |app| {
                 app.enter(|editor, cx| {
                     author_supported_controls(editor, cx);
-                    let layers = editor
-                        .document
+                    let accepted = editor.document.accepted();
+                    let layers = accepted
                         .project
                         .source(source)
                         .unwrap()

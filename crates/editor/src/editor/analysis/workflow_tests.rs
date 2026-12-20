@@ -46,7 +46,7 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
     let owner = RefCell::new(Some(editor));
     {
         let mut app = TestApplication::new(&owner, || {});
-        app.enter(|e, cx| e.browse_photo(e.document.project.sources[0].id, cx));
+        app.enter(|e, cx| e.browse_photo(e.document.accepted().project.sources[0].id, cx));
         app.run_until(LIMIT, |e| !e.document.visit.source.pending());
         app.read(|e| assert!(e.document.visit.source.ready.is_some(), "{}", e.status));
         app.close_execution();
@@ -87,7 +87,7 @@ fn paused() -> (Arc<ProviderFixture>, HeldSources) {
 fn automatic_areas_reach_fitting_without_review_or_painting() {
     let scheduler = source_loading::SourceLoader::new();
     let editor = fixture(scheduler.clone());
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         let mut reply = app.update(testing::fitting);
         start(app);
@@ -95,14 +95,14 @@ fn automatic_areas_reach_fitting_without_review_or_painting() {
         assert_eq!(request.areas.entries.len(), 2);
         assert!(request.areas.entries.iter().all(|e| e.areas.ready()));
         app.read(|e| {
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(e.document.analysis_review().is_none());
             assert!(e.analysis_fitting() && e.interaction_blocked());
             assert_eq!(e.document.cache.charges().retained, 0);
         });
         reply.result.send(Ok(None)).ok().unwrap();
         app.run_until(LIMIT, |e| e.document.analysis_operation().is_none());
-        app.read(|e| assert_eq!(e.document.state.project, before));
+        app.read(|e| assert_eq!(e.document.accepted().project, before));
     });
     scheduler.close();
 }
@@ -112,14 +112,14 @@ fn cancel_before_first_poll_acknowledges_without_source_admission() {
     let scheduler = source_loading::SourceLoader::new();
     let (provider, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
     let editor = fixture_with_provider(provider);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         start(app);
         app.update(Editor::cancel_analysis);
         app.run_until(LIMIT, |e| !preparing(e));
         app.read(|e| {
             assert!(!e.interaction_blocked() && e.document.analysis_review().is_none());
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(e.activities.view().is_none());
         });
         assert!(control.take().is_none());
@@ -131,7 +131,7 @@ fn cancel_before_first_poll_acknowledges_without_source_admission() {
 fn source_cancellation_acknowledges_without_blocking_unrelated_cpu_work() {
     let (provider, control) = paused();
     let editor = fixture_with_provider(provider);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         start(app);
         let held = control.wait_in(app, LIMIT);
@@ -139,7 +139,7 @@ fn source_cancellation_acknowledges_without_blocking_unrelated_cpu_work() {
         app.run_until(LIMIT, |e| !preparing(e));
         app.read(|e| {
             assert!(!e.interaction_blocked() && e.document.analysis_review().is_none());
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
         });
         assert!(held.is_retired());
         let (entered, observed) = mpsc::channel();
@@ -154,7 +154,7 @@ fn source_cancellation_acknowledges_without_blocking_unrelated_cpu_work() {
         app.run_until(LIMIT, |_| observed.try_recv().is_ok());
         assert!(!held.resume());
         drop(probe);
-        app.read(|e| assert_eq!(e.document.state.project, before));
+        app.read(|e| assert_eq!(e.document.accepted().project, before));
     });
 }
 
@@ -186,7 +186,7 @@ fn document_drop_and_application_close_retire_preparation_before_source_delivery
 fn new_document_retires_areas_and_rejects_late_source_delivery() {
     let (provider, control) = paused();
     let editor = fixture_with_provider(provider);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         start(app);
         let held = control.wait_in(app, LIMIT);
@@ -196,13 +196,13 @@ fn new_document_retires_areas_and_rejects_late_source_delivery() {
         app.pump();
         app.read(|e| {
             assert!(!e.analysis_preparing());
-            assert_ne!(e.document.state.project, before);
-            assert!(e.document.project.sources.is_empty());
+            assert_ne!(e.document.accepted().project, before);
+            assert!(e.document.accepted().project.sources.is_empty());
         });
         assert!(!held.resume());
         app.run_until(LIMIT, |e| !e.document.write.pending());
         app.read(|e| {
-            assert!(e.document.state.project.sources.is_empty());
+            assert!(e.document.accepted().project.sources.is_empty());
             assert!(e.document.analysis_review().is_none());
             assert!(!e.analysis_preparing());
             assert!(!e.interaction_blocked());
@@ -214,7 +214,7 @@ fn new_document_retires_areas_and_rejects_late_source_delivery() {
 fn unavailable_services_finish_the_activity_without_opening_review() {
     let scheduler = source_loading::SourceLoader::new();
     let mut editor = fixture(scheduler.clone());
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     editor.source_backend = None;
     with_application(editor, |app| {
         start(app);
@@ -223,7 +223,7 @@ fn unavailable_services_finish_the_activity_without_opening_review() {
         app.read(|e| {
             assert!(!e.analysis_preparing());
             assert!(e.document.analysis_review().is_none());
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(!e.interaction_blocked());
             assert!(e.activities.view().is_none());
             assert!(e.status.get().contains("unavailable"));

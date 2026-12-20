@@ -19,7 +19,7 @@ fn native_new_keeps_a_changed_crop_on_cancel_then_saves_only_accepted_changes_be
             h.try_run_realtime().unwrap();
             let path = save_baseline(&mut h, directory.path());
             workflow::enter_numeric(&mut h, "Exposure", "0.6");
-            let accepted = h.read(|editor| editor.document.state.project.clone());
+            let accepted = h.read(|editor| editor.document.accepted().project.clone());
             let persisted =
                 h.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
             let draft = tools::crop_draft(&mut h);
@@ -50,7 +50,7 @@ fn native_new_keeps_a_changed_crop_on_cancel_then_saves_only_accepted_changes_be
             h.step();
             wait_for(&mut h, |editor| !editor.document.files.pending());
             h.read(|editor| {
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert!(!editor.allow_close);
             });
@@ -60,7 +60,7 @@ fn native_new_keeps_a_changed_crop_on_cancel_then_saves_only_accepted_changes_be
             h.step();
             wait_for(&mut h, |editor| !editor.document.files.pending());
             h.read(|editor| {
-                assert!(editor.document.project.sources.is_empty());
+                assert!(editor.document.accepted().project.sources.is_empty());
                 assert!(!editor.has_hosted_tool());
                 assert!(!editor.document.dirty() && !editor.dialogs.is_open());
                 assert_eq!(
@@ -80,7 +80,7 @@ fn system_quit_with_a_clean_project_and_armed_mask_needs_no_extra_draft_prompt()
             h.set_size(size);
             h.try_run_realtime().unwrap();
             let path = save_baseline(&mut h, directory.path());
-            let accepted = h.read(|editor| editor.document.state.project.clone());
+            let accepted = h.read(|editor| editor.document.accepted().project.clone());
             let persisted =
                 h.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
             h.get_by_label("Add radial").scroll_to_me();
@@ -101,7 +101,7 @@ fn system_quit_with_a_clean_project_and_armed_mask_needs_no_extra_draft_prompt()
                 assert!(editor.allow_close);
                 assert!(!editor.dialogs.is_open() && !editor.document.files.pending());
                 assert!(!editor.document.write.pending());
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
             });
             h.application.close_execution();
             assert_eq!(crate::project::Project::load(&path).unwrap(), persisted);

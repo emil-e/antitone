@@ -19,14 +19,16 @@ fn an_edit_in_progress_observes_discovery_without_republishing_or_copying_facts(
     let candidate = scope.capture();
     assert!(candidate.image_recipe(id).is_err());
     let loader = source_loading::SourceLoader::new();
-    pollster::block_on(acquire(&scope, id, loader.provider(None)).unwrap()).unwrap();
+    pollster::block_on(acquire(&scope.accepted(), id, loader.provider(None)).unwrap()).unwrap();
     loader.close();
     let recipe = candidate.image_recipe(id).unwrap();
     assert!((recipe.neutral.reference.as_ref().unwrap().ev() - 1.3).abs() < 0.03);
     scope.install(candidate);
-    assert_eq!(scope.image_recipe(id).unwrap(), recipe);
-    assert_eq!(scope.project.source(id).unwrap().orientation, None);
-    assert_eq!(scope.project.source(id).unwrap().starting_ev, None);
+    let accepted = scope.accepted();
+    assert_eq!(accepted.image_recipe(id).unwrap(), recipe);
+    let source = accepted.project.source(id).unwrap();
+    assert_eq!(source.orientation, None);
+    assert_eq!(source.starting_ev, None);
 }
 
 #[test]
@@ -40,8 +42,8 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         .unwrap();
     let mut document: DocumentScope = document.into();
     document.cache.set_budget(64 << 20);
-    let before = document.project.clone();
-    let first_id = document.project.sources[0].id;
+    let before = document.accepted().project.clone();
+    let first_id = before.sources[0].id;
     let requests = Arc::new(AtomicUsize::new(0));
     let observed = requests.clone();
     let scheduler = source_loading::SourceLoader::new();
@@ -51,7 +53,7 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     let load = |document: &DocumentScope| {
         pollster::block_on(
             acquire(
-                document,
+                &document.accepted(),
                 first_id,
                 document.cache.provider(provider.clone()),
             )
@@ -72,17 +74,17 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     );
     assert!((reference.ev() - 1.3).abs() < 0.03, "{reference:?}");
     assert_eq!(requests.load(Ordering::SeqCst), 1);
-    assert_eq!(document.project, before);
-    let second_record = document
-        .project
-        .source(document.project.sources[1].id)
+    assert_eq!(document.accepted().project, before);
+    let key = document
+        .accepted()
+        .source_key(before.sources[1].id)
         .unwrap();
-    let key = document.source_key(second_record.id).unwrap();
     assert!(document.cache.get(&key).is_none());
     let (again, _) = load(&document);
     assert!(Arc::ptr_eq(&source, &again.developed));
     assert_eq!(requests.load(Ordering::SeqCst), 1);
     document
+        .fixture()
         .project
         .source_mut(first_id)
         .unwrap()
@@ -97,6 +99,7 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     assert_eq!(edited.reference.as_ref(), Some(&reference));
     assert_eq!(
         document
+            .accepted()
             .project
             .source(first_id)
             .unwrap()
@@ -134,6 +137,7 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     assert!(!reopened.dirty());
     assert!(
         reopened
+            .accepted()
             .project
             .sources
             .iter()
@@ -155,16 +159,17 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
     let first = preview_fixture::neutral_dng(0.3);
     let second = preview_fixture::neutral_dng(2.25);
     let mut editor = Editor::state();
-    editor.document.project.input = InputSettings::Digital {};
+    editor.document.fixture().project.input = InputSettings::Digital {};
     editor
         .document
+        .fixture()
         .import(&[first.path().to_owned(), second.path().to_owned()])
         .unwrap();
-    editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
-    let id = editor.document.state.project.sources[1].id;
+    editor.document.visit.current_source = Some(editor.document.accepted().project.sources[0].id);
+    let id = editor.document.accepted().project.sources[1].id;
     let loader = source_loading::SourceLoader::new();
     let native = crate::editor::prepare_source(
-        &editor.document,
+        &editor.document.accepted(),
         id,
         &loader,
         Some(editor.document.cache.clone()),
@@ -214,13 +219,20 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
     }
     editor
         .document
+        .fixture()
         .project
         .source_mut(id)
         .unwrap()
         .adjustment_layers = Some(locals);
     crate::editor::tests::photograph(&editor.document.capture(), id, &device.limits())
         .expect("accepted controls must fit with the known baseline");
-    let mut offscreen = editor.document.state.project.source(id).unwrap().clone();
+    let mut offscreen = editor
+        .document
+        .accepted()
+        .project
+        .source(id)
+        .unwrap()
+        .clone();
     offscreen
         .adjustment_layers
         .as_mut()
@@ -236,12 +248,12 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
     crate::editor::processing::source_stages(
         Some(&device),
         InputSettings::Digital {},
-        editor.document.project.input.film_baseline(),
+        editor.document.accepted().project.input.film_baseline(),
         &offscreen,
-        editor.document.state.fixture_area(offscreen.id),
+        editor.document.accepted().fixture_area(offscreen.id),
     )
     .unwrap();
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let mut candidate = editor.document.capture();
     candidate.project.source_mut(id).unwrap().adjustment_layers = offscreen.adjustment_layers;
     let normalized = candidate
@@ -254,7 +266,7 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
     assert!(((normalized.x_axis.length() / native.x_axis.length()).log2() - 2.25).abs() < 0.03);
 
     crate::editor::tests::photograph(&candidate, id, &device.limits()).unwrap();
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
     assert!(editor.document.visit.source.ready.is_none());
 }
 
@@ -273,9 +285,10 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
         document.project.input = InputSettings::Digital {};
         document.import(&[raw.path().to_owned()]).unwrap();
         let mut document: DocumentScope = document.into();
-        let id = document.project.sources[0].id;
+        let id = document.accepted().project.sources[0].id;
 
         document
+            .accepted()
             .exposure_slot(id)
             .set(ReferenceExposure::Matched(StartingExposure {
                 ev: reference_ev,
@@ -295,18 +308,23 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
                 )
                 .unwrap();
         }
-        let source = document.project.source_mut(id).unwrap();
-        source.adjustment_layers = Some(layers);
+        document
+            .fixture()
+            .project
+            .source_mut(id)
+            .unwrap()
+            .adjustment_layers = Some(layers);
 
         assert!((1e38_f64 as f32).is_finite());
         assert!(!((1e38_f64 * 3_f64.exp2()) as f32).is_finite());
-        let record = document.project.source(id).unwrap();
+        let accepted = document.accepted();
+        let record = accepted.project.source(id).unwrap();
         let zero_start = crate::editor::processing::source_stages(
             None,
             InputSettings::Digital {},
-            document.project.input.film_baseline(),
+            accepted.project.input.film_baseline(),
             record,
-            document.state.fixture_area(record.id),
+            accepted.fixture_area(record.id),
         );
         zero_start.unwrap();
         let path = directory.path().join(format!("{name}.antitone"));
@@ -316,7 +334,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
             let development = crate::source::Development::synthetic(
                 crate::source::DevelopmentWhiteBalance::AsShot,
                 [1.; 4],
-                document.state.fixture_area(id),
+                accepted.fixture_area(id),
                 (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
             );
             opened.record_development(id, development);
@@ -324,9 +342,9 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
                 .expect("attenuation must remain available to rendering admission");
             assert_eq!(
                 opened.project.input.film_baseline(),
-                document.project.input.film_baseline()
+                accepted.project.input.film_baseline()
             );
-            assert_eq!(opened.project.sources, document.project.sources);
+            assert_eq!(opened.project.sources, accepted.project.sources);
             assert!(!opened.dirty());
         } else {
             let mut saved = Project::load(&path).unwrap();
@@ -337,7 +355,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
             let development = crate::source::Development::synthetic(
                 crate::source::DevelopmentWhiteBalance::AsShot,
                 [1.; 4],
-                document.state.fixture_area(id),
+                accepted.fixture_area(id),
                 (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
             );
             opened.record_development(id, development);

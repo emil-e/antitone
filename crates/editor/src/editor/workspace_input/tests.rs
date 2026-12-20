@@ -154,7 +154,7 @@ fn an_unidentified_modal_owner_blocks_all_workspace_entry_routes_and_then_releas
 
     let mut editor = authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(crate::editor::DVec3::splat(0.8)));
-    assert!(editor.document.project.input.ready());
+    assert!(editor.document.accepted().project.input.ready());
     let available = |editor: &crate::editor::Editor, expected| {
         assert_eq!(editor.tool_start_available(), expected);
         assert_eq!(editor.history_available(), expected);
@@ -168,12 +168,12 @@ fn an_unidentified_modal_owner_blocks_all_workspace_entry_routes_and_then_releas
         }
     };
     available(&editor, true);
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let block = editor.workspace_input.block();
     available(&editor, false);
     editor.begin_crop();
     assert!(!editor.cropping());
-    assert_eq!(editor.document.state.project, accepted);
+    assert_eq!(editor.document.accepted().project, accepted);
 
     drop(block);
     available(&editor, true);

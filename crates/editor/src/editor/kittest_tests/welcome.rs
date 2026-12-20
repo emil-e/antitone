@@ -110,7 +110,7 @@ fn picker_cancellation_keeps_welcome_and_successful_import_enters_the_workspace(
             );
             assert!(!editor.workspace_input.is_blocked());
             assert!(editor.welcome);
-            assert!(editor.document.project.sources.is_empty());
+            assert!(editor.document.accepted().project.sources.is_empty());
         });
 
         let scan = fixture("patches.dng");
@@ -119,7 +119,7 @@ fn picker_cancellation_keeps_welcome_and_successful_import_enters_the_workspace(
             .get_by_role_and_label(Role::Button, "Add Scans…")
             .click();
         wait_for(&mut harness, |editor| {
-            !editor.document.project.sources.is_empty()
+            !editor.document.accepted().project.sources.is_empty()
         });
         harness.read(|editor| {
             assert!(!editor.welcome);
@@ -178,7 +178,7 @@ fn menu_open_rechecks_availability_after_welcome_starts_an_import() {
         wait_for(&mut harness, |editor| !editor.welcome);
         harness.read(|editor| {
             assert!(editor.picker_results.project.is_some());
-            assert!(!editor.document.project.sources.is_empty());
+            assert!(!editor.document.accepted().project.sources.is_empty());
         });
     });
 }
@@ -192,14 +192,14 @@ fn welcome_open_button_and_native_menu_use_the_same_guarded_open() {
             editor.save_project(path.clone(), crate::project::Save::New, None, cx)
         });
         wait_for(&mut harness, |editor| {
-            editor.document.path.as_ref() == Some(&path)
+            editor.document.accepted().path.as_ref() == Some(&path)
         });
         harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut harness, |editor| editor.document.dirty());
         harness.update(Editor::show_startup_welcome);
         wait_welcome_layout(&mut harness);
 
-        let before = harness.read(|editor| editor.document.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         for native in [false, true] {
             let chosen = path.clone();
             harness.update(|editor| {
@@ -219,7 +219,7 @@ fn welcome_open_button_and_native_menu_use_the_same_guarded_open() {
             wait_dialog_layout(&mut harness);
             harness.read(|editor| {
                 assert!(editor.picker_results.project.is_none());
-                assert_eq!(editor.document.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert!(!editor.application_menu_state().enabled(Action::Open));
             });
             if !native {
@@ -232,7 +232,7 @@ fn welcome_open_button_and_native_menu_use_the_same_guarded_open() {
                 wait_welcome_layout(&mut harness);
                 harness.read(|editor| {
                     assert!(editor.welcome);
-                    assert_eq!(editor.document.project, before);
+                    assert_eq!(editor.document.accepted().project, before);
                     assert!(editor.application_menu_state().enabled(Action::Open));
                 });
             } else {
@@ -241,8 +241,8 @@ fn welcome_open_button_and_native_menu_use_the_same_guarded_open() {
                     .click();
                 wait_for(&mut harness, |editor| !editor.document.dirty());
                 harness.read(|editor| {
-                    assert_eq!(editor.document.path.as_ref(), Some(&path));
-                    assert!(editor.document.project.sources.is_empty());
+                    assert_eq!(editor.document.accepted().path.as_ref(), Some(&path));
+                    assert!(editor.document.accepted().project.sources.is_empty());
                     assert!(!editor.welcome);
                     assert!(!editor.workspace_input.is_blocked());
                 });
@@ -270,7 +270,7 @@ fn failed_recent_open_leaves_welcome_and_success_enters_the_workspace() {
             editor.save_project(path.clone(), crate::project::Save::New, None, cx)
         });
         wait_for(&mut harness, |editor| {
-            editor.document.path.as_ref() == Some(&path)
+            editor.document.accepted().path.as_ref() == Some(&path)
         });
         harness
             .read(|editor| assert_eq!(editor.preferences.recent_projects.entries()[0].path, path));
@@ -279,7 +279,7 @@ fn failed_recent_open_leaves_welcome_and_success_enters_the_workspace() {
             editor.save_project(missing.clone(), crate::project::Save::New, None, cx)
         });
         wait_for(&mut harness, |editor| {
-            editor.document.path.as_ref() == Some(&missing)
+            editor.document.accepted().path.as_ref() == Some(&missing)
         });
         std::fs::remove_file(&missing).unwrap();
         harness.update(|editor| {
@@ -336,7 +336,7 @@ fn failed_recent_open_leaves_welcome_and_success_enters_the_workspace() {
         });
         wait_dialog_layout(&mut harness);
         harness.read(|editor| {
-            assert_eq!(editor.document.path, None);
+            assert_eq!(editor.document.accepted().path, None);
             assert!(editor.welcome);
             assert!(editor.workspace_input.is_blocked());
             assert!(!editor.application_menu_state().enabled(Action::Open));
@@ -346,7 +346,7 @@ fn failed_recent_open_leaves_welcome_and_success_enters_the_workspace() {
         wait_welcome_layout(&mut harness);
         harness.get_by_role_and_label(Role::Button, name).click();
         wait_for(&mut harness, |editor| {
-            editor.document.path.as_ref() == Some(&path)
+            editor.document.accepted().path.as_ref() == Some(&path)
         });
         harness.read(|editor| {
             assert!(!editor.welcome);
@@ -427,7 +427,7 @@ fn new_project_button_and_shortcut_leave_welcome_for_an_empty_workspace() {
             harness.read(|editor| {
                 assert!(!editor.workspace_input.is_blocked());
                 assert!(!editor.welcome);
-                assert!(editor.document.project.sources.is_empty());
+                assert!(editor.document.accepted().project.sources.is_empty());
                 assert_eq!(editor.inspector_tab, ui::InspectorTab::Conversion);
             });
         });

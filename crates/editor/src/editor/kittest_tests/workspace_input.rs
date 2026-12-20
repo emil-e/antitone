@@ -29,7 +29,7 @@ fn scoped_input_blocks_pointer_keyboard_and_native_commands_without_a_feature_ca
                 .get_by_label("roll-0.dng")
                 .click_modifiers(egui::Modifiers::COMMAND);
             harness.step();
-            let before = harness.read(|editor| editor.document.state.project.clone());
+            let before = harness.read(|editor| editor.document.accepted().project.clone());
             let zoom = harness.read(|editor| editor.document.visit.viewport.zoom);
             let selected = harness.read(|editor| editor.document.visit.current_source);
             let selection =
@@ -89,7 +89,7 @@ fn scoped_input_blocks_pointer_keyboard_and_native_commands_without_a_feature_ca
                     selection
                 );
                 assert!(!editor.dialogs.is_open());
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
 
             drop(first);
@@ -169,7 +169,7 @@ fn scoped_input_blocks_pointer_keyboard_and_native_commands_without_a_feature_ca
             harness.try_run_realtime().unwrap();
             harness.read(|editor| {
                 assert!(!editor.cropping());
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
         }
     });

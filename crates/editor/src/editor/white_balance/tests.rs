@@ -5,6 +5,58 @@ use crate::{editor::PickerCase, raw::Rect};
 use glam::DVec3;
 use std::time::Duration;
 
+#[test]
+fn film_balance_publishes_to_the_live_photograph_without_a_workspace() {
+    use crate::editor::{document::Document, editing::session::Editing, history::Direction};
+    let mut document = Document::default();
+    let id = document
+        .register_with_development(
+            crate::project::Source::new("negative.dng".into()),
+            [0, 0, 900, 600],
+            [1.; 4],
+        )
+        .unwrap();
+    let editing = Editing::new(document).unwrap();
+    let reader = editing.reader();
+    let writer = editing.writer();
+    let balance = Balance {
+        warmth: 0.15,
+        tint: -0.08,
+    };
+    let mut drag = writer.edit("Exposure").unwrap();
+    for exposure in [0.25, 0.75] {
+        drag.update(|project| project.input.film_baseline_mut().unwrap().exposure = exposure)
+            .unwrap();
+        assert_eq!(reader.photograph(id).unwrap().baseline.exposure, exposure);
+        assert_eq!(
+            reader
+                .accepted()
+                .unwrap()
+                .image_recipe(id)
+                .unwrap()
+                .baseline
+                .exposure,
+            0.
+        );
+    }
+    assert!(set_film_white_balance(&writer, balance).is_err());
+    writer.commit(drag).unwrap();
+    set_film_white_balance(&writer, balance).unwrap();
+    let graded = reader.photograph(id).unwrap();
+    assert_eq!(graded.baseline.wb, balance);
+    assert_eq!(graded.baseline.exposure, 0.75);
+
+    editing.restore(Direction::Undo).unwrap().unwrap();
+    let previous = reader.photograph(id).unwrap();
+    assert_eq!(previous.baseline.wb, Balance::default());
+    assert_eq!(previous.baseline.exposure, 0.75);
+    editing.restore(Direction::Undo).unwrap().unwrap();
+    assert_eq!(reader.photograph(id).unwrap().baseline.exposure, 0.);
+    assert!(editing.restore(Direction::Undo).unwrap().is_none());
+    drop(editing);
+    assert!(set_film_white_balance(&writer, balance).is_err());
+}
+
 fn warm_layer() -> crate::adjustment_layers::AdjustmentLayer {
     crate::adjustment_layers::AdjustmentLayer::global(GradeSettings {
         wb: Balance {
@@ -22,6 +74,7 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
     editor.set_dmin(Some(DVec3::splat(0.25)));
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -87,9 +140,12 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
             Ok(())
         })
         .unwrap();
-    let input = editor.document.project.input.clone();
+    let input = editor.document.accepted().project.input.clone();
     let photo = editor.photo_settings();
-    assert_ne!(expected, editor.document.project.input.film_baseline().wb);
+    assert_ne!(
+        expected,
+        editor.document.accepted().project.input.film_baseline().wb
+    );
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| editor.begin_test_picker(PickerCase::FilmWb, cx));
         app.pump();
@@ -101,10 +157,13 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
             !editor.interaction_blocked()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project.input.film_baseline().wb, expected);
+            assert_eq!(
+                editor.document.accepted().project.input.film_baseline().wb,
+                expected
+            );
             let mut expected_input = input.clone();
             expected_input.film_baseline_mut().unwrap().wb = expected;
-            assert_eq!(editor.document.project.input, expected_input);
+            assert_eq!(editor.document.accepted().project.input, expected_input);
             assert_eq!(editor.photo_settings(), photo);
             assert_eq!(
                 editor.history_label(crate::editor::history::Direction::Undo),
@@ -147,12 +206,13 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
         )
         .unwrap();
     layers.add("Warm downstream".into(), warm_layer()).unwrap();
-    editor.document.project.grade.wb = Balance {
+    editor.document.fixture().project.grade.wb = Balance {
         warmth: -0.5,
         tint: 0.3,
     };
     editor
         .document
+        .fixture()
         .project
         .source_mut(source)
         .unwrap()
@@ -291,6 +351,7 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
             .unwrap();
         editor
             .document
+            .fixture()
             .project
             .source_mut(source)
             .unwrap()
@@ -328,7 +389,7 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
         measured.grade.saturation = Default::default();
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             InputSettings::Digital {},
-            editor.document.project.input.film_baseline(),
+            editor.document.accepted().project.input.film_baseline(),
             GradingSnapshot::new(vec![measured]).unwrap(),
             developed.camera_to_ap1(),
         )
@@ -373,8 +434,8 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
         })
         .unwrap();
     let source = editor.document.visit.current_source.unwrap();
-    let layers = &editor
-        .document
+    let document = editor.document.accepted();
+    let layers = document
         .project
         .source(source)
         .unwrap()
@@ -387,7 +448,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
     assert_ne!(first, second);
     let first_adjustment = layers[0].adjustment;
     editor.select_adjustment_layer(Target::Layer(first));
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
@@ -414,7 +475,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
         app.pump();
         app.read(|editor| {
             assert!(editor.test_pick().is_none() && !editor.interaction_blocked());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(
                 editor.history_label(crate::editor::history::Direction::Undo),
                 undo.as_deref()
@@ -464,6 +525,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
             assert_eq!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .source(source)
                     .unwrap()
@@ -491,6 +553,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
     let source = editor.document.visit.current_source.unwrap();
     let first = editor
         .document
+        .accepted()
         .project
         .source(source)
         .unwrap()
@@ -509,6 +572,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
     };
     let second = editor
         .document
+        .fixture()
         .project
         .source_mut(source)
         .unwrap()
@@ -575,8 +639,8 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
         app.read(|editor| {
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(second));
             assert_eq!(editor.photo_settings(), other);
-            let layers = &editor
-                .document
+            let document = editor.document.accepted();
+            let layers = document
                 .project
                 .source(source)
                 .unwrap()
@@ -620,6 +684,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
     let source = editor.document.visit.current_source.unwrap();
     let first = editor
         .document
+        .accepted()
         .project
         .source(source)
         .unwrap()
@@ -634,6 +699,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
     };
     let second = editor
         .document
+        .fixture()
         .project
         .source_mut(source)
         .unwrap()
@@ -702,8 +768,8 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
         app.read(|editor| {
             assert!(!editor.measurement_pending());
             assert!(editor.test_pick().is_none());
-            let layers = &editor
-                .document
+            let document = editor.document.accepted();
+            let layers = document
                 .project
                 .source(source)
                 .unwrap()
@@ -811,7 +877,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
             app.enter(|editor, cx| match replacement {
                 Replacement::Crop => editor.activities.view().unwrap().request_cancel(),
                 Replacement::Photo => {
-                    editor.browse_photo(editor.document.project.sources[1].id, cx)
+                    editor.browse_photo(editor.document.accepted().project.sources[1].id, cx)
                 }
                 Replacement::Document => {
                     editor.document = crate::editor::document::Document::default().into()
@@ -828,7 +894,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
             });
             let accepted = app.read(|editor| {
                 (
-                    editor.document.project.clone(),
+                    editor.document.accepted().project.clone(),
                     editor
                         .history_label(crate::editor::history::Direction::Undo)
                         .map(str::to_owned),
@@ -840,7 +906,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
             completed.wait(app);
             app.pump();
             app.read(|editor| {
-                assert_eq!(editor.document.project, accepted.0);
+                assert_eq!(editor.document.accepted().project, accepted.0);
                 assert_eq!(
                     editor.history_label(crate::editor::history::Direction::Undo),
                     accepted.1.as_deref()
@@ -868,6 +934,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     });
     editor
         .document
+        .accepted()
         .exposure_slot(id)
         .set(baseline.clone())
         .unwrap();
@@ -901,6 +968,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
         .unwrap();
     editor
         .document
+        .fixture()
         .project
         .source_mut(id)
         .unwrap()

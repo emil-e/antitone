@@ -246,14 +246,14 @@ fn scope_divider_drag_release_reset_and_width_scaling_are_stable_at_both_dpis() 
 #[test]
 fn viewing_and_scope_preferences_do_not_dirty_the_project() {
     let mut editor = super::super::tests::fixture();
-    let project = editor.document.state.project.clone();
+    let project = editor.document.accepted().project.clone();
     for source in [true, false] {
         editor.document.source = source;
         editor.source_exposure = 2.;
         editor.scopes.zoom_by(3);
         editor.scopes.height_ratio = 1.2;
         editor.scopes.visible = false;
-        assert_eq!(editor.document.state.project, project);
+        assert_eq!(editor.document.accepted().project, project);
         if source {
             assert!(editor.scope_request().is_none());
         }

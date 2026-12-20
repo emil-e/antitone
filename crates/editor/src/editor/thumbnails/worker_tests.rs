@@ -276,13 +276,14 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
     let file = crate::raw_fixture::bayer_dng();
     let mut document = Document::default();
     document.import(&[file.path().to_owned()]).unwrap();
-    let document: super::super::document_scope::DocumentScope = document.into();
+    let scope: super::super::document_scope::DocumentScope = document.into();
+    let document = scope.accepted();
     let id = document.project.sources[0].id;
     let source = document.project.source(id).unwrap().clone();
     let scan = DevelopedSource::open(file.path(), document.project.acquisition_wb()).unwrap();
     let proxy = Arc::new(Proxy::from_source(&scan).unwrap());
     let pixels = Arc::downgrade(&proxy);
-    let cache = Arc::downgrade(&document.cache);
+    let cache = Arc::downgrade(&scope.cache);
     let (device, queue) = pollster::block_on(async {
         let adapter = crate::gpu::instance()
             .request_adapter(&Default::default())
@@ -300,7 +301,7 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
         None,
         loader.clone(),
     );
-    thumbnails = thumbnails.with_sources(document.cache.clone());
+    thumbnails = thumbnails.with_sources(scope.cache.clone());
     thumbnails.seed(
         document.source_key(source.id).unwrap().development(),
         document.file_key(file.path()),
@@ -326,12 +327,12 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
         }
     }));
     let mut editor = Editor::state();
-    editor.document = document;
+    editor.document = scope;
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.request_thumbnail(
-                super::tests::key(&editor.document, id),
+                super::tests::key(&editor.document.accepted(), id),
                 true,
                 source_loading::Priority::Visible,
                 cx,
@@ -363,7 +364,7 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
         app.pump();
         app.read(|editor| {
             assert!(
-                editor.document.state.project.sources.is_empty()
+                editor.document.accepted().project.sources.is_empty()
                     && editor
                         .document
                         .thumbnails
@@ -389,7 +390,8 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
                 .collect::<Vec<_>>(),
         )
         .unwrap();
-    let document: super::super::document_scope::DocumentScope = document.into();
+    let scope: super::super::document_scope::DocumentScope = document.into();
+    let document = scope.accepted();
     let ids = document.project.source_ids().collect::<Vec<_>>();
     let (device, queue) = pollster::block_on(async {
         let adapter = crate::gpu::instance()
@@ -408,7 +410,7 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
         None,
         loader.clone(),
     );
-    thumbnails = thumbnails.with_sources(document.cache.clone());
+    thumbnails = thumbnails.with_sources(scope.cache.clone());
     thumbnails.sources.set_budget(64 << 20);
     for id in &ids {
         let path = document.source_path(*id).unwrap();

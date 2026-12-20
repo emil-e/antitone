@@ -8,6 +8,8 @@ fn done(editor: &Editor, count: usize) -> bool {
     };
     !editor.dust_search_pending()
         && editor
+            .document
+            .accepted()
             .dust_repairs(source)
             .map_or(0, |set| set.repairs().len())
             == count
@@ -90,7 +92,7 @@ fn profile_dust_pointer_to_gpu_display() {
             let area = e.selected_area().unwrap();
             let height = (f64::from(area.width.min(area.height)) * 0.96) as u32 / 2 * 2;
             let id = e.document.visit.current_source.unwrap();
-            e.document.project.source_mut(id).unwrap().crop = Some(crate::crop::Crop {
+            e.document.fixture().project.source_mut(id).unwrap().crop = Some(crate::crop::Crop {
                 center: [
                     f64::from(area.x) + f64::from(area.width) / 2.,
                     f64::from(area.y) + f64::from(area.height) / 2.,
@@ -176,7 +178,9 @@ fn profile_dust_pointer_to_gpu_display() {
             h.step();
             h.render().unwrap();
             let count = h.read(|e| {
-                e.dust_repairs(e.document.visit.current_source.unwrap())
+                e.document
+                    .accepted()
+                    .dust_repairs(e.document.visit.current_source.unwrap())
                     .map_or(0, |set| set.repairs().len())
             });
             if count == i + 1 && accepted.is_none() {

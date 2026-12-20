@@ -17,7 +17,7 @@ use std::{
 fn retiring_a_visit_discards_its_manual_crop_without_accepting_or_recording_it() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let before = editor
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
@@ -32,7 +32,7 @@ fn retiring_a_visit_discards_its_manual_crop_without_accepting_or_recording_it()
     editor.replace_photo_scope(editor.document.visit.current_source);
     assert!(editor.document.crop_edit().is_none());
     editor.hosted_action(tool::Action::Primary);
-    assert_eq!(editor.document.state.project, accepted);
+    assert_eq!(editor.document.accepted().project, accepted);
     assert_eq!(
         editor.history_label(crate::editor::history::Direction::Undo),
         before.as_deref()
@@ -48,6 +48,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
             let source = editor.document.visit.current_source.unwrap();
             let id = editor
                 .document
+                .accepted()
                 .project
                 .source(source)
                 .unwrap()
@@ -64,7 +65,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
                 editor.begin_linear_mask(None);
             }
             assert!(editor.creating_mask());
-            let accepted = editor.document.state.project.clone();
+            let accepted = editor.document.accepted().project.clone();
             let before = editor
                 .history_label(crate::editor::history::Direction::Undo)
                 .map(str::to_owned);
@@ -76,7 +77,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
                 crate::editor::adjustment_layers::Target::Layer(id)
             );
             editor.finish_mask(true);
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(
                 editor.history_label(crate::editor::history::Direction::Undo),
                 before.as_deref()
@@ -107,6 +108,7 @@ fn source_navigation_retires_measurement_independently_of_photographic_validatio
         app.enter(|editor, cx| {
             let next = editor
                 .document
+                .fixture()
                 .register(crate::project::Source::new("next.dng".into()))
                 .unwrap();
             editor.set_gamma(0.);
@@ -146,6 +148,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
     editor.source_backend = Some(provider);
     let next = editor
         .document
+        .fixture()
         .register(crate::project::Source::new("next.dng".into()))
         .unwrap();
     let hold = crate::background::testing::pause();
@@ -167,7 +170,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
             (
                 editor.visit_lifetime(),
                 editor.document.visit.current_source.unwrap(),
-                editor.document.state.project.clone(),
+                editor.document.accepted().project.clone(),
             )
         });
         app.enter(|editor, cx| editor.browse_photo(next, cx));
@@ -180,7 +183,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
             assert!(view.upgrade().is_none());
             assert!(!editor.measurement_pending());
             assert!(editor.document.visit.source.pending());
-            assert_eq!(editor.document.state.project, project);
+            assert_eq!(editor.document.accepted().project, project);
             assert!(
                 !editor.interaction_blocked(),
                 "source loading does not block the new visit"
@@ -195,7 +198,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         app.read(|editor| {
             assert!(!editor.interaction_blocked());
             assert!(!editor.measurement_pending());
-            assert_eq!(editor.document.state.project, project);
+            assert_eq!(editor.document.accepted().project, project);
         });
     });
     drop(hold);
@@ -206,6 +209,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let next = editor
         .document
+        .fixture()
         .register(crate::project::Source::new("next.dng".into()))
         .unwrap();
     let hold = crate::background::testing::pause();
@@ -227,11 +231,12 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
         });
         let (view, current, path, project) = app.read(|editor| {
             let current = editor.document.visit.current_source.unwrap();
+            let document = editor.document.accepted();
             (
                 editor.visit_lifetime(),
                 current,
-                editor.document.source_path(current).unwrap(),
-                editor.document.state.project.clone(),
+                document.source_path(current).unwrap(),
+                document.project.clone(),
             )
         });
         app.enter(|editor, cx| editor.browse_photo(next, cx));
@@ -242,7 +247,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
         app.read(|editor| {
             assert!(view.upgrade().is_none());
             assert!(!editor.measurement_pending());
-            assert_eq!(editor.document.state.project, project);
+            assert_eq!(editor.document.accepted().project, project);
             // A cache hit can finish before the paused measurement pool is released.
             assert!(!editor.interaction_blocked());
             if !editor.document.visit.source.pending() {
@@ -276,7 +281,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                 path
             );
             assert!(!editor.measurement_pending());
-            assert_eq!(editor.document.state.project, project);
+            assert_eq!(editor.document.accepted().project, project);
         });
     });
 }
@@ -289,11 +294,12 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
     let directory = tempfile::tempdir().unwrap();
     let next = editor
         .document
+        .fixture()
         .register(crate::project::Source::new(
             directory.path().join("missing.dng"),
         ))
         .unwrap();
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let source = Arc::downgrade(
         &editor
             .document
@@ -344,7 +350,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
             assert!(!editor.document.visit.source.pending());
             assert!(editor.document.visit.source.ready.is_none());
             assert!(editor.activities.view().is_none());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }

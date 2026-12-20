@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn expected_crop(h: &Harness<'_, Editor>, source: SourceId, percent: f64) -> Crop {
     h.read(|e| {
-        let active = e.document.state.fixture_area(source).into();
+        let active = e.document.accepted().fixture_area(source).into();
         // This is the UI/adaptor consistency oracle, not independent border truth. Pure
         // geometry tests separately check source conversion, containment and rounding.
         let metadata = e.document.spatial.ready();
@@ -17,7 +17,7 @@ pub(super) fn expected_crop(h: &Harness<'_, Editor>, source: SourceId, percent: 
 }
 
 #[test]
-fn drawer_apply_commits_the_typed_crop_margin_without_enter() {
+fn drawer_apply_uses_the_previewed_margin_not_unconfirmed_text() {
     setup(|mut h, _| {
         stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
@@ -41,7 +41,7 @@ fn drawer_apply_commits_the_typed_crop_margin_without_enter() {
         h.step();
         h.read(|editor| {
             assert!(!editor.document.auto_crop.reviewing());
-            assert_eq!(editor.photo_crop(), Some(expected));
+            assert_eq!(editor.photo_crop(), initial.unwrap());
         });
     });
 }
@@ -58,7 +58,7 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
             click_action(&mut h, "Auto-crop roll");
             overlay::wait_context(&mut h);
             let source = h.read(|editor| editor.document.visit.current_source.unwrap());
-            let before = h.read(|editor| editor.document.state.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             h.get_by_label("100%").click();
             h.step();
             overlay::wait_context(&mut h);
@@ -101,7 +101,7 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
                         "drag previews before release, never accepts"
                     )
                 });
-                h.read(|editor| assert_eq!(editor.document.state.project, before));
+                h.read(|editor| assert_eq!(editor.document.accepted().project, before));
                 h.read(|editor| assert_eq!(editor.photo_crop(), None));
                 h.read(|editor| assert!(!editor.document.dirty()));
                 seen.push(crop);
@@ -151,7 +151,7 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
                         .texture()
                 ))
             });
-            h.read(|editor| assert_eq!(editor.document.state.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             save_capture(
                 &h.render().unwrap(),
                 &format!("auto-crop-margin-draft-{name}-offscreen"),
@@ -163,7 +163,7 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
                     "clicking the active shelf tool cancels its draft"
                 )
             });
-            h.read(|editor| assert_eq!(editor.document.state.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             assert!(
                 h.query_by_role_and_label(egui::accesskit::Role::Slider, "Margin")
                     .is_none()

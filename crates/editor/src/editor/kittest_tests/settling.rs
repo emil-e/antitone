@@ -22,7 +22,7 @@ impl HeldPhoto {
 
     pub(super) fn revisit(harness: &Harness<'_, Editor>, id: SourceId) -> Self {
         let held = harness.update(|editor| {
-            let key = editor.document.source_key(id).unwrap();
+            let key = editor.document.accepted().source_key(id).unwrap();
             let cache = &editor.document.cache;
             let proxy = cache
                 .get_proxy(&key)
@@ -134,7 +134,7 @@ fn open_fixture_returns_accepted_metadata_before_selected_photo_finishes() {
         held.wait_entered(&mut harness);
         harness.read(|editor| {
             assert!(!editor.document.files.pending() && !editor.interaction_blocked());
-            assert_eq!(editor.document.project, project);
+            assert_eq!(editor.document.accepted().project, project);
             assert!(!editor.document.dirty());
         });
         held.release();
@@ -235,7 +235,7 @@ fn open_fixture_presents_an_actionable_decision_during_independent_photo_loading
         });
         let before = harness.read(|editor| {
             assert!(editor.document.dirty());
-            editor.document.project.clone()
+            editor.document.accepted().project.clone()
         });
         for size in [egui::vec2(1100., 800.), egui::vec2(800., 600.)] {
             harness.set_size(size);
@@ -253,7 +253,7 @@ fn open_fixture_presents_an_actionable_decision_during_independent_photo_loading
             wait_for(&mut harness, |editor| !editor.document.files.pending());
             harness.read(|editor| {
                 assert!(!editor.dialogs.is_open());
-                assert_eq!(editor.document.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert!(editor.document.visit.source.pending());
             });
         }

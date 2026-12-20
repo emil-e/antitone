@@ -125,7 +125,7 @@ fn manual_selection_reuses_cached_camera_evidence_but_is_not_retained() {
     let (scheduler, starts) = observed();
     let mut editor = fixture(scheduler.clone());
     editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
-    let accepted = editor.document.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         app.enter(|e, cx| e.request_manual_analysis(cx));
         app.run_until(LIMIT, |e| e.document.analysis_review().is_some());
@@ -153,10 +153,8 @@ fn manual_selection_reuses_cached_camera_evidence_but_is_not_retained() {
         scheduler.close();
         confirm_with_cached_camera_evidence(app, &starts);
         assert_eq!(starts.load(Ordering::SeqCst), acquired);
-        let analyzed = app.read(|e| {
-            assert_ne!(e.document.project, accepted);
-            e.document.project.clone()
-        });
+        let analyzed = app.read(|e| e.document.accepted().project.clone());
+        assert_ne!(analyzed, accepted);
         app.enter(|e, cx| e.request_manual_analysis(cx));
         app.run_until(LIMIT, |e| e.document.analysis_review().is_some());
         app.read(|e| {
@@ -165,13 +163,13 @@ fn manual_selection_reuses_cached_camera_evidence_but_is_not_retained() {
                 areas, &suggested,
                 "a new review must not inherit manual windows"
             );
-            assert_eq!(e.document.project, analyzed);
+            assert_eq!(e.document.accepted().project, analyzed);
         });
         assert_eq!(starts.load(Ordering::SeqCst), acquired);
         app.enter(|e, cx| e.finish_pick(cx));
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
         app.run_until(LIMIT, |e| !e.interaction_blocked());
-        app.read(|e| assert_eq!(e.document.project, accepted));
+        app.read(|e| assert_eq!(e.document.accepted().project, accepted));
     });
 }
 
@@ -180,7 +178,7 @@ fn missing_cached_camera_evidence_and_an_unavailable_worker_preserve_the_entire_
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
     editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
-    let accepted = editor.document.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let undo = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
         app.enter(|e, cx| e.request_manual_analysis(cx));
@@ -201,7 +199,7 @@ fn missing_cached_camera_evidence_and_an_unavailable_worker_preserve_the_entire_
                 "{}",
                 e.status
             );
-            assert_eq!(e.document.project, accepted);
+            assert_eq!(e.document.accepted().project, accepted);
             assert_eq!(e.history_label(history::Direction::Undo), undo);
         });
     });
@@ -243,7 +241,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             );
         });
@@ -251,12 +249,12 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
         let rasters: Vec<_> = app.read(|editor| {
             assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);
             assert_eq!(editor.document.spatial.ready().sources().len(), 2);
-            editor
-                .document
+            let document = editor.document.accepted();
+            document
                 .project
                 .source_ids()
                 .map(|id| {
-                    let key = editor.document.source_key(id).unwrap();
+                    let key = document.source_key(id).unwrap();
                     (id, editor.document.sampling_inputs.get(id, &key).unwrap())
                 })
                 .collect()
@@ -270,7 +268,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
             editor.document.spatial = crate::spatial_metadata::Store::default();
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             );
         });
@@ -287,8 +285,9 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
         app.read(|editor| {
             assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);
             assert_eq!(editor.document.spatial.ready().sources().len(), 2);
+            let document = editor.document.accepted();
             for (id, raster) in &rasters {
-                let key = editor.document.source_key(*id).unwrap();
+                let key = document.source_key(*id).unwrap();
                 let reused = editor.document.sampling_inputs.get(*id, &key).unwrap();
                 assert!(Arc::ptr_eq(raster, &reused));
             }
@@ -307,6 +306,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
         assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);
         editor
             .document
+            .accepted()
             .project
             .source_ids()
             .map(|id| (editor.auto_crop_preview(id), editor.auto_crop_problem(id)))
@@ -316,7 +316,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             );
         });
@@ -327,7 +327,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
         let original = app.read(outcomes);
         let accepted = app.enter(|editor, cx| {
             editor.finish_auto_crop(false);
-            let accepted = editor.document.state.project.clone();
+            let accepted = editor.document.accepted().project.clone();
             editor.save_project(path.clone(), crate::project::Save::New, None, cx);
             accepted
         });
@@ -335,7 +335,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
         app.read(|editor| {
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
             assert_eq!(*editor.document.spatial.ready(), *ready);
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
         let persisted =
             app.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
@@ -346,12 +346,12 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
         app.read(|editor| {
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
             assert!(editor.document.spatial.ready().roll.is_none());
-            assert_eq!(editor.document.state.project, persisted);
+            assert_eq!(editor.document.accepted().project, persisted);
         });
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             );
             assert!(editor.document.spatial_preparing.is_some());
@@ -368,7 +368,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
                     .iter()
                     .all(|s| s.sampling_areas().ready())
             );
-            assert_eq!(editor.document.state.project, persisted);
+            assert_eq!(editor.document.accepted().project, persisted);
             assert!(!editor.document.dirty());
         });
     });
@@ -379,14 +379,14 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
 fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_consumers_edits() {
     let (scheduler, starts, by_source) = observed_by_source();
     let editor = fixture(scheduler.clone());
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let dirty = editor.document.dirty();
     let undo = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             )
         });
@@ -397,7 +397,7 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
             assert!(!editor.analysis_preparing());
             assert!(!editor.analysis_fitting());
             assert!(editor.document.analysis_review().is_none());
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(editor.document.dirty(), dirty);
             assert_eq!(editor.history_label(history::Direction::Undo), undo);
             let regions = editor.document.spatial.ready();
@@ -420,14 +420,14 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
             editor.auto_crop_margin = 1.;
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             );
         });
         app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
         app.read(|editor| {
             assert_eq!(*editor.document.spatial.ready(), *regions);
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);
         });
         assert_eq!(
@@ -454,7 +454,7 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
                 editor.status
             );
             assert_eq!(*editor.document.spatial.ready(), *regions);
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(editor.history_label(history::Direction::Undo), undo);
         });
         confirm_with_cached_camera_evidence(app, &starts);
@@ -469,8 +469,9 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
 #[test]
 fn analysis_reuses_one_mixed_raster_roll_in_the_new_review_order() {
     let editor = authored_fixture(&["roll-0.dng", "patches.dng"]);
-    let mut order: Vec<_> = editor.document.project.source_ids().collect();
-    let expected = editor.document.spatial_inputs();
+    let document = editor.document.accepted();
+    let mut order: Vec<_> = document.project.source_ids().collect();
+    let expected = document.spatial_inputs();
     assert_eq!(expected.len(), 2);
     assert_ne!(
         expected[0].development.layout.active_area,
@@ -487,7 +488,12 @@ fn analysis_reuses_one_mixed_raster_roll_in_the_new_review_order() {
 
         order.reverse();
         app.enter(|editor, cx| {
-            editor.document.project.reorder_photos(&order).unwrap();
+            editor
+                .document
+                .fixture()
+                .project
+                .reorder_photos(&order)
+                .unwrap();
             editor.request_manual_analysis(cx);
         });
         app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
@@ -510,7 +516,7 @@ fn analysis_reuses_one_mixed_raster_roll_in_the_new_review_order() {
 fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses_them() {
     let (scheduler, starts, by_source) = observed_by_source();
     let editor = fixture(scheduler.clone());
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let undo = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_manual_analysis(cx));
@@ -523,7 +529,7 @@ fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses
                 "{}",
                 editor.status
             );
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(editor.history_label(history::Direction::Undo), undo);
             assert_eq!(editor.document.spatial.ready().sources().len(), 2);
             editor.document.spatial.ready()
@@ -540,14 +546,14 @@ fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             )
         });
         app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
         app.read(|editor| {
             assert_eq!(*editor.document.spatial.ready(), *regions);
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);
             assert_eq!(editor.history_label(history::Direction::Undo), undo);
         });
@@ -572,7 +578,7 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
     let editor = fixture(scheduler.clone());
     with_application(editor, |app| {
         app.enter(|e, cx| {
-            auto_crop::start_review(e, e.document.project.source_ids().collect::<Vec<_>>(), cx)
+            auto_crop::start_review(e, e.document.accepted().project.source_ids().collect(), cx)
         });
         app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
         app.update(|e| {
@@ -634,8 +640,9 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
                 Arc::ptr_eq(&e.document.spatial.ready(), &regions),
                 "collecting pixels must not rerun or replace finished detection"
             );
-            for id in e.document.project.source_ids() {
-                let key = e.document.source_key(id).unwrap();
+            let document = e.document.accepted();
+            for id in document.project.source_ids() {
+                let key = document.source_key(id).unwrap();
                 assert!(
                     e.document.sampling_inputs.get(id, &key).is_some(),
                     "fitting did not acquire the grid for {id:?}"
@@ -654,7 +661,7 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
 fn shared_preparation_cancelled_before_poll_does_not_acquire_or_change_accepted_state() {
     let (scheduler, starts) = observed();
     let editor = fixture(scheduler.clone());
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_analysis(cx));
         app.update(Editor::cancel_analysis);
@@ -664,7 +671,7 @@ fn shared_preparation_cancelled_before_poll_does_not_acquire_or_change_accepted_
             assert!(!editor.analysis_preparing());
             assert!(editor.document.analysis_review().is_none());
             assert!(!editor.interaction_blocked());
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert!(editor.activities.view().is_none());
         });
         assert_eq!(starts.load(Ordering::SeqCst), 0);
@@ -685,7 +692,7 @@ fn an_arbitrary_awaiter_can_use_regions_or_depart_without_retiring_document_prep
     for depart in [false, true] {
         let (provider, control) = paused();
         let editor = fixture_with_provider(provider);
-        let accepted = editor.document.state.project.clone();
+        let accepted = editor.document.accepted().project.clone();
         with_application(editor, |app| {
             let regions = app.enter(|editor, cx| editor.prepare_regions(cx).unwrap());
             let received = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -715,7 +722,8 @@ fn an_arbitrary_awaiter_can_use_regions_or_depart_without_retiring_document_prep
                     && (depart || received.borrow().is_some())
             });
             app.read(|editor| {
-                let mut expected = editor.document.project.source_ids().collect::<Vec<_>>();
+                let mut expected: Vec<_> =
+                    editor.document.accepted().project.source_ids().collect();
                 expected.sort_by_key(|id| id.0);
                 let mut ready: Vec<_> = editor
                     .document
@@ -737,7 +745,7 @@ fn an_arbitrary_awaiter_can_use_regions_or_depart_without_retiring_document_prep
                 } else {
                     assert!(received.borrow().is_none());
                 }
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert!(!editor.document.auto_crop.reviewing());
                 assert!(editor.document.analysis_review().is_none());
             });
@@ -754,7 +762,7 @@ fn retiring_a_photo_visit_does_not_retire_document_region_preparation() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             )
         });
@@ -792,7 +800,7 @@ fn document_retirement_cancels_publication_without_blocking_unrelated_cpu_work()
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             )
         });
@@ -841,7 +849,7 @@ fn application_retirement_cancels_shared_continuation_before_source_delivery() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             )
         });
@@ -872,7 +880,7 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
     let mut editor = fixture(scheduler.clone());
     let metadata = consumers::declared(&editor);
     let reply = programmed(&mut editor);
-    let before = editor.document.project.clone();
+    let before = editor.document.accepted().project.clone();
     let before_history = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
         let preparation = app.enter(|editor, cx| {
@@ -891,7 +899,7 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
         let _waiter = app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             );
             assert!(editor.document.analysis_operation().is_some());
@@ -913,7 +921,7 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             )
         });
@@ -922,13 +930,14 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
             assert!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .source_ids()
                     .all(|photo| editor.auto_crop_preview(photo).is_some())
             );
             assert!(editor.document.auto_crop.reviewing());
             assert!(editor.document.analysis_review().is_none());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
                 before_history

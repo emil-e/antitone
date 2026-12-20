@@ -8,7 +8,7 @@ fn project_controls_edit_the_shared_grade_without_retargeting_photo_controls() {
             editor.document.thumbnails = editor.thumbnails_without_disk();
         });
         set_layout(&mut harness, egui::vec2(1280., 1100.), 340.);
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         let picker = "Pick neutral for white balance";
         harness.get_by_label(picker);
         stage(&mut harness, "Project");
@@ -21,7 +21,7 @@ fn project_controls_edit_the_shared_grade_without_retargeting_photo_controls() {
         enter_numeric(&mut harness, "Shadows", "0.5");
         enter_numeric(&mut harness, "Saturation", "0.75");
         let graded = harness.read(|editor| {
-            let project = &editor.document.state.project;
+            let project = &editor.document.accepted().project;
             assert_eq!(project.sources, before.sources);
             assert_eq!(project.input, before.input);
             assert_eq!(project.grade.exposure, -0.25);
@@ -36,7 +36,7 @@ fn project_controls_edit_the_shared_grade_without_retargeting_photo_controls() {
             editor
                 .document
                 .thumbnails
-                .ready_count(&editor.document, editor.preview_target())
+                .ready_count(&editor.document.accepted(), editor.preview_target())
                 == before.sources.len()
         });
         harness.event(egui::Event::PointerGone);
@@ -45,7 +45,7 @@ fn project_controls_edit_the_shared_grade_without_retargeting_photo_controls() {
         adjustment_layers::click(&mut harness, "Reset Tone");
         harness.read(|editor| {
             assert_eq!(
-                editor.document.project.grade,
+                editor.document.accepted().project.grade,
                 GradeSettings {
                     tone: Default::default(),
                     ..graded
@@ -54,13 +54,13 @@ fn project_controls_edit_the_shared_grade_without_retargeting_photo_controls() {
         });
         harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.project.grade, graded));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project.grade, graded));
         stage(&mut harness, "Photo");
         harness.get_by_label(picker);
         enter_numeric(&mut harness, "Contrast", "0.8");
         harness.read(|editor| {
             assert_eq!(editor.photo_settings().tone.contrast, 0.8);
-            assert_eq!(editor.document.project.grade, graded);
+            assert_eq!(editor.document.accepted().project.grade, graded);
         });
     });
 }
@@ -87,7 +87,7 @@ fn unsupported_project_open_requires_acknowledgement_without_discarding_edits() 
         let edited = harness.read(|editor| {
             assert_eq!(editor.photo_settings().exposure, 0.5);
             assert!(editor.document.dirty());
-            editor.document.state.project.clone()
+            editor.document.accepted().project.clone()
         });
 
         open_project(&mut harness, unsupported);
@@ -123,8 +123,8 @@ fn unsupported_project_open_requires_acknowledgement_without_discarding_edits() 
         assert!(harness.query_by_label("Could not open project").is_some());
         harness.read(|editor| {
             assert!(!editor.document_command_available());
-            assert_eq!(editor.document.state.project, edited);
-            assert_eq!(editor.document.path.as_ref(), Some(&current));
+            assert_eq!(editor.document.accepted().project, edited);
+            assert_eq!(editor.document.accepted().path.as_ref(), Some(&current));
             assert!(editor.document.dirty());
         });
         if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
@@ -135,8 +135,8 @@ fn unsupported_project_open_requires_acknowledgement_without_discarding_edits() 
         assert!(harness.query_by_label("Could not open project").is_none());
         harness.read(|editor| {
             assert!(editor.document_command_available());
-            assert_eq!(editor.document.state.project, edited);
-            assert_eq!(editor.document.path.as_ref(), Some(&current));
+            assert_eq!(editor.document.accepted().project, edited);
+            assert_eq!(editor.document.accepted().path.as_ref(), Some(&current));
             assert_eq!(editor.document.visit.current_source, Some(selected));
             assert!(editor.document.dirty());
             assert!(
@@ -153,7 +153,7 @@ fn lossless_linear_dng_import_paints_a_developed_photo() {
     let file = crate::dng_fixture::Fixture::lossless_linear_rgb().write();
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
-            editor.document.project.input = crate::processing::InputSettings::Digital {}
+            editor.document.fixture().project.input = crate::processing::InputSettings::Digital {}
         });
         harness.enter(|editor, cx| editor.add_raws(vec![file.path().to_path_buf()], cx));
         wait_opened_photo(&mut harness);
@@ -213,7 +213,7 @@ fn dropping_scans_on_welcome_adds_the_raw_paths_as_one_undoable_batch() {
         harness.step();
         harness.get_by_label("Drop to add scans");
         harness.read(|editor| {
-            assert!(editor.welcome && editor.document.project.sources.is_empty());
+            assert!(editor.welcome && editor.document.accepted().project.sources.is_empty());
             assert!(editor.document.importing.is_none());
         });
 
@@ -227,23 +227,23 @@ fn dropping_scans_on_welcome_adds_the_raw_paths_as_one_undoable_batch() {
         harness.read(|editor| assert!(editor.document.importing.is_some()));
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
-            let paths: Vec<_> = editor
-                .document
+            let document = editor.document.accepted();
+            let paths: Vec<_> = document
                 .project
                 .source_ids()
-                .map(|id| editor.document.source_path(id).unwrap())
+                .map(|id| document.source_path(id).unwrap())
                 .collect();
             assert_eq!(paths, [first, second]);
             assert_eq!(
                 editor.document.visit.current_source,
-                editor.document.project.source_ids().next()
+                document.project.source_ids().next()
             );
             assert!(!editor.welcome);
             assert!(editor.document.dirty());
         });
         native_file_action(&mut harness, crate::platform::menu::Action::Undo);
         harness.read(|editor| {
-            assert!(editor.document.project.sources.is_empty());
+            assert!(editor.document.accepted().project.sources.is_empty());
             assert!(!editor.document.dirty());
         });
     });
@@ -263,7 +263,7 @@ fn dropped_scans_are_not_replayed_after_a_modal_and_non_raw_drops_do_not_import(
         harness.read(|editor| {
             assert!(!editor.workspace_input.is_blocked());
             assert!(editor.document.importing.is_none());
-            assert!(editor.document.project.sources.is_empty());
+            assert!(editor.document.accepted().project.sources.is_empty());
         });
 
         let directory = tempfile::tempdir().unwrap();
@@ -276,7 +276,7 @@ fn dropped_scans_are_not_replayed_after_a_modal_and_non_raw_drops_do_not_import(
             assert_eq!(editor.status.get(), "No RAW files were dropped");
             assert!(!editor.document.files.pending());
             assert!(editor.document.importing.is_none());
-            assert!(editor.document.path.is_none());
+            assert!(editor.document.accepted().path.is_none());
             assert!(!editor.document.dirty());
         });
         harness.step();
@@ -288,14 +288,14 @@ fn dropped_scans_are_not_replayed_after_a_modal_and_non_raw_drops_do_not_import(
         wait_for(&mut harness, |editor| editor.dialogs.is_open());
         harness.get_by_label("Could not add photos");
         harness.read(|editor| {
-            assert!(editor.document.project.sources.is_empty());
+            assert!(editor.document.accepted().project.sources.is_empty());
             assert!(!editor.document.dirty());
         });
     });
 }
 
 #[test]
-fn a_drop_commits_the_focused_number_before_import_reserves_input() {
+fn a_drop_discards_unconfirmed_text_before_import_reserves_input() {
     editor_harness(|mut harness, _| {
         harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut harness);
@@ -312,12 +312,12 @@ fn a_drop_commits_the_focused_number_before_import_reserves_input() {
         drop_paths(&mut harness, [fixture("roll-0.dng")]);
         harness.read(|editor| {
             assert!(editor.document.importing.is_some());
-            assert_eq!(editor.photo_settings().exposure, 0.5);
+            assert_eq!(editor.photo_settings().exposure, 0.);
         });
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
-            assert_eq!(editor.document.project.sources.len(), 2);
-            assert_eq!(editor.photo_settings().exposure, 0.5);
+            assert_eq!(editor.document.accepted().project.sources.len(), 2);
+            assert_eq!(editor.photo_settings().exposure, 0.);
         });
     });
 }
@@ -330,7 +330,7 @@ fn a_drop_does_not_preempt_a_queued_native_quit() {
         harness.read(|editor| {
             assert!(editor.allow_close);
             assert!(editor.document.importing.is_none());
-            assert!(editor.document.project.sources.is_empty());
+            assert!(editor.document.accepted().project.sources.is_empty());
         });
     });
 }
@@ -387,7 +387,7 @@ fn empty_viewer_add_scans_respects_modal_input_and_imports_the_first_photo() {
         harness.step();
         harness.read(|editor| {
             assert!(editor.picker_results.scans.is_none());
-            assert!(editor.document.project.sources.is_empty());
+            assert!(editor.document.accepted().project.sources.is_empty());
             assert!(!editor.document.dirty());
         });
 
@@ -404,7 +404,7 @@ fn empty_viewer_add_scans_respects_modal_input_and_imports_the_first_photo() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(editor.document.dirty());
-            assert_eq!(editor.document.project.sources.len(), 1);
+            assert_eq!(editor.document.accepted().project.sources.len(), 1);
             assert!(editor.document.visit.current_source.is_some());
         });
         assert_eq!(harness.query_all_by_role_and_label(role, label).count(), 1);
@@ -449,7 +449,7 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
         wait_for(&mut harness, |editor| editor.document.importing.is_none());
         harness.try_run_realtime().unwrap();
         harness.read(|editor| {
-            assert_eq!(editor.document.project.sources.len(), 2);
+            assert_eq!(editor.document.accepted().project.sources.len(), 2);
             assert_eq!(editor.document.visit.current_source, selected);
             assert!(view.upgrade().is_some());
             assert!(Arc::ptr_eq(
@@ -472,16 +472,16 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
             harness.get_by_label("added.dng").accesskit_node().toggled(),
             Some(egui::accesskit::Toggled::False)
         );
-        let accepted = harness.read(|editor| editor.document.project.clone());
+        let accepted = harness.read(|editor| editor.document.accepted().project.clone());
         harness.enter(|editor, cx| editor.add_raws(vec![first, added], cx));
         wait_for(&mut harness, |editor| editor.document.importing.is_none());
-        harness.read(|editor| assert_eq!(editor.document.project, accepted));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
         harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
         harness.step();
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert_eq!(
-                editor.document.project.sources.len(),
+                editor.document.accepted().project.sources.len(),
                 1,
                 "duplicate-only import must not create an undo entry"
             );
@@ -493,7 +493,7 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
 
 fn working_pixel(harness: &Harness<'_, Editor>) -> DVec3 {
     let (path, wb, input, roll, snapshot) = harness.read(|editor| {
-        let document = &editor.document;
+        let document = editor.document.accepted();
         let id = editor.document.visit.current_source.unwrap();
         (
             document.source_path(id).unwrap(),
@@ -547,6 +547,7 @@ fn individual_film_white_balance_resets_do_not_change_interpretation() {
         harness.update(|editor| {
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -556,7 +557,7 @@ fn individual_film_white_balance_resets_do_not_change_interpretation() {
                 tint: -0.15,
             };
         });
-        let input = harness.read(|editor| editor.document.project.input.clone());
+        let input = harness.read(|editor| editor.document.accepted().project.input.clone());
         set_layout(&mut harness, egui::vec2(800., 600.), 270.);
         stage(&mut harness, "Conversion");
         harness.get_by_label("White balance wheel").scroll_to_me();
@@ -592,7 +593,7 @@ fn individual_film_white_balance_resets_do_not_change_interpretation() {
         reset_shared_balance_component(&mut harness, "Warmth", 0.2);
         harness.read(|editor| {
             assert_eq!(
-                editor.document.project.input.film_baseline().wb,
+                editor.document.accepted().project.input.film_baseline().wb,
                 Balance {
                     warmth: 0.,
                     tint: -0.15
@@ -603,7 +604,7 @@ fn individual_film_white_balance_resets_do_not_change_interpretation() {
         reset_shared_balance_component(&mut harness, "Tint", -0.15);
         harness.read(|editor| {
             assert_eq!(
-                editor.document.project.input.film_baseline().wb,
+                editor.document.accepted().project.input.film_baseline().wb,
                 Balance::default()
             );
             assert_eq!(editor.input().interpretation(), input.interpretation());
@@ -615,35 +616,37 @@ fn individual_film_white_balance_resets_do_not_change_interpretation() {
 fn interpretation_numeric_edits_accept_extreme_valid_processing_and_reject_invalid_controls() {
     tools::calibrated_harness(|mut harness| {
         harness.update(|editor| {
-            let crate::processing::InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
-                ..
-            } = &mut editor.document.project.input
-            else {
-                panic!("calibrated negative fixture");
-            };
-            *response = crate::processing::Response {
-                toe: 2.5,
-                shoulder: 0.02,
-            };
+            {
+                let crate::processing::InputSettings::Film {
+                    interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
+                    ..
+                } = &mut editor.document.fixture().project.input
+                else {
+                    panic!("calibrated negative fixture");
+                };
+                *response = crate::processing::Response {
+                    toe: 2.5,
+                    shoulder: 0.02,
+                };
+            }
             prepare_positive(editor).unwrap();
         });
         stage(&mut harness, "Conversion");
         // Exercise the control domain without imposing an independent Film WB limit.
         harness.update(Editor::toggle_gamma_pivot);
-        let before = harness.read(|editor| editor.document.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         enter_numeric(&mut harness, "Gamma", "0.1");
         harness.read(|editor| {
             assert_eq!(editor.input().gamma(), 0.1);
-            assert_ne!(editor.document.state.project, before);
-            assert_eq!(editor.document.state.project.input, editor.input());
+            assert_ne!(editor.document.accepted().project, before);
+            assert_eq!(editor.document.accepted().project.input, editor.input());
         });
-        let accepted = harness.read(|editor| editor.document.state.project.clone());
+        let accepted = harness.read(|editor| editor.document.accepted().project.clone());
         enter_numeric(&mut harness, "Gamma", "0");
-        harness.read(|editor| assert_eq!(editor.document.state.project, accepted));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
         enter_numeric(&mut harness, "Gamma", "0.7");
         harness.read(|editor| {
-            assert_eq!(editor.document.project.input.gamma(), 0.7);
+            assert_eq!(editor.document.accepted().project.input.gamma(), 0.7);
         });
     });
 }
@@ -667,15 +670,23 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                 "{}",
                 editor.status
             );
-            assert!(editor.document.state.project.sources.iter().all(|source| {
-                DevelopedSource::open(
-                    &editor.document.source_path(source.id).unwrap(),
-                    editor.document.project.acquisition_wb(),
-                )
-                .unwrap()
-                .white_balance()
-                    == crate::source::UNITY_WB
-            }));
+            assert!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .sources
+                    .iter()
+                    .all(|source| {
+                        DevelopedSource::open(
+                            &editor.document.accepted().source_path(source.id).unwrap(),
+                            editor.document.accepted().project.acquisition_wb(),
+                        )
+                        .unwrap()
+                        .white_balance()
+                            == crate::source::UNITY_WB
+                    })
+            );
         });
         let scan = DevelopedSource::open(&paths[0], Some(crate::source::UNITY_WB)).unwrap();
         harness.update(|e| {
@@ -697,7 +708,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         let ids = harness.read(|editor| {
             editor
                 .document
-                .state
+                .accepted()
                 .project
                 .source_ids()
                 .collect::<Vec<_>>()
@@ -732,14 +743,20 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         });
         // Supply a reordered roll to exercise source-owned Save/Open behavior.
         harness.update(|e| {
-            e.document.state.project.sources.swap(0, 1);
+            e.document.fixture().project.sources.swap(0, 1);
             let path = directory.path().join("film.antitone");
-            *e.document = e.document.save(&path, crate::project::Save::New).unwrap();
+            let saved = e
+                .document
+                .accepted()
+                .save(&path, crate::project::Save::New)
+                .unwrap();
+            e.document.install(saved);
         });
         harness.read(|editor| {
             assert_eq!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .source(ids[2])
                     .unwrap()
@@ -762,7 +779,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         save_existing_project(&mut harness);
         native_file_action(&mut harness, crate::platform::menu::Action::New);
         wait_for(&mut harness, |e| !e.interaction_blocked());
-        harness.read(|editor| assert!(editor.document.state.project.sources.is_empty()));
+        harness.read(|editor| assert!(editor.document.accepted().project.sources.is_empty()));
         harness.read(|editor| assert!(editor.document.visit.source.ready.is_none()));
         harness.enter(|editor, cx| editor.add_raws(vec![paths[0].clone()], cx));
         wait_opened_photo(&mut harness);
@@ -780,18 +797,18 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                 crate::source::UNITY_WB
             )
         });
-        let before_open = harness.read(|editor| editor.document.state.project.clone());
+        let before_open = harness.read(|editor| editor.document.accepted().project.clone());
         open_project(&mut harness, directory.path().join("film.antitone"));
         harness.read(|editor| assert!(editor.document.files.pending()));
         harness.get_by_label("Cancel").click();
         harness.step();
         wait_for(&mut harness, |editor| !editor.document.files.pending());
-        harness.read(|editor| assert_eq!(editor.document.state.project, before_open));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before_open));
         open_project(&mut harness, directory.path().join("film.antitone"));
         harness.get_by_label("Discard changes").click();
         harness.step();
         wait_opened_photo(&mut harness);
-        harness.read(|editor| assert_eq!(editor.document.state.project, expected));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         harness.read(|editor| assert!(!editor.document.dirty()));
         harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[1])));
         harness.read(|editor| {
@@ -834,7 +851,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             );
         }
         save_existing_project(&mut harness);
-        let mut adjusted = harness.read(|editor| editor.document.state.project.clone());
+        let mut adjusted = harness.read(|editor| editor.document.accepted().project.clone());
         adjusted.set_response(crate::processing::Response {
             toe: 3.25,
             shoulder: 0.004,
@@ -845,11 +862,11 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             .unwrap();
         open_project(&mut harness, adjusted_path);
         wait_opened_photo(&mut harness);
-        harness.read(|editor| assert_eq!(editor.document.state.project, adjusted));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, adjusted));
         let adjusted_pixel = working_pixel(&harness);
         stage(&mut harness, "Photo");
         enter_numeric(&mut harness, "Tint", "-0.05");
-        harness.read(|editor| adjusted = editor.document.state.project.clone());
+        harness.read(|editor| adjusted = editor.document.accepted().project.clone());
         let adjusted_pixel_edited = working_pixel(&harness);
         assert_ne!(adjusted_pixel_edited, adjusted_pixel);
         save_existing_project(&mut harness);
@@ -858,7 +875,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             directory.path().join("adjusted.antitone.json"),
         );
         wait_opened_photo(&mut harness);
-        harness.read(|editor| assert_eq!(editor.document.state.project, adjusted));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, adjusted));
         harness.read(|editor| assert!(!editor.document.dirty()));
         wait_settled(&mut harness);
         assert_eq!(working_pixel(&harness), adjusted_pixel_edited);
@@ -891,7 +908,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             assert!(harness.query_by_label("Could not open project").is_some());
             harness.get_by_label("OK").click();
             wait_for(&mut harness, Editor::document_command_available);
-            harness.read(|editor| assert_eq!(editor.document.state.project, adjusted));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, adjusted));
             harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
             harness.read(|editor| {
                 assert!(
@@ -909,17 +926,17 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         wait_for(&mut harness, |e| {
             e.document
                 .thumbnails
-                .ready_count(&e.document, e.document.target())
-                >= e.document.state.project.sources.len().min(16)
+                .ready_count(&e.document.accepted(), e.document.target())
+                >= e.document.accepted().project.sources.len().min(16)
         });
-        harness.read(|editor| assert_eq!(editor.document.state.project, adjusted));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, adjusted));
         stage(&mut harness, "Photo");
         enter_numeric(&mut harness, "Exposure", "0.5");
-        let dirty = harness.read(|editor| editor.document.state.project.clone());
-        let saved_path = harness.read(|editor| editor.document.path.clone());
+        let dirty = harness.read(|editor| editor.document.accepted().project.clone());
+        let saved_path = harness.read(|editor| editor.document.accepted().path.clone());
         let failed = directory.path().join("unwritable.antitone.json");
         std::fs::create_dir(&failed).unwrap();
-        harness.update(|editor| editor.document.path = Some(failed));
+        harness.update(|editor| editor.document.fixture().path = Some(failed));
         native_file_action(&mut harness, crate::platform::menu::Action::New);
         harness.try_run_realtime().unwrap();
         harness.read(|editor| assert!(editor.document.files.pending()));
@@ -930,7 +947,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         harness.step();
         wait_for(&mut harness, |editor| editor.dialogs.message().is_some());
         wait_for(&mut harness, |e| !e.interaction_blocked());
-        harness.read(|editor| assert_eq!(editor.document.state.project, dirty));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, dirty));
         harness.read(|editor| assert!(editor.document.dirty()));
         harness.read(|editor| assert!(editor.document.files.pending()));
         harness.read(|editor| assert!(editor.document.visit.source.ready.is_some()));
@@ -944,11 +961,11 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         harness.step();
         wait_for(&mut harness, |editor| editor.dialogs.message().is_none());
         harness.read(|editor| assert!(editor.dialogs.is_open() && editor.document.files.pending()));
-        harness.read(|editor| assert_eq!(editor.document.state.project, dirty));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, dirty));
         harness.get_by_label("Cancel").click();
         harness.step();
         wait_for(&mut harness, |editor| !editor.document.files.pending());
-        harness.update(|editor| editor.document.path = saved_path);
+        harness.update(|editor| editor.document.fixture().path = saved_path);
         harness.read(|editor| assert!(!editor.document.files.pending()));
         harness.read(|editor| assert!(editor.preference_store.is_none()));
     });
@@ -967,6 +984,7 @@ fn type_gamma_without_committing(harness: &mut Harness<'_, Editor>) {
 #[test]
 fn switching_inspector_tabs_releases_the_outgoing_numeric_field() {
     editor_harness(|mut harness, _| {
+        let original = harness.read(|editor| editor.document.accepted().project.clone());
         type_gamma_without_committing(&mut harness);
 
         stage(&mut harness, "Photo");
@@ -975,6 +993,7 @@ fn switching_inspector_tabs_releases_the_outgoing_numeric_field() {
         assert!(harness.query_by_label("Calibration").is_none());
 
         stage(&mut harness, "Conversion");
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, original));
         enter_numeric(&mut harness, "Gamma", "0.91");
         harness.read(|editor| assert_eq!(editor.input().gamma(), 0.91));
     });
@@ -1043,7 +1062,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
         harness.step();
         harness.read(|editor| {
             assert_eq!(
-                editor.document.project.input,
+                editor.document.accepted().project.input,
                 crate::processing::InputSettings::Digital {}
             )
         });
@@ -1082,7 +1101,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
             );
             (
                 editor.document.visit.current_source,
-                editor.document.project.sources.clone(),
+                editor.document.accepted().project.sources.clone(),
             )
         });
         std::fs::remove_file(&path).unwrap();
@@ -1094,7 +1113,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
                 .is_disabled(),
             "stage option unavailable: {:?}",
             harness.read(|e| (
-                e.document.project.input.clone(),
+                e.document.accepted().project.input.clone(),
                 e.editing(),
                 e.interaction_blocked(),
                 e.has_hosted_tool(),
@@ -1111,8 +1130,8 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
             editor.document.input_change.is_none() && !editor.document.visit.source.pending()
         });
         harness.read(|editor| {
-            assert!(editor.document.project.input.is_negative());
-            assert_eq!(editor.document.project.sources, records);
+            assert!(editor.document.accepted().project.input.is_negative());
+            assert_eq!(editor.document.accepted().project.sources, records);
             assert_eq!(editor.document.visit.current_source, source);
             assert!(editor.document.visit.source.ready.is_none());
         });

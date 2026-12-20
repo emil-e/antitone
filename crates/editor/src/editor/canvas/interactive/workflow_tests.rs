@@ -310,6 +310,7 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
     editor.set_dmin(Some(DVec3::splat(0.8)));
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -335,6 +336,7 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
         app.update(|editor| {
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -427,7 +429,7 @@ fn authored_donor_change_replaces_the_rendered_repair() {
     let id = editor.document.visit.current_source.unwrap();
     editor
         .document
-        .state
+        .fixture()
         .project
         .source_mut(id)
         .unwrap()
@@ -644,7 +646,7 @@ fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
     let (entered, reached) = std::sync::mpsc::sync_channel(1);
     let (release, resume) = std::sync::mpsc::sync_channel::<()>(0);
     let resume = std::sync::Mutex::new(resume);
-    editor.document.state.write_observer = Some(Arc::new(move |phase| {
+    editor.document.fixture().write_observer = Some(Arc::new(move |phase| {
         if phase == crate::editor::save::WritePhase::BeforeWrite {
             entered.send(()).unwrap();
             let _ = resume.lock().unwrap().recv();
@@ -763,7 +765,7 @@ fn positive_view_requests_and_presents_rendering_while_save_is_pending() {
     let (entered, reached) = std::sync::mpsc::sync_channel(1);
     let (release, resume) = std::sync::mpsc::sync_channel::<()>(0);
     let resume = std::sync::Mutex::new(resume);
-    editor.document.state.write_observer = Some(Arc::new(move |phase| {
+    editor.document.fixture().write_observer = Some(Arc::new(move |phase| {
         if phase == crate::editor::save::WritePhase::BeforeWrite {
             entered.send(()).unwrap();
             let _ = resume.lock().unwrap().recv();
@@ -839,7 +841,7 @@ fn repaired_previews_preserve_constant_light_across_pans_between_repairs() {
         for x in [90, 500] {
             editor
                 .document
-                .state
+                .fixture()
                 .project
                 .source_mut(id)
                 .unwrap()
@@ -954,7 +956,7 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
         if repaired {
             editor
                 .document
-                .state
+                .fixture()
                 .project
                 .source_mut(id)
                 .unwrap()

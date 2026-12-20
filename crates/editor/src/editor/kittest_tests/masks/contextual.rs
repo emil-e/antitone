@@ -82,7 +82,7 @@ fn grading_and_mask_refinement_share_one_tool_and_undo_independently() {
             );
             workflow::enter_numeric(&mut h, "Exposure", "0.25");
             mask_mode(&h);
-            let graded = h.read(|editor| editor.document.state.project.clone());
+            let graded = h.read(|editor| editor.document.accepted().project.clone());
             let original_mask = h.read(accepted_mask);
             let start = h.read(handle);
             let end = start + egui::vec2(24., -12.);
@@ -90,7 +90,7 @@ fn grading_and_mask_refinement_share_one_tool_and_undo_independently() {
             mask_mode(&h);
             h.read(|editor| {
                 assert!(editor.mask_dragging());
-                assert_eq!(editor.document.state.project, graded);
+                assert_eq!(editor.document.accepted().project, graded);
                 assert!(editor.mask_preview_source().is_some());
             });
             save_capture(
@@ -103,22 +103,22 @@ fn grading_and_mask_refinement_share_one_tool_and_undo_independently() {
             );
             pointer(&mut h, end, false);
             mask_mode(&h);
-            let refined = h.read(|editor| editor.document.state.project.clone());
+            let refined = h.read(|editor| editor.document.accepted().project.clone());
             assert_ne!(h.read(accepted_mask), original_mask);
             assert_ne!(refined, graded);
             workflow::enter_numeric(&mut h, "Exposure", "0.75");
-            let regraded = h.read(|editor| editor.document.state.project.clone());
+            let regraded = h.read(|editor| editor.document.accepted().project.clone());
             assert_ne!(regraded, refined);
             let start = h.read(handle);
             let end = start + egui::vec2(-18., 16.);
             drag(&mut h, start, end);
             mask_mode(&h);
-            let refined_again = h.read(|editor| editor.document.state.project.clone());
+            let refined_again = h.read(|editor| editor.document.accepted().project.clone());
             assert_ne!(refined_again, regraded);
 
             for expected in [&regraded, &refined, &graded] {
                 history(&mut h, false);
-                h.read(|editor| assert_eq!(&editor.document.state.project, expected));
+                h.read(|editor| assert_eq!(&editor.document.accepted().project, expected));
             }
             mask_mode(&h);
             let start = h.read(handle);
@@ -129,10 +129,10 @@ fn grading_and_mask_refinement_share_one_tool_and_undo_independently() {
             h.step();
             pointer(&mut h, end, false);
             no_mode(&h);
-            h.read(|editor| assert_eq!(editor.document.state.project, graded));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, graded));
             for expected in [&refined, &regraded, &refined_again] {
                 history(&mut h, true);
-                h.read(|editor| assert_eq!(&editor.document.state.project, expected));
+                h.read(|editor| assert_eq!(&editor.document.accepted().project, expected));
             }
             no_mode(&h);
         });
@@ -150,13 +150,13 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
             image.center() + egui::vec2(60., 35.),
         );
         workflow::wait_settled(&mut h);
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         let start = h.read(handle);
         let end = start + egui::vec2(24., -12.);
         hold_drag(&mut h, start, end);
         let wanted = h.read(|editor| {
             assert!(editor.mask_dragging());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             let source = editor.document.visit.current_source.unwrap();
             let candidate = editor
                 .mask_preview_source()
@@ -213,7 +213,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
         workflow::wait_settled(&mut h);
         no_mode(&h);
         h.read(|editor| {
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -229,7 +229,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
             image.center() + egui::vec2(60., 35.),
         );
         workflow::enter_numeric(&mut h, "Exposure", "0.5");
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         let before_history =
             h.read(|editor| editor.history_label(crate::editor::history::Direction::Undo));
         let first = h.read(|editor| editor.document.visit.current_source.unwrap());
@@ -239,7 +239,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
         h.read(|editor| {
             assert!(editor.mask_dragging());
         });
-        let next = h.read(|editor| editor.document.project.sources[1].id);
+        let next = h.read(|editor| editor.document.accepted().project.sources[1].id);
         h.enter(|editor, cx| editor.browse_photo(next, cx));
         pointer(&mut h, end, false);
         wait_for(&mut h, |editor| {
@@ -248,7 +248,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
         h.read(|editor| {
             assert_ne!(editor.document.visit.current_source, Some(first));
             assert!(!editor.masking());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(
                 editor.history_label(crate::editor::history::Direction::Undo),
                 before_history
@@ -278,7 +278,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
         h.read(|editor| {
             assert!(editor.cropping());
             assert!(!editor.masking());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(
                 editor.history_label(crate::editor::history::Direction::Undo),
                 before_history

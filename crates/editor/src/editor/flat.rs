@@ -29,7 +29,7 @@ impl Editor {
 
     fn flat_preview_bypassed(&self) -> bool {
         self.document
-            .state
+            .accepted()
             .project
             .input
             .flat_field()
@@ -43,7 +43,7 @@ impl Editor {
     fn set_flat_preview_bypass(&mut self, bypass: bool) {
         self.document.flat_preview_bypass = self
             .document
-            .state
+            .accepted()
             .project
             .input
             .flat_field()
@@ -79,7 +79,8 @@ impl Editor {
         let editing = self.document.flat_tool.is_active();
         let correction = self.correction();
         self.document.correction.observe(cx);
-        let settings = self.document.state.project.input.flat_field();
+        let document = self.document.accepted();
+        let settings = document.project.input.flat_field();
         let configured = settings.is_some();
         let available = self.tool_start_available();
         let bypassed = self.flat_preview_bypassed();
@@ -123,7 +124,7 @@ impl Editor {
                     });
                 }
                 ui.add_enabled_ui(available, |ui| {
-                    if let Some(settings) = self.document.state.project.input.flat_field() {
+                    if let Some(settings) = settings {
                         let name = settings.reference_name.clone();
                         let mut bypass = bypassed;
                         let toggle = ui.add_enabled(
@@ -425,10 +426,13 @@ impl Change {
                 return;
             }
             editor.document.flat_correction = None;
+            let result = result.and_then(|(document, correction)| {
+                self.edit.replace_document(document);
+                editor.commit_document(self.edit).map_err(|error| error.to_string())?;
+                Ok(correction)
+            });
             match result {
-                Ok((document, correction)) => {
-                    self.edit.replace_snapshot(Arc::new(document));
-                    editor.commit_document(self.edit).expect("current document edit");
+                Ok(correction) => {
                     editor.document.correction = correction.into();
                     editor.status.set("Project ready. Flat-field changes keep Dmin RGB; re-pick film base for this setup.");
                 }

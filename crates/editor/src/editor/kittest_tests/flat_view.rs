@@ -5,7 +5,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
     let file = crate::raw_fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
     editor_harness(|mut harness, _| {
         harness.update(|e| {
-            e.document.project.input = InputSettings::Digital {};
+            e.document.fixture().project.input = InputSettings::Digital {};
             e.source_white_balance = crate::raw::SourceWhiteBalance::AsShot;
         });
         harness.enter(|e, cx| e.begin_flat_edit(file.path().into(), None, cx));
@@ -44,9 +44,10 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
             assert!(editor.document.visit.source.ready.is_none());
-            assert!(editor.document.project.sources.is_empty());
+            assert!(editor.document.accepted().project.sources.is_empty());
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .scan_orientation_mut()
@@ -56,7 +57,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
             editor.scopes.visible = true;
             editor.preferences.scopes_visible = true;
         });
-        let before = harness.read(|editor| editor.document.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         harness.enter(|editor, cx| editor.begin_flat_edit(fixture("bare-light.dng"), None, cx));
         wait_for(&mut harness, |editor| !editor.interaction_blocked());
         for (name, size, width) in [
@@ -106,7 +107,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                 assert!(view.matches_camera(reference));
                 assert!(view.capture().correction_map().is_none());
                 assert!(view.capture().is_inspection());
-                assert_eq!(editor.document.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             let timing = harness.read(|editor| {
                 Arc::new(SelectionTiming::new(
@@ -140,7 +141,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
             assert!(!editor.has_hosted_tool());
             assert!(editor.canvas_frame.displayed.is_none());
             assert!(editor.scope_request().is_none());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }

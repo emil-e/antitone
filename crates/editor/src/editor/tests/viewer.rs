@@ -268,7 +268,7 @@ fn viewer_help_shows_platform_shortcuts_and_filmstrip_gestures() {
         let context = egui::Context::default();
         context.set_os(os);
         warm(&mut editor, &context, size);
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         let text = labels(&mut editor, &context, size, vec![]);
         let help = text
             .iter()
@@ -295,7 +295,7 @@ fn viewer_help_shows_platform_shortcuts_and_filmstrip_gestures() {
         );
         frame(&mut editor, &context, size, key(egui::Key::Escape));
         assert!(!egui::Popup::is_any_open(&context));
-        assert_eq!(editor.document.state.project, before);
+        assert_eq!(editor.document.accepted().project, before);
     }
 }
 
@@ -667,7 +667,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     warm(&mut editor, &context, size);
     let draft = editor.document.crop_edit().unwrap().draft;
     let viewport = editor.document.visit.viewport;
-    let project = editor.document.state.project.clone();
+    let project = editor.document.accepted().project.clone();
     let text = labels(&mut editor, &context, size, vec![]);
     click(
         &mut editor,
@@ -711,7 +711,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
     assert_eq!(editor.document.visit.viewport, viewport);
-    assert_eq!(editor.document.state.project, project);
+    assert_eq!(editor.document.accepted().project, project);
     let text = labels(&mut editor, &context, size, vec![]);
     click(
         &mut editor,
@@ -748,7 +748,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
         -edited.angle
             * Composition::new(
                 area,
-                editor.document.project.input.scan_orientation(),
+                editor.document.accepted().project.input.scan_orientation(),
                 editor.photo_orientation()
             )
             .unwrap()
@@ -769,7 +769,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     warm(&mut editor, &context, size);
     assert_eq!(editor.document.crop_edit().unwrap().draft, edited);
     assert_eq!(editor.document.visit.viewport, edited_viewport);
-    assert_eq!(editor.document.state.project, project);
+    assert_eq!(editor.document.accepted().project, project);
 }
 
 #[test]
@@ -785,7 +785,7 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
         editor.document.source = source;
         let context = egui::Context::default();
         warm(&mut editor, &context, size);
-        let project = editor.document.state.project.clone();
+        let project = editor.document.accepted().project.clone();
         let (section, drawer, identity) = if cropping {
             ("photo-composition", "Aspect", "Active tool: Crop")
         } else {
@@ -862,7 +862,7 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
         );
         assert!(editor.document.crop_edit().is_none() && editor.test_pick().is_none());
         assert_eq!(editor.document.source, source);
-        assert_eq!(editor.document.state.project, project);
+        assert_eq!(editor.document.accepted().project, project);
         assert_eq!(editor.preferences.sections.get(section), Some(&false));
     }
 }
@@ -878,7 +878,7 @@ fn picker_bar_actions_preserve_cancel_and_measurement_transactions() {
             app.update(|editor| editor.document.visit.viewport.zoom = Some(2.));
             let context = egui::Context::default();
             warm(app, &context, size);
-            let project = app.read(|editor| editor.document.state.project.clone());
+            let project = app.read(|editor| editor.document.accepted().project.clone());
             let view = app.read(|editor| editor.document.visit.viewport);
             app.enter(|editor, cx| editor.begin_test_picker(pick, cx));
             warm(app, &context, size);
@@ -905,7 +905,7 @@ fn picker_bar_actions_preserve_cancel_and_measurement_transactions() {
             app.read(|editor| {
                 assert!(editor.test_pick().is_none());
                 assert_eq!(editor.document.visit.viewport, view);
-                assert_eq!(editor.document.state.project, project);
+                assert_eq!(editor.document.accepted().project, project);
             });
             app.enter(|editor, cx| editor.begin_test_picker(pick, cx));
             app.pump();
@@ -935,7 +935,7 @@ fn picker_bar_actions_preserve_cancel_and_measurement_transactions() {
                     editor.test_pick(),
                     editor.test_pick_region()
                 );
-                assert_eq!(editor.document.state.project, project);
+                assert_eq!(editor.document.accepted().project, project);
                 assert!(editor.test_pick().is_none());
                 assert_eq!(editor.document.visit.viewport, view);
             });

@@ -45,6 +45,14 @@ fn z_fits_without_text_focus_but_does_not_intercept_numeric_text() {
     assert_eq!(text, "z");
 }
 
+pub(super) fn set_fixture_correction(
+    editor: &mut Editor,
+    settings: Option<crate::flat_field::FlatFieldSettings>,
+) {
+    let mut fixture = editor.document.fixture();
+    *fixture.project.input.flat_field_mut().unwrap() = settings;
+}
+
 pub(super) fn pending_correction(
     editor: &mut Editor,
     pixels: &Arc<DevelopedSource>,
@@ -58,9 +66,8 @@ pub(super) fn pending_correction(
         )
         .unwrap(),
     );
-    *editor.document.project.input.flat_field_mut().unwrap() = Some(
-        crate::flat_field::FlatFieldSettings::new("reference.dng", map),
-    );
+    let settings = crate::flat_field::FlatFieldSettings::new("reference.dng", map);
+    set_fixture_correction(editor, Some(settings));
     let resources = editor.correction();
     assert!(resources.pending());
 
@@ -179,7 +186,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
         editor
             .document
             .thumbnails
-            .selected_preview(&editor.document.state, id)
+            .selected_preview(&editor.document.accepted(), id)
             .unwrap()
             .expect("compatible cached proxy"),
     );
@@ -354,16 +361,17 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
             angle,
             sides: [112., 368., 104., 296.].map(Some),
         };
-        let metadata = auto_crop::declared_picture_regions(&editor.document, &geometry);
+        let document = editor.document.accepted();
+        let metadata = auto_crop::declared_picture_regions(&document, &geometry);
         let (reply, receive) = futures_channel::oneshot::channel();
         editor.document.spatial_reply = Some(receive);
-        let first = editor.document.project.sources[0].id;
-        let second = editor.document.project.sources[1].id;
+        let first = document.project.sources[0].id;
+        let second = document.project.sources[1].id;
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 auto_crop::start_review(
                     editor,
-                    editor.document.project.source_ids().collect::<Vec<_>>(),
+                    document.project.source_ids().collect::<Vec<_>>(),
                     cx,
                 )
             });
@@ -558,25 +566,18 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
     );
 
     let id = editor.document.visit.current_source.unwrap();
-    let source = editor.document.state.project.source(id).unwrap().clone();
+    let document = editor.document.accepted();
+    let source = document.project.source(id).unwrap();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            editor.document.state.fixture_area(source.id),
+            document.fixture_area(source.id),
             [2, 2],
             vec![glam::DVec3::new(0.8, 1.1, 1.2); 4],
         )
         .unwrap(),
     );
-    *editor
-        .document
-        .state
-        .project
-        .input
-        .flat_field_mut()
-        .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
-        source.path.clone(),
-        map,
-    ));
+    let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+    set_fixture_correction(&mut editor, Some(settings));
     pollster::block_on(editor.correction().wait_until_ready()).unwrap();
     let corrected_capture = capture
         .clone()
@@ -612,13 +613,7 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         editor.document.visit.preview.fallback.rendered().unwrap()
     ));
 
-    *editor
-        .document
-        .state
-        .project
-        .input
-        .flat_field_mut()
-        .unwrap() = None;
+    set_fixture_correction(&mut editor, None);
     editor.document.correction = None.into();
 
     paint(&mut editor, &capture);

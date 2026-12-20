@@ -36,11 +36,13 @@ fn editor() -> Editor {
     editor.document.source = false;
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let source = editor.document.visit.current_source.unwrap();
-    let id = editor
-        .document
-        .ids
-        .repair(editor.document.project.source(source).unwrap())
-        .unwrap();
+    let id = {
+        let document = editor.document.accepted();
+        document
+            .ids
+            .repair(document.project.source(source).unwrap())
+            .unwrap()
+    };
     editor
         .dust_repairs_mut(source)
         .add(crate::dust_repair::Repair {
@@ -61,18 +63,40 @@ fn editor() -> Editor {
 fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_other_photo_intent() {
     let mut e = editor();
     let source = e.document.visit.current_source.unwrap();
-    let mut other = e.document.project.source(source).unwrap().clone();
+    let mut other = e
+        .document
+        .accepted()
+        .project
+        .source(source)
+        .unwrap()
+        .clone();
     other.path = "other-dust-photo.dng".into();
-    let development = e.document.source_key(source).unwrap().development().clone();
-    let other = e.document.register_resolved(other, development).unwrap();
-    let before = e.document.project.clone();
+    let development = e
+        .document
+        .accepted()
+        .source_key(source)
+        .unwrap()
+        .development()
+        .clone();
+    let other = e
+        .document
+        .fixture()
+        .register_resolved(other, development)
+        .unwrap();
+    let before = e.document.accepted().project.clone();
     let capture = |e: &Editor| e.document.dust_preview().unwrap();
     e.begin_dust_cleanup();
     let accepted = capture(&e);
     {
         let session = e.dust_session().unwrap();
         session.edit.borrow_mut().donor_draft = Some(DonorDraft {
-            previous: e.dust_repairs(source).unwrap().repairs()[0].clone(),
+            previous: e
+                .document
+                .accepted()
+                .dust_repairs(source)
+                .unwrap()
+                .repairs()[0]
+                .clone(),
             offset: [64, 0],
             drag: None,
         });
@@ -130,10 +154,10 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
         "later drafts cannot rewrite a frozen snapshot"
     );
     assert_eq!(
-        e.document.state.image_recipe(source).unwrap().repairs,
+        e.document.accepted().image_recipe(source).unwrap().repairs,
         accepted.repairs
     );
-    assert_eq!(e.document.project, before);
+    assert_eq!(e.document.accepted().project, before);
     e.cancel_dust_mask();
     e.finish_dust_cleanup();
     assert_eq!(capture(&e), accepted);
@@ -153,7 +177,7 @@ fn held_dust_stroke_keeps_painting_past_512_source_pixels_until_primary_release(
             for _ in 0..3 {
                 frame(e, &ctx, vec![], cx);
             }
-            let project = e.document.state.project.clone();
+            let project = e.document.accepted().project.clone();
             let layout = e.canvas_frame.layout.unwrap().0;
             let start = layout.screen_point(egui::pos2(100., 200.));
             frame(
@@ -179,8 +203,8 @@ fn held_dust_stroke_keeps_painting_past_512_source_pixels_until_primary_release(
                     "lost held stroke at source x={x}: {}",
                     e.status
                 );
-                assert!(e.dust_repairs(source).is_none());
-                assert_eq!(e.document.state.project, project);
+                assert!(e.document.accepted().dust_repairs(source).is_none());
+                assert_eq!(e.document.accepted().project, project);
             }
             assert!(
                 e.dust_session()
@@ -205,16 +229,17 @@ fn held_dust_stroke_keeps_painting_past_512_source_pixels_until_primary_release(
                 cx,
             );
             assert!(e.dust_session().unwrap().mask_draft().is_none());
-            assert!(e.dust_repairs(source).is_none());
+            assert!(e.document.accepted().dust_repairs(source).is_none());
             assert!(e.dust_search_pending());
             (source, project)
         });
         app.run_until(Duration::from_secs(5), |e| !e.dust_search_pending());
         app.read(|e| {
-            let repairs = e.dust_repairs(source).unwrap().repairs();
+            let document = e.document.accepted();
+            let repairs = document.dust_repairs(source).unwrap().repairs();
             assert_eq!(repairs.len(), 1);
             assert!(repairs[0].mask.contains([750, 200]));
-            assert_ne!(e.document.state.project, project);
+            assert_ne!(e.document.accepted().project, project);
             assert!(e.document.dirty());
         });
     });
@@ -234,6 +259,8 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
                 e.document.visit.dust.brush_size = 64;
                 e.preferences.scopes_visible = false;
                 let before = e
+                    .document
+                    .accepted()
                     .dust_repairs(source)
                     .map(|r| r.repairs().to_vec())
                     .unwrap_or_default();
@@ -241,7 +268,7 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
                 for _ in 0..3 {
                     frame(e, &ctx, vec![], cx);
                 }
-                let project = e.document.state.project.clone();
+                let project = e.document.accepted().project.clone();
                 let layout = e.canvas_frame.layout.unwrap().0;
                 let modifiers = if edit_existing {
                     egui::Modifiers::SHIFT
@@ -316,7 +343,9 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
                 );
                 assert!(e.dust_session().unwrap().mask_draft().is_none());
                 assert_eq!(
-                    e.dust_repairs(source)
+                    e.document
+                        .accepted()
+                        .dust_repairs(source)
                         .map(|r| r.repairs().to_vec())
                         .unwrap_or_default(),
                     before
@@ -326,7 +355,7 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
                     "{}",
                     e.status
                 );
-                assert_eq!(e.document.state.project, project);
+                assert_eq!(e.document.accepted().project, project);
             });
         });
     }
@@ -491,7 +520,7 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
     crate::application::test_support::with_application(e, |app| {
         app.enter(|e, _cx| {
             let source = e.document.visit.current_source.unwrap();
-            let repairs = e.dust_repairs(source).unwrap().clone();
+            let repairs = e.document.accepted().dust_repairs(source).unwrap().clone();
             e.edit_adjustment_layers(|layers| {
                 layers
                     .edit(layers.records()[0].id, |layer| layer.grade.exposure = 16.)
@@ -501,6 +530,7 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
             .unwrap();
             assert_eq!(
                 e.document
+                    .accepted()
                     .project
                     .source(source)
                     .unwrap()
@@ -514,10 +544,14 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
                 16.
             );
             let mut edit = e.edit_project("Rendering settings").unwrap();
-            edit.update(|project| project.rendering.grain = GrainPreset::ThirtyFiveMm.settings());
+            edit.update(|project| project.rendering.grain = GrainPreset::ThirtyFiveMm.settings())
+                .unwrap();
             e.commit_project(edit).unwrap();
-            assert!(e.document.project.rendering.grain.enabled);
-            assert_eq!(e.dust_repairs(source).unwrap(), &repairs);
+            assert!(e.document.accepted().project.rendering.grain.enabled);
+            assert_eq!(
+                e.document.accepted().dust_repairs(source).unwrap(),
+                &repairs
+            );
             assert_eq!(e.document.photograph().unwrap().repairs, repairs.repairs());
         });
     });
@@ -534,7 +568,13 @@ fn photo_widget_accepts_exposure_edits_without_discarding_authored_repairs() {
             app.enter(|e, cx| {
                 e.set_gamma(gamma);
                 let source = e.document.visit.current_source.unwrap();
-                let repair = e.dust_repairs(source).unwrap().repairs()[0].clone();
+                let repair = e
+                    .document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()[0]
+                    .clone();
                 for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
                     e.preferences.sections.insert(section.into(), false);
                 }
@@ -587,7 +627,14 @@ fn photo_widget_accepts_exposure_edits_without_discarding_authored_repairs() {
                 );
                 assert_eq!(e.photo_settings().exposure, 16.);
                 assert!(!e.status.get().contains("rejected:"), "{}", e.status);
-                assert_eq!(e.dust_repairs(source).unwrap().repairs(), &[repair]);
+                assert_eq!(
+                    e.document
+                        .accepted()
+                        .dust_repairs(source)
+                        .unwrap()
+                        .repairs(),
+                    &[repair]
+                );
             });
         });
     }
@@ -639,7 +686,15 @@ fn disconnected_supports_share_the_stored_translation_before_evaluation_and_afte
     assert_eq!(e.dust_session().unwrap().donor().unwrap().offset, [64, 0]);
     e.drag_dust_donor(geometry, screen_source_point(geometry, [145., 52.]));
     e.end_dust_donor_drag();
-    assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].offset, [66, 1]);
+    assert_eq!(
+        e.document
+            .accepted()
+            .dust_repairs(source)
+            .unwrap()
+            .repairs()[0]
+            .offset,
+        [66, 1]
+    );
 }
 
 #[test]
@@ -647,12 +702,19 @@ fn repair_identity_excludes_roll_photo_grades_but_tracks_negative_interpretation
     let mut e = editor();
     let before = e.dust_signature().unwrap();
     e.document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
         .unwrap()
         .exposure = 1.2;
-    e.document.project.input.film_baseline_mut().unwrap().wb = Balance {
+    e.document
+        .fixture()
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .wb = Balance {
         warmth: 0.1,
         tint: -0.1,
     };
@@ -703,15 +765,23 @@ fn input_keeps_repair_instructions_and_new_retires_them() {
                 });
                 app.read(|e| {
                     assert_eq!(
-                        e.document.project.input,
+                        e.document.accepted().project.input,
                         crate::processing::InputSettings::Digital {}
                     );
-                    assert_eq!(e.dust_repairs(source).unwrap().repairs().len(), 1);
+                    assert_eq!(
+                        e.document
+                            .accepted()
+                            .dust_repairs(source)
+                            .unwrap()
+                            .repairs()
+                            .len(),
+                        1
+                    );
                 });
             }
             app.update(|e| {
                 e.new_project();
-                assert!(e.dust_repairs(source).is_none());
+                assert!(e.document.accepted().dust_repairs(source).is_none());
                 assert!(
                     e.document
                         .visit

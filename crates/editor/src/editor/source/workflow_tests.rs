@@ -69,7 +69,8 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
             assert_eq!(editor.photo_orientation(), orientation);
             assert_eq!(editor.photo_crop(), Some(crop));
             assert_eq!(editor.photo_settings().exposure, 0.75);
-            let source = editor.document.project.source(selected).unwrap();
+            let document = editor.document.accepted();
+            let source = document.project.source(selected).unwrap();
             assert_eq!(source.orientation.unwrap_or_default(), orientation);
             assert_eq!(source.crop, Some(crop));
             assert_eq!(
@@ -90,7 +91,7 @@ fn retiring_the_visit_drops_its_pending_canvas_proxy() {
     let other_path = path().with_file_name("roll-1.dng");
     let other = editor
         .document
-        .state
+        .fixture()
         .register(crate::project::Source::new(other_path.clone()))
         .unwrap();
     let (release, gate) = futures_channel::oneshot::channel();
@@ -187,7 +188,7 @@ fn cancelling_measurement_waiting_for_source_withdraws_only_its_acquisition() {
     with_application(editor, |app| {
         start(app);
         let held = wait_selected(&control, app);
-        let before = app.read(|editor| editor.document.project.clone());
+        let before = app.read(|editor| editor.document.accepted().project.clone());
         app.enter(|editor, cx| {
             editor.begin_test_picker(crate::editor::PickerCase::Dmin, cx);
         });
@@ -215,7 +216,7 @@ fn cancelling_measurement_waiting_for_source_withdraws_only_its_acquisition() {
         app.read(|editor| {
             assert!(!editor.picking() && !editor.interaction_blocked());
             assert!(editor.document.visit.source.pending());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
         control.allow_future();
         assert!(held.resume());
@@ -225,7 +226,7 @@ fn cancelling_measurement_waiting_for_source_withdraws_only_its_acquisition() {
         app.read(|editor| {
             assert!(editor.document.visit.source.ready.is_some());
             assert!(!editor.interaction_blocked());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -272,7 +273,7 @@ fn held_provider() -> (Arc<ProviderFixture>, HeldSources) {
 
 fn start(app: &TestApplication<'_, Editor>) {
     app.enter(|editor, access| {
-        editor.browse_photo(editor.document.project.sources[0].id, access);
+        editor.browse_photo(editor.document.accepted().project.sources[0].id, access);
     });
 }
 
@@ -290,6 +291,7 @@ fn retiring_source_ownership_does_not_clear_an_unrelated_document_activity() {
         app.enter(|editor, cx| {
             let id = editor
                 .document
+                .fixture()
                 .register(crate::project::Source::new("not-opened.dng".into()))
                 .unwrap();
             editor.browse_photo(id, cx);
@@ -311,6 +313,7 @@ fn selected_native_pixels_need_only_the_source_loader() {
     editor.source_backend = Some(source_loading::SourceLoader::new().provider(None));
     let id = editor
         .document
+        .fixture()
         .register(crate::project::Source::new(path()))
         .unwrap();
     with_application(editor, |app| {
@@ -326,7 +329,13 @@ fn selected_native_pixels_need_only_the_source_loader() {
                 .ready
                 .as_ref()
                 .unwrap_or_else(|| panic!("{}", e.status));
-            assert!(e.document.source_key(id).unwrap().matches(&ready.developed));
+            assert!(
+                e.document
+                    .accepted()
+                    .source_key(id)
+                    .unwrap()
+                    .matches(&ready.developed)
+            );
             assert!(e.document.visit.preview.developed_proxy().is_none());
             assert!(!e.document.visit.preview.preparing_proxy());
         });
@@ -380,9 +389,10 @@ fn browsing_retires_acquired_source_delivery_without_blocking_unrelated_cpu_work
     let next_path = path().with_file_name("bare-light.dng");
     editor
         .document
+        .fixture()
         .import(std::slice::from_ref(&next_path))
         .unwrap();
-    let next = editor.document.project.sources[1].id;
+    let next = editor.document.accepted().project.sources[1].id;
     with_application(editor, |app| {
         start(app);
         let held = wait_selected(&control, app);
@@ -481,7 +491,8 @@ fn failed_candidate_keeps_pending_source_and_defers_its_completion_without_losin
     with_application(editor, |app| {
         start(app);
         let held = wait_selected(&control, app);
-        let (view, accepted) = app.read(|e| (e.visit_lifetime(), e.document.state.project.clone()));
+        let (view, accepted) =
+            app.read(|e| (e.visit_lifetime(), e.document.accepted().project.clone()));
         app.enter(|e, cx| e.open_project(directory.path().join("missing.antitone"), cx));
         assert!(app.read(|e| e.document.files.opening() && e.interaction_blocked()));
         control.allow_future();
@@ -492,7 +503,7 @@ fn failed_candidate_keeps_pending_source_and_defers_its_completion_without_losin
         app.update(|e| {
             assert!(view.upgrade().is_some());
             assert!(e.document.visit.source.ready.is_some());
-            assert_eq!(e.document.state.project, accepted);
+            assert_eq!(e.document.accepted().project, accepted);
             assert!(e.activities.view().is_none());
             assert!(!e.document_command_available());
             e.dialogs.answer_for_test("OK");
@@ -506,7 +517,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
     for (complete_first, late_error) in [(true, false), (false, false), (false, true)] {
         let editor = super::super::tests::authored_fixture(&["patches.dng"]);
         let ready = editor.document.visit.source.ready.as_ref().unwrap().clone();
-        let accepted = editor.document.state.project.sources.clone();
+        let accepted = editor.document.accepted().project.sources.clone();
         with_application(editor, |app| {
             let (old_view, reply) = app.enter(|editor, cx| {
                 editor.document.visit.source.ready = None;
@@ -532,7 +543,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
             let _current_reply = app.enter(|editor, cx| super::testing::pending(editor, cx));
             let (view, status, current) = app.read(|editor| {
                 assert_eq!(
-                    editor.document.project.input,
+                    editor.document.accepted().project.input,
                     crate::processing::InputSettings::Digital {}
                 );
                 assert!(old_view.upgrade().is_none());
@@ -571,7 +582,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                     (None, None) => {}
                     _ => panic!("retired completion replaced current presentation"),
                 }
-                assert_eq!(editor.document.project.sources, accepted);
+                assert_eq!(editor.document.accepted().project.sources, accepted);
                 assert!(!editor.document.write.pending());
             });
         });
@@ -598,6 +609,7 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
                 e.save_project(path.clone(), crate::project::Save::New, None, cx);
                 assert!(e.document.write.pending());
                 e.document
+                    .fixture()
                     .project
                     .input
                     .film_baseline_mut()
@@ -619,8 +631,11 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
                 assert!(view.upgrade().is_some());
                 assert!(e.document.visit.source.ready.is_some());
                 assert!(e.document.dirty());
-                assert_eq!(e.document.project.input.film_baseline().exposure, 0.5);
-                assert_eq!(e.document.path.as_deref(), Some(path.as_path()));
+                assert_eq!(
+                    e.document.accepted().project.input.film_baseline().exposure,
+                    0.5
+                );
+                assert_eq!(e.document.accepted().path.as_deref(), Some(path.as_path()));
             });
             assert_eq!(crate::project::Project::load(&path).unwrap(), captured);
             app.pump();
@@ -720,7 +735,7 @@ fn replacing_document_retires_pending_source_and_releases_document_cache() {
         assert!(!held.complete(Err(crate::source::Error::Unavailable("retired photo"))));
         drop(probe);
         app.read(|e| {
-            assert!(e.document.state.project.sources.is_empty());
+            assert!(e.document.accepted().project.sources.is_empty());
             assert!(e.document.visit.source.ready.is_none());
             assert!(!e.interaction_blocked() && e.activities.view().is_none());
         });

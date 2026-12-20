@@ -212,16 +212,23 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         let (loader, developments) = observed();
         let mut editor = Editor::new(&device, &queue);
         editor.document = Document::open(&path).unwrap().into();
-        editor.document.visit.current_source = Some(editor.document.project.sources[0].id);
+        editor.document.visit.current_source =
+            Some(editor.document.accepted().project.sources[0].id);
 
         editor.source_backend = Some(loader.provider());
         editor.document.visit.preview.working =
             crate::editor::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
         if warm {
-            for id in editor.document.project.source_ids().collect::<Vec<_>>() {
+            for id in editor
+                .document
+                .accepted()
+                .project
+                .source_ids()
+                .collect::<Vec<_>>()
+            {
                 assert!(
                     pollster::block_on(editor.document.sampling_inputs.access().acquire(
-                        &editor.document.state,
+                        &editor.document.accepted(),
                         id,
                         loader.provider(),
                         &Cancellation::default(),
@@ -232,7 +239,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
             }
             loader.close();
         }
-        let before = editor.document.project.clone();
+        let before = editor.document.accepted().project.clone();
         let mut captured = request.clone();
         captured.document = editor.document.capture();
         if !warm {
@@ -258,10 +265,14 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
                     editor.history_label(crate::editor::history::Direction::Undo),
                     Some("Analyze roll")
                 );
-                assert_eq!(editor.document.project.rendering.lut, Some(look.clone()));
+                assert_eq!(
+                    editor.document.accepted().project.rendering.lut,
+                    Some(look.clone())
+                );
                 assert!(
                     editor
                         .document
+                        .accepted()
                         .project
                         .dmin()
                         .unwrap()
@@ -269,7 +280,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
                         .all(|v| (v - 3000. / 4031.).abs() <= 2. / 65535.)
                 );
                 assert!(
-                    editor.document.project.sources.iter().all(|s| s
+                    editor.document.accepted().project.sources.iter().all(|s| s
                         .adjustment_layers
                         .as_ref()
                         .unwrap()
@@ -277,7 +288,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
                         .len()
                         == 1)
                 );
-                editor.document.project.clone()
+                editor.document.accepted().project.clone()
             });
             if let Some(previous) = &previous {
                 assert_eq!(&accepted, previous);
@@ -286,11 +297,11 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
             app.enter(|editor, cx| {
                 editor.restore_history(crate::editor::history::Direction::Undo, cx)
             });
-            app.read(|editor| assert_eq!(editor.document.project, before));
+            app.read(|editor| assert_eq!(editor.document.accepted().project, before));
             app.enter(|editor, cx| {
                 editor.restore_history(crate::editor::history::Direction::Redo, cx)
             });
-            app.read(|editor| assert_eq!(editor.document.project, accepted));
+            app.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
         });
         assert_eq!(developments.load(Ordering::Relaxed), 2);
         loader.close();

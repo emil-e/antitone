@@ -50,8 +50,8 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
     let (provider, enabled, control) = gated();
     let mut editor = fixture_with_provider(provider);
     let first = editor.document.visit.current_source.unwrap();
-    let other = editor.document.state.project.sources[1].id;
-    let next_path = editor.document.source_path(other).unwrap();
+    let other = editor.document.accepted().project.sources[1].id;
+    let next_path = editor.document.accepted().source_path(other).unwrap();
     editor.select_roll_photo(
         1,
         egui::Modifiers::COMMAND,
@@ -61,7 +61,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
     editor.scopes.visible = true;
     editor.preferences.scopes_visible = true;
     editor.document.visit.viewport.zoom = Some(0.5);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         review(app);
         enabled.store(hold_source, Ordering::Relaxed);
@@ -77,7 +77,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| {
             assert_eq!(e.document.visit.current_source, Some(other));
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
         });
         app.update(|e| e.select_active_photo_only());
         let view = app.read(|e| e.visit_lifetime());
@@ -109,7 +109,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
                 .ready
                 .as_ref()
                 .unwrap_or_else(|| panic!("{}", e.status));
-            assert_eq!(ready.key, e.document.source_key(other).unwrap());
+            assert_eq!(ready.key, e.document.accepted().source_key(other).unwrap());
             assert!(view.upgrade().is_some());
             assert!(e.document.analysis_review().is_none());
             assert_eq!(e.inspector_tab, crate::editor::ui::InspectorTab::Conversion);
@@ -118,7 +118,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
                 !e.document.roll_selection.contains(first)
                     && e.document.roll_selection.contains(other)
             );
-            assert_ne!(e.document.state.project.dmin(), before.dmin());
+            assert_ne!(e.document.accepted().project.dmin(), before.dmin());
             assert_eq!(
                 e.history_label(Direction::Undo),
                 Some("Analyze roll"),
@@ -130,7 +130,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
             e.restore_history(Direction::Undo, access);
         });
         app.run_until(LIMIT, |e| !e.interaction_blocked());
-        app.read(|e| assert_eq!(e.document.state.project, before));
+        app.read(|e| assert_eq!(e.document.accepted().project, before));
     });
 }
 
@@ -142,9 +142,10 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
     let scheduler = source_loading::SourceLoader::new();
     let mut editor = fixture(scheduler.clone());
     let first = editor.document.visit.current_source.unwrap();
-    let other = editor.document.project.sources[1].id;
+    let other = editor.document.accepted().project.sources[1].id;
     let old_layer = editor
         .document
+        .fixture()
         .project
         .source_mut(first)
         .unwrap()
@@ -184,16 +185,18 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
 fn fresh_negative_analysis_measures_film_base_and_undo_restores_the_uncalibrated_roll() {
     let scheduler = source_loading::SourceLoader::new();
     let mut editor = fixture(scheduler.clone());
-    let crate::processing::InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
-        ..
-    } = &mut editor.document.project.input
-    else {
-        panic!("authored scan roll must use Negative");
-    };
-    *dmin = None;
+    {
+        let crate::processing::InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
+            ..
+        } = &mut editor.document.fixture().project.input
+        else {
+            panic!("authored scan roll must use Negative");
+        };
+        *dmin = None;
+    }
 
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     assert!(!before.input.ready());
     assert!(before.input.calibration().is_none());
     with_application(editor, |app| {
@@ -208,6 +211,7 @@ fn fresh_negative_analysis_measures_film_base_and_undo_restores_the_uncalibrated
             assert!(e.status.get().starts_with("Analyzed 2"), "{}", e.status);
             let calibration = e
                 .document
+                .accepted()
                 .project
                 .input
                 .calibration()
@@ -220,11 +224,11 @@ fn fresh_negative_analysis_measures_film_base_and_undo_restores_the_uncalibrated
                     .max_element()
                     <= 2. / 65535.
             );
-            assert!(e.document.project.input.ready());
+            assert!(e.document.accepted().project.input.ready());
         });
         app.enter(|e, access| e.restore_history(Direction::Undo, access));
         app.run_until(LIMIT, |e| !e.interaction_blocked());
-        app.read(|e| assert_eq!(e.document.state.project, before));
+        app.read(|e| assert_eq!(e.document.accepted().project, before));
     });
     scheduler.close();
 }
@@ -233,7 +237,7 @@ fn fresh_negative_analysis_measures_film_base_and_undo_restores_the_uncalibrated
 fn fit_source_cancellation_preserves_accepted_data_without_blocking_unrelated_cpu_work() {
     let (provider, enabled, control) = gated();
     let editor = fixture_with_provider(provider);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         review(app);
         // Exercise the native-acquisition fallback explicitly; normal confirmation uses retained grids.
@@ -244,7 +248,7 @@ fn fit_source_cancellation_preserves_accepted_data_without_blocking_unrelated_cp
         app.update(Editor::cancel_analysis);
         app.run_until(LIMIT, |e| !e.analysis_fitting() && !e.interaction_blocked());
         app.read(|e| {
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(e.document.analysis_review().is_none());
             assert!(e.activities.view().is_none());
             assert!(e.history_label(Direction::Undo).is_none());
@@ -262,7 +266,7 @@ fn fit_source_cancellation_preserves_accepted_data_without_blocking_unrelated_cp
         app.run_until(LIMIT, |_| observed.try_recv().is_ok());
         assert!(!held.resume());
         drop(probe);
-        app.read(|e| assert_eq!(e.document.state.project, before));
+        app.read(|e| assert_eq!(e.document.accepted().project, before));
     });
 }
 
@@ -297,7 +301,7 @@ fn fallback_acquisition_document_and_application_retirement_reject_late_delivery
 fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_accepted_data() {
     let scheduler = source_loading::SourceLoader::new();
     let editor = fixture(scheduler.clone());
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         review(app);
         scheduler.close();
@@ -374,7 +378,7 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
             !e.interaction_blocked() && e.document.analysis_operation().is_none()
         });
         app.read(|e| {
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(e.history_label(Direction::Undo).is_none());
             assert!(e.document.sampling_inputs.retained_bytes() > 0);
             assert!(e.status.get().contains("cancelled"));
@@ -399,12 +403,12 @@ fn new_document_supersedes_a_queued_fit_without_consuming_its_areas_or_history()
         app.read(|e| {
             assert!(!e.analysis_fitting() && e.document.analysis_review().is_none());
 
-            assert!(e.document.project.sources.is_empty());
+            assert!(e.document.accepted().project.sources.is_empty());
         });
         drop(admission);
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| {
-            assert!(e.document.state.project.sources.is_empty());
+            assert!(e.document.accepted().project.sources.is_empty());
             assert!(e.history_label(Direction::Undo).is_none());
         });
     });

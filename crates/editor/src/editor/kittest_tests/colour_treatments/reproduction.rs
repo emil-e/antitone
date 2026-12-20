@@ -21,7 +21,14 @@ pub(super) fn choose_component(harness: &mut Harness<'_, Editor>, label: &str, v
     paint_until(harness, positive_ready);
     harness.read(|editor| {
         assert!(editor.project_display_issue().is_none());
-        if editor.document.project.rendering.reproduction.is_some() {
+        if editor
+            .document
+            .accepted()
+            .project
+            .rendering
+            .reproduction
+            .is_some()
+        {
             applied_reproduction(editor);
         }
     });
@@ -141,7 +148,7 @@ fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_me
             ),
         ] {
             h.update(|editor| {
-                let project = &mut editor.document.state.project;
+                let project = &mut editor.document.fixture().project;
                 project.rendering.reproduction = Some(record.clone());
             });
             h.step();
@@ -162,7 +169,12 @@ fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_me
             paint_until(&mut h, positive_ready);
             h.read(|e| {
                 assert_eq!(
-                    e.document.project.rendering.reproduction.as_ref(),
+                    e.document
+                        .accepted()
+                        .project
+                        .rendering
+                        .reproduction
+                        .as_ref(),
                     Some(&record)
                 );
                 let (status, error) = e
@@ -180,10 +192,10 @@ fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_me
             // The footer describes the painted capture while the inspector already
             // reflects an edit that will replace those pixels.
             h.update(|e| {
-                e.document.state.project.rendering.reproduction = None;
+                e.document.fixture().project.rendering.reproduction = None;
                 assert!(e.project_display_issue().is_none());
                 assert!(e.preview_status().is_some());
-                e.document.state.project.rendering.reproduction = Some(record.clone());
+                e.document.fixture().project.rendering.reproduction = Some(record.clone());
             });
             choose_component(&mut h, field, replacement);
             h.read(|e| {
@@ -198,9 +210,9 @@ fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_me
 #[test]
 fn colour_print_starts_paper_only_and_bypasses_as_a_whole() {
     fixture_editor(|mut h, _| {
-        let input = h.read(|e| e.document.project.input.clone());
-        let texture = h.read(|e| e.document.project.rendering.grain);
-        let original = h.read(|e| e.document.state.project.clone());
+        let input = h.read(|e| e.document.accepted().project.input.clone());
+        let texture = h.read(|e| e.document.accepted().project.rendering.grain);
+        let original = h.read(|e| e.document.accepted().project.clone());
         assert!(original.rendering.reproduction.is_none());
         assert!(h.query_by_label("Paper").is_none());
         assert!(h.query_by_label("Simulated negative").is_none());
@@ -219,7 +231,7 @@ fn colour_print_starts_paper_only_and_bypasses_as_a_whole() {
             let selected = selected_colour(e).unwrap();
             assert_eq!(selected.negative, Negative::from_id("kodak_portra_400"));
             assert_eq!(selected.paper, Paper::default());
-            assert_eq!(e.document.project.input, input);
+            assert_eq!(e.document.accepted().project.input, input);
         });
         h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Paper")
             .scroll_to_me();
@@ -245,7 +257,7 @@ fn colour_print_starts_paper_only_and_bypasses_as_a_whole() {
             let s = selected_colour(e).unwrap();
             assert_eq!(s.negative, None);
             assert_eq!(s.paper, Paper::from_id("kodak_2383").unwrap());
-            assert_eq!(e.document.project.rendering.grain, texture);
+            assert_eq!(e.document.accepted().project.rendering.grain, texture);
         });
         for paper in Paper::all() {
             choose_component(&mut h, "Paper", paper.name());
@@ -257,7 +269,7 @@ fn colour_print_starts_paper_only_and_bypasses_as_a_whole() {
         }
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("paper-only.antitone");
-        let accepted = h.read(|e| e.document.state.project.clone());
+        let accepted = h.read(|e| e.document.accepted().project.clone());
         h.enter(|e, cx| e.save_project(path.clone(), crate::project::Save::New, None, cx));
         wait_for(&mut h, |e| !e.interaction_blocked());
         h.read(|e| assert!(!e.document.dirty() && !e.dialogs.is_open()));
@@ -277,7 +289,16 @@ fn colour_print_starts_paper_only_and_bypasses_as_a_whole() {
         });
         acknowledge_export(&mut h);
         choose_component(&mut h, "Process", "None");
-        h.read(|e| assert!(e.document.project.rendering.reproduction.is_none()));
+        h.read(|e| {
+            assert!(
+                e.document
+                    .accepted()
+                    .project
+                    .rendering
+                    .reproduction
+                    .is_none()
+            )
+        });
         let bypassed = directory.path().join("bypassed.tif");
         h.enter(|e, cx| {
             e.export(
@@ -298,7 +319,7 @@ fn colour_print_starts_paper_only_and_bypasses_as_a_whole() {
         paint_until(&mut h, positive_ready);
         h.read(|e| {
             assert_eq!(
-                e.document.project.rendering.reproduction,
+                e.document.accepted().project.rendering.reproduction,
                 accepted.rendering.reproduction
             )
         });
@@ -306,7 +327,8 @@ fn colour_print_starts_paper_only_and_bypasses_as_a_whole() {
         h.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital {}, cx));
         wait_for(&mut h, |e| {
             !e.interaction_blocked()
-                && e.document.project.input == crate::processing::InputSettings::Digital {}
+                && e.document.accepted().project.input
+                    == crate::processing::InputSettings::Digital {}
         });
         paint_until(&mut h, positive_ready);
         choose_component(&mut h, "Paper", Paper::default().name());
@@ -347,7 +369,10 @@ fn cancelling_a_held_lut_import_keeps_the_reproduction_edited_during_it() {
         };
         h.read(|e| {
             assert_eq!(selected_colour(e), Some(print));
-            assert_eq!(e.document.project.rendering.lut.as_ref(), Some(&accepted));
+            assert_eq!(
+                e.document.accepted().project.rendering.lut.as_ref(),
+                Some(&accepted)
+            );
             assert!(e.document.lut.pending.is_some());
         });
         h.get_by_label("Cancel LUT preparation").click();
@@ -358,13 +383,16 @@ fn cancelling_a_held_lut_import_keeps_the_reproduction_edited_during_it() {
         paint_until(&mut h, positive_ready);
         h.read(|e| {
             assert_eq!(selected_colour(e), Some(print));
-            assert_eq!(e.document.project.rendering.lut.as_ref(), Some(&accepted));
+            assert_eq!(
+                e.document.accepted().project.rendering.lut.as_ref(),
+                Some(&accepted)
+            );
             applied_reproduction(e);
         });
         choose(&mut h, "None");
         paint_until(&mut h, positive_ready);
         h.read(|e| {
-            assert!(e.document.project.rendering.lut.is_none());
+            assert!(e.document.accepted().project.rendering.lut.is_none());
             assert_eq!(selected_colour(e), Some(print));
             applied_reproduction(e);
         });

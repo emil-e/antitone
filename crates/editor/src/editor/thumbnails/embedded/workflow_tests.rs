@@ -43,7 +43,7 @@ fn editor(document: Document, controlled_load: Option<mpsc::Sender<Work>>) -> Ed
 }
 
 fn request(editor: &mut Editor, cx: &UiContext<'_, Editor>, context: &egui::Context) {
-    let visible = wanted(&editor.document);
+    let visible = wanted(&editor.document.accepted());
     request_visible(editor, &visible, context, cx);
 }
 
@@ -81,7 +81,7 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
         });
         app.read(|editor| {
             for id in ids {
-                let key = key(&editor.document, id);
+                let key = key(&editor.document.accepted(), id);
                 let texture = editor
                     .document
                     .thumbnails
@@ -111,7 +111,7 @@ fn authored_preview_installs_on_source_axes_before_project_orientation_is_known(
 
     with_application(editor, |app| {
         let without_orientation = |editor: &Editor| {
-            let document = &editor.document;
+            let document = editor.document.accepted();
             assert!(document.known_development(id).is_ok());
             let source = document.project.source(id).unwrap();
             assert!(source.orientation.is_none());
@@ -124,7 +124,7 @@ fn authored_preview_installs_on_source_axes_before_project_orientation_is_known(
         });
         let texture = app.read(|editor| {
             without_orientation(editor);
-            let key = key(&editor.document, id);
+            let key = key(&editor.document.accepted(), id);
             editor
                 .document
                 .thumbnails
@@ -162,13 +162,14 @@ fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views
         });
         let textures = app.read(|editor| {
             [first, second].map(|id| {
-                let source = editor.document.project.source(id).unwrap();
+                let document = editor.document.accepted();
+                let source = document.project.source(id).unwrap();
                 assert!(source.orientation.unwrap_or_default().is_identity());
                 let texture = editor
                     .document
                     .thumbnails
                     .embedded
-                    .get(&key(&editor.document, id).source)
+                    .get(&key(&editor.document.accepted(), id).source)
                     .unwrap();
                 assert_eq!(texture.size(), [8, 16]);
                 texture.id()
@@ -239,14 +240,15 @@ fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views
                     .scan_orientation_mut()
                     .unwrap()
                     .turn_clockwise();
-                let area: Rect = editor.document.state.fixture_area(second).into();
+                let area: Rect = editor.document.accepted().fixture_area(second).into();
                 let source = project.source_mut(second).unwrap();
                 source.orientation.get_or_insert_default().flip_horizontal = true;
                 source.crop = Some(Crop::from_region(Rect {
                     width: area.width / 2,
                     ..area
                 }));
-            });
+            })
+            .unwrap();
             editor.commit_project(edit).unwrap();
         });
         let output = paint(app);
@@ -387,7 +389,7 @@ fn modal_input_preserves_current_camera_preview_and_advances_visible_demand() {
                 .document
                 .thumbnails
                 .embedded
-                .get(&key(&editor.document, ids[0]).source)
+                .get(&key(&editor.document.accepted(), ids[0]).source)
                 .is_some()
         });
         app.pump();
@@ -406,7 +408,7 @@ fn modal_input_preserves_current_camera_preview_and_advances_visible_demand() {
                         .document
                         .thumbnails
                         .embedded
-                        .get(&key(&editor.document, id).source)
+                        .get(&key(&editor.document.accepted(), id).source)
                         .unwrap()
                         .size(),
                     [8, 16]
@@ -483,7 +485,7 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
             Duration::from_secs(30),
             |editor, cx| editor.add_raws(paths, cx),
         );
-        let wanted = wanted(&editor.document);
+        let wanted = wanted(&editor.document.accepted());
         let (commands, requests) = controlled();
         editor.document.thumbnails.embedded.enabled = true;
         editor.document.thumbnails.embedded.controlled_load = Some(commands);

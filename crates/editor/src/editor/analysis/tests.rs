@@ -30,13 +30,14 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             "{}",
             editor.status
         );
-        assert_eq!(editor.document.state.project.sources.len(), 2);
+        assert_eq!(editor.document.accepted().project.sources.len(), 2);
         let selected = editor.document.visit.current_source;
         editor.set_dmin(Some(DVec3::splat(0.8)));
         editor.set_gamma(0.7);
         editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
         editor
             .document
+            .fixture()
             .project
             .input
             .scan_orientation_mut()
@@ -48,7 +49,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             size: [288, 288],
             angle: 0.05,
         });
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         editor = click_analyze(editor, Duration::from_secs(60), |editor| {
             testing::AuthoredRebate::Roll.install(editor);
             editor.set_test_pick_region(Some(Coverage::rectangle(rect([96, 96, 320, 320]))));
@@ -62,12 +63,12 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         assert_eq!(editor.gamma(), 0.7);
         assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
         assert_eq!(
-            editor.document.state.project.input.scan_orientation(),
+            editor.document.accepted().project.input.scan_orientation(),
             before.input.scan_orientation()
         );
         for (source, prior) in editor
             .document
-            .state
+            .accepted()
             .project
             .sources
             .iter()
@@ -95,6 +96,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         assert!(
             editor
                 .document
+                .accepted()
                 .project
                 .dmin()
                 .unwrap()
@@ -115,8 +117,8 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             Duration::from_secs(60),
             |editor, cx| editor.open_project(path, cx),
         );
-        assert_eq!(editor.document.state.project, accepted);
-        let sparse = editor.document.state.project.clone();
+        assert_eq!(editor.document.accepted().project, accepted);
+        let sparse = editor.document.accepted().project.clone();
         editor = click_analyze(editor, Duration::from_secs(60), |editor| {
             editor.set_test_pick_region(Some(Coverage::rectangle(rect([96, 96, 8, 8]))));
         });
@@ -125,10 +127,11 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             "{}",
             editor.status
         );
-        assert_eq!(editor.document.state.project, sparse);
-        let unvisited = editor.document.state.project.sources[1].id;
+        assert_eq!(editor.document.accepted().project, sparse);
+        let unvisited = editor.document.accepted().project.sources[1].id;
         let original_path = editor
             .document
+            .accepted()
             .project
             .source(unvisited)
             .unwrap()
@@ -137,18 +140,30 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         // The review needs real geometry. Lose the file only after review, before fitting.
         let missing = directory.path().join("unavailable.dng");
         std::fs::copy(root.join("roll-1.dng"), &missing).unwrap();
-        editor.document.project.source_mut(unvisited).unwrap().path = missing.clone();
+        editor
+            .document
+            .fixture()
+            .project
+            .source_mut(unvisited)
+            .unwrap()
+            .path = missing.clone();
         let reviewed = capture_request(&editor);
         std::fs::remove_file(missing).unwrap();
-        let incompatible = editor.document.state.project.clone();
+        let incompatible = editor.document.accepted().project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |e, cx| {
             e.start_reviewed_fit(reviewed, cx);
             assert!(e.interaction_blocked() && e.analysis_fitting());
         });
         assert!(editor.status.get().contains("failed"), "{}", editor.status);
-        assert_eq!(editor.document.state.project, incompatible);
-        editor.document.project.source_mut(unvisited).unwrap().path = original_path;
-        let before_cancel = editor.document.state.project.clone();
+        assert_eq!(editor.document.accepted().project, incompatible);
+        editor
+            .document
+            .fixture()
+            .project
+            .source_mut(unvisited)
+            .unwrap()
+            .path = original_path;
+        let before_cancel = editor.document.accepted().project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |e, cx| {
             e.begin_analysis(cx);
             assert!(e.analysis_fitting() && e.interaction_blocked());
@@ -157,7 +172,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         assert!(!editor.analysis_fitting());
         assert!(!editor.interaction_blocked());
         assert_eq!(editor.status.get(), "Analysis cancelled");
-        assert_eq!(editor.document.state.project, before_cancel);
+        assert_eq!(editor.document.accepted().project, before_cancel);
         assert!(editor.document.visit.source.ready.is_some());
     });
 }
@@ -166,6 +181,7 @@ fn state() -> Editor {
     let mut editor = Editor::state();
     let id = editor
         .document
+        .fixture()
         .register_with_development(
             Source {
                 starting_ev: None,
@@ -186,6 +202,7 @@ fn state() -> Editor {
     editor.set_gamma(0.9);
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -205,6 +222,7 @@ fn state() -> Editor {
     editor.set_test_photo_settings(|photo| photo.saturation.vibrance = 0.6);
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -215,6 +233,7 @@ fn state() -> Editor {
     };
     editor
         .document
+        .fixture()
         .project
         .input
         .scan_orientation_mut()
@@ -293,11 +312,12 @@ fn a_shadow_estimate_is_identified_when_the_grade_is_installed() {
 #[test]
 fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     let mut editor = state();
-    let mut second = editor.document.project.sources[0].clone();
+    let mut second = editor.document.accepted().project.sources[0].clone();
     second.id = SourceId(0);
     second.path = "second.ARW".into();
     editor
         .document
+        .fixture()
         .register_with_development(second, [12, 12, 800, 600], [1.; 4])
         .unwrap();
     let request = capture_request(&editor);
@@ -306,8 +326,8 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     result.balance_source = BalanceSource::PhotoVotes(1);
     let expected = result.project(&request.document.project);
     editor.accept_analysis(&request, Ok(Some(Box::new(result))), false);
-    assert_eq!(editor.document.project, expected);
-    assert!(editor.document.project.contains_source(rejected));
+    assert_eq!(editor.document.accepted().project, expected);
+    assert!(editor.document.accepted().project.contains_source(rejected));
     assert!(editor.status.get().contains("1/2"), "{}", editor.status);
 }
 
@@ -332,9 +352,14 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
         let record = app.update(|e| install(e, paper_b));
         app.update(|e| e.accept_analysis(&request, Ok(Some(Box::new(fitted))), false));
         let assert_treatment = |e: &Editor, roll| {
-            assert_eq!(e.document.project.input.film_baseline(), roll);
+            assert_eq!(e.document.accepted().project.input.film_baseline(), roll);
             assert_eq!(
-                e.document.project.rendering.reproduction.as_ref(),
+                e.document
+                    .accepted()
+                    .project
+                    .rendering
+                    .reproduction
+                    .as_ref(),
                 Some(&record)
             );
         };
@@ -351,12 +376,13 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     let mut editor = state();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
         .unwrap()
         .exposure = 2.1;
-    let mut second = editor.document.state.project.sources[0].clone();
+    let mut second = editor.document.accepted().project.sources[0].clone();
     second.id = SourceId(0);
     second.path = "second.ARW".into();
     let layers = second.adjustment_layers.as_mut().unwrap();
@@ -365,9 +391,10 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .unwrap();
     editor
         .document
+        .fixture()
         .register_with_development(second, [12, 12, 800, 600], [1.; 4])
         .unwrap();
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     editor.document.visit.viewport.zoom = Some(1.7);
     let area = rect([12, 12, 800, 600]);
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
@@ -390,11 +417,20 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     editor.accept_analysis(&request, Ok(Some(Box::new(result))), false);
     assert!(!editor.interaction_blocked() && !editor.analysis_fitting());
     assert_eq!(editor.dmin().unwrap(), DVec3::new(0.8, 0.4, 0.2));
-    assert_eq!(editor.document.project.input.film_baseline().exposure, 0.6);
+    assert_eq!(
+        editor
+            .document
+            .accepted()
+            .project
+            .input
+            .film_baseline()
+            .exposure,
+        0.6
+    );
     assert_eq!(editor.gamma(), before.input.gamma());
     assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
     assert_eq!(
-        editor.document.project.input.film_baseline().wb,
+        editor.document.accepted().project.input.film_baseline().wb,
         expected.input.film_baseline().wb
     );
     assert_eq!(
@@ -418,7 +454,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
             .grade
     );
     assert_eq!(
-        editor.document.state.project.sources[1]
+        editor.document.accepted().project.sources[1]
             .adjustment_layers
             .as_ref()
             .unwrap()
@@ -430,6 +466,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     );
     for (mut after, prior) in editor
         .document
+        .accepted()
         .project
         .sources
         .clone()
@@ -471,6 +508,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     assert!(editor.document.dirty());
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -484,7 +522,16 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         }
     });
     let manual_photo = editor.photo_settings();
-    assert_eq!(editor.document.project.input.film_baseline().exposure, 0.); // Manual zero is not an auto-placement trigger.
+    assert_eq!(
+        editor
+            .document
+            .accepted()
+            .project
+            .input
+            .film_baseline()
+            .exposure,
+        0.
+    ); // Manual zero is not an auto-placement trigger.
     assert_eq!(editor.photo_settings(), manual_photo);
 }
 
@@ -492,7 +539,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
 fn failure_and_cancel_preserve_all_processing_state() {
     for mode in 0..2 {
         let mut editor = state();
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         let request = capture_request(&editor);
         let result = outcome(&request.document);
         editor.accept_analysis(
@@ -504,9 +551,9 @@ fn failure_and_cancel_preserve_all_processing_state() {
             },
             mode == 1,
         );
-        assert_eq!(editor.document.state.project, before);
+        assert_eq!(editor.document.accepted().project, before);
         assert_eq!(
-            editor.document.project.input.film_baseline(),
+            editor.document.accepted().project.input.film_baseline(),
             before.input.film_baseline()
         );
         assert_eq!(
@@ -527,8 +574,9 @@ fn failure_and_cancel_preserve_all_processing_state() {
 fn failed_or_cancelled_analysis_preserves_grading_and_the_prepared_view() {
     for cancel in [false, true] {
         let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
-        editor.document.project.input = super::super::tests::fixture()
+        editor.document.fixture().project.input = super::super::tests::fixture()
             .document
+            .accepted()
             .project
             .input
             .clone();
@@ -554,7 +602,7 @@ fn failed_or_cancelled_analysis_preserves_grading_and_the_prepared_view() {
                 editor.document.visit.preview.working.support_ready()
             });
             let (reply, before) = app.enter(|editor, cx| {
-                let before = editor.document.state.project.clone();
+                let before = editor.document.accepted().project.clone();
                 let reply = analysis::testing::fitting(editor);
                 editor.begin_analysis(cx);
                 if cancel {
@@ -576,7 +624,7 @@ fn failed_or_cancelled_analysis_preserves_grading_and_the_prepared_view() {
                 editor.document.analysis_operation().is_none()
             });
             app.read(|editor| {
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert!(editor.document.visit.preview.working.support_ready());
             });
         });
@@ -678,11 +726,11 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
 #[test]
 fn sparse_eligibility_is_rejected_before_any_grade_installation() {
     let mut editor = state();
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let request = capture_request(&editor);
     let error = picture_sample_floor([0, 100]).unwrap_err();
     editor.accept_analysis(&request, Err(error.to_string()), false);
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
 }
 
 #[test]
@@ -715,10 +763,10 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             "{}",
             editor.status
         );
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         let active = editor
             .document
-            .state
+            .accepted()
             .fixture_area(before.sources[0].id)
             .into();
         editor = wait_with_limit(editor, Duration::from_secs(180), |e, cx| {
@@ -733,6 +781,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
         assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
         for (mut after, prior) in editor
             .document
+            .accepted()
             .project
             .sources
             .clone()
@@ -818,7 +867,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             "Feedback roll: Dmin={:?} balance={:?} WB={:?}",
             editor.dmin(),
             editor.gamma_balance(),
-            editor.document.project.input.film_baseline().wb
+            editor.document.accepted().project.input.film_baseline().wb
         );
     });
 }
@@ -1017,7 +1066,7 @@ fn escape_cancels_preparation_without_changing_grade_or_entering_review() {
         });
         let before = app.read(|editor| {
             assert!(editor.document.spatial_preparing.is_some());
-            editor.document.state.project.clone()
+            editor.document.accepted().project.clone()
         });
         let labels = app_frame(app, &ctx, key(egui::Key::Escape));
         assert!(
@@ -1037,7 +1086,7 @@ fn escape_cancels_preparation_without_changing_grade_or_entering_review() {
                 editor.status.get(),
                 "Region preparation cancelled; accepted edits unchanged"
             );
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(editor.document.analysis_review().is_none());
             assert!(editor.activities.view().is_none());
         });

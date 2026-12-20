@@ -6,7 +6,7 @@ use crate::{
 
 fn held_second_photo() -> (Editor, HeldSources) {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
-    editor.document.history = History::default();
+    *editor.document.editing.history_mut() = History::default();
     editor.document.thumbnails = Thumbnails::default().with_sources(editor.document.cache.clone());
     let (provider, held) = ProviderFixture::holding_after_acquisition(
         editor.source_backend.clone().unwrap(),
@@ -23,11 +23,12 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
     let (editor, held) = held_second_photo();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let second = editor.document.project.sources[1].id;
+            let second = editor.document.accepted().project.sources[1].id;
             editor.browse_photo(second, cx);
             let before = editor.history_snapshot();
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -42,14 +43,32 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
             let view = editor.visit_lifetime();
             let viewport = editor.document.visit.viewport;
             editor.restore_history(Direction::Undo, cx);
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.
+            );
             assert!(view.upgrade().is_some());
             assert_eq!(editor.document.visit.viewport, viewport);
             assert!(editor.document.visit.source.pending());
             assert!(!editor.interaction_blocked());
             assert_eq!(editor.history_label(Direction::Redo), Some("Roll exposure"));
             editor.restore_history(Direction::Redo, cx);
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.75
+            );
             assert!(view.upgrade().is_some());
         });
         assert!(
@@ -72,7 +91,16 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
                     .path()
                     .ends_with("roll-1.dng")
             );
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.75
+            );
             assert_eq!(editor.history_label(Direction::Undo), Some("Roll exposure"));
         });
     });
@@ -83,11 +111,12 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
     let (editor, held) = held_second_photo();
     with_application(editor, |app| {
         let (id, visit) = app.enter(|editor, cx| {
-            let id = editor.document.project.sources[1].id;
+            let id = editor.document.accepted().project.sources[1].id;
             editor.browse_photo(id, cx);
             let before = editor.history_snapshot();
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -115,7 +144,13 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
             app.pump();
             app.read(|editor| {
                 assert_eq!(
-                    editor.document.project.input.film_baseline().exposure,
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .input
+                        .film_baseline()
+                        .exposure,
                     exposure
                 );
                 assert_eq!(editor.document.visit.current_source, Some(id));
@@ -143,7 +178,7 @@ fn undoing_the_input_mode_requests_a_different_development_for_the_same_photo() 
     with_application(editor, |app| {
         let (id, visit) = app.enter(|editor, cx| {
             editor.apply_input(crate::processing::InputSettings::Digital {}, cx);
-            let id = editor.document.project.sources[1].id;
+            let id = editor.document.accepted().project.sources[1].id;
             editor.browse_photo(id, cx);
             (id, editor.visit_lifetime())
         });
@@ -162,7 +197,7 @@ fn undoing_the_input_mode_requests_a_different_development_for_the_same_photo() 
         });
         app.read(|editor| {
             assert_eq!(editor.document.visit.current_source, Some(id));
-            assert!(editor.document.project.input.is_negative());
+            assert!(editor.document.accepted().project.input.is_negative());
             let ready = editor.document.visit.source.ready.as_ref().unwrap();
             assert_eq!(ready.key.development().mode, Unity);
         });
@@ -174,14 +209,20 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
     let (editor, held) = held_second_photo();
     let directory = tempfile::tempdir().unwrap();
     let copy = directory.path().join("copy.dng");
-    let id = editor.document.project.sources[1].id;
-    let original = editor.document.source_path(id).unwrap();
+    let id = editor.document.accepted().project.sources[1].id;
+    let original = editor.document.accepted().source_path(id).unwrap();
     std::fs::copy(&original, &copy).unwrap();
 
     with_application(editor, |app| {
         let visit = app.enter(|editor, cx| {
             let before = editor.history_snapshot();
-            editor.document.project.source_mut(id).unwrap().path = copy.clone();
+            editor
+                .document
+                .fixture()
+                .project
+                .source_mut(id)
+                .unwrap()
+                .path = copy.clone();
             editor.record_edit(before, "Change source file", None);
             editor.browse_photo(id, cx);
             editor.visit_lifetime()
@@ -234,12 +275,18 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
 fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders() {
     for complete_first in [false, true] {
         let (mut editor, held) = held_second_photo();
-        let ids = editor.document.project.source_ids().collect::<Vec<_>>();
+        let ids = editor
+            .document
+            .accepted()
+            .project
+            .source_ids()
+            .collect::<Vec<_>>();
         let original = editor.history_snapshot();
         for (id, value) in [(ids[0], 0.5), (ids[1], 0.75)] {
             let before = editor.history_snapshot();
             editor
                 .document
+                .fixture()
                 .project
                 .source_mut(id)
                 .unwrap()
@@ -248,6 +295,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                 .turn_clockwise();
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -259,7 +307,16 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
             app.enter(|editor, cx| {
                 editor.restore_history(Direction::Undo, cx);
                 assert_eq!(editor.document.visit.current_source, Some(ids[1]));
-                assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
+                assert_eq!(
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .input
+                        .film_baseline()
+                        .exposure,
+                    0.5
+                );
             });
             let mut photo = Some(held.wait_in(app, Duration::from_secs(15)));
             held.allow_future();
@@ -294,15 +351,9 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                     editor.restore_history(direction, cx);
                     assert!(!editor.interaction_blocked());
                 }
-                assert_eq!(editor.document.project, original);
+                assert_eq!(editor.document.accepted().project, original);
                 assert_eq!(editor.document.visit.current_source, Some(ids[0]));
-                assert_eq!(
-                    (
-                        editor.document.history.undo.len(),
-                        editor.document.history.redo.len()
-                    ),
-                    (0, 2)
-                );
+                assert_eq!(editor.document.editing.history().depths(), (0, 2));
             });
             app.run_until(Duration::from_secs(15), |editor| {
                 !editor.document.visit.source.pending()
@@ -333,7 +384,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
             }
             app.pump();
             app.read(|editor| {
-                assert_eq!(editor.document.project, original);
+                assert_eq!(editor.document.accepted().project, original);
                 assert_eq!(editor.document.visit.current_source, Some(ids[0]));
                 assert!(
                     editor
@@ -347,13 +398,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                         .path()
                         .ends_with("roll-0.dng")
                 );
-                assert_eq!(
-                    (
-                        editor.document.history.undo.len(),
-                        editor.document.history.redo.len()
-                    ),
-                    (0, 2)
-                );
+                assert_eq!(editor.document.editing.history().depths(), (0, 2));
             });
         });
     }

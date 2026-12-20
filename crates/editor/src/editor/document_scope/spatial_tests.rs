@@ -50,11 +50,12 @@ fn metadata(document: &Document, inset: f64) -> Metadata {
 
 fn publish(scope: &mut DocumentScope, metadata: Metadata) {
     let request = scope.spatial.begin().unwrap();
-    let inputs = scope.spatial_inputs();
+    let document = scope.accepted();
+    let inputs = document.spatial_inputs();
     assert!(
         scope
             .spatial
-            .publish(request, metadata, &scope.state.project, &inputs)
+            .publish(request, metadata, &document.project, &inputs)
             .unwrap()
     );
 }
@@ -74,11 +75,11 @@ fn automatic_regions_stay_in_memory_and_reopen_without_evidence_or_precision_fie
     let path = dir.path().join("regions.antitone");
     let written = scope.capture().save(&path, Save::New).unwrap();
     scope.accept_save(written);
-    let accepted = scope.project.clone();
+    let accepted = scope.accepted().project.clone();
     assert!(!scope.dirty());
     let regions = metadata(&scope.capture(), 8.);
     publish(&mut scope, regions.clone());
-    assert_eq!(scope.project, accepted);
+    assert_eq!(scope.accepted().project, accepted);
     assert!(
         !scope.dirty(),
         "automatic preparation is not an unsaved accepted edit"
@@ -132,13 +133,14 @@ fn a_captured_save_excludes_later_regions_and_completion_preserves_the_live_resu
 #[test]
 fn accepted_crop_survives_without_automatic_evidence() {
     let mut scope = authored();
-    let id = scope.project.sources[0].id;
-    let [x, y, width, height] = scope.state.fixture_area(id);
+    let id = scope.accepted().project.sources[0].id;
+    let [x, y, width, height] = scope.accepted().fixture_area(id);
     let area = [x + 1, y + 1, width - 2, height - 2];
-    scope.project.source_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(area.into()));
+    scope.fixture().project.source_mut(id).unwrap().crop =
+        Some(crate::crop::Crop::from_region(area.into()));
     let regions = metadata(&scope.capture(), 8.);
     publish(&mut scope, regions);
-    let accepted = scope.project.clone();
+    let accepted = scope.accepted().project.clone();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("accepted.antitone");
     scope.capture().save(&path, Save::New).unwrap();
@@ -174,20 +176,23 @@ fn save_as_rebases_paths_without_rebinding_region_identity_or_replacing_publicat
     let path = new.join("save-as.antitone");
     let pending = scope.spatial.begin().unwrap();
     scope.accept_save(scope.capture().save(&path, Save::New).unwrap());
-    assert!(scope.project.sources[0].path.is_relative());
+    let document = scope.accepted();
+    assert!(document.project.sources[0].path.is_relative());
     assert_ne!(
-        scope.project.sources[0].path,
+        document.project.sources[0].path,
         std::path::Path::new("input.dng")
     );
     assert!(crate::editor::document::same_path(
-        &scope.source_path(scope.project.sources[0].id).unwrap(),
+        &document
+            .source_path(document.project.sources[0].id)
+            .unwrap(),
         &raw
     ));
-    let inputs = scope.spatial_inputs();
+    let inputs = document.spatial_inputs();
     assert!(
         scope
             .spatial
-            .publish(pending, regions.clone(), &scope.state.project, &inputs)
+            .publish(pending, regions.clone(), &document.project, &inputs)
             .unwrap()
     );
     assert_eq!(*scope.capture().spatial_metadata, regions);

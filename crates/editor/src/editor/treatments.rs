@@ -172,7 +172,7 @@ impl Editor {
 
     fn set_lut(&mut self, asset: Option<Arc<LutAsset>>) {
         let result = self.edit_project("LUT").and_then(|mut edit| {
-            edit.update(|project| project.rendering.lut = asset);
+            edit.update(|project| project.rendering.lut = asset)?;
             self.commit_project(edit)
         });
         match result {

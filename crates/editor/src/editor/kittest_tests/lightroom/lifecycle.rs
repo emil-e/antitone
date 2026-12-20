@@ -5,7 +5,13 @@ fn calibrated(h: &mut Harness<'_, Editor>) {
     h.update(|editor| {
         editor.set_dmin(Some(DVec3::splat(0.8)));
         let current = editor.document.visit.current_source.unwrap();
-        editor.document.project.source_mut(current).unwrap().crop = Some(Crop {
+        editor
+            .document
+            .fixture()
+            .project
+            .source_mut(current)
+            .unwrap()
+            .crop = Some(Crop {
             center: [120., 100.],
             size: [16, 16],
             angle: 0.,
@@ -68,7 +74,7 @@ fn lightroom_send_uses_accepted_state_without_applying_crop_or_look_work() {
             wait_sent(&mut h);
             h.read(|editor| {
                 assert!(editor.document.dirty());
-                assert_eq!(editor.document.project, expected);
+                assert_eq!(editor.document.accepted().project, expected);
                 if let Some(draft) = draft {
                     assert_eq!(
                         editor.document.crop_edit().unwrap().draft,
@@ -116,12 +122,12 @@ fn lightroom_send_does_not_overwrite_either_saved_project_after_save_as() {
             editor.save_project(project.clone(), crate::project::Save::New, None, cx)
         });
         wait_for(&mut h, |editor| !editor.interaction_blocked());
-        h.read(|editor| assert_eq!(editor.document.path.as_ref(), Some(&project)));
+        h.read(|editor| assert_eq!(editor.document.accepted().path.as_ref(), Some(&project)));
         h.enter(|editor, cx| {
             editor.save_project(copy.clone(), crate::project::Save::New, None, cx)
         });
         wait_for(&mut h, |editor| !editor.interaction_blocked());
-        h.read(|editor| assert_eq!(editor.document.path.as_ref(), Some(&copy)));
+        h.read(|editor| assert_eq!(editor.document.accepted().path.as_ref(), Some(&copy)));
         assert!(
             !session.join("result.json").exists(),
             "ordinary Save does not publish a return"
@@ -130,6 +136,7 @@ fn lightroom_send_does_not_overwrite_either_saved_project_after_save_as() {
         h.update(|editor| {
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -141,7 +148,7 @@ fn lightroom_send_does_not_overwrite_either_saved_project_after_save_as() {
         wait_sent(&mut h);
         h.read(|editor| {
             assert!(editor.document.dirty());
-            assert_eq!(editor.document.path.as_ref(), Some(&copy));
+            assert_eq!(editor.document.accepted().path.as_ref(), Some(&copy));
         });
     });
     assert_eq!(
@@ -185,7 +192,7 @@ fn lightroom_project_save_failure_keeps_edits_without_rendering_or_publishing() 
     editor_harness(|mut h, _| {
         h.enter(|editor, cx| editor.open_external(input, cx));
         calibrated(&mut h);
-        let expected = h.read(|editor| editor.document.project.clone());
+        let expected = h.read(|editor| editor.document.accepted().project.clone());
         std::fs::remove_dir(&parent).unwrap();
         h.enter(|editor, cx| {
             editor.save_project(project.clone(), crate::project::Save::New, None, cx)
@@ -197,7 +204,7 @@ fn lightroom_project_save_failure_keeps_edits_without_rendering_or_publishing() 
                 editor.document.dirty(),
                 "failed persistence cannot accept a saved baseline"
             );
-            assert_eq!(editor.document.project, expected);
+            assert_eq!(editor.document.accepted().project, expected);
             assert!(
                 editor.document.external_edit.session.is_some(),
                 "the caller remains available for retry"
@@ -337,7 +344,13 @@ fn lightroom_return_captures_accepted_gamma_pair_without_waiting_for_its_proposa
         calibrated(&mut h);
         h.update(|editor| {
             let current = editor.document.visit.current_source.unwrap();
-            editor.document.project.source_mut(current).unwrap().crop = None;
+            editor
+                .document
+                .fixture()
+                .project
+                .source_mut(current)
+                .unwrap()
+                .crop = None;
         });
         workflow::wait_settled(&mut h);
         stage(&mut h, "Conversion");
@@ -362,15 +375,15 @@ fn lightroom_return_captures_accepted_gamma_pair_without_waiting_for_its_proposa
         let accepted = h.read(|editor| {
             assert!(editor.document.gamma_pivot.calculating());
             assert!(!editor.editing());
-            assert_ne!(editor.document.project.input.gamma(), 0.9);
-            editor.document.project.clone()
+            assert_ne!(editor.document.accepted().project.input.gamma(), 0.9);
+            editor.document.accepted().project.clone()
         });
         button(&mut h);
         wait_sent(&mut h);
         h.read(|editor| {
-            assert_eq!(editor.document.project.input, accepted.input);
+            assert_eq!(editor.document.accepted().project.input, accepted.input);
             assert_eq!(
-                editor.document.project.input.film_baseline().wb,
+                editor.document.accepted().project.input.film_baseline().wb,
                 accepted.input.film_baseline().wb
             );
         });

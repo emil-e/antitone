@@ -120,7 +120,11 @@ impl Editor {
             if active {
                 self.end_tool();
             } else {
-                auto_crop::start_review(self, self.document.project.source_ids().collect(), cx);
+                auto_crop::start_review(
+                    self,
+                    self.document.accepted().project.source_ids().collect(),
+                    cx,
+                );
             }
         }
     }
@@ -128,7 +132,7 @@ impl Editor {
     fn apply_scan_orientation(&mut self, action: OrientationAction) {
         let result = (|| -> Result<(), Error> {
             let mut draft = self.edit_project("Scan orientation")?;
-            draft.update(|project| {
+            draft.try_update(|project| {
                 let orientation =
                     project
                         .input

@@ -8,7 +8,12 @@ fn reordering_during_review_preserves_batch_crop_proposals() {
         overlay::wait_context(&mut h);
         workflow::enter_numeric(&mut h, "Margin", "1.5");
         let (order, proposals) = h.read(|e| {
-            let order = e.document.project.source_ids().collect::<Vec<_>>();
+            let order = e
+                .document
+                .accepted()
+                .project
+                .source_ids()
+                .collect::<Vec<_>>();
             let proposals: Vec<_> = order
                 .iter()
                 .map(|id| e.auto_crop_preview(*id).unwrap().unwrap())
@@ -20,20 +25,27 @@ fn reordering_during_review_preserves_batch_crop_proposals() {
         drag(&mut h, start, end);
         h.read(|e| {
             assert_eq!(
-                e.document.project.source_ids().collect::<Vec<_>>(),
+                e.document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
                 [order[1], order[2], order[0]]
             );
             assert_eq!(e.document.visit.current_source, Some(order[0]));
             assert_eq!(e.auto_crop_margin, 1.5);
             for (&id, &expected) in order.iter().zip(&proposals) {
                 assert_eq!(e.auto_crop_preview(id), Some(Some(expected)));
-                assert_eq!(e.document.project.source(id).unwrap().crop, None);
+                assert_eq!(e.document.accepted().project.source(id).unwrap().crop, None);
             }
         });
         click_action(&mut h, "Apply");
         h.read(|e| {
             for (&id, expected) in order.iter().zip(proposals) {
-                assert_eq!(e.document.project.source(id).unwrap().crop, Some(expected));
+                assert_eq!(
+                    e.document.accepted().project.source(id).unwrap().crop,
+                    Some(expected)
+                );
             }
         });
     });
@@ -75,7 +87,7 @@ fn batch_owns_its_global_drawer_allows_grading_and_is_replaced_by_crop_at_both_l
                 let shot = h.render().unwrap();
                 save_capture(&shot, &format!("roll-crop-{width}-offscreen"));
             }
-            let before = h.read(|editor| editor.document.state.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             h.read(|editor| {
                 assert!(editor.document.auto_crop_tool.is_active());
             });
@@ -111,7 +123,7 @@ fn batch_owns_its_global_drawer_allows_grading_and_is_replaced_by_crop_at_both_l
             click_action(&mut h, "Crop & straighten");
             h.read(|editor| {
                 assert!(!editor.document.auto_crop.active());
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
 
             h.read(|editor| assert!(editor.cropping()));
@@ -130,7 +142,7 @@ fn batch_owns_its_global_drawer_allows_grading_and_is_replaced_by_crop_at_both_l
             h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel")
                 .click();
             h.step();
-            h.read(|editor| assert_eq!(editor.document.state.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         });
     }
 }
@@ -147,7 +159,7 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                 stage(&mut h, "Conversion");
                 let (before, metadata, history) = h.read(|editor| {
                     (
-                        editor.document.state.project.clone(),
+                        editor.document.accepted().project.clone(),
                         editor.document.spatial.ready(),
                         editor.history_label(crate::editor::history::Direction::Undo),
                     )
@@ -218,7 +230,7 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                             editor.document.spatial_preparing.is_none(),
                             "modal Cancel stops the producer"
                         );
-                        assert_eq!(editor.document.state.project, before);
+                        assert_eq!(editor.document.accepted().project, before);
                     });
                 }
                 let sent = reply.send(Ok(Some((*metadata).clone())));
@@ -227,7 +239,7 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                     editor.document.spatial_preparing.is_none()
                         && (cancel || editor.document.auto_crop.reviewing())
                 });
-                h.read(|editor| assert_eq!(editor.document.state.project, before));
+                h.read(|editor| assert_eq!(editor.document.accepted().project, before));
                 if cancel {
                     h.read(|editor| {
                         assert!(!editor.document.auto_crop.active());
@@ -252,7 +264,8 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                     h.read(|editor| {
                         assert!(!editor.document.auto_crop.active());
                         assert_ne!(
-                            editor.document.state.project, before,
+                            editor.document.accepted().project,
+                            before,
                             "the prepared proposals must be accepted"
                         );
                         assert_eq!(
@@ -276,14 +289,14 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
             setup(|mut h, _| {
                 set_layout(&mut h, size, width);
                 stage(&mut h, "Conversion");
-                let original = h.read(|e| e.document.state.project.clone());
+                let original = h.read(|e| e.document.accepted().project.clone());
                 let regions = h.read(|e| e.document.spatial.ready());
                 workflow::enter_numeric(&mut h, "Gamma", "0.73");
                 wait_for(&mut h, |e| !e.document.gamma_pivot.calculating());
                 h.read(|e| assert_eq!(e.gamma(), 0.73, "{}", e.status));
                 stage(&mut h, "Photo");
                 workflow::enter_numeric(&mut h, "Exposure", "1.25");
-                let graded = h.read(|e| e.document.state.project.clone());
+                let graded = h.read(|e| e.document.accepted().project.clone());
                 assert_ne!(
                     graded, original,
                     "fixture must have independently accepted grading"
@@ -321,7 +334,7 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                     for (id, framing) in &preview.compositions {
                         assert_eq!(framing.crop(), margin::expected_crop(&h, *id, 2.));
                         assert_eq!(
-                            e.document.project.source(*id).unwrap().crop,
+                            e.document.accepted().project.source(*id).unwrap().crop,
                             graded.source(*id).unwrap().crop
                         );
                     }
@@ -343,14 +356,19 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                         e.document.thumbnails.preview().compositions.is_empty(),
                         "the next filmstrip pass uses ordinary inputs after its draft caller ends"
                     );
-                    assert_eq!(e.document.project.input, graded.input);
+                    assert_eq!(e.document.accepted().project.input, graded.input);
                     assert_eq!(
-                        e.document.project.input.film_baseline(),
+                        e.document.accepted().project.input.film_baseline(),
                         graded.input.film_baseline()
                     );
                     for id in graded.source_ids() {
                         assert_eq!(
-                            e.document.project.source(id).unwrap().adjustment_layers,
+                            e.document
+                                .accepted()
+                                .project
+                                .source(id)
+                                .unwrap()
+                                .adjustment_layers,
                             graded.source(id).unwrap().adjustment_layers
                         );
                     }
@@ -358,6 +376,7 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                         assert!(
                             graded.source_ids().any(|id| e
                                 .document
+                                .accepted()
                                 .project
                                 .source(id)
                                 .unwrap()
@@ -369,14 +388,14 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                             Some("Auto-crop")
                         );
                     } else {
-                        assert_eq!(e.document.state.project, graded);
+                        assert_eq!(e.document.accepted().project, graded);
                     }
                 });
                 if accept {
                     h.update(|e| host::App::menu_action(e, crate::platform::menu::Action::Undo));
                     h.step();
                     wait_for(&mut h, |e| !e.interaction_blocked());
-                    h.read(|e| assert_eq!(e.document.state.project, graded, "one history action undoes only crop acceptance, not independent grading"));
+                    h.read(|e| assert_eq!(e.document.accepted().project, graded, "one history action undoes only crop acceptance, not independent grading"));
                 }
             });
         }
@@ -386,17 +405,17 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
 #[test]
 fn a_noop_history_request_does_not_retire_an_unfinished_batch() {
     setup(|mut h, _| {
-        h.update(|e| e.document.history = Default::default());
+        h.update(|e| *e.document.editing.history_mut() = Default::default());
         stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
         workflow::enter_numeric(&mut h, "Margin", "2");
-        let before = h.read(|e| e.document.state.project.clone());
+        let before = h.read(|e| e.document.accepted().project.clone());
         h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         h.step();
         h.read(|e| {
             assert!(e.document.auto_crop_tool.is_active());
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert_eq!(e.auto_crop_margin, 2.);
         });
     });

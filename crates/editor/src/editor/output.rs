@@ -615,25 +615,25 @@ impl Editor {
                 issue.cause()
             )));
         }
-        let mut protected = self
-            .document
+        let document = self.document.accepted();
+        let mut protected = document
             .project
             .sources
             .iter()
             .map(|s| {
-                self.document.source_path(s.id).and_then(|path| {
+                document.source_path(s.id).and_then(|path| {
                     std::path::absolute(path).map_err(|error| Error::Export(error.to_string()))
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if let Some(path) = &self.document.path {
+        if let Some(path) = &document.path {
             protected
                 .push(std::path::absolute(path).map_err(|error| Error::Export(error.to_string()))?);
         }
         let mut names = HashSet::new();
         let mut photos = Vec::with_capacity(ids.len());
         for id in ids {
-            let source_path = std::path::absolute(self.document.source_path(id)?)
+            let source_path = std::path::absolute(document.source_path(id)?)
                 .map_err(|error| Error::Export(error.to_string()))?;
             let folder = match &options.folders {
                 Folders::One(folder) => folder,
@@ -670,10 +670,11 @@ impl Editor {
     }
 
     pub(super) fn capture_output_photo(&self, id: SourceId, path: PathBuf) -> Result<Photo, Error> {
-        let project = &self.document.state.project;
+        let document = self.document.accepted();
+        let project = &document.project;
         let registered = project.source(id)?;
-        let facts = self.document.photo_facts(registered);
-        let locator = self.document.source_path(id)?;
+        let facts = document.photo_facts(registered);
+        let locator = document.source_path(id)?;
         let ready = self.document.visit.source.ready.as_ref().filter(|ready| {
             self.document.visit.current_source == Some(id)
                 && ready.key.path() == locator

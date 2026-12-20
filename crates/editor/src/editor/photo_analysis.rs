@@ -287,6 +287,7 @@ impl Access {
 impl Editor {
     pub(super) fn auto_orient_inversion(&self) -> Option<NegativeInput> {
         self.document
+            .accepted()
             .project
             .input
             .negative_input()

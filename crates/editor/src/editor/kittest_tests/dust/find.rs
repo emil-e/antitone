@@ -9,7 +9,7 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
         wait_opened_photo(&mut h);
         h.update(|editor| editor.set_dmin(Some(DVec3::splat(0.8))));
         set_layout(&mut h, egui::vec2(800., 600.), 270.);
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         stage(&mut h, "Photo");
         let exposure = h.get_by_role_and_label(Role::Slider, "Exposure");
         exposure.scroll_to_me();
@@ -81,7 +81,7 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
         h.step();
         h.read(|editor| {
             assert!(!editor.finding_dust());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -96,7 +96,7 @@ fn find_dust_opens_only_after_the_film_base_is_measured() {
         let before = h.read(|editor| {
             assert!(!editor.input().ready());
             assert!(editor.selected_area().is_some());
-            editor.document.state.project.clone()
+            editor.document.accepted().project.clone()
         });
         let launch = h.get_by_role_and_label(Role::Button, "Find dust");
         assert!(launch.accesskit_node().is_disabled());
@@ -105,7 +105,7 @@ fn find_dust_opens_only_after_the_film_base_is_measured() {
             assert!(!editor.finding_dust());
             assert!(!editor.activities.has_modal());
             assert!(editor.document.source);
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
 
         h.update(|editor| editor.set_dmin(Some(DVec3::splat(0.8))));
@@ -214,7 +214,7 @@ fn private_find_dust_review_and_repaired_canvas() {
             }
         }
         stage(&mut h, "Photo");
-        let before = h.read(|e| e.document.state.project.clone());
+        let before = h.read(|e| e.document.accepted().project.clone());
         let open = |h: &mut Harness<'_, Editor>| {
             h.get_by_role_and_label(egui::accesskit::Role::Button, "Find dust")
                 .click();
@@ -377,19 +377,20 @@ fn private_find_dust_review_and_repaired_canvas() {
         wait_for(&mut h, |e| {
             e.document.visit.viewport.zoom == Some(1.) && e.document.visit.preview.working.idle()
         });
-        h.read(|e| assert_eq!(before, e.document.state.project));
+        h.read(|e| assert_eq!(before, e.document.accepted().project));
         save_capture(&h.render().unwrap(), "find-inspection");
         press(&mut h, "Create 1 repair");
         h.step();
         wait_for_with_timeout(&mut h, Duration::from_secs(180), |e| !e.finding_dust());
-        h.read(|e| assert_ne!(before, e.document.state.project, "{}", e.status));
+        h.read(|e| assert_ne!(before, e.document.accepted().project, "{}", e.status));
         ready(&mut h, 1);
         h.step();
         if trial {
             let sites: Vec<[u32; 2]> =
                 serde_json::from_str(&std::env::var("ANTITONE_TRIAL_SITES").unwrap()).unwrap();
             h.read(|e| {
-                let mask = &e
+                let document = e.document.accepted();
+                let mask = &document
                     .dust_repairs(e.document.visit.current_source.unwrap())
                     .unwrap()
                     .repairs()[0]
@@ -425,7 +426,7 @@ fn private_find_dust_review_and_repaired_canvas() {
         save_detail(&mut h, "find-repaired");
         h.enter(|e, cx| e.restore_history(Direction::Undo, cx));
         ready(&mut h, 0);
-        h.read(|e| assert_eq!(before, e.document.state.project));
+        h.read(|e| assert_eq!(before, e.document.accepted().project));
         h.step();
         save_detail(&mut h, "find-unrepaired");
     });

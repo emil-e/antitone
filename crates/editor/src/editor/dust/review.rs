@@ -169,6 +169,7 @@ impl Review {
             },
         }
 
+        let document = editor.document.accepted();
         let (area, native) = if let Some(ready) = &editor.document.visit.source.ready {
             (
                 ready.area(),
@@ -177,10 +178,7 @@ impl Review {
         } else {
             // With no resident lease, the same resolved development supplies the
             // framing grid and the provider's pixel request.
-            let key = editor
-                .document
-                .source_key(source)
-                .map_err(|e| e.to_string())?;
+            let key = document.source_key(source).map_err(|e| e.to_string())?;
             let area = key.development().layout.active_area.into();
             let provider = editor
                 .source_provider()
@@ -190,7 +188,7 @@ impl Review {
         let composition = editor
             .normal_canvas_composition(area)
             .map_err(|error| error.to_string())?;
-        let masks = editor
+        let masks = document
             .dust_repairs(source)
             .into_iter()
             .flat_map(|s| s.repairs())
@@ -445,6 +443,7 @@ impl Review {
             .map_err(|e| e.to_string())?;
         let snapshot = editor
             .document
+            .accepted()
             .image_recipe(source)
             .map_err(|e| e.to_string())?;
         let state = self.phase.clone();
@@ -520,6 +519,7 @@ impl Review {
                     let outcome = result.and_then(|batch| {
                         let current = editor
                             .document
+                            .accepted()
                             .image_recipe(source)
                             .map_err(|e| e.to_string())?;
                         if editor.document.visit.current_source != Some(source)
@@ -565,10 +565,11 @@ impl Batch {
             let mut tx = editor
                 .edit_photo("Detected dust repairs")
                 .map_err(|e| e.to_string())?;
-            tx.update(|project| -> Result<(), Error> {
+            let document = editor.document.accepted();
+            tx.try_update(|project| -> Result<(), Error> {
                 let photo = project.source_mut(source)?;
                 for (mask, offset) in self.repairs {
-                    let id = editor.document.ids.repair(photo)?;
+                    let id = document.ids.repair(photo)?;
                     photo.repairs.add(crate::dust_repair::Repair {
                         id,
                         origin: RepairOrigin::Detected,

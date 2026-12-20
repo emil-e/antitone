@@ -13,20 +13,27 @@ use std::time::Duration;
 fn fixture() -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    let id = editor.document.project.sources[0].id;
-    let source = editor.document.project.source(id).unwrap();
+    let document = editor.document.accepted();
+    let source = &document.project.sources[0];
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            editor.document.state.fixture_area(source.id),
+            document.fixture_area(source.id),
             [2, 2],
             vec![DVec3::new(1.1, 0.9, 1.05); 4],
         )
         .unwrap(),
     );
     let settings = FlatFieldSettings::new(source.path.clone(), map);
-    *editor.document.project.input.flat_field_mut().unwrap() = Some(settings);
-    for id in editor.document.project.source_ids().collect::<Vec<_>>() {
-        let source = editor.document.project.source_mut(id).unwrap();
+    *editor
+        .document
+        .fixture()
+        .project
+        .input
+        .flat_field_mut()
+        .unwrap() = Some(settings);
+    for id in document.project.source_ids() {
+        let mut fixture = editor.document.fixture();
+        let source = fixture.project.source_mut(id).unwrap();
         source.crop = Some(crate::crop::Crop {
             center: [200., 200.],
             size: [16, 16],
@@ -52,7 +59,14 @@ fn export_and_source_acquisition_await_the_captured_correction_without_live_ui()
     let request = editor.capture_export(&draft(directory.path())).unwrap();
     let source = editor.capture_source_context().unwrap();
     let services = editor.output_services().unwrap();
-    let settings = editor.document.project.input.flat_field().unwrap().clone();
+    let settings = editor
+        .document
+        .accepted()
+        .project
+        .input
+        .flat_field()
+        .unwrap()
+        .clone();
     // Readers retain their captured resource dependency, not the live editor or a UI waiter.
     drop(editor);
     pollster::block_on(async {
@@ -208,7 +222,7 @@ fn undo_restores_values_while_an_independent_reader_keeps_departed_preparation()
     use crate::editor::history::Direction;
 
     let editor = fixture();
-    let before = editor.document.project.clone();
+    let before = editor.document.accepted().project.clone();
     let resources = editor.correction();
     let source = editor.capture_source_context().unwrap();
     assert!(resources.pending());
@@ -234,13 +248,13 @@ fn undo_restores_values_while_an_independent_reader_keeps_departed_preparation()
             !editor.interaction_blocked()
         });
         app.read(|editor| {
-            assert_ne!(editor.document.project, before);
+            assert_ne!(editor.document.accepted().project, before);
             assert!(editor.correction().prepared().is_some());
         });
         assert!(resources.pending());
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
         app.read(|editor| {
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.history_label(Direction::Redo), Some("Correction"));
             assert!(!editor.interaction_blocked());
         });
@@ -258,7 +272,7 @@ fn undo_restores_values_while_an_independent_reader_keeps_departed_preparation()
             context.correction.map(),
             before.input.flat_field().map(|settings| &settings.map)
         );
-        app.read(|editor| assert_eq!(editor.document.project, before));
+        app.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 
@@ -281,7 +295,7 @@ fn import_completes_independently_of_lazy_correction_preparation() {
             editor.document.importing.is_none()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project.sources.len(), 3);
+            assert_eq!(editor.document.accepted().project.sources.len(), 3);
             assert!(editor.correction().pending());
             assert!(resources.pending());
         });

@@ -23,6 +23,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
             e.set_test_photo_settings(|photo| photo.exposure = 0.5);
             e.document.source = false;
             e.document
+                .fixture()
                 .project
                 .input
                 .scan_orientation_mut()
@@ -38,8 +39,10 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
                 sides: [Some(100.), Some(660.), Some(80.), Some(430.)],
             };
             super::super::tests::inspect_fixture_headers(e);
-            let metadata =
-                crate::editor::auto_crop::declared_picture_regions(&e.document, &geometry);
+            let metadata = crate::editor::auto_crop::declared_picture_regions(
+                &e.document.accepted(),
+                &geometry,
+            );
             publish_regions(e, metadata);
         });
         h.step();
@@ -59,13 +62,14 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
 }
 
 fn publish_regions(editor: &mut Editor, metadata: crate::spatial_metadata::Metadata) {
-    let inputs = editor.document.spatial_inputs();
+    let document = editor.document.accepted();
+    let inputs = document.spatial_inputs();
     let scope = &mut editor.document;
     let request = scope.spatial.begin().unwrap();
     assert!(
         scope
             .spatial
-            .publish(request, metadata, &scope.state.project, &inputs)
+            .publish(request, metadata, &document.project, &inputs)
             .unwrap()
     );
 }
@@ -197,7 +201,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             let ids = h.read(|editor| {
                 editor
                     .document
-                    .state
+                    .accepted()
                     .project
                     .source_ids()
                     .collect::<Vec<_>>()
@@ -212,7 +216,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             });
             h.step();
             save_existing_project(&mut h);
-            let before = h.read(|editor| editor.document.state.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             stage(&mut h, "Conversion");
             click_action(&mut h, "Auto-crop roll");
             overlay::wait_context(&mut h);
@@ -291,7 +295,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
                 )
             });
             click_action(&mut h, "Cancel");
-            h.read(|editor| assert_eq!(editor.document.state.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             assert_eq!(
                 h.query_all_by_role_and_label(egui::accesskit::Role::Image, "Photo warning")
                     .count(),
@@ -308,7 +312,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.update(|editor| {
                 let ids = editor
                     .document
-                    .state
+                    .accepted()
                     .project
                     .source_ids()
                     .collect::<Vec<_>>();
@@ -316,7 +320,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             });
             h.step();
             save_existing_project(&mut h);
-            let before = h.read(|editor| editor.document.state.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             click_action(&mut h, "Auto-crop roll");
             overlay::wait_context(&mut h);
             assert!(h.get_by_label("Apply").accesskit_node().is_disabled());
@@ -362,7 +366,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.step();
             h.read(|editor| assert!(editor.fullscreen.is_none()));
             click_action(&mut h, "Cancel");
-            h.read(|editor| assert_eq!(editor.document.state.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             h.read(|editor| assert!(!editor.document.dirty()));
             stage(&mut h, "Photo");
             click_action(&mut h, "Crop & straighten");
@@ -383,7 +387,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
                 1
             );
             click_action(&mut h, "Cancel");
-            h.read(|editor| assert_eq!(editor.document.state.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             assert!(h.query_by_label("Tool warning").is_none());
             assert_eq!(
                 h.query_all_by_role_and_label(egui::accesskit::Role::Image, "Photo warning")
@@ -395,26 +399,28 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
 }
 
 #[test]
-fn drawer_apply_commits_the_typed_crop_angle_without_enter() {
+fn drawer_apply_uses_the_draft_angle_not_unconfirmed_text() {
     setup(|mut h, _| {
         stage(&mut h, "Photo");
         click_action(&mut h, "Crop & straighten");
         let angle = egui::accesskit::Role::SpinButton;
         scroll_to_control(&mut h, angle, "Angle");
+        workflow::enter_numeric(&mut h, "Angle", "3");
+        let preview = h.read(|editor| editor.document.crop_edit().unwrap().draft);
+        assert!((preview.angle.to_degrees().abs() - 3.).abs() < 1e-6);
         h.get_by_role_and_label(angle, "Angle").click();
         h.step();
         assert!(h.ctx.text_edit_focused());
         h.event(egui::Event::Text("7.5".into()));
         h.step();
-        h.read(|editor| assert_eq!(editor.document.crop_edit().unwrap().draft.angle, 0.));
+        h.read(|editor| assert_eq!(editor.document.crop_edit().unwrap().draft, preview));
 
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Apply")
             .click();
         h.step();
         h.read(|editor| {
             assert!(editor.document.crop_edit().is_none());
-            let degrees = editor.photo_crop().unwrap().angle.to_degrees().abs();
-            assert!((degrees - 7.5).abs() < 1e-6, "accepted {degrees}°");
+            assert_eq!(editor.photo_crop(), Some(preview));
         });
     });
 }
@@ -429,7 +435,7 @@ fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
             set_layout(&mut h, size, width);
             stage(&mut h, "Photo");
             let old = prior_crop(&mut h);
-            let before = h.read(|editor| editor.document.state.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             let source = h.read(|editor| editor.document.visit.current_source.unwrap());
             assert!(
                 h.query_by_role_and_label(egui::accesskit::Role::Button, "Auto-crop")
@@ -459,7 +465,7 @@ fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
             let proposed = margin::expected_crop(&h, source, 0.5);
             h.read(|editor| assert_eq!(editor.document.crop_edit().unwrap().draft, proposed));
             h.read(|editor| assert!(!editor.document.auto_crop.reviewing()));
-            h.read(|editor| assert_eq!(editor.document.state.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             h.read(|editor| assert_eq!(editor.photo_crop(), Some(old)));
             h.read(|editor| assert!(!editor.document.dirty()));
             assert_eq!(
@@ -471,20 +477,20 @@ fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
             save_capture(&h.render().unwrap(), &format!("simple-photo-crop-{name}"));
             click_action(&mut h, "Cancel");
             h.read(|editor| assert!(editor.document.crop_edit().is_none()));
-            h.read(|editor| assert_eq!(editor.document.state.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             wait_crop(&mut h, old);
             click_action(&mut h, "Crop & straighten");
             click_action(&mut h, "Auto-crop");
             click_action(&mut h, "Apply");
             let mut expected = before;
             expected.source_mut(source).unwrap().crop = Some(proposed);
-            h.read(|editor| assert_eq!(editor.document.state.project, expected));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
             h.read(|editor| assert_eq!(editor.photo_crop(), Some(proposed)));
             wait_crop(&mut h, proposed);
             click_action(&mut h, "Dust repair");
             h.read(|editor| assert!(editor.dusting()));
             click_action(&mut h, "Done");
-            h.read(|editor| assert_eq!(editor.document.state.project, expected));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         });
     }
 }
@@ -614,7 +620,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
             let (id, accepted, normal) = h.read(|editor| {
                 (
                     editor.document.visit.current_source.unwrap(),
-                    editor.document.state.project.clone(),
+                    editor.document.accepted().project.clone(),
                     editor.document.visit.viewport,
                 )
             });
@@ -647,7 +653,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
                     "the drawer action must perform a proposal"
                 );
                 assert!(edit.auto_problem.is_none(), "{:?}", edit.auto_problem);
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(editor.document.visit.viewport, normal);
                 assert!(!editor.document.dirty());
             });
@@ -655,7 +661,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
             h.read(|editor| {
                 assert!(editor.cropping(), "header reset keeps the interaction open");
                 assert_eq!(editor.document.crop_edit().unwrap().draft, before);
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(editor.document.visit.viewport, normal);
                 assert!(!editor.document.dirty());
             });
@@ -667,7 +673,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
                 "surface and completed task release shared draft"
             );
             h.read(|editor| {
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(editor.document.visit.viewport, normal);
             });
             click_action(&mut h, "Crop & straighten");
@@ -679,7 +685,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
             h.read(|editor| {
                 assert_eq!(editor.photo_crop(), Some(expected));
                 assert_eq!(
-                    editor.document.project.source(id).unwrap().crop,
+                    editor.document.accepted().project.source(id).unwrap().crop,
                     Some(expected)
                 );
                 assert_eq!(
@@ -700,7 +706,7 @@ fn conversion_groups_scan_geometry_without_moving_the_photo_toolbar() {
         setup(|mut h, _directory| {
             set_layout(&mut h, size, width);
             stage(&mut h, "Conversion");
-            let before = h.read(|editor| editor.document.state.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             scroll_to_control(&mut h, egui::accesskit::Role::Button, "Auto-crop roll");
             for label in [
                 "Turn scans left",
@@ -763,7 +769,7 @@ fn conversion_groups_scan_geometry_without_moving_the_photo_toolbar() {
                 .scan_orientation_mut()
                 .unwrap()
                 .flip_horizontal = true;
-            h.read(|editor| assert_eq!(editor.document.state.project, expected));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
             click_action(&mut h, "Scan geometry");
             assert!(
                 h.query_by_role_and_label(egui::accesskit::Role::Button, "Auto-crop roll")
@@ -834,7 +840,7 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
                 editor.auto_crop_margin = 0.;
                 expected
             });
-            let before = h.read(|editor| editor.document.state.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             stage(&mut h, "Conversion");
             click_action(&mut h, "Auto-crop roll");
             overlay::wait_context(&mut h);
@@ -844,13 +850,13 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
                 for (id, crop) in &expected {
                     assert_eq!(editor.auto_crop_preview(*id), Some(Some(*crop)));
                 }
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             click_action(&mut h, "Apply");
             h.read(|editor| {
                 for (id, crop) in &expected {
                     assert_eq!(
-                        editor.document.state.project.source(*id).unwrap().crop,
+                        editor.document.accepted().project.source(*id).unwrap().crop,
                         Some(*crop),
                         "availability cannot trim the nominal photographic crop"
                     );
@@ -866,7 +872,7 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
         let ids = h.read(|editor| {
             editor
                 .document
-                .state
+                .accepted()
                 .project
                 .source_ids()
                 .collect::<Vec<_>>()
@@ -876,7 +882,7 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
         });
         h.step();
         save_existing_project(&mut h);
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         h.read(|editor| {
             assert!(
                 editor.document.roll_selection.contains(ids[0])
@@ -900,7 +906,7 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
                     && editor.auto_crop_preview(ids[1]).is_none()
             )
         });
-        h.read(|editor| assert_eq!(editor.document.state.project, before));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         h.read(|editor| {
             assert!(!editor.document.files.pending() && editor.document.analysis_review().is_none())
         });
@@ -909,7 +915,7 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
             expected.source_mut(id).unwrap().crop = Some(margin::expected_crop(&h, id, 0.5));
         }
         click_action(&mut h, "Apply");
-        h.read(|editor| assert_eq!(editor.document.state.project, expected));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         h.read(|editor| assert!(!editor.document.auto_crop.reviewing()));
     });
 }
@@ -918,7 +924,7 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
 fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe() {
     setup(|mut h, _directory| {
         h.update(|editor| {
-            editor.document.state.project.rendering.lut =
+            editor.document.fixture().project.rendering.lut =
                 Some(Arc::new(crate::colour_treatments::LutAsset::new(
                     "Preview look".into(),
                     Arc::new(
@@ -934,13 +940,13 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
         });
         h.step();
         save_existing_project(&mut h);
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         let source = h.read(|editor| editor.document.visit.current_source.unwrap());
         let cards_ready = |editor: &Editor| {
             editor
                 .document
                 .thumbnails
-                .ready_count(&editor.document, editor.document.target())
+                .ready_count(&editor.document.accepted(), editor.document.target())
                 == 3
         };
         wait_for(&mut h, cards_ready);
@@ -950,14 +956,14 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
         let record = before.source(source).unwrap();
         let projection = h.read(|editor| {
             Composition::with_crop(
-                editor.document.state.fixture_area(record.id).into(),
+                editor.document.accepted().fixture_area(record.id).into(),
                 before.input.scan_orientation(),
                 record.orientation.unwrap_or_default(),
                 editor.auto_crop_preview(source).unwrap(),
             )
             .unwrap()
         });
-        let area = h.read(|editor| editor.document.state.fixture_area(source));
+        let area = h.read(|editor| editor.document.accepted().fixture_area(source));
         assert_ne!(
             projection,
             Composition::with_crop(
@@ -977,7 +983,7 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
                 .contains(&(source, projection))
         });
         h.read(|editor| assert!(cards_ready(editor)));
-        h.read(|editor| assert_eq!(editor.document.state.project, before));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         h.read(|editor| assert!(!editor.document.dirty()));
         assert!(
             h.query_by_role_and_label(egui::accesskit::Role::Image, "Photo error")
@@ -989,10 +995,10 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
             editor
                 .document
                 .thumbnails
-                .ready_count(&editor.document, editor.document.target())
+                .ready_count(&editor.document.accepted(), editor.document.target())
                 == 3
         });
-        h.read(|editor| assert_eq!(editor.document.state.project, before));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 
@@ -1018,7 +1024,13 @@ fn enter_applies_auto_crop_from_fullscreen_without_exiting_presentation() {
             assert!(editor.fullscreen_requested());
             assert!(!editor.document.auto_crop.active());
             assert_eq!(
-                editor.document.project.source(source).unwrap().crop,
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .source(source)
+                    .unwrap()
+                    .crop,
                 Some(expected)
             );
             assert_eq!(
@@ -1034,7 +1046,7 @@ fn fullscreen_keeps_auto_crop_review_editable_and_escape_preserves_the_draft() {
     setup(|mut h, _directory| {
         stage(&mut h, "Photo");
         let old = prior_crop(&mut h);
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
@@ -1067,7 +1079,7 @@ fn fullscreen_keeps_auto_crop_review_editable_and_escape_preserves_the_draft() {
         assert_ne!(edited, draft);
         h.read(|editor| assert_eq!(editor.photo_crop(), Some(old)));
         h.read(|editor| assert!(editor.document.auto_crop.reviewing()));
-        h.read(|editor| assert_eq!(editor.document.state.project, before));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         h.key_press(egui::Key::Escape);
         h.step();
         h.update(|editor| editor.fullscreen_changed(false));
@@ -1084,7 +1096,7 @@ fn fullscreen_keeps_auto_crop_review_editable_and_escape_preserves_the_draft() {
         h.step();
         h.step();
         h.read(|editor| assert!(!editor.document.auto_crop.reviewing()));
-        h.read(|editor| assert_eq!(editor.document.state.project, before));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         h.read(|editor| assert!(!editor.document.dirty()));
         wait_crop(&mut h, old);
     });

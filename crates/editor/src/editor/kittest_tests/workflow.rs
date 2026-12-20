@@ -49,7 +49,7 @@ pub(super) fn calibrated_workflow<R>(
     imported_roll(|mut harness, capture, directory| {
         let photo = directory.path().join("working-photo.dng");
         harness.enter(|editor, cx| {
-            let id = editor.document.find_source(&photo).unwrap();
+            let id = editor.document.accepted().find_source(&photo).unwrap();
             let mut edit = editor.edit_project("Fixture grade").unwrap();
             edit.update(|project| {
                 project.set_dmin(Some([3000. / 4031.; 3]));
@@ -69,7 +69,8 @@ pub(super) fn calibrated_workflow<R>(
                         };
                     })
                     .unwrap();
-            });
+            })
+            .unwrap();
             editor.commit_project(edit).unwrap();
             editor.browse_photo(id, cx);
         });
@@ -168,15 +169,16 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
         let saved = harness.read(|editor| {
             editor
                 .document
+                .accepted()
                 .save(&path, crate::project::Save::New)
                 .unwrap()
         });
-        harness.update(|editor| *editor.document = saved);
+        harness.update(|editor| editor.document.install(saved));
         let project = harness
             .read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
         open_project(&mut harness, path);
         wait_for(&mut harness, |e| !e.interaction_blocked());
-        harness.read(|editor| assert_eq!(editor.document.state.project, project));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
         harness.read(|editor| assert!(editor.document.source));
         harness.read(|editor| assert!(editor.calibration().is_none()));
         let scan = DevelopedSource::open(&fixture("patches.dng"), Some(wb)).unwrap();
@@ -233,10 +235,13 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
 
                 let mut expected = project.clone();
                 expected.rendering.display_target = target;
-                harness.read(|editor| assert_eq!(editor.document.state.project, expected));
+                harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
             }
             wait_for(&mut harness, |e| {
-                e.document.thumbnails.ready_count(&e.document, target) == 1
+                e.document
+                    .thumbnails
+                    .ready_count(&e.document.accepted(), target)
+                    == 1
             });
         }
     });
@@ -388,7 +393,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 },
             );
         }
-        let project = harness.read(|editor| editor.document.state.project.clone());
+        let project = harness.read(|editor| editor.document.accepted().project.clone());
         harness.get_by_label("View source").click();
         harness.step();
         harness.read(|editor| assert!(editor.document.source));
@@ -446,7 +451,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             }
             let mut expected = project.clone();
             expected.rendering.display_target = target;
-            harness.read(|editor| assert_eq!(editor.document.state.project, expected));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
             save_capture(
                 &png,
                 if target == OutputTarget::Srgb {
@@ -456,7 +461,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 },
             );
         }
-        harness.read(|editor| assert_eq!(editor.document.state.project, project));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
         harness.read(|editor| {
             let scope_binding = editor.scope_request().unwrap();
             let view = scope_binding.view().clone();
@@ -546,7 +551,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         harness.read(|editor| assert_eq!(editor.document.visit.viewport.zoom, Some(1.)));
         harness.read(|editor| assert!(!editor.document.source));
         harness.read(|editor| assert!(editor.test_pick().is_none()));
-        harness.read(|editor| assert_eq!(editor.document.state.project, project));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
         harness.read(|editor| assert!(editor.preference_store.is_none()));
         harness.step();
         assert!(
@@ -561,7 +566,10 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
         let reference = harness.read(|editor| {
-            let reference = editor.document.find_source(&fixture("patches.dng"));
+            let reference = editor
+                .document
+                .accepted()
+                .find_source(&fixture("patches.dng"));
             assert_eq!(editor.document.visit.current_source, reference);
             assert_eq!(
                 editor
@@ -585,7 +593,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         harness.read(|editor| {
             assert_eq!(editor.document.visit.current_source, reference);
             assert!(editor.test_pick().is_none());
-            assert_eq!(editor.document.state.project, project);
+            assert_eq!(editor.document.accepted().project, project);
         });
         wait_settled(&mut harness);
     });
@@ -680,11 +688,12 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             let input = harness.update(|editor| {
                 editor
                     .document
+                    .fixture()
                     .project
                     .source_mut(source_id)
                     .unwrap()
                     .adjustment_layers = Some(layers.clone());
-                serde_json::to_value(&editor.document.project).unwrap();
+                serde_json::to_value(&editor.document.accepted().project).unwrap();
                 editor.document.photograph().unwrap()
             });
             harness.step();
@@ -1025,7 +1034,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
         }
     }
     tools::calibrated_harness(|mut harness| {
-        let project = harness.read(|editor| editor.document.state.project.clone());
+        let project = harness.read(|editor| editor.document.accepted().project.clone());
         let source = harness.read(|editor| editor.document.visit.current_source);
         for scale in [1., 2.] {
             harness
@@ -1233,7 +1242,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                 assert!(harness.query_by_label("Luma").is_some());
                 key(&mut harness, egui::Key::Escape);
                 assert!(harness.query_by_label("Luma").is_none());
-                harness.read(|editor| assert_eq!(editor.document.state.project, project));
+                harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
                 harness.read(|editor| assert_eq!(editor.document.visit.current_source, source));
             }
         }
@@ -1322,7 +1331,7 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             select_target(&mut harness, target);
             wait_settled(&mut harness);
-            let project = harness.read(|editor| editor.document.state.project.clone());
+            let project = harness.read(|editor| editor.document.accepted().project.clone());
             for plot in [
                 crate::scopes::Plot::Rgb,
                 crate::scopes::Plot::Luma,
@@ -1353,7 +1362,7 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
                         let input = editor.scope_request().unwrap();
                         assert_scope_binding(editor, &input);
                         super::scope_binding::assert_full_scope(editor, &input);
-                        assert_eq!(editor.document.state.project, project);
+                        assert_eq!(editor.document.accepted().project, project);
                     });
                 }
                 let png = harness.render().unwrap();

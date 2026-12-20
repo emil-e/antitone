@@ -39,21 +39,42 @@ fn superseding_an_import_preserves_subsequent_reproduction_and_grade_edits() {
         assert!(retired.cancelled.is_cancelled());
         app.update(|editor| {
             assert_eq!(
-                editor.document.project.rendering.reproduction,
+                editor.document.accepted().project.rendering.reproduction,
                 Some(print.record())
             );
             editor.select_reproduction(None);
             let mut edit = editor.edit_project("Later grading").unwrap();
-            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.5);
+            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.5)
+                .unwrap();
             editor.commit_project(edit).unwrap();
         });
         finish(app, replacement);
         retired.finish();
         app.pump();
         app.read(|editor| {
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
-            assert_eq!(editor.document.project.rendering.lut, Some(chosen));
-            assert!(editor.document.project.rendering.reproduction.is_none());
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.5
+            );
+            assert_eq!(
+                editor.document.accepted().project.rendering.lut,
+                Some(chosen)
+            );
+            assert!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .rendering
+                    .reproduction
+                    .is_none()
+            );
             assert!(!editor.dialogs.is_open());
         });
     });
@@ -65,12 +86,13 @@ fn a_prepared_result_rejects_a_later_live_edit_without_cancelling_it_or_retrying
     let (editor, scheduler) = tests::editor();
     with_application(editor, |app| {
         let call = pending(app, Source::Loaded(tests::asset(0.7)));
-        let before = app.read(|editor| editor.document.state.project.clone());
+        let before = app.read(|editor| editor.document.accepted().project.clone());
         let mut edit = app.update(|editor| editor.edit_project("Live control").unwrap());
-        edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.5);
+        edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.5)
+            .unwrap();
         finish(app, call);
         app.read(|editor| {
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(edit.preview().active());
             assert!(
                 editor
@@ -84,8 +106,17 @@ fn a_prepared_result_rejects_a_later_live_edit_without_cancelling_it_or_retrying
         app.update(|editor| editor.commit_project(edit).unwrap());
         app.pump();
         app.read(|editor| {
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
-            assert!(editor.document.project.rendering.lut.is_none());
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.5
+            );
+            assert!(editor.document.accepted().project.rendering.lut.is_none());
             assert!(editor.treatments.loaded.is_empty());
         });
     });

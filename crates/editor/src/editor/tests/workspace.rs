@@ -8,7 +8,7 @@ fn branded_header_preserves_menu_availability_and_processing_state() {
                 let mut editor = fixture();
                 editor.set_test_busy(busy);
                 let before = (
-                    editor.document.project.input.film_baseline(),
+                    editor.document.accepted().project.input.film_baseline(),
                     editor.photo_settings(),
                     editor.document.dirty(),
                 );
@@ -56,7 +56,7 @@ fn branded_header_preserves_menu_availability_and_processing_state() {
                 assert!(!availability.enabled(crate::platform::menu::Action::Export));
                 assert_eq!(
                     (
-                        editor.document.project.input.film_baseline(),
+                        editor.document.accepted().project.input.film_baseline(),
                         editor.photo_settings(),
                         editor.document.dirty()
                     ),
@@ -250,7 +250,7 @@ fn successful_new_from_photo_or_rendering_selects_roll_and_opens_calibration_onl
 fn cancelling_guarded_new_from_rendering_preserves_tab_document_and_preferences() {
     let mut editor = fixture();
     editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
-    let project = editor.document.state.project.clone();
+    let project = editor.document.accepted().project.clone();
     let context = egui::Context::default();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| editor.file_action(FileAction::New, &context, cx));
@@ -285,7 +285,7 @@ fn cancelling_guarded_new_from_rendering_preserves_tab_document_and_preferences(
                 editor.inspector_tab,
                 crate::editor::ui::InspectorTab::Rendering
             );
-            assert_eq!(editor.document.state.project, project);
+            assert_eq!(editor.document.accepted().project, project);
             assert!(!editor.document.write.pending() && editor.document.export.operation.is_none());
         });
     });
@@ -297,7 +297,7 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
     crate::application::test_support::with_application(editor, |app| {
         let before = app.update(|editor| {
             editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
-            editor.document.state.project.clone()
+            editor.document.accepted().project.clone()
         });
         app.enter(|editor, cx| editor.open_project("missing-project.antitone".into(), cx));
         app.run_until(Duration::from_secs(10), |editor| {
@@ -308,7 +308,7 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
                 editor.inspector_tab,
                 crate::editor::ui::InspectorTab::Rendering
             );
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
         app.update(|editor| editor.dialogs.answer_for_test("OK"));
         let directory = tempfile::tempdir().unwrap();
@@ -328,7 +328,7 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
                 editor.inspector_tab,
                 crate::editor::ui::InspectorTab::Rendering
             );
-            assert_eq!(editor.document.project.sources.len(), 1);
+            assert_eq!(editor.document.accepted().project.sources.len(), 1);
         });
     });
 }
@@ -339,22 +339,24 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     let path = directory.path().join("ui-preferences.json");
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.state.project.source_ids().next();
+    editor.document.visit.current_source = editor.document.accepted().project.source_ids().next();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
         .unwrap()
         .exposure = 1.23456789;
-    *editor.document = editor
+    *editor.document.fixture() = editor
         .document
+        .accepted()
         .save(
             &directory.path().join("project.json"),
             crate::project::Save::New,
         )
         .unwrap();
-    let project = serde_json::to_value(&editor.document.state.project).unwrap();
+    let project = serde_json::to_value(&editor.document.accepted().project).unwrap();
     let context = egui::Context::default();
     let defaults = editor.cache_limits();
     editor.preference_store = Some(preferences::Store::open(path.clone(), defaults).unwrap().0);
@@ -368,7 +370,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     editor.source_exposure = 2.5;
     app_frame(&mut editor, &context, vec![]);
     assert_eq!(
-        serde_json::to_value(&editor.document.state.project).unwrap(),
+        serde_json::to_value(&editor.document.accepted().project).unwrap(),
         project
     );
     assert!(!editor.document.dirty());
@@ -381,6 +383,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     with_registered_photo(&mut reopened);
     reopened.document.visit.current_source = reopened
         .document
+        .accepted()
         .project
         .sources
         .first()
@@ -538,7 +541,7 @@ fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
     let mut editor = fixture();
     editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
     let grade = (
-        editor.document.project.input.film_baseline(),
+        editor.document.accepted().project.input.film_baseline(),
         editor.photo_settings(),
         editor.dmin(),
         editor.photo_crop(),
@@ -561,12 +564,12 @@ fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
     }
     assert_eq!(editor.document.target(), OutputTarget::Srgb);
     assert_eq!(
-        editor.document.state.project.rendering.display_target,
+        editor.document.accepted().project.rendering.display_target,
         OutputTarget::Srgb
     );
     assert_eq!(
         (
-            editor.document.project.input.film_baseline(),
+            editor.document.accepted().project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
             editor.photo_crop()
@@ -584,7 +587,7 @@ fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
     assert_eq!(
         (
-            editor.document.project.input.film_baseline(),
+            editor.document.accepted().project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
             editor.photo_crop(),

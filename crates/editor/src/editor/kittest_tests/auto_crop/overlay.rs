@@ -77,12 +77,12 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             let ids = h.read(|editor| {
                 editor
                     .document
-                    .state
+                    .accepted()
                     .project
                     .source_ids()
                     .collect::<Vec<_>>()
             });
-            let before = h.read(|editor| editor.document.state.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             h.enter(|editor, cx| {
                 crate::editor::auto_crop::start_review(editor, vec![ids[0], ids[2]], cx);
             });
@@ -126,7 +126,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             h.read(|editor| assert!(editor.auto_crop_margin > 1.25));
             pointer(&mut h, end, false);
             wait_context(&mut h);
-            h.read(|editor| assert_eq!(editor.document.state.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             h.read(|editor| assert!(!editor.document.dirty()));
             h.read(|editor| assert_eq!(editor.photo_crop(), None));
             h.read(|editor| assert_eq!(editor.document.visit.viewport, viewport));
@@ -154,7 +154,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             );
             let (saved, persisted) = h.read(|editor| {
                 (
-                    editor.document.path.clone().unwrap(),
+                    editor.document.accepted().path.clone().unwrap(),
                     crate::editor::tests::project_for_save(&editor.document.capture()),
                 )
             });
@@ -208,7 +208,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 });
                 wait_context(&mut h);
                 h.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[index])));
-                h.read(|editor| assert_eq!(editor.document.state.project, before));
+                h.read(|editor| assert_eq!(editor.document.accepted().project, before));
                 h.read(|editor| {
                     assert_eq!(
                         editor
@@ -226,7 +226,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             workflow::enter_numeric(&mut h, "Margin", "2");
             assert!(request.upgrade().is_some());
             h.read(|editor| assert!(editor.auto_crop_preview(ids[1]).is_none()));
-            h.read(|editor| assert_eq!(editor.document.state.project, before));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             let mut expected = before;
             for id in [ids[0], ids[2]] {
                 let crop = expected_crop(&h, id, 2.);
@@ -234,7 +234,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 expected.source_mut(id).unwrap().crop = Some(crop);
             }
             click_action(&mut h, "Apply");
-            h.read(|editor| assert_eq!(editor.document.state.project, expected));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
             h.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[1])));
             h.read(|editor| assert_eq!(editor.photo_crop(), None));
             let full = h.read(|editor| {
@@ -257,7 +257,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             let composition = h.read(|editor| {
                 Composition::with_crop(
                     editor.document.visit.source.ready.as_ref().unwrap().area(),
-                    editor.document.project.input.scan_orientation(),
+                    editor.document.accepted().project.input.scan_orientation(),
                     editor.photo_orientation(),
                     Some(crop),
                 )
@@ -278,7 +278,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 tiff::decoder::Decoder::new(std::fs::File::open(output).unwrap()).unwrap();
             let [w, height] = composition.size();
             assert_eq!(decoder.dimensions().unwrap(), (w, height));
-            h.read(|editor| assert_eq!(editor.document.state.project, expected));
+            h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         });
     }
 }
@@ -361,7 +361,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
             let mut proposed = editor.photo_orientation();
             proposed.turn_clockwise();
             let reply = editor.program_photo_turns();
-            let before = editor.document.project.clone();
+            let before = editor.document.accepted().project.clone();
             let area = editor.document.visit.source.ready.as_ref().unwrap().area();
             let composition =
                 Composition::new(area, before.input.scan_orientation(), proposed).unwrap();
@@ -381,7 +381,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
         let cancel = h.get_by_role_and_label(Role::Button, "Cancel Auto Orient");
         assert!(!cancel.accesskit_node().is_disabled());
         h.read(|editor| {
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(!editor.interaction_blocked());
         });
         reply.send(Ok([(shown, proposed)].into())).unwrap();
@@ -397,7 +397,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
                     })
         });
         h.read(|editor| {
-            assert_eq!(editor.document.project, expected);
+            assert_eq!(editor.document.accepted().project, expected);
             assert_eq!(editor.document.visit.current_source, Some(shown));
             assert!(!editor.has_hosted_tool());
             assert_eq!(
@@ -409,7 +409,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
             save_capture(&h.render().unwrap(), "auto-orient-scan-geometry");
         }
         h.enter(|editor, cx| editor.restore_history(crate::editor::history::Direction::Undo, cx));
-        h.read(|editor| assert_eq!(editor.document.project, before));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 
@@ -419,7 +419,7 @@ fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or
         stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         wait_context(&mut h);
-        let before = h.read(|editor| editor.document.state.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         let source = h.read(|editor| editor.document.visit.current_source.unwrap());
         let initial = h.read(|editor| editor.auto_crop_preview(source));
         h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Margin")
@@ -489,11 +489,12 @@ fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or
         h.step();
         h.read(|editor| assert_eq!(editor.auto_crop_margin, 0.5));
         h.read(|editor| assert_eq!(editor.auto_crop_preview(source), initial));
-        h.read(|editor| assert_eq!(editor.document.state.project, before));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         let active_photo = h.read(|editor| {
             let id = editor.document.visit.current_source.unwrap();
             editor
                 .document
+                .accepted()
                 .source_path(id)
                 .unwrap()
                 .file_name()
@@ -517,7 +518,7 @@ fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or
         h.step();
         h.step();
         h.read(|editor| assert!(!editor.document.auto_crop.reviewing()));
-        h.read(|editor| assert_eq!(editor.document.state.project, before));
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         h.read(|editor| assert!(!editor.document.dirty()));
     });
 }

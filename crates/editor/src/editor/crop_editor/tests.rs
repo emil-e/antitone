@@ -188,7 +188,13 @@ fn crop_can_accept_its_draft_before_painting() {
     editor.hosted_action(tool::Action::Primary);
     assert!(!editor.has_hosted_tool());
     assert_eq!(
-        editor.document.state.project.source(source).unwrap().crop,
+        editor
+            .document
+            .accepted()
+            .project
+            .source(source)
+            .unwrap()
+            .crop,
         Some(draft)
     );
     assert_eq!(
@@ -204,14 +210,14 @@ fn photo_scope_drop_discards_crop_navigation_without_copying_it_into_the_next_vi
     let normal = h.editor.document.visit.viewport;
     h.frame(vec![]);
     assert_ne!(h.editor.document.crop_viewport(), normal);
-    let project = h.editor.document.state.project.clone();
+    let project = h.editor.document.accepted().project.clone();
     let status = h.editor.status.get();
     h.editor
         .replace_photo_scope(h.editor.document.visit.current_source);
     assert!(h.editor.document.crop_edit().is_none());
     assert_eq!(h.editor.document.visit.viewport, normal);
     assert!(h.editor.photo_crop().is_none());
-    assert_eq!(h.editor.document.state.project, project);
+    assert_eq!(h.editor.document.accepted().project, project);
     assert_eq!(
         h.editor.status.get(),
         status,
@@ -363,7 +369,12 @@ fn angle_control_reframing_keeps_magnification_and_screen_pivot() {
     let crop = before.composition.crop().straightened(AREA, 0.23).unwrap();
     let next = Composition::with_crop(
         AREA,
-        h.editor.document.project.input.scan_orientation(),
+        h.editor
+            .document
+            .accepted()
+            .project
+            .input
+            .scan_orientation(),
         h.editor.photo_orientation(),
         Some(crop),
     )
@@ -738,12 +749,14 @@ impl Harness {
         crate::editor::tests::with_registered_photo(&mut editor);
         editor.document.visit.current_source = editor
             .document
+            .accepted()
             .project
             .sources
             .first()
             .map(|source| source.id);
         *editor
             .document
+            .fixture()
             .project
             .input
             .scan_orientation_mut()
@@ -799,7 +812,12 @@ impl Harness {
                         ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
                     let composition = Composition::with_crop(
                         AREA,
-                        self.editor.document.project.input.scan_orientation(),
+                        self.editor
+                            .document
+                            .accepted()
+                            .project
+                            .input
+                            .scan_orientation(),
                         self.editor.photo_orientation(),
                         Some(self.editor.document.crop_edit().unwrap().draft),
                     )

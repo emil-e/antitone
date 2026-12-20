@@ -281,9 +281,16 @@ fn corrected_nonuniform_source_coverage_matches_individually_transformed_origina
         )
         .unwrap(),
     );
-    *editor.document.project.input.flat_field_mut().unwrap() = Some(
-        crate::flat_field::FlatFieldSettings::new("pivot-reference.dng", map.clone()),
-    );
+    *editor
+        .document
+        .fixture()
+        .project
+        .input
+        .flat_field_mut()
+        .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
+        "pivot-reference.dng",
+        map.clone(),
+    ));
     let captured = pollster::block_on(editor.correction().acquire())
         .unwrap()
         .unwrap();

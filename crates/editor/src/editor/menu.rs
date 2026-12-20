@@ -148,7 +148,8 @@ impl Editor {
         }
         if self.document_command_available() {
             state.enabled.extend([Close, Quit]);
-            if self.document.project.input.ready() && !self.document.project.sources.is_empty() {
+            let document = self.document.accepted();
+            if document.project.input.ready() && !document.project.sources.is_empty() {
                 state.enabled.insert(Export);
             }
         }
@@ -206,7 +207,7 @@ impl Editor {
             }
         }
         // Text input must reach its focused control before a later menu command
-        // surrenders focus to commit it. This also orders Paste → Save/Enter.
+        // surrenders focus. This also orders Paste → Save/Enter.
         if text_input_pending && let Some(action) = menu.take() {
             self.menus.pending.push_front(action);
         }
@@ -365,8 +366,7 @@ impl Editor {
             Help => context.open_url(egui::OpenUrl::new_tab(USER_GUIDE)),
             Close => self.panel = None,
             Quit => {
-                // Closing Settings commits its focused field before the next frame's
-                // guarded document transition. Quit must never bypass dirty protection.
+                // After closing Settings, retry Quit through the normal dirty check.
                 self.panel = None;
                 self.menus.pending.push_front(Quit);
             }

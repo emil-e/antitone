@@ -6,13 +6,14 @@ impl Editor {
             return;
         }
         self.document.lut.pending = None;
-        if self.document.project.rendering.lut.is_some() {
+        if self.document.accepted().project.rendering.lut.is_some() {
             self.set_lut(None);
         }
     }
 
     pub(in crate::editor) fn remember_imported_lut(&mut self) {
-        let Some(asset) = self.document.project.rendering.lut.as_ref() else {
+        let document = self.document.accepted();
+        let Some(asset) = document.project.rendering.lut.as_ref() else {
             return;
         };
         if let Some(existing) = self
@@ -33,7 +34,8 @@ impl Editor {
         lead: ui::SectionLead,
     ) {
         let labels = loaded_lut_labels(&self.treatments.loaded);
-        let accepted = self.document.project.rendering.lut.as_ref();
+        let document = self.document.accepted();
+        let accepted = document.project.rendering.lut.as_ref();
         let name = accepted.map_or_else(
             || "None".to_owned(),
             |asset| {
@@ -68,13 +70,7 @@ impl Editor {
                         }
                         for (asset, label) in self.treatments.loaded.iter().zip(&labels) {
                             let selected = self.document.lut.pending.is_none()
-                                && self
-                                    .document
-                                    .project
-                                    .rendering
-                                    .lut
-                                    .as_ref()
-                                    .is_some_and(|current| current.id() == asset.id());
+                                && accepted.is_some_and(|current| current.id() == asset.id());
                             if ui
                                 .push_id(asset.id(), |ui| ui.selectable_label(selected, label))
                                 .inner

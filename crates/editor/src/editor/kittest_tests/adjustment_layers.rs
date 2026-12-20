@@ -9,6 +9,7 @@ use crate::{
 pub(super) fn layers(editor: &Editor) -> AdjustmentLayers {
     editor
         .document
+        .accepted()
         .project
         .source(editor.document.visit.current_source.unwrap())
         .unwrap()
@@ -79,11 +80,12 @@ pub(super) fn install_layers(editor: &mut Editor) -> [AdjustmentLayerId; 2] {
         .unwrap();
     editor
         .document
+        .fixture()
         .project
         .source_mut(source)
         .unwrap()
         .adjustment_layers = Some(layers);
-    editor.document.seed_fixture_ids(source);
+    editor.document.accepted().seed_fixture_ids(source);
 
     editor.select_adjustment_layer(super::super::adjustment_layers::Target::Layer(sky));
     prepare_positive(editor).unwrap();
@@ -372,11 +374,11 @@ fn adding_a_layer_with_a_focused_number_does_not_transfer_the_old_value() {
             assert_eq!(created.id, new);
             assert_eq!(created.adjustment.grade.exposure, 0.);
             let exposure = outgoing.adjustment.grade.exposure;
-            assert!(exposure == 0.375 || exposure == 0.625);
+            assert_eq!(exposure, 0.375);
             exposure
         });
 
-        let after = harness.read(|editor| editor.document.project.clone());
+        let after = harness.read(|editor| editor.document.accepted().project.clone());
         harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
         harness.step();
         harness.read(|editor| {
@@ -394,7 +396,7 @@ fn adding_a_layer_with_a_focused_number_does_not_transfer_the_old_value() {
             egui::Key::Z,
         );
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.project, after));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, after));
     });
 }
 
@@ -619,6 +621,7 @@ fn a_blank_layer_name_has_a_label_and_does_not_change_the_grade() {
             let source = editor.document.visit.current_source.unwrap();
             editor
                 .document
+                .accepted()
                 .project
                 .source(source)
                 .unwrap()
@@ -634,7 +637,8 @@ fn a_blank_layer_name_has_a_label_and_does_not_change_the_grade() {
         assert_eq!(header_label(&harness), "Layers: Unnamed layer");
         harness.read(|editor| {
             let source = editor.document.visit.current_source.unwrap();
-            let source = editor.document.project.source(source).unwrap();
+            let document = editor.document.accepted();
+            let source = document.project.source(source).unwrap();
             assert_eq!(source.grade_snapshot(), before);
             assert_eq!(
                 source
@@ -697,7 +701,7 @@ fn starting_crop_commits_layer_rename_through_ordinary_focus_loss() {
         });
         harness.event(egui::Event::Text("Renamed sky".into()));
         harness.step();
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         assert_eq!(
             harness.read(|editor| layers(editor).records()[0].name.clone()),
             "Sky"
@@ -718,7 +722,7 @@ fn starting_crop_commits_layer_rename_through_ordinary_focus_loss() {
             layers
                 .rename(layers.records()[0].id, "Renamed sky".into())
                 .unwrap();
-            assert_eq!(editor.document.state.project, expected);
+            assert_eq!(editor.document.accepted().project, expected);
         });
     });
 }
@@ -733,6 +737,7 @@ fn delete_follows_layer_and_filmstrip_focus() {
             let source = editor.document.visit.current_source.unwrap();
             editor
                 .document
+                .accepted()
                 .source_path(source)
                 .unwrap()
                 .file_name()
@@ -743,7 +748,7 @@ fn delete_follows_layer_and_filmstrip_focus() {
         click(&mut harness, "Sky");
         let (before, layer) = harness.read(|editor| {
             (
-                editor.document.state.project.clone(),
+                editor.document.accepted().project.clone(),
                 editor.adjustment_layer_target(),
             )
         });
@@ -771,7 +776,7 @@ fn delete_follows_layer_and_filmstrip_focus() {
         harness.read(|editor| {
             assert!(!editor.dialogs.is_open());
             assert_eq!(editor.adjustment_layer_target(), layer);
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -784,14 +789,14 @@ fn held_layer_drag_survives_a_hidden_list_but_not_a_photo_change() {
         show_layers(&mut harness);
         harness.get_by_label("Sky").scroll_to_me();
         harness.try_run_realtime().unwrap();
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         let active = harness.read(|editor| editor.document.visit.current_source);
         let before_undo = harness.read(|editor| editor.history_label(Direction::Undo));
         let from = harness.get_by_label("Sky").rect().center();
         let to = harness.get_by_label("Foreground").rect().center() - egui::vec2(0., 5.);
 
         super::masks::hold_drag(&mut harness, from, to);
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         harness.update(|editor| editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion);
         harness.step();
         assert_eq!(harness.query_all_by_label("Foreground").count(), 0);
@@ -816,7 +821,7 @@ fn held_layer_drag_survives_a_hidden_list_but_not_a_photo_change() {
         harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
         harness.step();
         harness.read(|editor| {
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.history_label(Direction::Undo), before_undo);
         });
 
@@ -834,7 +839,7 @@ fn held_layer_drag_survives_a_hidden_list_but_not_a_photo_change() {
         harness.hover_at(to);
         harness.step();
         super::masks::pointer(&mut harness, to, false);
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 
@@ -847,7 +852,7 @@ fn row_drag_escape_and_outside_release_preserve_order_and_canvas_state() {
         for escape in [false, true] {
             let before = harness.read(|editor| {
                 (
-                    editor.document.state.project.clone(),
+                    editor.document.accepted().project.clone(),
                     editor.document.visit.viewport,
                 )
             });
@@ -886,7 +891,7 @@ fn row_drag_escape_and_outside_release_preserve_order_and_canvas_state() {
             harness.read(|editor| {
                 assert_eq!(
                     (
-                        editor.document.state.project.clone(),
+                        editor.document.accepted().project.clone(),
                         editor.document.visit.viewport
                     ),
                     before
@@ -904,19 +909,19 @@ fn deletion_confirmation_can_cancel_and_text_input_owns_delete() {
         harness.step();
         show_layers(&mut harness);
         click(&mut harness, "Sky");
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         harness.key_press(egui::Key::Delete);
         harness.step();
         harness.get_by_label("Delete layer");
         click(&mut harness, "Cancel");
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         pending_exposure(&mut harness, "1.25");
         harness.key_press(egui::Key::Delete);
         harness.step();
         harness.read(|editor| assert!(!editor.dialogs.is_open()));
         harness.key_press(egui::Key::Escape);
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 
@@ -930,42 +935,23 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
             click(&mut harness, "Sky");
             let (outgoing, outgoing_grade, other, other_grade) = harness.read(|editor| {
                 let outgoing = editor.document.visit.current_source.unwrap();
-                let other = editor
-                    .document
-                    .project
+                let project = &editor.document.accepted().project;
+                let other = project
                     .source_ids()
                     .find(|id| {
-                        editor
-                            .document
-                            .project
-                            .source(*id)
-                            .unwrap()
-                            .path
-                            .file_name()
-                            .unwrap()
-                            == "patches.dng"
+                        project.source(*id).unwrap().path.file_name().unwrap() == "patches.dng"
                     })
                     .unwrap();
                 (
                     outgoing,
-                    editor
-                        .document
-                        .project
-                        .source(outgoing)
-                        .unwrap()
-                        .grade_snapshot(),
+                    project.source(outgoing).unwrap().grade_snapshot(),
                     other,
-                    editor
-                        .document
-                        .project
-                        .source(other)
-                        .unwrap()
-                        .grade_snapshot(),
+                    project.source(other).unwrap().grade_snapshot(),
                 )
             });
             let layer = harness.read(|editor| {
-                let layers = editor
-                    .document
+                let document = editor.document.accepted();
+                let layers = document
                     .project
                     .source(outgoing)
                     .unwrap()
@@ -999,16 +985,12 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
                 editor.document.visit.current_source == Some(other) && !editor.interaction_blocked()
             });
             let accepted = harness.read(|editor| {
-                let outgoing_now = editor
-                    .document
-                    .project
-                    .source(outgoing)
-                    .unwrap()
-                    .grade_snapshot();
+                let project = &editor.document.accepted().project;
+                let outgoing_now = project.source(outgoing).unwrap().grade_snapshot();
                 if complete {
                     assert_eq!(outgoing_now, expected);
                 } else {
-                    assert!(outgoing_now == outgoing_grade || outgoing_now == expected);
+                    assert_eq!(outgoing_now, outgoing_grade);
                 }
                 let changed = outgoing_now != outgoing_grade;
                 if !changed {
@@ -1017,15 +999,7 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
                         old_undo
                     );
                 }
-                assert_eq!(
-                    editor
-                        .document
-                        .project
-                        .source(other)
-                        .unwrap()
-                        .grade_snapshot(),
-                    other_grade
-                );
+                assert_eq!(project.source(other).unwrap().grade_snapshot(), other_grade);
                 assert_eq!(
                     editor.photo_settings(),
                     editor.selected_adjustment_layer_settings().unwrap()
@@ -1041,24 +1015,12 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
             wait_for(&mut harness, |editor| !editor.interaction_blocked());
             harness.read(|editor| {
                 assert_eq!(editor.document.visit.current_source, Some(outgoing));
+                let project = &editor.document.accepted().project;
                 assert_eq!(
-                    editor
-                        .document
-                        .project
-                        .source(outgoing)
-                        .unwrap()
-                        .grade_snapshot(),
+                    project.source(outgoing).unwrap().grade_snapshot(),
                     outgoing_grade
                 );
-                assert_eq!(
-                    editor
-                        .document
-                        .project
-                        .source(other)
-                        .unwrap()
-                        .grade_snapshot(),
-                    other_grade
-                );
+                assert_eq!(project.source(other).unwrap().grade_snapshot(), other_grade);
             });
         });
     }
@@ -1085,10 +1047,10 @@ fn stale_deletion_confirmation_cannot_remove_a_changed_layer() {
                 })
                 .unwrap()
         });
-        let changed = harness.read(|editor| editor.document.state.project.clone());
+        let changed = harness.read(|editor| editor.document.accepted().project.clone());
         click(&mut harness, "Delete layer");
         harness.read(|editor| {
-            assert_eq!(editor.document.state.project, changed);
+            assert_eq!(editor.document.accepted().project, changed);
             assert!(!editor.dialogs.is_open());
             assert!(editor.status.get().contains("deletion cancelled"));
         });

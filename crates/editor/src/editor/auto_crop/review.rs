@@ -1,7 +1,7 @@
 use crate::{
     Error, auto_crop as framing,
     crop::Crop,
-    editor::document_scope::DocumentScope,
+    editor::{document::Document, document_scope::DocumentScope},
     project::{Project, SourceId},
     raw::Rect,
     source::Development,
@@ -26,25 +26,25 @@ pub(super) struct SelectedPhoto<'a> {
 }
 
 pub(super) struct Inputs<'a> {
-    pub(super) document: &'a DocumentScope,
+    pub(super) document: Arc<Document>,
     pub(super) selected: Option<SelectedPhoto<'a>>,
     spatial: Arc<Metadata>,
     spatial_current: OnceCell<bool>,
 }
 
 impl<'a> Inputs<'a> {
-    pub(super) fn new(document: &'a DocumentScope, selected: Option<SelectedPhoto<'a>>) -> Self {
+    pub(super) fn new(scope: &DocumentScope, selected: Option<SelectedPhoto<'a>>) -> Self {
         Self {
-            document,
+            document: scope.accepted(),
             selected,
-            spatial: document.spatial.ready(),
+            spatial: scope.spatial.ready(),
             spatial_current: OnceCell::new(),
         }
     }
 
     fn spatial_matches(&self) -> bool {
         *self.spatial_current.get_or_init(|| {
-            let inputs = self.document.state.spatial_inputs();
+            let inputs = self.document.spatial_inputs();
             self.spatial.matches_inputs(&self.document.project, &inputs)
         })
     }
@@ -246,7 +246,7 @@ impl Draft {
         if !Arc::ptr_eq(&self.spatial, &inputs.spatial) {
             return false;
         }
-        let document = &inputs.document.state;
+        let document = &inputs.document;
         let project = document.project.snapshot();
         let mut memo = self.preview_evidence.borrow_mut();
         if let Some(known) = memo.as_ref()
@@ -381,7 +381,7 @@ mod tests {
     fn browsing_reuses_the_review_checks_until_supporting_inputs_change() {
         let (mut editor, _directory) = super::super::tests::fixture();
         let document = &mut editor.document;
-        let ids: Vec<_> = document.project.source_ids().collect();
+        let ids: Vec<_> = document.accepted().project.source_ids().collect();
         let first = Inputs::new(document, None);
         let draft = Draft::capture(&first, ids.clone(), 0.);
         assert!(draft.preview_valid(&first));
@@ -406,7 +406,7 @@ mod tests {
             );
         }
 
-        document.project.source_mut(ids[1]).unwrap().path = "replaced.ARW".into();
+        document.fixture().project.source_mut(ids[1]).unwrap().path = "replaced.ARW".into();
         let changed = Inputs::new(document, None);
         assert!(!draft.preview_valid(&changed));
         assert!(changed.spatial_current.get().is_some());
@@ -417,7 +417,7 @@ mod tests {
     fn review_candidate_preserves_order_and_only_crops_captured_targets() {
         let (mut editor, _directory) = super::super::tests::fixture();
         let document = &mut editor.document;
-        let mut order = document.project.source_ids().collect::<Vec<_>>();
+        let mut order = document.accepted().project.source_ids().collect::<Vec<_>>();
         let (target, peer) = (order[0], order[1]);
         let draft = Draft::capture(
             &Inputs::new(document, None),
@@ -426,13 +426,16 @@ mod tests {
         );
 
         order.swap(0, 1);
-        document.project.reorder_photos(&order).unwrap();
+        document.fixture().project.reorder_photos(&order).unwrap();
         let inputs = Inputs::new(document, None);
         let candidate = draft.candidate(&inputs).unwrap();
         assert!(candidate.source_ids().eq(order));
         assert!(candidate.source(target).unwrap().crop.is_some());
         assert_eq!(candidate.source(peer).unwrap().crop, None);
-        assert_eq!(document.project.source(target).unwrap().crop, None);
+        assert_eq!(
+            document.accepted().project.source(target).unwrap().crop,
+            None
+        );
 
         let selected = SelectedPhoto {
             id: target,
@@ -447,7 +450,7 @@ mod tests {
         );
 
         let foreign_file = FileKey::from_locator(std::path::Path::new("foreign.ARW"));
-        let development = &document.known_development(target).unwrap();
+        let development = &document.accepted().known_development(target).unwrap();
         let selected = SelectedPhoto {
             id: target,
             effective_crop: None,
@@ -465,7 +468,11 @@ mod tests {
         );
         assert_eq!(draft.candidate(&inputs).unwrap_err().source, Some(target));
 
-        document.project.remove_from_filmstrip(peer).unwrap();
+        document
+            .fixture()
+            .project
+            .remove_from_filmstrip(peer)
+            .unwrap();
         let inputs = Inputs::new(document, None);
         assert!(
             draft.candidate(&inputs).is_err(),

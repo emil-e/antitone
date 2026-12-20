@@ -55,7 +55,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
     frame(&mut editor, &context, Some(false), vec![]);
     let viewport = editor.document.visit.viewport;
     let preferences = editor.preferences.clone();
-    let project = editor.document.state.project.clone();
+    let project = editor.document.accepted().project.clone();
     let before = (
         editor.document.source,
         editor.source_exposure,
@@ -119,7 +119,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
         )
     );
     assert_eq!(editor.preferences, preferences);
-    assert_eq!(editor.document.state.project, project);
+    assert_eq!(editor.document.accepted().project, project);
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn fullscreen_entry_and_escape_keep_crop_and_picker_drafts() {
         }
         frame(&mut editor, &context, Some(false), vec![]);
         let viewport = editor.document.visit.viewport;
-        let project = editor.document.state.project.clone();
+        let project = editor.document.accepted().project.clone();
         let draft = editor.document.crop_edit().map(|edit| edit.draft);
         let pick = editor.test_pick();
         frame(&mut editor, &context, Some(false), key(egui::Key::F));
@@ -190,7 +190,7 @@ fn fullscreen_entry_and_escape_keep_crop_and_picker_drafts() {
         assert_eq!(editor.document.visit.viewport, viewport);
         assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
         assert_eq!(editor.test_pick(), pick);
-        assert_eq!(editor.document.state.project, project);
+        assert_eq!(editor.document.accepted().project, project);
     }
 }
 
@@ -277,7 +277,7 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
     let draft = editor.document.crop_edit().unwrap().draft;
     let crop_view = editor.document.crop_viewport();
     assert_ne!(crop_view, normal);
-    let project = editor.document.state.project.clone();
+    let project = editor.document.accepted().project.clone();
     frame(&mut editor, &context, Some(false), key(egui::Key::F));
     frame(&mut editor, &context, Some(true), vec![]);
     let composition = editor.canvas_frame.layout.unwrap().0.composition;
@@ -395,7 +395,7 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
     assert_eq!(editor.document.visit.viewport, normal);
     assert_eq!(editor.document.crop_viewport(), fitted);
     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
-    assert_eq!(editor.document.state.project, project);
+    assert_eq!(editor.document.accepted().project, project);
 }
 
 #[test]
@@ -412,7 +412,7 @@ fn host_fullscreen_return_consumes_escape_before_it_can_cancel_the_active_draft(
         frame(&mut editor, &context, Some(native_exit), vec![]);
         let draft = editor.document.crop_edit().map(|edit| edit.draft);
         let pick = editor.test_pick();
-        let project = editor.document.state.project.clone();
+        let project = editor.document.accepted().project.clone();
         frame(&mut editor, &context, Some(native_exit), key(egui::Key::F));
         assert!(editor.fullscreen_requested());
         if !native_exit {
@@ -424,7 +424,7 @@ fn host_fullscreen_return_consumes_escape_before_it_can_cancel_the_active_draft(
         assert!(editor.has_hosted_tool());
         assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
         assert_eq!(editor.test_pick(), pick);
-        assert_eq!(editor.document.state.project, project);
+        assert_eq!(editor.document.accepted().project, project);
     }
 }
 
@@ -547,7 +547,10 @@ fn completed_new_cannot_reuse_the_departed_photos_fullscreen_evidence_before_a_p
             !editor.document.write.pending()
         });
         app.update(|editor| {
-            assert!(!editor.interaction_blocked() && editor.document.project.sources.is_empty());
+            assert!(
+                !editor.interaction_blocked()
+                    && editor.document.accepted().project.sources.is_empty()
+            );
             assert!(editor.selected_canvas_area().is_none());
             assert!(!editor.fullscreen_available());
             editor.toggle_fullscreen(&context);

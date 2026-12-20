@@ -100,6 +100,7 @@ fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
     let before = editor.history_snapshot();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -112,8 +113,8 @@ fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
             !editor.document.files.opening() && !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.state.project, saved.project);
-            assert_eq!(editor.document.path, saved.path);
+            assert_eq!(editor.document.accepted().project, saved.project);
+            assert_eq!(editor.document.accepted().path, saved.path);
             assert_eq!(
                 editor.document.visit.current_source,
                 saved.project.source_ids().next()
@@ -124,7 +125,7 @@ fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
             assert!(editor.document.visit.source.ready.is_none());
             assert!(!editor.interaction_blocked());
             let copy = directory.path().join("grade-copy.antitone");
-            editor.document.state.save(&copy, Save::New).unwrap();
+            editor.document.accepted().save(&copy, Save::New).unwrap();
             assert_eq!(crate::project::Project::load(&copy).unwrap(), saved.project);
         });
     });
@@ -163,12 +164,17 @@ fn reopened_edits_bind_to_the_current_decoder_rectangle() {
                 .unwrap_or_else(|| panic!("{}", editor.status));
             let active = ready.key.development().layout.active_area;
             assert_ne!(active, original_area);
-            let composition = editor.document.image_recipe(id).unwrap().composition;
+            let composition = editor
+                .document
+                .accepted()
+                .image_recipe(id)
+                .unwrap()
+                .composition;
             assert_eq!(composition.area(), active.into());
             assert_eq!(composition.crop(), crop);
             assert_eq!(composition.size(), [24, 32]);
             assert_eq!(editor.photo_orientation(), orientation);
-            assert_eq!(editor.document.project, saved.project);
+            assert_eq!(editor.document.accepted().project, saved.project);
             assert!(!editor.document.dirty());
         });
     });
@@ -185,6 +191,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
     let before = editor.history_snapshot();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -192,14 +199,14 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
         .exposure = 0.625;
     editor.record_edit(before, "Old exposure", None);
     editor.document.visit.viewport.zoom = Some(1.375);
-    let mut invalid = serde_json::to_value(&editor.document.project).unwrap();
+    let mut invalid = serde_json::to_value(&editor.document.accepted().project).unwrap();
     invalid["schema"] = serde_json::json!(u32::MAX);
     std::fs::write(&unsupported, serde_json::to_vec(&invalid).unwrap()).unwrap();
     let invalid_baseline = directory.path().join("invalid-baseline.antitone");
     invalid["schema"] = crate::project::SCHEMA_VERSION.into();
     invalid["sources"][0]["starting_ev"] = "not a number".into();
     std::fs::write(&invalid_baseline, serde_json::to_vec(&invalid).unwrap()).unwrap();
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let visit = editor.visit_lifetime();
     let native = editor
         .document
@@ -229,7 +236,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
                 assert!(message.details.contains(&path.display().to_string()));
                 assert!(!editor.document_command_available());
                 editor.dialogs.answer_for_test("OK");
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert!(visit.upgrade().is_some());
                 assert_eq!(editor.document.visit.viewport.zoom, Some(1.375));
                 assert!(Arc::ptr_eq(
@@ -282,7 +289,7 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                 let request = held.wait_in(app, Duration::from_secs(15));
                 held.allow_future();
                 let visit = app.read(|editor| {
-                    assert_eq!(editor.document.state.project, saved.project);
+                    assert_eq!(editor.document.accepted().project, saved.project);
                     assert!(!editor.document.dirty() && !editor.document.files.opening());
                     assert!(editor.document.visit.source.pending());
                     assert!(editor.document.visit.source.ready.is_none());
@@ -296,10 +303,11 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                         let mut edit = editor.edit_project("Exposure while loading").unwrap();
                         edit.update(|project| {
                             project.input.film_baseline_mut().unwrap().exposure = 0.625
-                        });
+                        })
+                        .unwrap();
                         editor.commit_project(edit).unwrap();
                     }
-                    editor.document.state.project.clone()
+                    editor.document.accepted().project.clone()
                 });
                 if retire {
                     app.run_until(Duration::from_secs(15), |_| request.is_retired());
@@ -311,11 +319,11 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                     !editor.document.visit.source.pending()
                 });
                 app.read(|editor| {
-                    assert_eq!(editor.document.state.project, accepted);
+                    assert_eq!(editor.document.accepted().project, accepted);
                     if retire {
                         assert!(visit.upgrade().is_none());
                         assert!(editor.document.visit.source.ready.is_none());
-                        assert!(editor.document.project.sources.is_empty());
+                        assert!(editor.document.accepted().project.sources.is_empty());
                     } else {
                         assert!(visit.upgrade().is_some());
                         assert!(
@@ -324,7 +332,13 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                             editor.status
                         );
                         assert_eq!(
-                            editor.document.project.input.film_baseline().exposure,
+                            editor
+                                .document
+                                .accepted()
+                                .project
+                                .input
+                                .film_baseline()
+                                .exposure,
                             0.625
                         );
                         assert_eq!(
@@ -365,7 +379,7 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
                 !editor.document.files.opening() && !editor.document.visit.source.pending()
             });
             app.read(|editor| {
-                assert_eq!(editor.document.state.project, saved.project);
+                assert_eq!(editor.document.accepted().project, saved.project);
                 assert_eq!(editor.document.visit.current_source, Some(first));
                 assert_eq!(
                     editor.document.visit.source.ready.is_some(),
@@ -392,7 +406,7 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
                     "{}",
                     editor.status
                 );
-                assert_eq!(editor.document.state.project, saved.project);
+                assert_eq!(editor.document.accepted().project, saved.project);
                 assert!(!editor.document.dirty());
             });
         });
@@ -420,7 +434,8 @@ fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_pai
         app.update(|e| {
             assert_eq!(e.photo_crop(), incompatible);
             let mut edit = e.edit_project("Replace crop").unwrap();
-            edit.update(|p| p.source_mut(first).unwrap().crop = None);
+            edit.update(|p| p.source_mut(first).unwrap().crop = None)
+                .unwrap();
             e.commit_project(edit).unwrap();
         });
         for id in [second, first] {
@@ -504,8 +519,11 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
         });
         app.update(Editor::correction_feedback);
         app.read(|editor| {
-            assert_eq!(editor.document.state.project, saved.project);
-            assert_eq!(editor.document.project.input.flat_field(), Some(&settings));
+            assert_eq!(editor.document.accepted().project, saved.project);
+            assert_eq!(
+                editor.document.accepted().project.input.flat_field(),
+                Some(&settings)
+            );
             assert!(editor.correction().prepared().is_none());
             assert!(
                 editor.document.visit.source.ready.is_some(),
@@ -590,15 +608,18 @@ fn queued_open_cannot_replace_new_and_closed_execution_keeps_the_current_documen
         pollster::block_on(crate::background::run(|_| {})).unwrap();
         app.pump();
         app.read(|editor| {
-            assert_eq!(*editor.document.project, crate::project::Project::default());
-            assert!(editor.document.path.is_none());
+            assert_eq!(
+                *editor.document.accepted().project,
+                crate::project::Project::default()
+            );
+            assert!(editor.document.accepted().path.is_none());
             assert!(!editor.document.files.pending() && editor.activities.view().is_none());
         });
         app.close_execution();
-        let accepted = app.read(|editor| editor.document.state.project.clone());
+        let accepted = app.read(|editor| editor.document.accepted().project.clone());
         app.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
         app.read(|editor| {
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(editor.status.get(), "Project ready");
             assert!(!editor.document.files.pending() && !editor.interaction_blocked());
             assert!(editor.activities.view().is_none());
@@ -611,17 +632,22 @@ fn new_needs_neither_a_source_provider_nor_a_gpu_and_retires_unfinished_edits() 
     let mut editor = Editor::state();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
         .unwrap()
         .exposure = 1.;
     let mut edit = editor.edit_project("Retired exposure").unwrap();
-    edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 2.);
+    edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 2.)
+        .unwrap();
     editor.new_project();
     assert!(editor.source_backend.is_none());
     assert!(editor.document.visit.preview.working.device().is_none());
-    assert_eq!(*editor.document.project, crate::project::Project::default());
+    assert_eq!(
+        *editor.document.accepted().project,
+        crate::project::Project::default()
+    );
     assert!(!editor.document.dirty());
     assert!(!editor.editing() && !editor.interaction_blocked());
     assert!(editor.commit_project(edit).is_err());
