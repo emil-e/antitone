@@ -11,7 +11,7 @@ const LIMIT: Duration = Duration::from_secs(5);
 fn photo_proposal_state_is_not_redirected_to_supersession_and_releases_without_cycles() {
     for poll_before_retirement in [false, true] {
         let (editor, _files) = unprepared_fixture();
-        let accepted = editor.document.state.project.clone();
+        let accepted = editor.document.accepted().project.clone();
         with_application(editor, |app| {
             let (reply, metadata, old) = app.enter(|editor, cx| {
                 editor.begin_crop();
@@ -57,7 +57,7 @@ fn photo_proposal_state_is_not_redirected_to_supersession_and_releases_without_c
                 new_draft,
                 "replacement is a different state target"
             );
-            app.read(|editor| assert_eq!(editor.document.state.project, accepted));
+            app.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
             let old_weak = std::rc::Rc::downgrade(&old);
             drop(old);
             app.run_until(LIMIT, |_| old_weak.upgrade().is_none());
@@ -69,7 +69,7 @@ fn photo_proposal_state_is_not_redirected_to_supersession_and_releases_without_c
             });
             app.run_until(LIMIT, |editor| !editor.document.crop_auto_crop_pending());
             assert_ne!(new.borrow().draft, new_draft);
-            app.read(|editor| assert_eq!(editor.document.state.project, accepted));
+            app.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
             let new_weak = std::rc::Rc::downgrade(&new);
             app.update(Editor::end_tool);
             drop(new);
@@ -83,7 +83,7 @@ fn request(app: &mut TestApplication<'_, Editor>) {
         let held = hold_preparation(editor);
         start_review(
             editor,
-            editor.document.project.source_ids().collect::<Vec<_>>(),
+            editor.document.accepted().project.source_ids().collect(),
             cx,
         );
         assert!(!editor.document.auto_crop.reviewing());
@@ -98,12 +98,13 @@ fn request(app: &mut TestApplication<'_, Editor>) {
 fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop() {
     let (mut editor, _files) = unprepared_fixture();
     let current = editor.document.visit.current_source.unwrap();
-    let photo = editor.document.project.sources[1].id;
+    let photo = editor.document.accepted().project.sources[1].id;
     assert_ne!(photo, current);
+    let document = editor.document.accepted();
     editor
         .document
         .roll_selection
-        .reconcile(&editor.document.state.project, Some(current));
+        .reconcile(&document.project, Some(current));
     assert!(editor.document.roll_selection.contains(current));
     assert!(!editor.document.roll_selection.contains(photo));
     with_application(editor, |app| {
@@ -129,6 +130,7 @@ fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop()
             assert!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .source(photo)
                     .unwrap()
@@ -138,6 +140,7 @@ fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop()
             assert!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .sources
                     .iter()
@@ -158,9 +161,9 @@ fn a_photo_proposal_only_seeds_its_own_existing_crop_without_accepting_an_edit()
     let (mut editor, _files) = unprepared_fixture();
     editor.begin_crop();
     let current = editor.document.visit.current_source.unwrap();
-    let other = editor.document.project.sources[1].id;
+    let other = editor.document.accepted().project.sources[1].id;
     let before = editor.document.crop_edit().unwrap().draft;
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         let (reply, metadata) = app.enter(|editor, cx| {
             let held = hold_preparation(editor);
@@ -177,7 +180,7 @@ fn a_photo_proposal_only_seeds_its_own_existing_crop_without_accepting_an_edit()
             assert_ne!(editor.document.crop_edit().unwrap().draft, before);
             assert!(!editor.document.auto_crop.reviewing());
             assert!(!editor.document.auto_crop.active());
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(editor.history_label(history::Direction::Undo), None);
         });
     });
@@ -186,7 +189,7 @@ fn a_photo_proposal_only_seeds_its_own_existing_crop_without_accepting_an_edit()
 #[test]
 fn apply_accepts_the_current_batch_atomically_and_ends_the_interaction() {
     let (editor, _files) = super::tests::fixture();
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         request(app);
         let expected = app.update(|editor| {
@@ -200,7 +203,8 @@ fn apply_accepts_the_current_batch_atomically_and_ends_the_interaction() {
                 .map(|entry| (entry.source, entry.draft))
                 .collect();
             assert_eq!(
-                editor.document.state.project, accepted,
+                editor.document.accepted().project,
+                accepted,
                 "review has not accepted a crop"
             );
             editor.finish_auto_crop(true);
@@ -214,7 +218,10 @@ fn apply_accepts_the_current_batch_atomically_and_ends_the_interaction() {
         app.read(|editor| {
             assert!(!editor.document.auto_crop.reviewing());
             for (id, crop) in expected {
-                assert_eq!(editor.document.project.source(id).unwrap().crop, crop);
+                assert_eq!(
+                    editor.document.accepted().project.source(id).unwrap().crop,
+                    crop
+                );
             }
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
@@ -227,7 +234,7 @@ fn apply_accepts_the_current_batch_atomically_and_ends_the_interaction() {
 #[test]
 fn a_crop_review_never_waits_for_or_applies_photo_orientation() {
     let (editor, _files) = super::tests::fixture();
-    let before = editor.document.project.clone();
+    let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         let pending = app.enter(|editor, cx| {
             let pending = editor.program_photo_turns();
@@ -237,7 +244,7 @@ fn a_crop_review_never_waits_for_or_applies_photo_orientation() {
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.update(|editor| editor.finish_auto_crop(true));
         app.read(|editor| {
-            let mut project = editor.document.project.clone();
+            let mut project = editor.document.accepted().project.clone();
             for id in before.source_ids() {
                 assert!(project.source_mut(id).unwrap().crop.take().is_some());
             }
@@ -250,8 +257,8 @@ fn a_crop_review_never_waits_for_or_applies_photo_orientation() {
 #[test]
 fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
     for changed_crop in [false, true] {
-        let (mut editor, _files) = super::tests::fixture();
-        let source = editor.document.project.sources[0].id;
+        let (editor, _files) = super::tests::fixture();
+        let source = editor.document.accepted().project.sources[0].id;
         let mut edit = editor.edit_project("Before review").unwrap();
         edit.update(|project| {
             if changed_crop {
@@ -260,7 +267,8 @@ fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
             } else {
                 project.rendering.grain.amount = 0.12;
             }
-        });
+        })
+        .unwrap();
         editor.commit_project(edit).unwrap();
         with_application(editor, |app| {
             request(app);
@@ -280,7 +288,7 @@ fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
                     &editor.document.auto_crop.current().unwrap()
                 ));
                 assert_eq!(editor.auto_crop_valid(), !changed_crop);
-                editor.document.state.project.clone()
+                editor.document.accepted().project.clone()
             });
             assert_eq!(
                 review
@@ -297,7 +305,7 @@ fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
             app.update(|editor| editor.finish_auto_crop(true));
             app.read(|editor| {
                 if changed_crop {
-                    assert_eq!(editor.document.state.project, restored);
+                    assert_eq!(editor.document.accepted().project, restored);
                     assert!(editor.document.auto_crop.reviewing());
                     assert_eq!(
                         editor.history_label(history::Direction::Redo),
@@ -305,7 +313,10 @@ fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
                     );
                 } else {
                     assert!(!editor.document.auto_crop.active(), "{}", editor.status);
-                    assert_eq!(editor.document.project.rendering, restored.rendering);
+                    assert_eq!(
+                        editor.document.accepted().project.rendering,
+                        restored.rendering
+                    );
                     assert_eq!(
                         editor.history_label(history::Direction::Undo),
                         Some("Auto-crop")
@@ -317,26 +328,76 @@ fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
 }
 
 #[test]
+fn apply_respects_a_live_grade_edit_and_preserves_it_after_commit() {
+    let (mut editor, _files) = super::tests::fixture();
+    let before = editor.document.accepted().project.clone();
+    let photo = before.sources[0].id;
+    editor.begin_auto_crop_review(vec![photo]);
+    let proposal = editor.auto_crop_preview(photo).unwrap().unwrap();
+    let mut grade = editor.edit_project("Exposure").unwrap();
+    let exposure = before.grade.exposure + 0.5;
+    grade
+        .update(|project| project.grade.exposure = exposure)
+        .unwrap();
+
+    editor.finish_auto_crop(true);
+    assert!(editor.document.auto_crop.reviewing());
+    assert_eq!(editor.document.accepted().project, before);
+    assert_eq!(editor.document.project_snapshot().grade.exposure, exposure);
+    assert_eq!(editor.history_label(history::Direction::Undo), None);
+
+    editor.commit_project(grade).unwrap();
+    editor.finish_auto_crop(true);
+    assert!(!editor.document.auto_crop.active());
+    let mut expected = before;
+    expected.grade.exposure = exposure;
+    expected.source_mut(photo).unwrap().crop = Some(proposal);
+    assert_eq!(editor.document.accepted().project, expected);
+    assert_eq!(
+        editor.history_label(history::Direction::Undo),
+        Some("Auto-crop")
+    );
+}
+
+#[test]
 fn rejected_apply_keeps_the_review_without_history_and_a_valid_retry_can_accept() {
     let (editor, _files) = super::tests::fixture();
     with_application(editor, |app| {
         request(app);
         let (id, changed) = app.update(|editor| {
-            let id = editor.document.project.source_ids().next_back().unwrap();
-            editor.document.project.source_mut(id).unwrap().crop =
-                Some(Crop::from_region([200, 150, 100, 90].into()));
-            let changed = editor.document.state.project.clone();
+            let id = editor
+                .document
+                .accepted()
+                .project
+                .source_ids()
+                .next_back()
+                .unwrap();
+            editor
+                .document
+                .fixture()
+                .project
+                .source_mut(id)
+                .unwrap()
+                .crop = Some(Crop::from_region([200, 150, 100, 90].into()));
+            let changed = editor.document.accepted().project.clone();
             editor.finish_auto_crop(true);
             (id, changed)
         });
         app.update(|editor| {
             assert_eq!(
-                editor.document.state.project, changed,
+                editor.document.accepted().project,
+                changed,
                 "reject the whole batch, not a valid prefix"
             );
             assert!(editor.document.auto_crop.reviewing());
             assert_eq!(editor.history_label(history::Direction::Undo), None);
-            editor.document.project.source_mut(id).unwrap().crop = None;
+            editor
+                .document
+                .fixture()
+                .project
+                .source_mut(id)
+                .unwrap()
+                .crop = None;
             assert!(editor.auto_crop_valid());
             editor.finish_auto_crop(true);
         });
@@ -349,6 +410,7 @@ fn rejected_apply_keeps_the_review_without_history_and_a_valid_retry_can_accept(
             assert!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .sources
                     .iter()
@@ -361,7 +423,7 @@ fn rejected_apply_keeps_the_review_without_history_and_a_valid_retry_can_accept(
 #[test]
 fn cancelling_the_waiting_review_retires_its_action_and_allows_another_complete_operation() {
     let (editor, _files) = super::tests::fixture();
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         request(app);
         app.update(|editor| {
@@ -372,7 +434,7 @@ fn cancelling_the_waiting_review_retires_its_action_and_allows_another_complete_
         app.read(|editor| {
             assert!(!editor.document.auto_crop.active());
             assert!(!editor.document.auto_crop.reviewing());
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(editor.history_label(history::Direction::Undo), None);
         });
         request(app);

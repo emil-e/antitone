@@ -289,25 +289,30 @@ impl Editor {
     }
 
     pub(super) fn sort_photos(&mut self, sort: Sort, cx: &UiContext<'_, Self>) {
+        let document = self.document.accepted();
         if !self.reorder_available()
             || self.document.roll_order.drag.is_some()
-            || self.document.project.sources.len() < 2
+            || document.project.sources.len() < 2
         {
             return;
         }
         match sort {
             Sort::NameAscending | Sort::NameDescending => {
-                let order = by_name(&self.document.project, sort == Sort::NameDescending);
+                let order = by_name(&document.project, sort == Sort::NameDescending);
                 self.apply_photo_order("Sort by file name", &order);
             }
             Sort::CaptureOldest | Sort::CaptureNewest => {
-                self.sort_by_capture_time(sort == Sort::CaptureNewest, cx);
+                self.sort_by_capture_time(&document, sort == Sort::CaptureNewest, cx);
             }
         }
     }
 
-    fn sort_by_capture_time(&mut self, newest_first: bool, cx: &UiContext<'_, Self>) {
-        let document = &self.document;
+    fn sort_by_capture_time(
+        &mut self,
+        document: &Document,
+        newest_first: bool,
+        cx: &UiContext<'_, Self>,
+    ) {
         let photos: Vec<_> = document
             .project
             .sources
@@ -315,7 +320,7 @@ impl Editor {
             .map(|source| (source.id, document.photo_facts(source).file.clone()))
             .collect();
 
-        let cache = document.cache.clone();
+        let cache = self.document.cache.clone();
         let activity =
             self.activities
                 .start(ActivityOptions::new("Reading capture times…").cancellable(
@@ -352,7 +357,7 @@ impl Editor {
                     None => editor.status.set("Sort cancelled"),
                     Some(photos)
                         if editor.reorder_available()
-                            && editor.document.project.source_ids().eq(before) =>
+                            && editor.document.accepted().project.source_ids().eq(before) =>
                     {
                         editor.apply_capture_order(photos, newest_first)
                     }
@@ -388,7 +393,8 @@ impl Editor {
         let Some(drag) = self.document.roll_order.drag.take() else {
             return;
         };
-        if !self.reorder_available() || !drag.current(self.document.project.source_ids()) {
+        let document = self.document.accepted();
+        if !self.reorder_available() || !drag.current(document.project.source_ids()) {
             return;
         }
         if let Some(order) = drag.reordered(slot) {
@@ -397,13 +403,14 @@ impl Editor {
     }
 
     fn apply_photo_order(&mut self, label: &'static str, order: &[SourceId]) -> bool {
-        if self.document.project.source_ids().eq(order.iter().copied()) {
+        let document = self.document.accepted();
+        if document.project.source_ids().eq(order.iter().copied()) {
             return true;
         }
 
         let result = (|| {
             let mut edit = self.edit_project(label)?;
-            edit.update(|project| project.reorder_photos(order))?;
+            edit.try_update(|project| project.reorder_photos(order))?;
             self.commit_project(edit)
         })();
         if let Err(error) = result {

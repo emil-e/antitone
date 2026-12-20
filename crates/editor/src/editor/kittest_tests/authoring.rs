@@ -24,11 +24,24 @@ fn manual_roll_values_stay_in_range_when_typed_past_the_limits() {
         h.read(|editor| {
             assert_eq!(editor.input().gamma(), MAX_GAMMA);
             assert_eq!(
-                editor.document.project.input.film_baseline().exposure,
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
                 -MAX_EXPOSURE
             );
             assert_eq!(
-                editor.document.project.input.film_baseline().wb.warmth,
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .wb
+                    .warmth,
                 FILM_WB_LIMIT
             );
         });
@@ -45,11 +58,11 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
         ] {
             set_layout(&mut h, size, width);
             h.update(|editor| {
-                editor.document.project.input = input.clone();
+                editor.document.fixture().project.input = input.clone();
                 if let InputSettings::Film {
                     interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                     ..
-                } = &mut editor.document.project.input
+                } = &mut editor.document.fixture().project.input
                 {
                     *dmin = if missing { None } else { Some(DVec3::ZERO) };
                 }
@@ -72,7 +85,13 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
             wait_for(&mut h, |e| !e.document.gamma_pivot.calculating());
             h.read(|editor| {
                 assert_eq!(
-                    editor.document.project.input.film_baseline().exposure,
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .input
+                        .film_baseline()
+                        .exposure,
                     roll_exposure,
                     "{}",
                     editor.status
@@ -134,7 +153,13 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
             workflow::wait_settled(&mut h);
             h.read(|editor| {
                 assert_eq!(
-                    editor.document.project.input.film_baseline().exposure,
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .input
+                        .film_baseline()
+                        .exposure,
                     roll_exposure
                 );
                 assert_eq!(editor.input().gamma(), 0.9);

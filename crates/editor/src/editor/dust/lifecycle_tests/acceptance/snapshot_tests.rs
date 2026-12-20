@@ -8,15 +8,17 @@ fn authored_editor() -> Editor {
     editor.document.source = false;
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let source = editor.document.visit.current_source.unwrap();
-    let path = editor.document.source_path(source).unwrap();
-    editor.document.path = Some(path.with_extension("antitone"));
-    editor.document.project.source_mut(source).unwrap().path = path.file_name().unwrap().into();
-    editor.document.capture_source_files().unwrap();
-    let id = editor
-        .document
-        .ids
-        .repair(editor.document.project.source(source).unwrap())
-        .unwrap();
+    let id = {
+        let mut document = editor.document.fixture();
+        let path = document.source_path(source).unwrap();
+        document.path = Some(path.with_extension("antitone"));
+        document.project.source_mut(source).unwrap().path = path.file_name().unwrap().into();
+        document.capture_source_files().unwrap();
+        document
+            .ids
+            .repair(document.project.source(source).unwrap())
+            .unwrap()
+    };
     editor
         .dust_repairs_mut(source)
         .add(crate::dust_repair::Repair {
@@ -44,6 +46,7 @@ fn save_as_during_a_real_search_writes_only_capture_and_preserves_publication_on
             let locator = app.read(|editor| {
                 editor
                     .document
+                    .accepted()
                     .project
                     .source(stroke.source)
                     .unwrap()
@@ -58,7 +61,7 @@ fn save_as_during_a_real_search_writes_only_capture_and_preserves_publication_on
                 assert!(editor.document_command_available());
                 let captured = editor
                     .document
-                    .state
+                    .accepted()
                     .project
                     .source(stroke.source)
                     .unwrap()
@@ -108,12 +111,19 @@ fn save_as_during_a_real_search_writes_only_capture_and_preserves_publication_on
             app.read(|editor| {
                 assert!(editor.dusting());
                 assert!(!editor.dialogs.is_open(), "{}", editor.status);
-                assert_eq!(editor.document.path.as_ref(), Some(&path));
+                assert_eq!(editor.document.accepted().path.as_ref(), Some(&path));
                 assert_ne!(
-                    editor.document.project.source(stroke.source).unwrap().path,
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .source(stroke.source)
+                        .unwrap()
+                        .path,
                     locator
                 );
-                let repairs = editor.dust_repairs(stroke.source).unwrap().repairs();
+                let document = editor.document.accepted();
+                let repairs = document.dust_repairs(stroke.source).unwrap().repairs();
                 assert_eq!(repairs.len(), 2);
                 assert_eq!(repairs[1].mask, stroke.mask);
                 assert_eq!(repairs[1].offset, [20, 0]);
@@ -206,14 +216,14 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                 if complete_before_confirmation { 2 } else { 1 }
             );
             let expected = app.read(|editor| {
+                let document = editor.document.accepted();
                 let scan = crate::scan::DevelopedSource::open(
-                    &editor.document.source_path(request.photos[0].id).unwrap(),
-                    editor.document.project.acquisition_wb(),
+                    &document.source_path(request.photos[0].id).unwrap(),
+                    document.project.acquisition_wb(),
                 )
                 .unwrap();
                 let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
-                    editor
-                        .document
+                    document
                         .project
                         .calibration()
                         .unwrap()
@@ -251,9 +261,19 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                     layers
                         .edit(layers.records()[0].id, |layer| layer.grade.exposure += 1.)
                         .unwrap();
-                });
+                })
+                .unwrap();
                 editor.commit_project(edit).unwrap();
-                assert_eq!(editor.dust_repairs(source).unwrap().repairs().len(), 2);
+                assert_eq!(
+                    editor
+                        .document
+                        .accepted()
+                        .dust_repairs(source)
+                        .unwrap()
+                        .repairs()
+                        .len(),
+                    2
+                );
             });
             drop(hold);
             app.run_until(Duration::from_secs(20), |editor| {
@@ -338,7 +358,13 @@ fn snapshot_failures_leave_search_publication_and_existing_destinations_intact()
             app.read(|editor| {
                 assert!(editor.dusting() && editor.dialogs.is_open());
                 assert_eq!(
-                    editor.dust_repairs(stroke.source).unwrap().repairs().len(),
+                    editor
+                        .document
+                        .accepted()
+                        .dust_repairs(stroke.source)
+                        .unwrap()
+                        .repairs()
+                        .len(),
                     2
                 );
                 assert!(editor.document.dirty());
@@ -376,7 +402,13 @@ fn cancelling_export_does_not_cancel_an_existing_dust_search_or_close_its_tool()
         app.read(|editor| {
             assert!(editor.dusting());
             assert_eq!(
-                editor.dust_repairs(stroke.source).unwrap().repairs().len(),
+                editor
+                    .document
+                    .accepted()
+                    .dust_repairs(stroke.source)
+                    .unwrap()
+                    .repairs()
+                    .len(),
                 2
             );
         });

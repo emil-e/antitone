@@ -79,7 +79,7 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 harness.step();
                 harness.step();
                 let preferences = harness.read(|editor| editor.preferences.clone());
-                let project = harness.read(|editor| editor.document.state.project.clone());
+                let project = harness.read(|editor| editor.document.accepted().project.clone());
                 let viewport = harness.read(|editor| editor.document.visit.viewport);
                 let workspace = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
                 harness.get_by_label("Fullscreen viewing").click();
@@ -151,7 +151,7 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 assert!(harness.query_by_label("patches.dng").is_some());
                 harness.read(|editor| assert_eq!(editor.document.visit.viewport, viewport));
                 harness.read(|editor| assert_eq!(editor.preferences, preferences));
-                harness.read(|editor| assert_eq!(editor.document.state.project, project));
+                harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
                 harness.read(|editor| {
                     assert_eq!(
                         (editor.document.source, editor.source_exposure),
@@ -189,7 +189,7 @@ fn fullscreen_shortcuts_respect_numeric_popup_and_tool_ownership() {
         harness.read(|editor| assert!(editor.fullscreen.is_none()));
         key(&mut harness, egui::Key::Escape);
         let draft = tools::crop_draft(&mut harness);
-        let project = harness.read(|editor| editor.document.state.project.clone());
+        let project = harness.read(|editor| editor.document.accepted().project.clone());
         key(&mut harness, egui::Key::F);
         // The same Crop view acquires real GPU work, not virtual UI time.
         harness.try_run_realtime().unwrap();
@@ -210,7 +210,7 @@ fn fullscreen_shortcuts_respect_numeric_popup_and_tool_ownership() {
         harness.try_run_realtime().unwrap();
         harness.read(|editor| assert!(editor.fullscreen.is_none()));
         harness.read(|editor| assert_eq!(editor.document.crop_edit().unwrap().draft, draft));
-        harness.read(|editor| assert_eq!(editor.document.state.project, project));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
     });
 }
 
@@ -223,7 +223,7 @@ fn fullscreen_overlay_autohides_reveals_and_retains_editing_and_keyboard_access(
         let fullscreen = harness.get_by_label("Fullscreen viewing").rect();
         let source = harness.get_by_label("View source").rect();
         assert!(zoom.right() <= fullscreen.left() && fullscreen.right() <= source.left());
-        let project = harness.read(|editor| editor.document.state.project.clone());
+        let project = harness.read(|editor| editor.document.accepted().project.clone());
         key(&mut harness, egui::Key::F);
         reveal(&mut harness);
         harness.event(egui::Event::PointerMoved(egui::pos2(400., 250.)));
@@ -271,6 +271,6 @@ fn fullscreen_overlay_autohides_reveals_and_retains_editing_and_keyboard_access(
         harness.update(|editor| editor.fullscreen_changed(false));
         harness.step();
         harness.read(|editor| assert!(editor.fullscreen.is_none()));
-        harness.read(|editor| assert_eq!(editor.document.state.project, project));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
     });
 }

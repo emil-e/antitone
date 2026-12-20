@@ -191,38 +191,26 @@ impl Editor {
         if paths.is_empty() {
             return;
         }
-        let edit = match self.edit_document("Import photos") {
+        let import = match self.document.editing.begin_import() {
             Ok(edit) => edit,
             Err(error) => {
                 self.status.set(error.to_string());
                 return;
             }
         };
-        let mut document = edit.initial().as_ref().clone();
+
         let activity = self
             .activities
             .start(ActivityOptions::new("Importing RAWs…").modal());
         let progress = activity.reporter();
         self.document.importing = cx.spawn(move |cx| async move {
-            let result = crate::background::run(move |cancelled| {
-                document.import_with_progress(&paths, &cancelled, |done, total| {
-                    progress.progress(done, total)
-                })?;
-                Ok(document)
-            })
-            .await
-            .unwrap_or_else(|_| {
-                Err(Error::Project("The import worker stopped unexpectedly".into()))
-            });
+            let result = import.add(paths, move |done, total| progress.progress(done, total)).await;
             drop(activity);
             cx.update(|editor| {
                 editor.document.importing = None;
-                if !editor.owns_document_edit(&edit) {
-                    return;
-                }
-                let document = match result {
-                    Ok(result) => result,
-                    Err(Error::Cancelled) => return,
+                match result {
+                    Ok(true) => {}
+                    Ok(false) | Err(Error::Cancelled) => return,
                     Err(error) => {
                         drop(editor.dialogs.report(dialogs::Message {
                             severity: ui::Severity::Error,
@@ -233,21 +221,15 @@ impl Editor {
                         return;
                     }
                 };
-                if document.project == editor.document.project {
-                    return;
-                }
-
-                let mut edit = edit;
-                edit.replace_snapshot(Arc::new(document));
-                editor.commit_document(edit).expect("current import edit");
+                editor.document.retain_source_evidence();
                 editor.document.roll_selection.reconcile(
-                    &editor.document.state.project,
+                    &editor.document.accepted().project,
                     editor.document.visit.current_source,
                 );
                 editor.welcome = false;
                 editor.status.set("Photos added");
                 let load = if editor.document.visit.current_source.is_none() {
-                    editor.document.project.source_ids().next()
+                    editor.document.accepted().project.source_ids().next()
                 } else {
                     None
                 };
@@ -362,25 +344,25 @@ impl Editor {
     }
 
     fn save_destination(&self, save_as: bool) -> Option<Destination> {
-        if !save_as && let Some(path) = self.document.path.clone() {
+        if !save_as && let Some(path) = self.document.accepted().path.clone() {
             return Some(Destination {
                 path,
                 policy: crate::project::Save::Replace,
                 confirm_replace: false,
             });
         }
-        let name = project_save_name(self.document.path.as_deref());
+        let name = project_save_name(self.document.accepted().path.as_deref());
         let mut dialog = rfd::FileDialog::new()
             .set_title("Save Antitone project")
             .set_file_name(name)
             .add_filter("Antitone project", &["antitone"]);
-        if let Some(parent) = project_save_directory(&self.document) {
+        if let Some(parent) = project_save_directory(&self.document.accepted()) {
             dialog = dialog.set_directory(parent);
         }
         let path = crate::platform::menu::with_native_dialog(|| dialog.save_file())?;
         let exists = path.exists();
         Some(Destination {
-            confirm_replace: exists && self.document.path.as_ref() != Some(&path),
+            confirm_replace: exists && self.document.accepted().path.as_ref() != Some(&path),
             policy: if exists {
                 crate::project::Save::Replace
             } else {

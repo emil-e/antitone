@@ -157,17 +157,22 @@ pub(super) fn proposed_document(
 
 impl Editor {
     pub(super) fn analysis_replaces_photos(&self) -> bool {
-        self.document.project.sources.iter().any(|source| {
-            source
-                .adjustment_layers
-                .as_ref()
-                .is_some_and(|layers| !layers.is_default_global())
-        })
+        self.document
+            .accepted()
+            .project
+            .sources
+            .iter()
+            .any(|source| {
+                source
+                    .adjustment_layers
+                    .as_ref()
+                    .is_some_and(|layers| !layers.is_default_global())
+            })
     }
 
     fn can_request_analysis(&self) -> bool {
         !self.interaction_blocked()
-            && !self.document.project.sources.is_empty()
+            && !self.document.accepted().project.sources.is_empty()
             && self.document.visit.current_source.is_some()
     }
 
@@ -196,7 +201,7 @@ impl Editor {
                     }
                 };
                 if let Err(error) = transaction
-                    .update(|project| outcome.grade.apply(project))
+                    .try_update(|project| outcome.grade.apply(project))
                     .and_then(|()| self.commit_project(transaction))
                 {
                     self.status.set(format!("Analysis rejected: {error}"));
@@ -347,8 +352,9 @@ impl tool::Tool for AnalyzeTool {
         let Some(review) = phase.review() else {
             return preview;
         };
+        let document = editor.document.accepted();
         for row in &review.approved.entries {
-            let Ok(source) = editor.document.project.source(row.source) else {
+            let Ok(source) = document.project.source(row.source) else {
                 continue;
             };
             if let Ok(area) = editor.document.source_area(row.source)

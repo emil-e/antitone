@@ -639,6 +639,40 @@ fn an_interrupted_precision_drag_does_not_pin_the_value() {
 }
 
 #[test]
+fn a_precision_press_discards_unconfirmed_text_and_uses_the_stored_value() {
+    let context = egui::Context::default();
+    let mut value = 1.;
+    let mut show = |events, modifiers| {
+        let (slider, numeric, _) = frame(
+            &context,
+            &mut value,
+            &identity_row(),
+            315.,
+            true,
+            events,
+            modifiers,
+        );
+        (slider.rect.center(), numeric.rect.center(), value)
+    };
+    let (start, number, _) = show(vec![], egui::Modifiers::NONE);
+    for pressed in [true, false] {
+        show(pointer(number, pressed), egui::Modifiers::NONE);
+    }
+    let (_, _, typing) = show(
+        vec![egui::Event::Text("1.25".into())],
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(typing, 1.);
+    let (_, _, pressed) = show(pointer(start, true), egui::Modifiers::SHIFT);
+    assert_eq!(pressed, 1.);
+    let (_, _, moved) = show(
+        vec![egui::Event::PointerMoved(start + egui::vec2(10., 0.))],
+        egui::Modifiers::SHIFT,
+    );
+    assert!(moved > 1. && moved < 1.03, "{moved}");
+}
+
+#[test]
 fn shift_drag_on_the_track_moves_ten_times_finer() {
     let drag = |modifiers: egui::Modifiers| {
         let context = egui::Context::default();
@@ -780,6 +814,46 @@ fn precision_drag_paints_the_value_instead_of_the_pointer_position() {
         egui::CursorIcon::None,
         "disabling the row ends cursor hiding"
     );
+}
+
+#[test]
+fn escape_suppresses_slider_and_numeric_motion_until_a_new_press() {
+    for numeric in [false, true] {
+        let context = egui::Context::default();
+        let mut value = 0.;
+        let draw = |value: &mut f64, events| {
+            frame(
+                &context,
+                value,
+                &wide_row(),
+                315.,
+                true,
+                events,
+                egui::Modifiers::NONE,
+            )
+        };
+        let (slider, number, _) = draw(&mut value, vec![]);
+        let start = if numeric { number } else { slider }.rect.center();
+        let moved = start + egui::vec2(20., 0.);
+        draw(&mut value, pointer(start, true));
+        draw(&mut value, vec![egui::Event::PointerMoved(moved)]);
+        assert_ne!(value, 0.);
+        // The workspace discards the draft before drawing the Escape pass.
+        value = 0.;
+        draw(
+            &mut value,
+            vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        assert_eq!(value, 0., "the drag stop must not reapply the preview");
+        let end = moved + egui::vec2(10., 0.);
+        draw(&mut value, vec![egui::Event::PointerMoved(end)]);
+        assert_eq!(value, 0.);
+        draw(&mut value, pointer(end, false));
+        assert_eq!(value, 0.);
+        draw(&mut value, pointer(start, true));
+        draw(&mut value, vec![egui::Event::PointerMoved(moved)]);
+        assert_ne!(value, 0.);
+    }
 }
 
 #[test]
@@ -1003,6 +1077,60 @@ fn tab_focus_allows_numeric_entry_without_a_mouse() {
         egui::Modifiers::NONE,
     );
     assert_eq!(value, -11.25);
+}
+
+#[test]
+fn tabbing_into_a_number_does_not_confirm_text_on_a_later_click() {
+    let context = egui::Context::default();
+    let mut values = [0.75, 18.];
+    let mut show = |events| configured_rows_frame(&context, &mut values, "Value", true, events);
+    show(vec![]);
+    show(vec![key(egui::Key::Tab, egui::Modifiers::NONE)]);
+    let rows = show(vec![key(egui::Key::Tab, egui::Modifiers::NONE)]);
+    assert!(rows[0].numeric.has_focus());
+    show(vec![egui::Event::Text("0.625".into())]);
+    for pressed in [true, false] {
+        show(pointer(rows[1].numeric.rect.center(), pressed));
+    }
+    show(vec![key(egui::Key::Enter, egui::Modifiers::NONE)]);
+    assert_eq!(values, [0.75, 18.]);
+}
+
+#[test]
+fn tab_confirms_text_when_moving_in_either_direction() {
+    for modifiers in [egui::Modifiers::NONE, egui::Modifiers::SHIFT] {
+        let context = egui::Context::default();
+        let mut values = [0.75, 18.];
+        let rows = configured_rows_frame(&context, &mut values, "Value", true, vec![]);
+        for pressed in [true, false] {
+            configured_rows_frame(
+                &context,
+                &mut values,
+                "Value",
+                true,
+                pointer(rows[0].numeric.rect.center(), pressed),
+            );
+        }
+        configured_rows_frame(
+            &context,
+            &mut values,
+            "Value",
+            true,
+            vec![egui::Event::Text("0.625".into())],
+        );
+        assert_eq!(values, [0.75, 18.]);
+        configured_rows_frame(
+            &context,
+            &mut values,
+            "Value",
+            true,
+            vec![key(egui::Key::Tab, modifiers)],
+        );
+        let rows = configured_rows_frame(&context, &mut values, "Value", true, vec![]);
+        let next = if modifiers.shift { 0 } else { 1 };
+        assert!(rows[next].slider.has_focus(), "{modifiers:?}");
+        assert_eq!(values, [0.625, 18.], "{modifiers:?}");
+    }
 }
 
 #[test]

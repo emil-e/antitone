@@ -15,7 +15,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked()
                 && editor.document.visit.source.ready.is_some()
-                && editor.document.project.sources.len() == 2
+                && editor.document.accepted().project.sources.len() == 2
         });
         h.enter(|editor, cx| {
             editor.apply_input(
@@ -26,8 +26,8 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
             );
         });
         let (first, second, second_label) = h.read(|e| {
-            assert!(e.document.project.input.is_negative());
-            let project = &e.document.state.project;
+            assert!(e.document.accepted().project.input.is_negative());
+            let project = &e.document.accepted().project;
             let first = e.document.visit.current_source.unwrap();
             let second = project
                 .source_ids()
@@ -56,12 +56,12 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         }
         h.read(|e| {
             assert_eq!(
-                e.document.state.project.input.noise_reduction(),
+                e.document.accepted().project.input.noise_reduction(),
                 Some(settings)
             );
             for source in [first, second] {
                 assert_eq!(
-                    e.document.image_recipe(source).unwrap().denoise,
+                    e.document.accepted().image_recipe(source).unwrap().denoise,
                     Some(settings)
                 );
             }
@@ -77,7 +77,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         h.read(|e| {
             assert!(e.dialogs.is_open());
             assert_eq!(
-                e.document.state.project.input.noise_reduction(),
+                e.document.accepted().project.input.noise_reduction(),
                 Some(settings)
             );
         });
@@ -85,7 +85,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         h.get_by_label("Switch stage").click();
         h.step();
         wait_for(&mut h, |e| {
-            e.document.project.input == InputSettings::Digital {}
+            e.document.accepted().project.input == InputSettings::Digital {}
         });
         wait_for(&mut h, |e| shows_settings(e, second, None));
         assert!(h.query_by_role_and_label(Role::Button, LABEL).is_none());
@@ -102,11 +102,11 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
             .click();
         h.step();
         wait_for(&mut h, |e| {
-            e.document.project.input.is_negative() && !e.document.visit.source.pending()
+            e.document.accepted().project.input.is_negative() && !e.document.visit.source.pending()
         });
         h.read(|e| {
             assert_eq!(
-                e.document.state.project.input.noise_reduction(),
+                e.document.accepted().project.input.noise_reduction(),
                 Some(Default::default())
             )
         });
@@ -165,7 +165,7 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
                 project.input.film_baseline()
             );
             assert_eq!(
-                editor.document.project.rendering.halation,
+                editor.document.accepted().project.rendering.halation,
                 project.rendering.halation
             );
             assert_eq!(
@@ -204,10 +204,10 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
 }
 
 fn shows_settings(editor: &Editor, source: SourceId, settings: Option<FilmNoiseReduction>) -> bool {
-    let Ok(path) = editor.document.source_path(source) else {
+    let Ok(path) = editor.document.accepted().source_path(source) else {
         return false;
     };
-    let file = editor.document.file_key(&path);
+    let file = editor.document.accepted().file_key(&path);
     editor.document.visit.current_source == Some(source)
         && editor
             .document

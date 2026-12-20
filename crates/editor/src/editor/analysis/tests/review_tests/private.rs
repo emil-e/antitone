@@ -44,7 +44,7 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
             editor.status
         );
 
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         let first = editor.document.visit.current_source;
         let count = before.sources.len();
         assert_eq!(count, paths.len());
@@ -120,7 +120,7 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
             Duration::from_secs(240),
             |editor, cx| editor.open_project(path, cx),
         );
-        assert_eq!(editor.document.state.project, accepted);
+        assert_eq!(editor.document.accepted().project, accepted);
         editor = crate::editor::tests::complete_analysis_preparation(
             editor,
             Duration::from_secs(240),
@@ -139,7 +139,7 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
             accepted.source_ids().collect::<Vec<_>>(),
         );
         editor.finish_pick(&crate::application::UiContext::render_only());
-        assert_eq!(editor.document.state.project, accepted);
+        assert_eq!(editor.document.accepted().project, accepted);
         assert!(!editor.document.dirty());
     });
     assert_eq!(

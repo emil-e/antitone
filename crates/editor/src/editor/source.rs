@@ -60,7 +60,8 @@ impl Editor {
                     .source_provider()
                     .ok_or("Source services unavailable")?;
                 futures_util::future::Either::Right(
-                    acquire(&self.document, id, provider).map_err(|error| error.to_string())?,
+                    acquire(&self.document.accepted(), id, provider)
+                        .map_err(|error| error.to_string())?,
                 )
             }
         };
@@ -138,12 +139,11 @@ impl State {
 
 impl Editor {
     fn source_demand(&self, id: crate::project::SourceId) -> Option<Demand> {
-        let source = self.document.project.source(id).ok()?;
+        let document = self.document.accepted();
+        let source = document.project.source(id).ok()?;
         Some(Demand {
-            file: self.document.photo_facts(source).file.clone(),
-            development: crate::photo_acquisition::development_request(
-                &self.document.project.input,
-            ),
+            file: document.photo_facts(source).file.clone(),
+            development: crate::photo_acquisition::development_request(&document.project.input),
         })
     }
 
@@ -173,9 +173,10 @@ impl Editor {
         let Some(selected) = selected else {
             self.set_view_mode(super::viewer_ui::Mode::Photo);
             self.replace_photo_scope(None);
+            let document = self.document.accepted();
             self.document
                 .roll_selection
-                .reconcile(&self.document.state.project, None);
+                .reconcile(&document.project, None);
             self.document.thumbnails.release_selected();
             self.document.thumbnails.clear_visible();
             self.document.visit.viewport.fit();
@@ -197,21 +198,20 @@ impl Editor {
         self.activate_photo(Some(selected), cx);
         self.document.visit.viewport.fit();
         self.document.source =
-            !self.document.project.input.ready() || self.correction().error().is_some();
+            !self.document.accepted().project.input.ready() || self.correction().error().is_some();
     }
 
     fn load_photo(&mut self, selected: crate::project::SourceId, cx: &UiContext<'_, Self>) {
         let started = std::time::Instant::now();
         self.replace_photo_scope(Some(selected));
-        self.document.roll_selection.reconcile(
-            &self.document.state.project,
-            self.document.visit.current_source,
-        );
-
+        let document = self.document.accepted();
+        self.document
+            .roll_selection
+            .reconcile(&document.project, self.document.visit.current_source);
         self.document.visit.selection_timing =
             Some(Arc::new(SelectionTiming::new(Some(selected), started)));
         self.status.set(
-            self.document
+            document
                 .project
                 .source(selected)
                 .ok()
@@ -224,7 +224,7 @@ impl Editor {
         match self
             .document
             .thumbnails
-            .selected_preview(&self.document.state, selected)
+            .selected_preview(&document, selected)
         {
             Ok(preview) => {
                 log::debug!(source_id = selected.0, cache_hit = preview.is_some(), boundary = "admission", elapsed_ms = started.elapsed().as_secs_f64() * 1000.; "selected_switch");
@@ -246,7 +246,8 @@ impl Editor {
             .source_provider()
             .ok_or("Source services unavailable".to_owned())
             .and_then(|provider| {
-                acquire(&self.document, source, provider).map_err(|error| error.to_string())
+                acquire(&self.document.accepted(), source, provider)
+                    .map_err(|error| error.to_string())
             });
         let activity = self
             .activities

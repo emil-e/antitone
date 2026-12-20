@@ -77,7 +77,7 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
     }
     .write();
     editor_harness(|mut h, _| {
-        h.update(|e| e.document.project.input = InputSettings::Digital {});
+        h.update(|e| e.document.fixture().project.input = InputSettings::Digital {});
         h.enter(|e, cx| e.add_raws(vec![file.path().to_owned()], cx));
         wait_opened_photo(&mut h);
         wait_for(&mut h, |e| {
@@ -442,7 +442,9 @@ fn preview_failure_screenshots() {
     editor_harness_with_thumbnails(true, |mut h, _| {
         h.set_size(egui::vec2(1440., 900.));
         h.step();
-        h.update(|e| e.document.project.input = crate::processing::InputSettings::Digital {});
+        h.update(|e| {
+            e.document.fixture().project.input = crate::processing::InputSettings::Digital {}
+        });
         h.enter(|e, cx| e.add_raws(vec![path], cx));
         wait_opened_photo(&mut h);
         wait_for(&mut h, |e| {

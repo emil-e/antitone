@@ -69,6 +69,7 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
     let development = [1.; 4];
     let id = editor
         .document
+        .fixture()
         .register_with_development(
             Source {
                 starting_ev: None,
@@ -86,7 +87,12 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
         )
         .unwrap();
     editor.document.thumbnails.seed(
-        editor.document.source_key(id).unwrap().development(),
+        editor
+            .document
+            .accepted()
+            .source_key(id)
+            .unwrap()
+            .development(),
         FileKey::new(&path),
         proxy(),
     );
@@ -181,40 +187,23 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                         .with_sources(editor.document.cache.clone());
                 let path = directory.path().join("selected.ARW");
                 let id = add_source(editor, path.clone());
-                editor
-                    .document
-                    .project
-                    .source_mut(id)
-                    .unwrap()
-                    .orientation
-                    .get_or_insert_default()
-                    .turn_clockwise();
-                editor.document.state.project.source_mut(id).unwrap().crop =
-                    Some(Crop::from_region(Rect {
+                {
+                    let mut document = editor.document.fixture();
+                    document.project.input.film_baseline_mut().unwrap().exposure = 1.25;
+                    let source = document.project.source_mut(id).unwrap();
+                    source.orientation.get_or_insert_default().turn_clockwise();
+                    source.crop = Some(Crop::from_region(Rect {
                         x: 120,
                         y: 70,
                         width: 600,
                         height: 400,
                     }));
-                editor
-                    .document
-                    .project
-                    .input
-                    .film_baseline_mut()
-                    .unwrap()
-                    .exposure = 1.25;
-                let layers = editor
-                    .document
-                    .project
-                    .source_mut(id)
-                    .unwrap()
-                    .adjustment_layers
-                    .as_mut()
-                    .unwrap();
-                layers
-                    .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
-                    .unwrap();
-                let before = editor.document.state.project.clone();
+                    let layers = source.adjustment_layers.as_mut().unwrap();
+                    layers
+                        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
+                        .unwrap();
+                }
+                let before = editor.document.accepted().project.clone();
 
                 editor.browse_photo(id, cx);
                 assert!(editor.document.visit.source.pending());
@@ -299,7 +288,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                     "the viewer must report that the photo is still loading"
                 );
                 editor.document.set_target(OutputTarget::DisplayP3);
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
         });
     });
@@ -318,12 +307,11 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
                 .with_sources(editor.document.cache.clone());
         let path = directory.path().join("selected.ARW");
         let id = add_source(&mut editor, path.clone());
-        let source = editor.document.state.project.source(id).unwrap();
         let image = renderers
             .renderer(&queue)
             .resident_proxy(
                 &proxy(),
-                editor.document.state.fixture_area(source.id),
+                editor.document.accepted().fixture_area(id),
                 OutputTarget::DisplayP3,
             )
             .unwrap();
@@ -438,12 +426,12 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
                         && editor.document.visit.selection_timing.is_none()
                 );
                 assert!(!editor.interaction_blocked());
-                assert!(editor.document.project.sources.is_empty());
+                assert!(editor.document.accepted().project.sources.is_empty());
             });
             app.pump();
             app.read(|editor| {
                 assert_eq!(editor.status.get(), "Project ready");
-                assert!(editor.document.project.sources.is_empty());
+                assert!(editor.document.accepted().project.sources.is_empty());
             });
         });
     });
@@ -472,13 +460,24 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                 assert!(editor.document.visit.source.ready.is_none());
                 assert!(!editor.interaction_blocked());
                 editor.document.thumbnails.seed(
-                    editor.document.source_key(id).unwrap().development(),
-                    editor.document.file_key(&path),
+                    editor
+                        .document
+                        .accepted()
+                        .source_key(id)
+                        .unwrap()
+                        .development(),
+                    editor.document.accepted().file_key(&path),
                     proxy(),
                 );
                 let changed = path.with_file_name("changed.ARW");
-                editor.document.project.source_mut(id).unwrap().path = changed.clone();
-                serde_json::to_value(&editor.document.project).unwrap();
+                editor
+                    .document
+                    .fixture()
+                    .project
+                    .source_mut(id)
+                    .unwrap()
+                    .path = changed.clone();
+                serde_json::to_value(&editor.document.accepted().project).unwrap();
                 editor.browse_photo(other, cx);
                 editor.browse_photo(id, cx);
                 assert!(editor.document.visit.pending_preview.is_none());
@@ -488,7 +487,7 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                 let requested = editor.document.visit.source.requested_file().unwrap();
                 assert_eq!(requested.path(), changed);
                 assert!(
-                    editor.document.source_key(id).is_err(),
+                    editor.document.accepted().source_key(id).is_err(),
                     "the mismatched seed is not a resolved development"
                 );
             });
@@ -516,10 +515,16 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                 .with_sources(editor.document.cache.clone());
                 let path = directory.path().join("corrected.ARW");
                 let id = add_source(editor, path.clone());
-                let source = editor.document.state.project.source(id).unwrap().clone();
+                let source = editor
+                    .document
+                    .accepted()
+                    .project
+                    .source(id)
+                    .unwrap()
+                    .clone();
                 *editor
                     .document
-                    .state
+                    .fixture()
                     .project
                     .input
                     .flat_field_mut()
@@ -535,9 +540,9 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                     ),
                 ));
                 pollster::block_on(editor.correction().wait_until_ready()).unwrap();
-                let before = editor.document.state.project.clone();
+                let before = editor.document.accepted().project.clone();
                 editor.browse_photo(id, cx);
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 let proxy = editor
                     .document
                     .visit
@@ -548,7 +553,7 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                     .clone();
                 *editor
                     .document
-                    .state
+                    .fixture()
                     .project
                     .input
                     .flat_field_mut()
@@ -580,8 +585,12 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
     let file = crate::raw_fixture::bayer_dng();
     let path = file.path().to_owned();
     let mut editor = super::super::tests::fixture();
-    editor.document.import(std::slice::from_ref(&path)).unwrap();
-    let id = editor.document.project.sources[0].id;
+    editor
+        .document
+        .fixture()
+        .import(std::slice::from_ref(&path))
+        .unwrap();
+    let id = editor.document.accepted().project.sources[0].id;
     let (provider, held) =
         crate::editor::source::provider_fixture::ProviderFixture::holding_after_acquisition(
             source_loading::SourceLoader::new().provider(None),
@@ -591,10 +600,16 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
     editor.initialize_viewer(display.renderer(&queue));
     editor.source_backend = Some(provider);
     editor.document.thumbnails = editor.thumbnails_without_disk();
-    let scan = DevelopedSource::open(&path, editor.document.project.acquisition_wb()).unwrap();
-    let file_key = editor.document.file_key(&path);
+    let scan =
+        DevelopedSource::open(&path, editor.document.accepted().project.acquisition_wb()).unwrap();
+    let file_key = editor.document.accepted().file_key(&path);
     editor.document.thumbnails.seed(
-        editor.document.source_key(id).unwrap().development(),
+        editor
+            .document
+            .accepted()
+            .source_key(id)
+            .unwrap()
+            .development(),
         file_key,
         Arc::new(Proxy::from_source(&scan).unwrap()),
     );
@@ -606,7 +621,10 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         });
         let source = held.wait_in(app, Duration::from_secs(10));
         app.read(|editor| {
-            let native_key = tests::key(&editor.document, id).source.store_key().unwrap();
+            let native_key = tests::key(&editor.document.accepted(), id)
+                .source
+                .store_key()
+                .unwrap();
             assert!(
                 editor
                     .document
@@ -743,10 +761,9 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                 let path = directory.path().join("local.ARW");
                 let id = add_source(editor, path.clone());
 
-                let source_key = SourceKey::for_document(
-                    editor.document.project.source(id).unwrap(),
-                    &editor.document,
-                );
+                let document = editor.document.accepted();
+                let source_key =
+                    SourceKey::for_document(document.project.source(id).unwrap(), &document);
                 let retained = editor
                     .document
                     .thumbnails
@@ -775,6 +792,7 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                     .unwrap();
                 editor
                     .document
+                    .fixture()
                     .project
                     .source_mut(id)
                     .unwrap()
@@ -787,7 +805,7 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                 assert!(editor.document.visit.source.ready.is_none());
                 let captured = positive_capture(editor);
 
-                let area = editor.document.state.fixture_area(id);
+                let area = editor.document.accepted().fixture_area(id);
                 let control = display.camera_proxy(&retained, area).unwrap();
 
                 let context = egui::Context::default();
@@ -831,7 +849,9 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                             frame(editor, &context, cx),
                         );
                         let positive = editor
-                            .thumbnail_request(editor.document.project.source(id).unwrap())
+                            .thumbnail_request(
+                                editor.document.accepted().project.source(id).unwrap(),
+                            )
                             .unwrap();
                         assert!(positive == captured);
                         let expected = if source_mode {
@@ -859,17 +879,19 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                     }
 
                     editor.document.source = false;
-                    let layers = editor
-                        .document
-                        .project
-                        .source_mut(id)
-                        .unwrap()
-                        .adjustment_layers
-                        .as_mut()
-                        .unwrap();
-                    layers
-                        .edit(layers.records()[0].id, |layer| layer.invert = true)
-                        .unwrap();
+                    {
+                        let mut document = editor.document.fixture();
+                        let layers = document
+                            .project
+                            .source_mut(id)
+                            .unwrap()
+                            .adjustment_layers
+                            .as_mut()
+                            .unwrap();
+                        layers
+                            .edit(layers.records()[0].id, |layer| layer.invert = true)
+                            .unwrap();
+                    }
                     draw(
                         &device,
                         &queue,
@@ -878,7 +900,7 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                         frame(editor, &context, cx),
                     );
                     let edited = editor
-                        .thumbnail_request(editor.document.project.source(id).unwrap())
+                        .thumbnail_request(editor.document.accepted().project.source(id).unwrap())
                         .unwrap();
                     assert!(edited != captured);
                     let actual = image_pixels(&device, &queue, &preview_image(editor, &edited));
@@ -900,19 +922,21 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                             .unwrap(),
                         &retained
                     ));
-                    let layers = editor
-                        .document
-                        .project
-                        .source_mut(id)
-                        .unwrap()
-                        .adjustment_layers
-                        .as_mut()
-                        .unwrap();
-                    layers
-                        .edit(layers.records()[0].id, |layer| layer.invert = false)
-                        .unwrap();
+                    {
+                        let mut document = editor.document.fixture();
+                        let layers = document
+                            .project
+                            .source_mut(id)
+                            .unwrap()
+                            .adjustment_layers
+                            .as_mut()
+                            .unwrap();
+                        layers
+                            .edit(layers.records()[0].id, |layer| layer.invert = false)
+                            .unwrap();
+                    }
                 }
-                serde_json::to_value(&editor.document.project).unwrap();
+                serde_json::to_value(&editor.document.accepted().project).unwrap();
             });
         });
     });

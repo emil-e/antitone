@@ -130,12 +130,13 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     let scope: DocumentScope = document.into();
     let ev = 1.25;
     scope
+        .accepted()
         .exposure_slot(id)
         .set(ReferenceExposure::Recorded(ev))
         .unwrap();
     let loader = source_loading::SourceLoader::for_tests();
     let load = |scope: &DocumentScope| {
-        pollster::block_on(acquire(scope, id, loader.provider(None)).unwrap()).unwrap()
+        pollster::block_on(acquire(&scope.accepted(), id, loader.provider(None)).unwrap()).unwrap()
     };
     let (first, _) = load(&scope);
     assert_eq!(first.developed.white_balance(), [2., 1., 3., 1.]);
@@ -143,7 +144,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
         first.key.development().mode,
         crate::source::DevelopmentWhiteBalance::AsShot
     );
-    assert_eq!(first.key, scope.source_key(id).unwrap());
+    assert_eq!(first.key, scope.accepted().source_key(id).unwrap());
 
     let path = directory.path().join("roll.antitone");
     scope.capture().save(&path, Save::New).unwrap();
@@ -157,7 +158,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     assert_eq!(second.developed.white_balance(), [4., 1., 2., 1.]);
     assert_eq!(second.reference, Some(ReferenceExposure::Recorded(ev)));
     assert!(proxy.is_none());
-    let recipe = reopened.image_recipe(id).unwrap();
+    let recipe = reopened.accepted().image_recipe(id).unwrap();
     let (_, matrix) = recipe.neutral.processing_transform().unwrap();
     assert_eq!(matrix, second.developed.camera_to_ap1() * ev.exp2());
     assert!(!reopened.dirty());
@@ -200,8 +201,8 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let reopened: DocumentScope = Document::open(&path).unwrap().into();
 
     let loader = source_loading::SourceLoader::for_tests();
-    let acquired = crate::editor::prepare_source(&reopened, id, &loader, None);
-    let preview = reopened.image_recipe(id).unwrap();
+    let acquired = crate::editor::prepare_source(&reopened.accepted(), id, &loader, None);
+    let preview = reopened.accepted().image_recipe(id).unwrap();
     let current_matrix = acquired.developed.camera_to_ap1();
     assert_ne!(original_matrix, current_matrix);
     assert_eq!(
@@ -337,6 +338,7 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             let opened: DocumentScope = opened.into();
             let correction = Arc::new(crate::editor::correction::Cache::new(&device)).prepare(
                 opened
+                    .accepted()
                     .project
                     .input
                     .flat_field()
@@ -345,8 +347,12 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             pollster::block_on(correction.clone().wait_until_ready()).unwrap();
             assert_eq!(correction.prepared().is_some(), !digital);
             let loader = source_loading::SourceLoader::with_gpu(&device, &queue, 4 << 20);
-            let ready =
-                crate::editor::prepare_source(&opened, id, &loader, Some(opened.cache.clone()));
+            let ready = crate::editor::prepare_source(
+                &opened.accepted(),
+                id,
+                &loader,
+                Some(opened.cache.clone()),
+            );
             assert_eq!(
                 ready.developed.demosaic_backend(),
                 if sdk {

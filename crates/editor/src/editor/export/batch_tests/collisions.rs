@@ -145,25 +145,25 @@ fn filesystem_equivalent_unicode_names_never_replace_an_earlier_batch_output() {
     let directory = tempfile::tempdir().unwrap();
     let ids = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .collect::<Vec<_>>();
     for (index, stem) in ["Café", "Cafe\u{301}"].into_iter().enumerate() {
         let folder = directory.path().join(format!("source-{index}"));
         std::fs::create_dir(&folder).unwrap();
-        let original = editor.document.source_path(ids[index]).unwrap();
+        let original = editor.document.accepted().source_path(ids[index]).unwrap();
         let copy = folder.join(format!("{stem}.dng"));
         std::fs::copy(original, &copy).unwrap();
         editor
             .document
-            .state
+            .fixture()
             .project
             .source_mut(ids[index])
             .unwrap()
             .path = copy;
     }
-    editor.document.capture_source_files().unwrap();
+    editor.document.fixture().capture_source_files().unwrap();
     let mut settings = draft(directory.path());
     settings.collision = Collision::Replace;
     let request = editor.capture_export(&settings).unwrap();
@@ -192,7 +192,7 @@ fn duplicate_basenames_are_disambiguated_even_when_replace_is_confirmed() {
     let directory = tempfile::tempdir().unwrap();
     let ids = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .collect::<Vec<_>>();
@@ -200,12 +200,18 @@ fn duplicate_basenames_are_disambiguated_even_when_replace_is_confirmed() {
     for (index, id) in ids.iter().enumerate() {
         let folder = directory.path().join(format!("input-{index}"));
         std::fs::create_dir(&folder).unwrap();
-        let original = editor.document.source_path(*id).unwrap();
+        let original = editor.document.accepted().source_path(*id).unwrap();
         let copy = folder.join("frame.dng");
         std::fs::copy(original, &copy).unwrap();
-        editor.document.state.project.source_mut(*id).unwrap().path = copy;
+        editor
+            .document
+            .fixture()
+            .project
+            .source_mut(*id)
+            .unwrap()
+            .path = copy;
     }
-    editor.document.capture_source_files().unwrap();
+    editor.document.fixture().capture_source_files().unwrap();
     let mut settings = draft(directory.path());
     settings.collision = Collision::Replace;
     let request = editor.capture_export(&settings).unwrap();

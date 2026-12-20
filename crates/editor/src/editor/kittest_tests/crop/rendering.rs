@@ -15,7 +15,7 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
     use super::super::scope_binding::{assert_full_scope, painted_scope};
 
     editor_harness(|mut h, _| {
-        h.update(|editor| editor.document.project.input = InputSettings::Digital {});
+        h.update(|editor| editor.document.fixture().project.input = InputSettings::Digital {});
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut h);
         stage(&mut h, "Photo");
@@ -120,7 +120,7 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
 
 fn proxy_then_rendering(repaired: bool) {
     editor_harness(|mut h, _| {
-        h.update(|editor| editor.document.project.input = InputSettings::Digital {});
+        h.update(|editor| editor.document.fixture().project.input = InputSettings::Digital {});
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked() && editor.document.visit.preview.working.idle()
@@ -135,6 +135,7 @@ fn proxy_then_rendering(repaired: bool) {
                 let id = editor.document.visit.current_source.unwrap();
                 editor
                     .document
+                    .fixture()
                     .project
                     .source_mut(id)
                     .unwrap()

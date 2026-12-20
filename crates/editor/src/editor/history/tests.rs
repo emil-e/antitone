@@ -7,40 +7,26 @@ fn exposure(value: f64) -> ProjectVersion {
 }
 
 #[test]
-fn chronological_snapshots_group_gestures_and_branch_only_on_changed_acceptance() {
+fn accepted_changes_are_separate_steps_and_only_changed_acceptance_discards_redo() {
     let mut history = History::default();
-    let gesture = Some(egui::Id::new("exposure-drag"));
-    history.record(exposure(0.), exposure(0.5), "Exposure", None, gesture);
-    history.record(exposure(0.5), exposure(1.), "Exposure", None, gesture);
-    assert_eq!(history.undo.len(), 1);
-    assert_eq!(history.undo[0].before.input.film_baseline().exposure, 0.);
-    assert_eq!(history.undo[0].after.input.film_baseline().exposure, 1.);
-    let mut accepted = exposure(1.);
+    history.record(exposure(0.), exposure(1.), "Exposure", None);
+    history.record(exposure(1.), exposure(2.), "Exposure", None);
+    assert_eq!(history.depths(), (2, 0));
+
+    let mut accepted = exposure(2.);
     history.restore(&mut accepted, Direction::Undo).unwrap();
-    assert_eq!(accepted, exposure(0.));
-    history.record(exposure(0.), exposure(0.), "No change", None, None);
-    assert_eq!(history.redo.len(), 1);
+    assert_eq!(accepted, exposure(1.));
+    history.record(accepted.clone(), accepted.clone(), "No change", None);
+    assert_eq!(history.depths(), (1, 1));
     history.restore(&mut accepted, Direction::Redo).unwrap();
-    assert_eq!(accepted, exposure(1.));
-    history.group = None;
-    history.record(exposure(1.), exposure(2.), "Exposure", None, gesture);
-    assert_eq!(history.undo.len(), 2, "a new gesture is a separate edit");
-    accepted = exposure(2.);
+    assert_eq!(accepted, exposure(2.));
     history.restore(&mut accepted, Direction::Undo).unwrap();
-    assert_eq!(accepted, exposure(1.));
-    history.record(exposure(1.), exposure(-1.), "Exposure", None, None);
-    assert!(history.redo.is_empty());
-    assert_eq!(
-        history
-            .undo
-            .last()
-            .unwrap()
-            .after
-            .input
-            .film_baseline()
-            .exposure,
-        -1.
-    );
+
+    history.record(accepted, exposure(-1.), "New exposure", None);
+    assert_eq!(history.depths(), (2, 0));
+    assert_eq!(history.label(Direction::Undo), Some("New exposure"));
+    assert_eq!(history.undo[1].before, exposure(1.));
+    assert_eq!(history.undo[1].after, exposure(-1.));
 }
 
 fn round_trip(mut editor: Editor, before: &ProjectVersion, after: &ProjectVersion) -> Editor {
@@ -49,11 +35,11 @@ fn round_trip(mut editor: Editor, before: &ProjectVersion, after: &ProjectVersio
             editor,
             Duration::from_secs(60),
             |e, cx| {
-                let depths = (e.document.history.undo.len(), e.document.history.redo.len());
+                let depths = e.document.editing.history().depths();
                 e.restore_history(direction, cx);
-                assert_eq!(&e.document.state.project, expected, "{}", e.status);
+                assert_eq!(&e.document.accepted().project, expected, "{}", e.status);
                 assert!(!e.interaction_blocked());
-                let after = (e.document.history.undo.len(), e.document.history.redo.len());
+                let after = e.document.editing.history().depths();
                 assert_eq!(
                     after,
                     match direction {
@@ -97,7 +83,7 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         "{}",
         editor.status
     );
-    let imported = editor.document.state.project.clone();
+    let imported = editor.document.accepted().project.clone();
     editor = round_trip(editor, &empty, &imported);
     assert!(editor.document.visit.source.ready.is_some());
     // Calibration is fixture setup; accepted picks have independent controller coverage.
@@ -115,7 +101,8 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         .size = [256, 256];
     editor.hosted_action(tool::Action::Dismiss);
     assert_eq!(
-        editor.document.state.project, before_crop,
+        editor.document.accepted().project,
+        before_crop,
         "cancelled crops are not edits"
     );
     editor.begin_crop();
@@ -127,7 +114,7 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         .draft
         .size = [256, 256];
     editor.hosted_action(tool::Action::Primary);
-    let cropped = editor.document.state.project.clone();
+    let cropped = editor.document.accepted().project.clone();
     editor = round_trip(editor, &before_crop, &cropped);
 
     editor.begin_dust_cleanup();
@@ -145,7 +132,8 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         false,
     );
     assert_eq!(
-        editor.document.state.project, cropped,
+        editor.document.accepted().project,
+        cropped,
         "painting is a draft"
     );
     let owner = std::cell::RefCell::new(Some(editor));
@@ -154,7 +142,8 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         app.enter(|e, cx| {
             e.commit_dust_mask(cx);
             assert_eq!(
-                e.document.state.project, cropped,
+                e.document.accepted().project,
+                cropped,
                 "search is still a proposal"
             );
         });
@@ -162,7 +151,7 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         app.close_execution();
     }
     let mut editor = owner.into_inner().unwrap();
-    let repaired = editor.document.state.project.clone();
+    let repaired = editor.document.accepted().project.clone();
     let id = editor.document.visit.current_source.unwrap();
     assert_eq!(repaired.source(id).unwrap().repairs.repairs().len(), 1);
     editor = round_trip(editor, &cropped, &repaired);
@@ -171,7 +160,7 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         "undo/redo between strokes must keep the tool usable"
     );
     editor.delete_selected_dust_repair();
-    let deleted = editor.document.state.project.clone();
+    let deleted = editor.document.accepted().project.clone();
     assert!(deleted.source(id).unwrap().repairs.repairs().is_empty());
     editor = round_trip(editor, &repaired, &deleted);
     editor.finish_dust_cleanup();
@@ -194,11 +183,12 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
             Ok(())
         })
         .unwrap();
-    let local = editor.document.state.project.clone();
+    let local = editor.document.accepted().project.clone();
     editor = round_trip(editor, &deleted, &local);
     assert_eq!(
         editor
             .document
+            .accepted()
             .project
             .source(id)
             .unwrap()
@@ -235,38 +225,73 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         app.close_execution();
     }
     let editor = owner.into_inner().unwrap();
+
     assert!(
         editor.status.get().starts_with("Analyzed"),
         "{}",
         editor.status
     );
-    let analyzed = editor.document.state.project.clone();
+    let analyzed = editor.document.accepted().project.clone();
     assert_ne!(analyzed, before_analysis);
     drop(round_trip(editor, &before_analysis, &analyzed));
 }
 
 #[test]
-fn a_gesture_returning_to_its_start_preserves_redo_and_does_not_absorb_an_earlier_action() {
-    let mut history = History::default();
-    history.record(exposure(0.), exposure(1.), "First", None, None);
-    history.record(exposure(1.), exposure(2.), "Second", None, None);
-    history.restore(&mut exposure(2.), Direction::Undo).unwrap();
-    let gesture = Some(egui::Id::new("gesture"));
-    history.record(exposure(1.), exposure(1.5), "Gesture", None, gesture);
-    history.record(exposure(1.5), exposure(1.), "Gesture", None, gesture);
-    history.finish_group();
-    assert_eq!(history.undo.len(), 1);
-    assert_eq!(history.redo.len(), 1);
-    assert_eq!(history.undo[0].after.input.film_baseline().exposure, 1.);
-    history.record(exposure(1.), exposure(1.5), "Gesture", None, gesture);
-    history.record(exposure(1.5), exposure(1.), "Gesture", None, gesture);
-    history.record(exposure(1.), exposure(1.75), "Gesture", None, gesture);
-    history.finish_group();
-    assert_eq!(history.undo.len(), 2);
-    assert_eq!(history.undo[0].after.input.film_baseline().exposure, 1.);
-    assert_eq!(history.undo[1].before.input.film_baseline().exposure, 1.);
+fn cancelled_and_unchanged_gestures_preserve_redo_until_a_changed_gesture_finishes() {
+    let mut editor = crate::editor::tests::fixture();
+    let id = egui::Id::new("exposure");
+    for value in [1., 2.] {
+        editor.film_baseline_control(ui::ControlResponse::action(id, true), |roll| {
+            roll.exposure = value;
+        });
+    }
+    editor.restore_history(Direction::Undo, &UiContext::render_only());
+    let accepted = editor.history_snapshot();
+    assert_eq!(accepted.input.film_baseline().exposure, 1.);
+    let drag = ui::ControlResponse {
+        active: true,
+        ..ui::ControlResponse::action(id, true)
+    };
+    for cancelled in [true, false] {
+        editor.film_baseline_control(drag, |roll| roll.exposure = 1.5);
+        assert_eq!(
+            editor
+                .document
+                .project_snapshot()
+                .input
+                .film_baseline()
+                .exposure,
+            1.5
+        );
+        assert_eq!(editor.history_snapshot(), accepted);
+        assert_eq!(editor.document.editing.history().depths(), (1, 1));
+        if !cancelled {
+            editor.film_baseline_control(drag, |roll| roll.exposure = 1.);
+        }
+        editor.film_baseline_control(
+            ui::ControlResponse {
+                cancelled,
+                ..ui::ControlResponse::action(id, false)
+            },
+            |_| {},
+        );
+        assert!(!editor.editing());
+        assert_eq!(editor.document.project_snapshot(), accepted);
+        assert_eq!(editor.history_snapshot(), accepted);
+        assert_eq!(editor.document.editing.history().depths(), (1, 1));
+    }
+
+    editor.film_baseline_control(drag, |roll| roll.exposure = 1.5);
+    for value in [1., 1.75] {
+        editor.film_baseline_control(drag, |roll| roll.exposure = value);
+    }
+    assert_eq!(editor.history_snapshot(), accepted);
+    editor.film_baseline_control(ui::ControlResponse::action(id, false), |_| {});
+    let history = editor.document.editing.history();
+    assert_eq!(history.depths(), (2, 0));
+    assert_eq!(history.undo[0].after, accepted);
+    assert_eq!(history.undo[1].before, accepted);
     assert_eq!(history.undo[1].after.input.film_baseline().exposure, 1.75);
-    assert!(history.redo.is_empty());
 }
 
 #[test]
@@ -277,7 +302,6 @@ fn snapshot_capacity_drops_oldest_complete_actions() {
             exposure(index as f64),
             exposure(index as f64 + 1.),
             "Edit",
-            None,
             None,
         );
     }
@@ -299,7 +323,7 @@ fn snapshot_capacity_drops_oldest_complete_actions() {
 fn controller() -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     // The authored import is setup, not the edit under test.
-    editor.document.history = History::default();
+    *editor.document.editing.history_mut() = History::default();
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
 
     editor
@@ -328,17 +352,18 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
             .clone();
         editor
             .document
+            .fixture()
             .project
             .input
             .film_baseline_mut()
             .unwrap()
             .exposure = 0.75;
         editor.record_edit(before.clone(), "Roll exposure", None);
-        let after = editor.document.project.clone();
+        let after = editor.document.accepted().project.clone();
 
         editor.document.source = source;
         editor = accept_history(editor, Direction::Undo);
-        assert_eq!(editor.document.project, before);
+        assert_eq!(editor.document.accepted().project, before);
         assert_eq!(
             editor.document.source, source,
             "Undo leaves the current toggle alone"
@@ -358,7 +383,7 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
 
         editor.document.source = !source;
         editor = accept_history(editor, Direction::Redo);
-        assert_eq!(editor.document.project, after);
+        assert_eq!(editor.document.accepted().project, after);
         assert_eq!(
             editor.document.source, !source,
             "Redo does not restore an earlier toggle"
@@ -384,25 +409,25 @@ fn accepted_history_restores_exact_settings_and_activates_the_edited_photo_witho
     let mut editor = controller();
     let ids = editor
         .document
-        .state
+        .accepted()
         .project
         .source_ids()
         .collect::<Vec<_>>();
     let before = editor.history_snapshot();
     editor.set_test_photo_settings(|photo| photo.exposure = 7.123456789012345);
     editor.record_edit(before.clone(), "Photo exposure", Some(ids[0]));
-    let after = editor.document.state.project.clone();
+    let after = editor.document.accepted().project.clone();
     editor.document.visit.current_source = Some(ids[1]);
     editor.set_test_photo_settings(|photo| *photo = GradeSettings::default());
     editor.document.visit.viewport.zoom = Some(1.75);
     let viewport = editor.document.visit.viewport;
     editor = accept_history(editor, Direction::Undo);
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
     assert_eq!(editor.document.visit.current_source, Some(ids[0]));
     assert_eq!(editor.photo_settings().exposure, 0.);
     assert_eq!(editor.document.visit.viewport, viewport);
     editor = accept_history(editor, Direction::Redo);
-    assert_eq!(editor.document.state.project, after);
+    assert_eq!(editor.document.accepted().project, after);
     assert_eq!(editor.photo_settings().exposure, 7.123456789012345);
     assert_eq!(editor.document.visit.viewport, viewport);
 }
@@ -435,12 +460,14 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     let before = document.project.clone();
     document.project.remove_from_filmstrip(removed).unwrap();
     let mut history = History::default();
-    history.record(before, document.project.clone(), "Remove photo", None, None);
+    history.record(before, document.project.clone(), "Remove photo", None);
     let destination = new.join("moved.antitone");
     let saved = document.save(&destination, Save::New).unwrap();
-    history.rebase(document.path.as_deref(), saved.path.as_deref());
-    document.accept_save(saved);
-    document.project = history.undo.last().unwrap().before.clone();
+    history.adopt_written_locators(&saved);
+    document.accept_written(saved);
+    history
+        .restore(&mut document.project, Direction::Undo)
+        .unwrap();
     let restored = document.file_key(&document.source_path(removed).unwrap());
     assert_eq!(restored, identity);
     let loader = crate::source::SourceLoader::new();
@@ -460,16 +487,17 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
     let mut editor = controller();
     let scans = old.parent().unwrap().join("scans");
     std::fs::create_dir_all(&scans).unwrap();
-    for source in &mut editor.document.project.sources {
+    for source in &mut editor.document.fixture().project.sources {
         let name = source.path.file_name().unwrap().to_owned();
         std::fs::copy(&source.path, scans.join(&name)).unwrap();
         source.path = PathBuf::from("scans").join(name);
     }
-    editor.document.path = Some(old.clone());
-    editor.document.capture_source_files().unwrap();
+    editor.document.fixture().path = Some(old.clone());
+    editor.document.fixture().capture_source_files().unwrap();
     let source = editor.document.visit.current_source.unwrap();
     let expected_locator = editor
         .document
+        .accepted()
         .source_path(source)
         .unwrap()
         .canonicalize()
@@ -477,14 +505,18 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
     let before = editor.history_snapshot();
     editor.set_test_photo_settings(|photo| photo.exposure = 1.);
     editor.record_edit(before, "Exposure", editor.document.visit.current_source);
-    let saved = editor.document.save(&new, crate::project::Save::New);
+    let saved = editor
+        .document
+        .accepted()
+        .save(&new, crate::project::Save::New);
     // The destination directory is intentionally absent: ordinary failed writes do not
     // rebase either history or the live document.
     assert!(saved.is_err());
-    assert_eq!(editor.document.path, Some(old.clone()));
+    assert_eq!(editor.document.accepted().path, Some(old.clone()));
     std::fs::create_dir_all(new.parent().unwrap()).unwrap();
     let saved = editor
         .document
+        .accepted()
         .save(&new, crate::project::Save::New)
         .unwrap();
     let baseline = saved.project.clone();
@@ -497,6 +529,7 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
     assert_eq!(
         editor
             .document
+            .accepted()
             .source_path(source)
             .unwrap()
             .canonicalize()
@@ -505,10 +538,11 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
     );
     editor = accept_history(editor, Direction::Undo);
     assert!(editor.document.dirty());
-    assert_eq!(editor.document.path, Some(new.clone()));
+    assert_eq!(editor.document.accepted().path, Some(new.clone()));
     assert_eq!(
         editor
             .document
+            .accepted()
             .source_path(source)
             .unwrap()
             .canonicalize()
@@ -519,6 +553,7 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
     assert_eq!(
         editor
             .document
+            .accepted()
             .source_path(source)
             .unwrap()
             .canonicalize()
@@ -526,8 +561,8 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
         expected_locator
     );
     assert!(!editor.document.dirty());
-    assert_eq!(editor.document.state.project, baseline);
-    assert_eq!(editor.document.history.undo.len(), 1);
+    assert_eq!(editor.document.accepted().project, baseline);
+    assert_eq!(editor.document.editing.history().undo.len(), 1);
 }
 
 #[test]
@@ -537,6 +572,7 @@ fn save_completion_baselines_only_the_written_snapshot_and_undo_can_return_to_it
     let mut editor = controller();
     let written = editor
         .document
+        .accepted()
         .save(&path, crate::project::Save::New)
         .unwrap();
     editor = crate::editor::tests::complete_document_operation(
@@ -546,6 +582,7 @@ fn save_completion_baselines_only_the_written_snapshot_and_undo_can_return_to_it
             e.save_project(path, crate::project::Save::Replace, None, cx);
             let before = e.history_snapshot();
             e.document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -557,7 +594,13 @@ fn save_completion_baselines_only_the_written_snapshot_and_undo_can_return_to_it
     assert_eq!(written.project.input.film_baseline().exposure, 0.);
     assert!(editor.document.dirty());
     assert_eq!(
-        editor.document.project.input.film_baseline().exposure,
+        editor
+            .document
+            .accepted()
+            .project
+            .input
+            .film_baseline()
+            .exposure,
         0.375
     );
     editor = accept_history(editor, Direction::Undo);
@@ -565,7 +608,13 @@ fn save_completion_baselines_only_the_written_snapshot_and_undo_can_return_to_it
     editor = accept_history(editor, Direction::Redo);
     assert!(editor.document.dirty());
     assert_eq!(
-        editor.document.project.input.film_baseline().exposure,
+        editor
+            .document
+            .accepted()
+            .project
+            .input
+            .film_baseline()
+            .exposure,
         0.375
     );
 }
@@ -575,20 +624,20 @@ fn incompatible_reference_is_an_ordinary_history_branch() {
     let mut editor = controller();
     let before = editor.history_snapshot();
     calibration::set_dmin(&mut editor, DVec3::splat(0.25)).unwrap();
-    let picked = editor.document.state.project.clone();
+    let picked = editor.document.accepted().project.clone();
     assert_ne!(picked, before);
-    assert_eq!(editor.document.history.undo.len(), 1);
+    assert_eq!(editor.document.editing.history().undo.len(), 1);
     editor = accept_history(editor, Direction::Undo);
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
     calibration::set_dmin(&mut editor, DVec3::splat(0.0001)).unwrap();
-    let incompatible = editor.document.state.project.clone();
+    let incompatible = editor.document.accepted().project.clone();
     assert_eq!(editor.dmin(), Some(DVec3::splat(0.0001)));
-    assert_eq!(editor.document.history.undo.len(), 1);
-    assert!(editor.document.history.redo.is_empty());
+    assert_eq!(editor.document.editing.history().undo.len(), 1);
+    assert!(editor.document.editing.history().redo.is_empty());
     editor = accept_history(editor, Direction::Undo);
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
     editor = accept_history(editor, Direction::Redo);
-    assert_eq!(editor.document.state.project, incompatible);
+    assert_eq!(editor.document.accepted().project, incompatible);
 }
 
 #[test]
@@ -597,6 +646,7 @@ fn failed_open_keeps_history_and_only_accepted_document_replacement_clears_it() 
     let before = editor.history_snapshot();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -611,8 +661,17 @@ fn failed_open_keeps_history_and_only_accepted_document_replacement_clears_it() 
             assert!(editor.interaction_blocked() && editor.document.files.opening());
         },
     );
-    assert_eq!(editor.document.history.undo.len(), 1);
-    assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
+    assert_eq!(editor.document.editing.history().undo.len(), 1);
+    assert_eq!(
+        editor
+            .document
+            .accepted()
+            .project
+            .input
+            .film_baseline()
+            .exposure,
+        0.5
+    );
     editor.dialogs.answer_for_test("OK");
     editor = crate::editor::tests::complete_document_operation(
         editor,
@@ -620,11 +679,11 @@ fn failed_open_keeps_history_and_only_accepted_document_replacement_clears_it() 
         |editor, _| {
             editor.new_project();
             assert!(!editor.interaction_blocked());
-            assert!(editor.document.history.undo.is_empty());
+            assert!(editor.document.editing.history().undo.is_empty());
         },
     );
-    assert!(editor.document.history.undo.is_empty());
-    assert!(editor.document.history.redo.is_empty());
+    assert!(editor.document.editing.history().undo.is_empty());
+    assert!(editor.document.editing.history().redo.is_empty());
     assert!(!editor.document.dirty());
 }
 
@@ -645,8 +704,8 @@ fn draft_preview_preserves_accepted_history_and_metadata_edits_commit_directly()
             .exposure,
         0.5
     );
-    assert_eq!(editor.document.state.project, original);
-    assert!(editor.document.history.undo.is_empty());
+    assert_eq!(editor.document.accepted().project, original);
+    assert!(editor.document.editing.history().undo.is_empty());
     drop(edit);
     assert_eq!(
         editor.document.project_snapshot().input.film_baseline(),
@@ -661,27 +720,29 @@ fn draft_preview_preserves_accepted_history_and_metadata_edits_commit_directly()
             Ok(())
         })
         .unwrap();
-    assert_eq!(editor.document.history.undo.len(), 1);
-    assert_eq!(editor.document.history.undo[0].before, original);
+    assert_eq!(editor.document.editing.history().undo.len(), 1);
+    assert_eq!(editor.document.editing.history().undo[0].before, original);
 }
 
 #[test]
 fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
     let mut editor = controller();
-    let original = editor.document.project.clone();
+    let original = editor.document.accepted().project.clone();
     let source = editor.document.visit.current_source.unwrap();
     let mut previous = editor.edit_photo("Exposure").unwrap();
-    previous.update(|project| {
-        let layers = project
-            .source_mut(source)
-            .unwrap()
-            .adjustment_layers
-            .as_mut()
-            .unwrap();
-        layers
-            .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
-            .unwrap();
-    });
+    previous
+        .update(|project| {
+            let layers = project
+                .source_mut(source)
+                .unwrap()
+                .adjustment_layers
+                .as_mut()
+                .unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
+                .unwrap();
+        })
+        .unwrap();
     let mut first_accepted = original.clone();
     let layers = first_accepted
         .source_mut(source)
@@ -703,8 +764,8 @@ fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
             .is_err()
     );
     assert!(previous.preview().active());
-    assert_eq!(editor.document.project, original);
-    assert!(editor.document.history.undo.is_empty());
+    assert_eq!(editor.document.accepted().project, original);
+    assert!(editor.document.editing.history().undo.is_empty());
     editor.commit_project(previous).unwrap();
     editor
         .edit_adjustment_layers(|layers| {
@@ -714,25 +775,26 @@ fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
             Ok(())
         })
         .unwrap();
-    assert_eq!(editor.document.history.undo.len(), 2);
-    assert_eq!(editor.document.history.undo[0].before, original);
-    assert_eq!(editor.document.history.undo[0].after, first_accepted);
-    assert_eq!(editor.document.history.undo[1].before, first_accepted);
+    {
+        let history = editor.document.editing.history();
+        assert_eq!(history.undo.len(), 2);
+        assert_eq!(history.undo[0].before, original);
+        assert_eq!(history.undo[0].after, first_accepted);
+        assert_eq!(history.undo[1].before, first_accepted);
+    }
     assert_eq!(editor.photo_settings().exposure, 0.75);
     editor = accept_history(editor, Direction::Undo);
-    assert_eq!(editor.document.project, first_accepted);
+    assert_eq!(editor.document.accepted().project, first_accepted);
     editor = accept_history(editor, Direction::Undo);
-    assert_eq!(editor.document.project, original);
+    assert_eq!(editor.document.accepted().project, original);
 }
 
 #[test]
-fn photo_controls_accept_short_updates_with_one_exact_history_entry() {
+fn photo_control_previews_until_release_then_records_one_exact_history_entry() {
     let mut editor = controller();
     let original = editor.history_snapshot();
     let source = editor.document.visit.current_source.unwrap();
-    let record = &editor
-        .document
-        .project
+    let record = &original
         .source(source)
         .unwrap()
         .adjustment_layers
@@ -753,22 +815,21 @@ fn photo_controls_accept_short_updates_with_one_exact_history_entry() {
         move |v| *v = adjustment,
     );
     assert_eq!(editor.photo_settings().exposure, 7.123456789012345);
-    assert_ne!(editor.document.state.project, original);
-    assert!(!editor.editing(), "input retains no mutation authority");
-    assert_eq!(editor.document.history.undo.len(), 1);
+    assert_eq!(editor.document.accepted().project, original);
+    assert!(editor.editing());
+    assert!(editor.document.editing.history().undo.is_empty());
     editor.photo_control(
-        ui::ControlResponse {
-            active: false,
-            ..ui::ControlResponse::action(egui::Id::new("test-photo-field"), true)
-        },
-        move |v| *v = adjustment,
+        ui::ControlResponse::action(egui::Id::new("test-photo-field"), false),
+        |_| {},
     );
+    assert_ne!(editor.document.accepted().project, original);
     assert!(!editor.editing());
-    assert_eq!(editor.document.history.undo.len(), 1);
-    assert_eq!(editor.document.history.undo[0].before, original);
-    let source = editor.document.visit.current_source.unwrap();
+    let history = editor.document.editing.history();
+    assert_eq!(history.undo.len(), 1);
+    assert_eq!(history.undo[0].before, original);
+    assert_eq!(history.undo[0].photo, Some(source));
     assert_eq!(
-        editor.document.history.undo[0]
+        history.undo[0]
             .after
             .source(source)
             .unwrap()
@@ -789,6 +850,7 @@ fn grain_controls_are_saved_dirty_and_undoable_rendering_state() {
     let directory = tempfile::tempdir().unwrap();
     let saved = editor
         .document
+        .accepted()
         .save(
             &directory.path().join("film.antitone"),
             crate::project::Save::New,
@@ -814,27 +876,27 @@ fn grain_controls_are_saved_dirty_and_undoable_rendering_state() {
     );
     editor.commit_project(edit).unwrap();
     assert!(editor.document.dirty());
-    let entry = &editor.document.history.undo[0];
-    assert_eq!(entry.before, before);
-    assert_eq!(
-        entry.after.rendering.grain,
-        editor.document.project.rendering.grain
-    );
-    let written = serde_json::to_string(&entry.after).unwrap();
+    let written = {
+        let history = editor.document.editing.history();
+        let entry = &history.undo[0];
+        assert_eq!(entry.before, before);
+        assert_eq!(entry.after.rendering.grain, expected_grain);
+        serde_json::to_string(&entry.after).unwrap()
+    };
     let reopened: crate::project::Project = serde_json::from_str(&written).unwrap();
     assert_eq!(
         reopened.rendering.grain,
-        editor.document.project.rendering.grain
+        editor.document.accepted().project.rendering.grain
     );
     editor = accept_history(editor, Direction::Undo);
     assert_eq!(
-        editor.document.project.rendering.grain,
+        editor.document.accepted().project.rendering.grain,
         before.rendering.grain
     );
     assert!(!editor.document.dirty());
     editor = accept_history(editor, Direction::Redo);
     assert_eq!(
-        editor.document.project.rendering.grain,
+        editor.document.accepted().project.rendering.grain,
         crate::photographic::stages::grain::GrainSettings {
             enabled: true,
             size: 0.025,
@@ -852,6 +914,7 @@ fn busy_work_and_decisions_cannot_dispatch_document_history() {
         let before = editor.history_snapshot();
         editor
             .document
+            .fixture()
             .project
             .input
             .film_baseline_mut()
@@ -865,7 +928,7 @@ fn busy_work_and_decisions_cannot_dispatch_document_history() {
             editor.block_with_decision();
         }
         editor.restore_history(Direction::Undo, &UiContext::render_only());
-        assert_eq!(editor.document.history.undo.len(), 1);
+        assert_eq!(editor.document.editing.history().undo.len(), 1);
     }
 }
 
@@ -883,12 +946,12 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         editor.document = state.into();
         editor.document.visit.current_source = Some(id);
         assert!(editor.source_backend.is_none() && editor.source_loader.is_none());
-        assert!(editor.document.known_development(id).is_err());
+        assert!(editor.document.accepted().known_development(id).is_err());
         if resolved {
             let loader = crate::source::SourceLoader::new();
             assert!(
                 pollster::block_on(editor.document.sampling_inputs.access().acquire(
-                    &editor.document.state,
+                    &editor.document.accepted(),
                     id,
                     Arc::new(loader.clone()),
                     &Default::default(),
@@ -896,13 +959,13 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
                 .unwrap()
                 .is_some()
             );
-            assert!(editor.document.known_development(id).is_ok());
+            assert!(editor.document.accepted().known_development(id).is_ok());
             loader.close();
         }
         let before = editor.history_snapshot();
         set_photo_exposure(&mut editor, id, 0.75);
         editor.record_edit(before.clone(), "Exposure", None);
-        let after = editor.document.project.clone();
+        let after = editor.document.accepted().project.clone();
         std::fs::remove_file(raw.path()).unwrap();
         with_application(editor, |app| {
             app.enter(|editor, cx| {
@@ -912,14 +975,8 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
                     (Direction::Undo, &before, (0, 1)),
                 ] {
                     editor.restore_history(direction, cx);
-                    assert_eq!(&editor.document.state.project, expected);
-                    assert_eq!(
-                        (
-                            editor.document.history.undo.len(),
-                            editor.document.history.redo.len()
-                        ),
-                        depths
-                    );
+                    assert_eq!(&editor.document.accepted().project, expected);
+                    assert_eq!(editor.document.editing.history().depths(), depths);
                     assert!(!editor.interaction_blocked());
 
                     assert!(
@@ -934,7 +991,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
                 !editor.document.visit.source.pending()
             });
             app.read(|editor| {
-                assert_eq!(editor.document.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.history_label(Direction::Redo), Some("Exposure"));
                 assert!(editor.document.visit.source.ready.is_none());
             });
@@ -943,7 +1000,8 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
 }
 
 fn set_photo_exposure(editor: &mut Editor, id: SourceId, exposure: f64) {
-    let source = editor.document.project.source_mut(id).unwrap();
+    let mut document = editor.document.fixture();
+    let source = document.project.source_mut(id).unwrap();
     let layers = source.adjustment_layers.as_mut().unwrap();
     layers
         .edit(layers.records()[0].id, |layer| {
@@ -962,11 +1020,11 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     let id = state.project.sources[0].id;
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
-    let registered = editor.document.project.clone();
-    assert!(editor.document.known_development(id).is_err());
+    let registered = editor.document.accepted().project.clone();
+    assert!(editor.document.accepted().known_development(id).is_err());
     let loader = SourceLoader::new();
     let samples = pollster::block_on(editor.document.sampling_inputs.access().acquire(
-        &editor.document.state,
+        &editor.document.accepted(),
         id,
         Arc::new(loader.clone()),
         &Default::default(),
@@ -976,8 +1034,8 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     loader.close();
     let key = samples.key;
     let grid = samples.grid;
-    assert_eq!(editor.document.project, registered);
-    assert_eq!(editor.document.source_key(id).unwrap(), key);
+    assert_eq!(editor.document.accepted().project, registered);
+    assert_eq!(editor.document.accepted().source_key(id).unwrap(), key);
     let before = editor.history_snapshot();
     set_photo_exposure(&mut editor, id, 0.75);
     editor.record_edit(before, "Exposure", None);
@@ -988,6 +1046,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
             assert_eq!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .source(id)
                     .unwrap()
@@ -1001,8 +1060,8 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
                 &grid,
                 &editor.document.sampling_inputs.get(id, &key).unwrap()
             ));
-            assert_eq!(editor.document.project, registered);
-            assert_eq!(editor.document.source_key(id).unwrap(), key);
+            assert_eq!(editor.document.accepted().project, registered);
+            assert_eq!(editor.document.accepted().source_key(id).unwrap(), key);
         });
     });
 }
@@ -1030,12 +1089,18 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
     let before = editor.history_snapshot();
-    *editor.document.project.input.flat_field_mut().unwrap() = None;
+    *editor
+        .document
+        .fixture()
+        .project
+        .input
+        .flat_field_mut()
+        .unwrap() = None;
     editor.record_edit(before.clone(), "Clear correction", None);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.restore_history(Direction::Undo, cx);
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(
                 editor.history_label(Direction::Redo),
                 Some("Clear correction")
@@ -1049,16 +1114,18 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
             !editor.correction().pending() && !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(editor.correction().error().is_some());
-            assert_eq!(
-                (
-                    editor.document.history.undo.len(),
-                    editor.document.history.redo.len()
-                ),
-                (0, 1)
+            assert_eq!(editor.document.editing.history().depths(), (0, 1));
+            assert!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .flat_field()
+                    .is_some()
             );
-            assert!(editor.document.project.input.flat_field().is_some());
         });
     });
 }
@@ -1070,49 +1137,41 @@ fn a_live_project_or_document_edit_rejects_history_without_retiring_the_owner() 
         let before = editor.history_snapshot();
         editor
             .document
+            .fixture()
             .project
             .input
             .film_baseline_mut()
             .unwrap()
             .exposure = 1.;
         editor.record_edit(before, "Exposure", None);
-        let accepted = editor.document.project.clone();
+        let accepted = editor.document.accepted().project.clone();
         if document {
             let edit = editor.edit_document("Held document").unwrap();
             editor.restore_history(Direction::Undo, &UiContext::render_only());
             assert!(editor.owns_document_edit(&edit));
-            assert_eq!(editor.document.project, accepted);
-            assert_eq!(
-                (
-                    editor.document.history.undo.len(),
-                    editor.document.history.redo.len()
-                ),
-                (1, 0)
-            );
+            assert_eq!(editor.document.accepted().project, accepted);
+            assert_eq!(editor.document.editing.history().depths(), (1, 0));
             drop(edit);
         } else {
             let edit = editor.edit_project("Held project").unwrap();
             let preview = edit.preview();
             editor.restore_history(Direction::Undo, &UiContext::render_only());
             assert!(preview.active());
-            assert_eq!(editor.document.project, accepted);
-            assert_eq!(
-                (
-                    editor.document.history.undo.len(),
-                    editor.document.history.redo.len()
-                ),
-                (1, 0)
-            );
+            assert_eq!(editor.document.accepted().project, accepted);
+            assert_eq!(editor.document.editing.history().depths(), (1, 0));
             drop(edit);
         }
         editor.restore_history(Direction::Undo, &UiContext::render_only());
-        assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
         assert_eq!(
-            (
-                editor.document.history.undo.len(),
-                editor.document.history.redo.len()
-            ),
-            (0, 1)
+            editor
+                .document
+                .accepted()
+                .project
+                .input
+                .film_baseline()
+                .exposure,
+            0.
         );
+        assert_eq!(editor.document.editing.history().depths(), (0, 1));
     }
 }

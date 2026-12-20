@@ -497,7 +497,7 @@ fn decision_dialogs_expose_safe_actions_and_fit_normal_and_narrow_viewports() {
             )
         });
         harness.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 1.25));
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         let selected = harness.read(|editor| editor.document.visit.current_source);
         harness.get_by_label("Viewer help").click();
         harness.run();
@@ -583,7 +583,7 @@ fn decision_dialogs_expose_safe_actions_and_fit_normal_and_narrow_viewports() {
                 )
             });
             harness.read(|editor| assert!(!editor.interaction_blocked()));
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
         }
     });
@@ -609,13 +609,14 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
         let saved = harness.read(|editor| {
             editor
                 .document
+                .accepted()
                 .save(&project_path, crate::project::Save::New)
                 .unwrap()
         });
-        harness.update(|editor| *editor.document = saved);
+        harness.update(|editor| editor.document.install(saved));
         let saved_bytes = std::fs::read(&project_path).unwrap();
         harness.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 2.));
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         let selected = harness.read(|editor| editor.document.visit.current_source);
         let size = egui::vec2(800., 600.);
         harness.set_size(size);
@@ -672,7 +673,8 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
                     )
                 }),
                 FailureCase::Export => {
-                    let path = harness.read(|editor| editor.document.path.clone().unwrap());
+                    let path =
+                        harness.read(|editor| editor.document.accepted().path.clone().unwrap());
                     harness.enter(|editor, cx| {
                         editor.export(
                             path,
@@ -688,7 +690,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
             });
             harness
                 .read(|editor| assert_eq!(editor.dialogs.message().unwrap().title, kind.title()));
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             harness.hover_at(egui::pos2(10., size.y - 10.));
             harness.run();
             assert!(!harness.get_by_label("OK").accesskit_node().is_disabled());
@@ -727,10 +729,15 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
                 harness.get_by_label("Cancel").click();
                 harness.run();
             }
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
             harness.read(|editor| assert!(editor.document.flat_edit().is_none()));
-            harness.read(|editor| assert_eq!(editor.document.path.as_ref(), Some(&project_path)));
+            harness.read(|editor| {
+                assert_eq!(
+                    editor.document.accepted().path.as_ref(),
+                    Some(&project_path)
+                )
+            });
             harness.read(|editor| assert!(editor.document.dirty()));
             assert_eq!(std::fs::read(&project_path).unwrap(), saved_bytes);
         }
@@ -874,7 +881,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
             );
             assert!(editor.dmin().is_none());
         });
-        let project = harness.read(|editor| editor.document.state.project.clone());
+        let project = harness.read(|editor| editor.document.accepted().project.clone());
         harness.get_by_label("Pick Dmin (film base)").scroll_to_me();
         harness.try_run_realtime().unwrap();
         harness.get_by_label("Pick Dmin (film base)").click();
@@ -889,7 +896,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         harness.step();
         harness.read(|editor| {
             assert!(editor.test_pick().is_none());
-            assert_eq!(editor.document.state.project, project);
+            assert_eq!(editor.document.accepted().project, project);
         });
         scroll_to_control(
             &mut harness,
@@ -928,13 +935,13 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         let measured = harness.read(|editor| editor.dmin().unwrap());
         assert!((measured - DVec3::splat(3000. / 4031.)).abs().max_element() <= 2. / 65535.);
         assert_eq!(
-            harness.read(|editor| editor.document.project.input.film_baseline()),
+            harness.read(|editor| editor.document.accepted().project.input.film_baseline()),
             project.input.film_baseline()
         );
         let mut expected_project = project;
         expected_project.set_dmin(Some(measured.to_array()));
         harness.read(|editor| {
-            assert_eq!(editor.document.state.project, expected_project);
+            assert_eq!(editor.document.accepted().project, expected_project);
             assert!(editor.preference_store.is_none());
             assert!(!editor.document.source);
         });
@@ -1087,9 +1094,12 @@ fn select_target(harness: &mut Harness<'_, Editor>, target: OutputTarget) {
 fn rendering_target_controls_preserve_texture_and_keep_the_requested_target_on_fallback() {
     editor_harness_with_thumbnails(true, |mut harness, _| {
         harness.enter(|editor, cx| {
-            editor.document.project.input = crate::processing::InputSettings::Digital {};
-            editor.document.project.rendering.grain.amount = 0.12;
-            editor.document.project.rendering.halation.strength = 0.25;
+            {
+                let project = &mut editor.document.fixture().project;
+                project.input = crate::processing::InputSettings::Digital {};
+                project.rendering.grain.amount = 0.12;
+                project.rendering.halation.strength = 0.25;
+            }
             editor.add_raws(vec![fixture("patches.dng")], cx);
         });
         wait_opened_photo(&mut harness);
@@ -1126,15 +1136,16 @@ fn rendering_target_controls_preserve_texture_and_keep_the_requested_target_on_f
                 && editor
                     .document
                     .thumbnails
-                    .ready_count(&editor.document, target)
+                    .ready_count(&editor.document.accepted(), target)
                     == 1
         };
         wait_for(&mut harness, |editor| painted(editor, target));
         let accepted = harness.read(|editor| {
             assert_eq!(editor.document.target(), target);
-            assert_eq!(editor.document.project.rendering.grain.amount, 0.12);
-            assert_eq!(editor.document.project.rendering.halation.strength, 0.25);
-            editor.document.project.clone()
+            let project = &editor.document.accepted().project;
+            assert_eq!(project.rendering.grain.amount, 0.12);
+            assert_eq!(project.rendering.halation.strength, 0.25);
+            project.clone()
         });
 
         // Inject the host's effective target only; view and thumbnail jobs are production work.
@@ -1145,7 +1156,7 @@ fn rendering_target_controls_preserve_texture_and_keep_the_requested_target_on_f
             wait_for(&mut harness, |editor| painted(editor, preview));
         }
 
-        harness.read(|editor| assert_eq!(editor.document.project, accepted));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
         scroll_to_control(&mut harness, role, "Target peak");
         assert_eq!(
             harness
@@ -1164,7 +1175,7 @@ fn rendering_target_controls_preserve_texture_and_keep_the_requested_target_on_f
         harness.read(|editor| {
             let mut expected = accepted.rendering.clone();
             expected.display_target = OutputTarget::DisplayP3;
-            assert_eq!(editor.document.project.rendering, expected);
+            assert_eq!(editor.document.accepted().project.rendering, expected);
         });
     });
 }
@@ -1210,6 +1221,7 @@ fn save_existing_project(harness: &mut Harness<'_, Editor>) {
     let path = harness.read(|editor| {
         editor
             .document
+            .accepted()
             .path
             .clone()
             .expect("fixture save destination")
@@ -1221,10 +1233,10 @@ fn save_existing_project(harness: &mut Harness<'_, Editor>) {
     });
     let publications = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let observed = publications.clone();
-    let previous = harness.update(|editor| editor.document.write_observer.take());
+    let previous = harness.update(|editor| editor.document.fixture().write_observer.take());
     let forwarded = previous.clone();
     harness.update(|editor| {
-        editor.document.write_observer = Some(Arc::new(move |phase| {
+        editor.document.fixture().write_observer = Some(Arc::new(move |phase| {
             if let Some(observer) = &forwarded {
                 observer(phase);
             }
@@ -1242,9 +1254,9 @@ fn save_existing_project(harness: &mut Harness<'_, Editor>) {
         1,
         "the native Save command must actually publish, even for a clean project"
     );
-    harness.update(|editor| editor.document.write_observer = previous);
+    harness.update(|editor| editor.document.fixture().write_observer = previous);
     harness.read(|editor| assert!(!editor.document.dirty(), "{}", editor.status));
-    harness.read(|editor| assert_eq!(editor.document.state.project, project));
+    harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
     assert_eq!(crate::project::Project::load(&path).unwrap(), persisted);
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(json.get("spatial_metadata").is_none());

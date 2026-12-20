@@ -12,7 +12,7 @@ fn save_as_keeps_its_written_asset_baseline_when_preparation_accepts_before_or_a
         let path = directory.path().join("saved.antitone");
         let accepted = tests::asset(0.2);
         let chosen = tests::asset(0.7);
-        editor.document.project.rendering.lut = Some(accepted.clone());
+        editor.document.fixture().project.rendering.lut = Some(accepted.clone());
         with_application(editor, |app| {
             let call = pending(app, Source::Loaded(chosen.clone()));
             let hold = crate::background::testing::pause();
@@ -47,7 +47,10 @@ fn save_as_keeps_its_written_asset_baseline_when_preparation_accepts_before_or_a
                     !editor.document.write.pending()
                 });
                 app.read(|editor| {
-                    assert!(!editor.document.dirty() && editor.document.lut.pending.is_some())
+                    assert!(
+                        !editor.document.accepted().dirty()
+                            && editor.document.lut.pending.is_some()
+                    )
                 });
                 call.finish();
                 app.run_until(Duration::from_secs(15), |editor| {
@@ -59,9 +62,12 @@ fn save_as_keeps_its_written_asset_baseline_when_preparation_accepts_before_or_a
                 Some(accepted)
             );
             app.read(|editor| {
-                assert_eq!(editor.document.path.as_ref(), Some(&path));
-                assert_eq!(editor.document.project.rendering.lut, Some(chosen.clone()));
-                assert!(editor.document.dirty());
+                assert_eq!(editor.document.accepted().path.as_ref(), Some(&path));
+                assert_eq!(
+                    editor.document.accepted().project.rendering.lut,
+                    Some(chosen.clone())
+                );
+                assert!(editor.document.accepted().dirty());
                 assert!(!editor.dialogs.is_open());
             });
         });
@@ -86,7 +92,7 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
         editor.document.source = false;
         let accepted = tests::asset(0.2);
         let chosen = tests::asset(0.7);
-        editor.document.project.rendering.lut = Some(accepted.clone());
+        editor.document.fixture().project.rendering.lut = Some(accepted.clone());
         let services = editor.output_services().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let mut draft =

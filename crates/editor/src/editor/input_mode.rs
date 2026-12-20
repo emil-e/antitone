@@ -15,7 +15,7 @@ impl Editor {
     }
 
     pub(super) fn request_input(&mut self, target: InputSettings, cx: &UiContext<'_, Self>) {
-        if target.is_negative() == self.document.project.input.is_negative() {
+        if target.is_negative() == self.document.accepted().project.input.is_negative() {
             return;
         }
         let edit = match self.edit_project("Input stage") {
@@ -26,7 +26,7 @@ impl Editor {
             }
         };
         let discards_settings =
-            !target.is_negative() && self.document.project.input.has_stage_settings();
+            !target.is_negative() && self.document.accepted().project.input.has_stage_settings();
         if discards_settings {
             let response = self.dialogs.show(move |context, id, escape| {
                 ui::DecisionDialog::new(
@@ -63,10 +63,14 @@ impl Editor {
         target: InputSettings,
         cx: &UiContext<'_, Self>,
     ) {
-        let stage_changed = self.document.project.input.is_negative() != target.is_negative();
+        let stage_changed =
+            self.document.accepted().project.input.is_negative() != target.is_negative();
         let ready = target.ready();
-        edit.update(|project| project.input = target);
-        if let Err(error) = self.commit_project(edit) {
+
+        if let Err(error) = edit
+            .update(|project| project.input = target)
+            .and_then(|()| self.commit_project(edit))
+        {
             self.status.set(error.to_string());
             return;
         }
@@ -84,7 +88,7 @@ impl Editor {
     }
 
     fn reinterpret_input(&mut self, cx: &UiContext<'_, Self>) {
-        self.document.source = !self.document.project.input.ready();
+        self.document.source = !self.document.accepted().project.input.ready();
         self.retire_input_mode();
         self.document.retain_source_evidence();
         self.reinterpret_photo();

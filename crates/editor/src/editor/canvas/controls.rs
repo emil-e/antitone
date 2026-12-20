@@ -76,7 +76,7 @@ impl Editor {
     pub(in crate::editor) fn view_mode_available(&self) -> bool {
         !self.has_hosted_tool()
             && !self.interaction_blocked()
-            && !self.document.state.project.sources.is_empty()
+            && !self.document.accepted().project.sources.is_empty()
     }
 
     pub(in crate::editor) fn set_view_mode(&mut self, mode: Mode) {
@@ -104,12 +104,13 @@ impl Editor {
                 exposure,
             );
         }
+        let document = self.document.accepted();
         let source = self
             .document
             .visit
             .current_source
-            .and_then(|id| self.document.state.project.source(id).ok())
-            .or_else(|| self.document.state.project.sources.first());
+            .and_then(|id| document.project.source(id).ok())
+            .or_else(|| document.project.sources.first());
         match source {
             Some(source) => self.source_parameters_for(source, exposure),
             None => self.source_preview_parameters(Default::default(), exposure),

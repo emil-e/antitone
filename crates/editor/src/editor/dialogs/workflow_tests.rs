@@ -9,7 +9,7 @@ fn save_failure_survives_status_updates_and_acknowledgement_preserves_the_pendin
     let path = directory.path().join("occupied.antitone");
     std::fs::write(&path, b"keep existing bytes").unwrap();
     crate::application::test_support::with_application(fixture(), |app| {
-        let before = app.read(|editor| editor.document.state.project.clone());
+        let before = app.read(|editor| editor.document.accepted().project.clone());
         app.enter(|editor, cx| {
             editor.save_project(
                 path.clone(),
@@ -29,7 +29,7 @@ fn save_failure_survives_status_updates_and_acknowledgement_preserves_the_pendin
             let details = editor.dialogs.message().unwrap().details.clone();
             assert!(!details.is_empty());
             assert!(editor.document.files.closing());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(editor.document.dirty());
             editor.status.set("Unrelated progress or success");
             assert_eq!(editor.dialogs.message().unwrap().details, details);
@@ -60,7 +60,7 @@ fn save_failure_survives_status_updates_and_acknowledgement_preserves_the_pendin
 fn unavailable_output_services_report_failure_and_keep_accepted_state() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let source = editor.document.visit.current_source;
     let view = (editor.document.visit.viewport, editor.document.source);
     crate::application::test_support::with_application(editor, |app| {
@@ -87,7 +87,7 @@ fn unavailable_output_services_report_failure_and_keep_accepted_state() {
             );
             assert!(!editor.interaction_blocked() && !editor.document.write.pending());
             assert!(editor.document.flat_edit().is_none());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.document.visit.current_source, source);
             assert_eq!(editor.document.source, view.1);
             assert_eq!(editor.document.visit.viewport.zoom, view.0.zoom);
@@ -100,7 +100,7 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     editor.document.source = false;
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let visit = editor.visit_lifetime();
     let path = editor
         .document
@@ -137,7 +137,7 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
         path
     );
     assert!(!editor.document.source);
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
     assert_eq!(
         editor.dialogs.message().unwrap().details,
         "Reference services unavailable"
@@ -179,7 +179,7 @@ fn successful_save_keeps_the_unread_notice_and_waits_before_closing() {
 fn successful_correction_does_not_dismiss_its_unread_failure() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     crate::application::test_support::with_application(editor, |app| {
-        let before = app.read(|editor| editor.document.project.clone());
+        let before = app.read(|editor| editor.document.accepted().project.clone());
         app.enter(|editor, cx| {
             let mut rejected = editor.document.capture();
             let map = std::sync::Arc::new(
@@ -205,7 +205,7 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
             assert_eq!(failure.title, FailureCase::FlatCorrection.title());
             let details = failure.details.clone();
             assert!(!details.is_empty());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             editor.clear_lut();
             assert_eq!(editor.dialogs.message().unwrap().details, details);
             details
@@ -218,7 +218,7 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
                 .unwrap();
             let map = std::sync::Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    editor.document.state.fixture_area(photo.id),
+                    editor.document.accepted().fixture_area(photo.id),
                     [2, 2],
                     vec![DVec3::splat(2.); 4],
                 )
@@ -260,14 +260,14 @@ fn rejected_support_and_accepted_state_remain_visible_until_acknowledgement() {
         )
         .unwrap(),
     ));
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let region = editor.test_pick_region();
     editor.apply_flat_edit(&UiContext::render_only());
     let failure = editor.dialogs.message().unwrap();
     assert_eq!(failure.title, FailureCase::FlatSupport.title());
     assert_eq!(failure.presentation().severity, Severity::Warning);
     assert_eq!(editor.test_pick_region(), region);
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
     assert!(!editor.interaction_blocked() && !editor.document.write.pending());
     assert!(
         editor.document.flat_edit().unwrap().borrow().task.is_none()
@@ -292,7 +292,7 @@ fn rejected_support_and_accepted_state_remain_visible_until_acknowledgement() {
                 editor.dialogs.message().unwrap().title,
                 FailureCase::FlatSupport.title()
             );
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             editor.dialogs.answer_for_test("OK");
             assert!(!editor.dialogs.is_open());
         });
@@ -303,7 +303,7 @@ fn rejected_support_and_accepted_state_remain_visible_until_acknowledgement() {
 fn feedback_blocks_background_file_actions_and_dismissal_only_retires_the_message() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     assert!(editor.document.dirty());
     editor.report_failure(FailureCase::Export, "disk full".into());
     let context = egui::Context::default();
@@ -340,7 +340,7 @@ fn feedback_blocks_background_file_actions_and_dismissal_only_retires_the_messag
         app_frame(&mut editor, &context, pointer(point, pressed));
     }
     assert!(!editor.dialogs.is_open());
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
     assert!(!editor.document.write.pending() && editor.document.export.operation.is_none());
     assert!(!editor.document.files.pending());
     // The same command is a meaningful positive control once acknowledgement removes the blocker.
@@ -383,7 +383,7 @@ fn feedback_blocks_background_file_actions_and_dismissal_only_retires_the_messag
         app.pump();
         app.read(|editor| {
             assert!(editor.document.files.pending() && editor.dialogs.is_open());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }

@@ -68,7 +68,7 @@ fn retained_cards_and_evaluation_do_not_displace_one_another() {
         let (device, queue) = super::recipe_tests::gpu();
         let renderers = Arc::new(DisplayFixture::for_device(&device));
         let mut editor = Editor::state();
-        *editor.document = super::tests::fixture();
+        editor.document.install(super::tests::fixture());
         editor.document.thumbnails.processed.gpu =
             Some(thumbnail_renderer(&device, &queue, &renderers));
         editor.gpu = Some(crate::editor::GpuHandles {
@@ -125,8 +125,8 @@ fn retained_cards_and_evaluation_do_not_displace_one_another() {
 
         let live = produce().await;
         let retained = Arc::downgrade(&live.image);
-        let id = editor.document.project.sources[0].id;
-        let card_key = super::tests::key(&editor.document, id);
+        let id = editor.document.accepted().project.sources[0].id;
+        let card_key = super::tests::key(&editor.document.accepted(), id);
         editor
             .document
             .thumbnails

@@ -178,6 +178,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             let area = editor.selected_area().unwrap();
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .scan_orientation_mut()
@@ -202,7 +203,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
         harness.read(|editor| {
             let expected = Composition::with_crop(
                 area,
-                editor.document.project.input.scan_orientation(),
+                editor.document.accepted().project.input.scan_orientation(),
                 editor.photo_orientation(),
                 editor.photo_crop(),
             )
@@ -248,7 +249,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
         harness.get_by_label("Cancel").click();
         harness.step();
 
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         harness.update(|editor| {
             editor.document.source = true;
             editor.source_exposure = 2.;
@@ -259,7 +260,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
                 PhotographRequest::inspection(editor.source_parameters(2.).unwrap()).unwrap();
             assert!(source.view().matches_photograph(&expected));
             assert!(!Arc::ptr_eq(source.view(), positive.view()));
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             editor.scopes.settings(editor.document.target())
         });
         assert!(

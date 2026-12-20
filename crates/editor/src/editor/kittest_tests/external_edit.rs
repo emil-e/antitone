@@ -132,13 +132,20 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
             editor.set_dmin(Some(DVec3::splat(0.8)));
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
                 .unwrap()
                 .exposure = 0.25;
             let current = editor.document.visit.current_source.unwrap();
-            editor.document.project.source_mut(current).unwrap().crop = Some(Crop {
+            editor
+                .document
+                .fixture()
+                .project
+                .source_mut(current)
+                .unwrap()
+                .crop = Some(Crop {
                 center: [120., 100.],
                 size: [16, 12],
                 angle: 0.,
@@ -150,7 +157,8 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
             assert!(editor.workspace_input.is_blocked());
             // Already-running work can accept a separate edit; a modal only reserves input.
             let mut edit = editor.edit_project("Later accepted edit").unwrap();
-            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75);
+            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75)
+                .unwrap();
             editor.commit_project(edit).unwrap();
         });
         drop(release);
@@ -162,7 +170,16 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
                 "returning a snapshot must not discard newer accepted work"
             );
             assert!(editor.document.dirty());
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.75
+            );
             assert!(
                 editor.external_return_available(),
                 "another send is available without reopening"
@@ -171,7 +188,16 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
         native_file_action(&mut h, crate::platform::menu::Action::Undo);
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.25);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.25
+            );
             assert!(
                 editor.document.dirty(),
                 "the published snapshot does not become a saved baseline"
@@ -218,13 +244,20 @@ fn external_edit_publication_never_saves_or_closes_the_project() {
                 editor.set_dmin(Some(DVec3::splat(0.8)));
                 editor
                     .document
+                    .fixture()
                     .project
                     .input
                     .film_baseline_mut()
                     .unwrap()
                     .exposure = 0.5;
                 let current = editor.document.visit.current_source.unwrap();
-                editor.document.project.source_mut(current).unwrap().crop = Some(Crop {
+                editor
+                    .document
+                    .fixture()
+                    .project
+                    .source_mut(current)
+                    .unwrap()
+                    .crop = Some(Crop {
                     center: [120., 100.],
                     size: [16, 12],
                     angle: 0.,
@@ -238,7 +271,7 @@ fn external_edit_publication_never_saves_or_closes_the_project() {
             h.step();
             wait_for(&mut h, |editor| !editor.document.external_edit.pending());
             h.read(|editor| {
-                assert!(editor.document.path.is_none());
+                assert!(editor.document.accepted().path.is_none());
                 assert!(!editor.allow_close);
                 assert!(editor.document.dirty());
                 assert_eq!(editor.dialogs.is_open(), reject);
@@ -326,7 +359,7 @@ fn external_session_import_history_and_departure(
         h.enter(|editor, cx| editor.add_raws(vec![fixture("roll-0.dng")], cx));
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
-            assert_eq!(editor.document.project.sources.len(), 2);
+            assert_eq!(editor.document.accepted().project.sources.len(), 2);
             assert_eq!(
                 editor
                     .document
@@ -352,13 +385,31 @@ fn external_session_import_history_and_departure(
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
             assert_loading(editor);
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.5
+            );
         });
         native_file_action(&mut h, crate::platform::menu::Action::Undo);
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
             assert_loading(editor);
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.
+            );
             assert_eq!(
                 editor
                     .document
@@ -374,7 +425,16 @@ fn external_session_import_history_and_departure(
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
             assert_loading(editor);
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.5
+            );
             assert_eq!(
                 editor
                     .document
@@ -398,7 +458,8 @@ fn external_session_import_history_and_departure(
         h.get_by_label("Discard changes").click();
         h.step();
         wait_for(&mut h, |editor| {
-            editor.document.project.sources.is_empty() && !editor.document.files.pending()
+            editor.document.accepted().project.sources.is_empty()
+                && !editor.document.files.pending()
         });
         h.read(|editor| assert!(editor.document.external_edit.session.is_none()));
         assert!(weak.upgrade().is_none());
@@ -407,7 +468,7 @@ fn external_session_import_history_and_departure(
             wait_for(&mut h, |_| held.is_retired());
             h.step();
             h.read(|editor| {
-                assert!(editor.document.project.sources.is_empty());
+                assert!(editor.document.accepted().project.sources.is_empty());
                 assert!(editor.document.external_edit.session.is_none());
                 assert!(!editor.document.visit.source.pending());
                 assert!(editor.document.visit.source.ready.is_none());

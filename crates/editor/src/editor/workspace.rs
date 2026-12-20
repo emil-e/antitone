@@ -43,6 +43,23 @@ impl Editor {
         let panel_escape_available = !popup_was_open
             && !(self.menus.text_focused && ui.input(|input| input.key_pressed(egui::Key::Escape)));
 
+        let (interrupted, released) = ui.input(|input| {
+            let arrows = [
+                egui::Key::ArrowUp,
+                egui::Key::ArrowDown,
+                egui::Key::ArrowLeft,
+                egui::Key::ArrowRight,
+            ];
+            let released = input.pointer.primary_released()
+                || arrows.iter().any(|key| input.key_released(*key));
+            (
+                ui::control_interrupted(input),
+                released
+                    && !input.pointer.primary_down()
+                    && !arrows.iter().any(|key| input.key_down(*key)),
+            )
+        });
+        self.begin_control_pass(interrupted);
         self.validate_pending_preview();
         self.update_fullscreen(&context);
         let command = self.take_menu_command(ui);
@@ -67,9 +84,10 @@ impl Editor {
 
         self.workspace_status(ui);
         if self.welcome {
+            self.end_control_pass(released);
             self.show_welcome(ui, panel_escape_available, cx);
         } else {
-            self.show_workspace(ui, command, cx);
+            self.show_workspace(ui, command, released, cx);
         }
         let text_focused = context.text_edit_focused();
         context.data_mut(|data| data.insert_temp(text_focus_id, text_focused));
@@ -107,11 +125,13 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         command: Option<menu::Command>,
+        released: bool,
         cx: &UiContext<'_, Self>,
     ) {
         let strip_demand = self.show_filmstrip(ui, cx);
         self.disable_blocked_workspace(ui);
         let scope_slot = self.show_inspector(ui, cx);
+        self.end_control_pass(released);
         self.correction_feedback();
         if !self.input().ready() {
             self.document.source = true;
@@ -269,7 +289,7 @@ impl Editor {
         scroll.show(ui, |ui| {
             let drawer_enabled = self.document.tools.owns_current() || !self.interaction_blocked();
             self.hosted_drawer(ui, cx, drawer_enabled, &drawer_painter);
-            // The drawer can commit a typed value when the action button takes focus.
+
             if let Some(action) = drawer_action {
                 self.dispatch_tool(action, cx);
                 ui.ctx().request_repaint();

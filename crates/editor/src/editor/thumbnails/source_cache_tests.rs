@@ -56,19 +56,20 @@ fn prepare(
 #[test]
 fn discarding_a_candidate_snapshot_keeps_the_scope_cache_and_live_pixels() {
     let file = raw_fixture::bayer_dng();
-    let document = document(file.path());
+    let scope = document(file.path());
+    let document = scope.accepted();
     let key = key(&document);
     let scan = DevelopedSource::open(file.path(), wb(&document)).unwrap();
-    document
+    scope
         .cache
         .publish_source(key.clone(), scan.clone())
         .unwrap();
-    let before = document.cache.charges();
-    let candidate = document.capture();
+    let before = scope.cache.charges();
+    let candidate = scope.capture();
     drop(candidate);
 
-    assert_eq!(document.cache.charges(), before);
-    let consumer = document.cache.get(&key).unwrap();
+    assert_eq!(scope.cache.charges(), before);
+    let consumer = scope.cache.get(&key).unwrap();
     assert!(Arc::ptr_eq(&consumer, &scan));
     assert_eq!(codes(&consumer), codes(&scan));
 }
@@ -76,17 +77,18 @@ fn discarding_a_candidate_snapshot_keeps_the_scope_cache_and_live_pixels() {
 #[test]
 fn same_document_install_keeps_protected_proxies_at_zero_optional_budget() {
     let file = raw_fixture::bayer_dng();
-    let mut document = document(file.path());
-    document.cache.set_budget(0);
-    let cache = document.cache.clone();
+    let mut scope = document(file.path());
+    let document = scope.accepted();
+    scope.cache.set_budget(0);
+    let cache = scope.cache.clone();
     let key = key(&document);
     let scan = DevelopedSource::open(file.path(), wb(&document)).unwrap();
     let proxy = Arc::new(crate::scan::CameraPixels::from_source(&scan).unwrap());
     cache.publish_source(key.clone(), scan.clone()).unwrap();
     cache.protect_proxies(vec![key.clone()]);
     cache.publish_proxy(key.clone(), proxy.clone()).unwrap();
-    document.install(document.capture());
-    assert!(Arc::ptr_eq(&document.cache, &cache));
+    scope.install(scope.capture());
+    assert!(Arc::ptr_eq(&scope.cache, &cache));
 
     assert_eq!(cache.charges().retained, 0);
     assert_eq!(cache.protected_bytes(), proxy.retained_bytes());
@@ -98,23 +100,24 @@ fn same_document_install_keeps_protected_proxies_at_zero_optional_budget() {
 fn foreground_and_candidate_reads_share_the_scope_cache() {
     pollster::block_on(async {
         let file = raw_fixture::bayer_dng();
-        let document = document(file.path());
-        let (first, scan) = prepare(&document, &document.cache);
-        let (_, warm) = prepare(&document, &document.cache);
+        let scope = document(file.path());
+        let document = scope.accepted();
+        let (first, scan) = prepare(&document, &scope.cache);
+        let (_, warm) = prepare(&document, &scope.cache);
         assert!(Arc::ptr_eq(&scan, &warm));
         assert_eq!(codes(&scan), codes(&warm));
         assert_eq!(
             first.developed.white_balance(),
             document.project.acquisition_wb().unwrap()
         );
-        let before = document.cache.charges();
-        let candidate = document.capture();
-        let (_, borrowed) = prepare(&candidate, &document.cache);
+        let before = scope.cache.charges();
+        let candidate = scope.capture();
+        let (_, borrowed) = prepare(&candidate, &scope.cache);
         assert!(Arc::ptr_eq(&scan, &borrowed));
 
-        assert_eq!(document.cache.charges(), before);
+        assert_eq!(scope.cache.charges(), before);
         drop(candidate);
-        assert!(document.cache.get(&key(&document)).is_some());
+        assert!(scope.cache.get(&key(&document)).is_some());
     });
 }
 
@@ -122,7 +125,8 @@ fn foreground_and_candidate_reads_share_the_scope_cache() {
 fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand() {
     pollster::block_on(async {
         let file = raw_fixture::bayer_dng();
-        let document = document(file.path());
+        let scope = document(file.path());
+        let document = scope.accepted();
         let directory = tempfile::tempdir().unwrap();
         let disk = disk::DiskCache::at(directory.path().to_owned());
         let (device, queue) = gpu().await;
@@ -139,7 +143,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
             },
             memory::Pressure::Normal,
         ));
-        thumbnails = thumbnails.with_sources(document.cache.clone());
+        thumbnails = thumbnails.with_sources(scope.cache.clone());
         let id = document.project.sources[0].id;
         let source = document.project.source(id).unwrap();
         let path = document.source_path(id).unwrap();
@@ -173,18 +177,18 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
                 .contains(&image_key.source)
         );
         assert!(thumbnails.processed.cache.entries.is_empty());
-        assert_eq!(document.cache.charges().retained, 0);
-        assert_eq!(document.cache.protected_bytes(), 0);
+        assert_eq!(scope.cache.charges().retained, 0);
+        assert_eq!(scope.cache.protected_bytes(), 0);
         assert!(disk.load(&image_key.source).unwrap().is_some());
         drop(seed);
         thumbnails.processed.cache.protect(vec![image_key.clone()]);
-        document.cache.protect_proxies(vec![key(&document)]);
+        scope.cache.protect_proxies(vec![key(&document)]);
         let job = tests::service_job(&thumbnails, image_key.clone(), path, true);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert!(thumbnails.processed.pending.is_none());
         assert!(thumbnails.processed.cache.get(&image_key).unwrap().is_ok());
-        assert_eq!(document.cache.charges().retained, 0);
-        assert!(document.cache.protected_bytes() > 0);
+        assert_eq!(scope.cache.charges().retained, 0);
+        assert!(scope.cache.protected_bytes() > 0);
     });
 }
 
@@ -192,7 +196,8 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
 fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit() {
     pollster::block_on(async {
         let file = raw_fixture::bayer_dng();
-        let document = document(file.path());
+        let scope = document(file.path());
+        let document = scope.accepted();
         let (device, queue) = gpu().await;
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
         let mut thumbnails =
@@ -204,7 +209,7 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
             },
             memory::Pressure::Normal,
         ));
-        thumbnails = thumbnails.with_sources(document.cache.clone());
+        thumbnails = thumbnails.with_sources(scope.cache.clone());
         let id = document.project.sources[0].id;
         let source = document.project.source(id).unwrap();
         let path = document.source_path(id).unwrap();
@@ -217,15 +222,15 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
         let job = tests::service_job(&thumbnails, image_key, path, true);
         let outcome = tests::run_service_request(&thumbnails, job).unwrap();
         assert!(outcome.image.unwrap().is_some());
-        let native = document.cache.get(&key(&document)).unwrap();
-        assert!(document.cache.get_proxy(&key(&document)).is_some());
-        assert!(document.cache.charges().retained <= BUDGET);
-        let (_, foreground) = prepare(&document, &document.cache);
+        let native = scope.cache.get(&key(&document)).unwrap();
+        assert!(scope.cache.get_proxy(&key(&document)).is_some());
+        assert!(scope.cache.charges().retained <= BUDGET);
+        let (_, foreground) = prepare(&document, &scope.cache);
         assert!(Arc::ptr_eq(&native, &foreground));
-        document.cache.set_budget(0);
-        assert_eq!(document.cache.charges().retained, 0);
+        scope.cache.set_budget(0);
+        assert_eq!(scope.cache.charges().retained, 0);
         assert!(Arc::ptr_eq(
-            &document.cache.get(&key(&document)).unwrap(),
+            &scope.cache.get(&key(&document)).unwrap(),
             &foreground
         ));
     });
@@ -235,8 +240,9 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
 fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition() {
     pollster::block_on(async {
         let file = raw_fixture::bayer_dng();
-        let document = document(file.path());
-        document.cache.set_budget(0);
+        let scope = document(file.path());
+        let document = scope.accepted();
+        scope.cache.set_budget(0);
         let developments = source_loading::SourceLoader::new();
         let (provider, held) = ProviderFixture::holding_after_acquisition(
             developments.provider(None),
@@ -260,7 +266,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             },
             memory::Pressure::Normal,
         ));
-        thumbnails = thumbnails.with_sources(document.cache.clone());
+        thumbnails = thumbnails.with_sources(scope.cache.clone());
         let id = document.project.sources[0].id;
         let path = document.source_path(id).unwrap();
         let expected = document.project.source(id).unwrap();
@@ -279,11 +285,11 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             let load = source::acquire(
                 &document,
                 id,
-                developments.provider(Some(document.cache.clone())),
+                developments.provider(Some(scope.cache.clone())),
             )
             .unwrap();
-            std::thread::scope(|scope| {
-                let foreground = scope.spawn(|| pollster::block_on(load).unwrap().0);
+            std::thread::scope(|threads| {
+                let foreground = threads.spawn(|| pollster::block_on(load).unwrap().0);
                 let scan = foreground.join().unwrap().developed;
                 assert!(!background.is_retired());
                 assert!(background.resume());
@@ -295,7 +301,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
                 let actual = disk.load(&key.source).unwrap().unwrap();
                 assert_eq!(actual.dimensions(), expected_proxy.dimensions());
                 assert_eq!(actual.encoded(), expected_proxy.encoded());
-                assert_eq!(document.cache.charges().retained, 0);
+                assert_eq!(scope.cache.charges().retained, 0);
             });
         });
     });
@@ -306,9 +312,10 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
     pollster::block_on(async {
         let a = raw_fixture::bayer_dng();
         let b = raw_fixture::bayer_dng();
-        let mut document = document(a.path());
-        document.import(&[b.path().into()]).unwrap();
-        document.cache.set_budget(0);
+        let mut scope = document(a.path());
+        scope.fixture().import(&[b.path().into()]).unwrap();
+        let document = scope.accepted();
+        scope.cache.set_budget(0);
         let path_a = document
             .source_path(document.project.sources[0].id)
             .unwrap();
@@ -333,7 +340,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
             },
             memory::Pressure::Normal,
         ));
-        thumbnails = thumbnails.with_sources(document.cache.clone());
+        thumbnails = thumbnails.with_sources(scope.cache.clone());
         let image_key = |index: usize| {
             let source = &document.project.sources[index];
             ImageKey {
@@ -377,20 +384,18 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
 fn support_measured_after_native_acquisition_preserves_exact_samples() {
     pollster::block_on(async {
         let file = raw_fixture::bayer_dng();
-        let document = document(file.path());
-        let (_, reference) = prepare(&document, &document.cache);
+        let scope = document(file.path());
+        let document = scope.accepted();
+        let (_, reference) = prepare(&document, &scope.cache);
         let expected = crate::flat_field::reference::suggest_region(&reference).unwrap();
         let before = codes(&reference);
         let scheduler = source_loading::SourceLoader::new();
         let id = document.project.sources[0].id;
-        let (acquired, _) = source::acquire(
-            &document,
-            id,
-            scheduler.provider(Some(document.cache.clone())),
-        )
-        .unwrap()
-        .await
-        .unwrap();
+        let (acquired, _) =
+            source::acquire(&document, id, scheduler.provider(Some(scope.cache.clone())))
+                .unwrap()
+                .await
+                .unwrap();
         let support = crate::background::run(move |_| {
             crate::flat_field::reference::suggest_region(&acquired.developed)
         })

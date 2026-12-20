@@ -132,8 +132,8 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
     };
     for order in 0..3 {
         let (mut editor, loader, loads, _directory) = cacheless_editor();
-        editor.document.project.input = installed.into();
-        let before = editor.document.project.clone();
+        editor.document.fixture().project.input = installed.into();
+        let before = editor.document.accepted().project.clone();
         let turns = editor
             .prepare_photo_turns(Cancellation::default(), None)
             .unwrap();
@@ -141,7 +141,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
         let ((request, fit), turns) = match order {
             0 => {
                 let turns = pollster::block_on(turns).unwrap();
-                assert_eq!(editor.document.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 (pollster::block_on(analyzed), turns)
             }
             1 => {
@@ -165,7 +165,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
         assert_eq!(loads.load(Ordering::Relaxed), 2);
         assert_eq!(turns.poses.len(), 2);
         assert!(editor.photo_turns_current(&turns));
-        assert_eq!(editor.document.project, before);
+        assert_eq!(editor.document.accepted().project, before);
 
         let outcome = Outcome::from_estimate(&request, &fit, || false)
             .unwrap()
@@ -205,6 +205,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
             use crate::project_fixtures::ProjectFixture;
             editor
                 .document
+                .fixture()
                 .project
                 .set_dmin(Some((installed.calibration.dmin * 1.05).to_array()));
             assert!(!editor.photo_turns_current(&turns));
@@ -226,7 +227,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
             .unwrap();
             assert_eq!(forwards(&editor), 4);
 
-            editor.document.project.set_gamma(0.9);
+            editor.document.fixture().project.set_gamma(0.9);
             assert!(!editor.photo_turns_current(&changed_turns));
             let (_, refitted) = pollster::block_on(estimate(&editor));
             assert!(!Arc::ptr_eq(&fit, &refitted));
@@ -248,7 +249,7 @@ fn an_installed_inversion_can_orient_a_roll_without_clear_rebate() {
         row.sampling = serde_json::from_value(sampling).unwrap();
     }
     editor.document.spatial = crate::spatial_metadata::Store::restored(metadata);
-    let before = editor.document.project.clone();
+    let before = editor.document.accepted().project.clone();
     assert!(editor.can_auto_orient());
     let turns = pollster::block_on(
         editor
@@ -266,7 +267,8 @@ fn an_installed_inversion_can_orient_a_roll_without_clear_rebate() {
         crate::roll_analysis::gpu::fit::BaseSource::PictureShadows
     );
     assert_eq!(
-        editor.document.project, before,
+        editor.document.accepted().project,
+        before,
         "orientation evidence may not install a grade"
     );
     // The fitted shadow reference differs from the installed inversion used for orientation.
@@ -282,24 +284,23 @@ fn undoing_an_import_releases_its_camera_grids_and_the_old_roll_estimate() {
     use crate::{application::test_support::with_application, editor::history::Direction};
 
     let (mut editor, loader, _, _directory) = cacheless_editor();
-    let sources = &editor.document.project.sources;
-    let removed = sources[1].id;
-    editor.document.visit.current_source = Some(sources[0].id);
-    let mut before = editor.document.project.clone();
+    let mut before = editor.document.accepted().project.clone();
+    let removed = before.sources[1].id;
+    editor.document.visit.current_source = Some(before.sources[0].id);
     before.remove_from_filmstrip(removed).unwrap();
     editor.record_edit(before, "Add scan", None);
 
     let (_, fit) = pollster::block_on(estimate(&editor));
     let released_fit = Arc::downgrade(&fit);
     drop(fit);
-    let key = editor.document.source_key(removed).unwrap();
+    let key = editor.document.accepted().source_key(removed).unwrap();
     let raster = editor.document.sampling_inputs.get(removed, &key).unwrap();
     let released_raster = Arc::downgrade(&raster);
     drop(raster);
     assert!(released_fit.upgrade().is_some() && released_raster.upgrade().is_some());
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
-        app.read(|editor| assert!(!editor.document.project.contains_source(removed)));
+        app.read(|editor| assert!(!editor.document.accepted().project.contains_source(removed)));
         assert!(released_fit.upgrade().is_none());
         assert!(released_raster.upgrade().is_none());
     });

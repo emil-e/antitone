@@ -7,7 +7,7 @@ const LIMIT: Duration = Duration::from_secs(20);
 #[test]
 fn guarded_transition_reserves_input_before_poll_and_releases_an_abandoned_continuation() {
     let editor = crate::editor::tests::fixture();
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     assert!(editor.document.dirty());
     with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -22,7 +22,7 @@ fn guarded_transition_reserves_input_before_poll_and_releases_an_abandoned_conti
         app.read(|editor| {
             assert!(!editor.workspace_input.is_blocked());
             assert!(!editor.dialogs.is_open() && !editor.allow_close);
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert!(editor.tool_start_available());
         });
 
@@ -33,7 +33,7 @@ fn guarded_transition_reserves_input_before_poll_and_releases_an_abandoned_conti
         app.read(|editor| {
             assert!(!editor.workspace_input.is_blocked());
             assert!(!editor.allow_close);
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
     });
 }
@@ -56,7 +56,7 @@ fn document_replacement_cancels_close_before_poll_while_waiting_and_after_a_read
             app.read(|editor| {
                 assert!(!editor.allow_close);
                 assert!(!editor.document.files.pending());
-                assert!(editor.document.project.sources.is_empty());
+                assert!(editor.document.accepted().project.sources.is_empty());
                 assert_eq!(editor.dialogs.is_open(), phase == 1);
                 assert_eq!(editor.workspace_input.is_blocked(), phase == 1);
             });
@@ -66,7 +66,7 @@ fn document_replacement_cancels_close_before_poll_while_waiting_and_after_a_read
                 app.read(|editor| {
                     assert!(!editor.allow_close);
                     assert!(!editor.workspace_input.is_blocked());
-                    assert!(editor.document.project.sources.is_empty());
+                    assert!(editor.document.accepted().project.sources.is_empty());
                 });
             }
         });
@@ -76,7 +76,7 @@ fn document_replacement_cancels_close_before_poll_while_waiting_and_after_a_read
 #[test]
 fn failed_save_retains_input_across_the_notice_and_dirty_transition_reprompt() {
     let editor = crate::editor::tests::fixture();
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let directory = tempfile::tempdir().unwrap();
     let path = directory
         .path()
@@ -99,7 +99,7 @@ fn failed_save_retains_input_across_the_notice_and_dirty_transition_reprompt() {
             assert!(editor.document.files.pending());
             assert!(editor.workspace_input.is_blocked());
             assert!(!editor.tool_start_available());
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
         app.update(|editor| editor.dialogs.answer_for_test("OK"));
         app.pump();
@@ -112,7 +112,7 @@ fn failed_save_retains_input_across_the_notice_and_dirty_transition_reprompt() {
         app.read(|editor| {
             assert!(!editor.workspace_input.is_blocked());
             assert!(editor.tool_start_available());
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
         assert!(!path.exists());
     });
@@ -121,7 +121,7 @@ fn failed_save_retains_input_across_the_notice_and_dirty_transition_reprompt() {
 #[test]
 fn a_completed_save_keeps_the_transition_reserved_until_an_unread_notice_is_answered() {
     let editor = crate::editor::tests::fixture();
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("project.antitone");
     with_application(editor, |app| {
@@ -153,7 +153,7 @@ fn a_completed_save_keeps_the_transition_reserved_until_an_unread_notice_is_answ
         });
         app.read(|editor| {
             assert!(!editor.workspace_input.is_blocked());
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
     });
 }

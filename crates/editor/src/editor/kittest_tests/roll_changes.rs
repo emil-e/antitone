@@ -23,7 +23,7 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
                 (
                     editor.document.visit.current_source.unwrap(),
                     editor.visit_lifetime(),
-                    editor.document.state.project.clone(),
+                    editor.document.accepted().project.clone(),
                 )
             });
             let added = directory.path().join("added.dng");
@@ -40,17 +40,17 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
                 assert!(view.upgrade().is_some());
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert_eq!(
-                    editor.document.project.sources.len(),
+                    editor.document.accepted().project.sources.len(),
                     original.sources.len() + 1
                 );
                 for id in original.source_ids() {
                     assert_eq!(
-                        editor.document.project.source(id).unwrap(),
+                        editor.document.accepted().project.source(id).unwrap(),
                         original.source(id).unwrap()
                     );
                 }
             });
-            let imported = h.read(|editor| editor.document.state.project.clone());
+            let imported = h.read(|editor| editor.document.accepted().project.clone());
             ask_remove(&mut h, "working-photo.dng");
             h.try_run_realtime().unwrap();
             save_capture(
@@ -72,7 +72,7 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
             h.step();
             wait_for(&mut h, |editor| !editor.dialogs.is_open());
             h.read(|editor| {
-                assert_eq!(editor.document.state.project, imported);
+                assert_eq!(editor.document.accepted().project, imported);
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert!(view.upgrade().is_some());
             });
@@ -80,25 +80,20 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
             h.get_by_label("Remove photos").click();
             h.step();
             wait_for(&mut h, |editor| {
-                editor.document.project.source(source).is_err()
+                editor.document.accepted().project.source(source).is_err()
                     && !editor.document.visit.source.pending()
             });
             h.read(|editor| {
                 assert!(!editor.has_hosted_tool());
                 assert_ne!(editor.document.visit.current_source, Some(source));
-                assert_eq!(
-                    editor.document.project.sources.len(),
-                    imported.sources.len() - 1
-                );
+                let project = &editor.document.accepted().project;
+                assert_eq!(project.sources.len(), imported.sources.len() - 1);
                 for id in imported.source_ids().filter(|id| *id != source) {
-                    assert_eq!(
-                        editor.document.project.source(id).unwrap(),
-                        imported.source(id).unwrap()
-                    );
+                    assert_eq!(project.source(id).unwrap(), imported.source(id).unwrap());
                 }
-                assert_eq!(editor.document.project.rendering, imported.rendering);
+                assert_eq!(project.rendering, imported.rendering);
                 assert_eq!(
-                    editor.document.project.input.film_baseline(),
+                    project.input.film_baseline(),
                     imported.input.film_baseline()
                 );
                 assert_eq!(

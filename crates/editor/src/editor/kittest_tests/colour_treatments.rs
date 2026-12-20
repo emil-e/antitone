@@ -66,6 +66,7 @@ fn selected_reproduction(
 ) -> Option<crate::colour_treatments::reproduction::Selection> {
     editor
         .document
+        .accepted()
         .project
         .rendering
         .reproduction
@@ -266,7 +267,7 @@ fn rendering_dropdowns_share_section_geometry_and_target_help() {
 #[test]
 fn lut_browsing_exposes_import_without_accepting_a_change() {
     fixture_editor(|mut harness, _| {
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         for (size, name) in [
             (egui::vec2(1100., 800.), "normal"),
             (egui::vec2(800., 600.), "narrow"),
@@ -295,7 +296,7 @@ fn lut_browsing_exposes_import_without_accepting_a_change() {
             settle_controls(&mut harness);
             assert!(!egui::Popup::is_any_open(&harness.ctx));
             harness.read(|editor| assert!(editor.document.lut.pending.is_none()));
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         }
     });
 }
@@ -309,6 +310,7 @@ fn cancel_preparation_retires_feedback_and_keeps_the_dropdown_usable_before_clea
         let accepted = harness.read(|editor| {
             editor
                 .document
+                .accepted()
                 .project
                 .rendering
                 .lut
@@ -335,6 +337,7 @@ fn cancel_preparation_retires_feedback_and_keeps_the_dropdown_usable_before_clea
             assert_eq!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .rendering
                     .lut
@@ -346,10 +349,10 @@ fn cancel_preparation_retires_feedback_and_keeps_the_dropdown_usable_before_clea
             );
         });
         choose(&mut harness, "None");
-        harness.read(|editor| assert!(editor.document.project.rendering.lut.is_none()));
+        harness.read(|editor| assert!(editor.document.accepted().project.rendering.lut.is_none()));
         drop(paused);
         paint_until(&mut harness, positive_ready);
-        harness.read(|editor| assert!(editor.document.project.rendering.lut.is_none()));
+        harness.read(|editor| assert!(editor.document.accepted().project.rendering.lut.is_none()));
     });
 }
 
@@ -404,6 +407,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             let count = h.read(|editor| {
                 editor
                     .document
+                    .accepted()
                     .project
                     .source_ids()
                     .filter(|id| editor.document.roll_selection.contains(*id))
@@ -425,7 +429,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
                     count
                 );
                 assert!(editor.document.lut.pending.is_some());
-                assert!(editor.document.project.rendering.lut.is_none());
+                assert!(editor.document.accepted().project.rendering.lut.is_none());
             });
             h.get_by_label("Done").click();
             h.step();
@@ -451,6 +455,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             let other = h.read(|editor| {
                 editor
                     .document
+                    .accepted()
                     .project
                     .source_ids()
                     .find(|id| Some(*id) != editor.document.visit.current_source)
@@ -459,6 +464,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             let name = h.read(|editor| {
                 editor
                     .document
+                    .accepted()
                     .source_path(other)
                     .unwrap()
                     .file_name()
@@ -495,7 +501,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
                 assert!(editor.cropping());
                 assert_eq!(editor.document.visit.current_source, Some(other));
                 assert_eq!(
-                    editor.document.project.rendering.lut.as_ref(),
+                    editor.document.accepted().project.rendering.lut.as_ref(),
                     Some(&selected)
                 );
                 assert!(editor.document.dirty());
@@ -520,7 +526,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
 #[test]
 fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
     fixture_editor(|mut harness, _| {
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         let original = harness.read(|editor| {
             editor
                 .document
@@ -553,7 +559,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
             });
             harness.read(|editor| {
                 assert_eq!(
-                    editor.document.project.input.film_baseline(),
+                    editor.document.accepted().project.input.film_baseline(),
                     before.input.film_baseline()
                 )
             });
@@ -584,7 +590,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                 );
                 assert_eq!(
                     view.capture().recipe().unwrap().luts.reproduction,
-                    editor.document.project.rendering.reproduction
+                    editor.document.accepted().project.rendering.reproduction
                 );
             });
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
@@ -643,7 +649,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
             assert!(
                 editor
                     .document
-                    .state
+                    .accepted()
                     .project
                     .rendering
                     .reproduction
@@ -692,6 +698,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
         let repair = harness.update(|editor| {
             editor
                 .document
+                .fixture()
                 .project
                 .source_mut(source)
                 .unwrap()
@@ -720,7 +727,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
                 && editor
                     .document
                     .thumbnails
-                    .ready_count(&editor.document, editor.document.target())
+                    .ready_count(&editor.document.accepted(), editor.document.target())
                     == 2
                 && editor
                     .scope_request()
@@ -777,7 +784,15 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
             assert!(graded.look_resources().is_empty());
             assert_eq!(
                 view.look_resources()[0].id(),
-                editor.document.project.rendering.lut.as_ref().unwrap().id()
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .rendering
+                    .lut
+                    .as_ref()
+                    .unwrap()
+                    .id()
             );
         });
 
@@ -828,7 +843,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
         let directory = tempfile::tempdir().unwrap();
         let baseline = harness.read(|editor| {
             (
-                editor.document.project.input.film_baseline(),
+                editor.document.accepted().project.input.film_baseline(),
                 editor.photo_settings(),
             )
         });
@@ -858,9 +873,16 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
                 positive_ready(editor) && editor.treatments.loaded.len() == index + 1
             });
             std::fs::remove_file(file).unwrap();
-            assets.push(
-                harness.read(|editor| editor.document.state.project.rendering.lut.clone().unwrap()),
-            );
+            assets.push(harness.read(|editor| {
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .rendering
+                    .lut
+                    .clone()
+                    .unwrap()
+            }));
         }
         for (size, name) in [
             (egui::vec2(1100., 800.), "normal"),
@@ -868,7 +890,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
         ] {
             harness.set_size(size);
             settle_controls(&mut harness);
-            let before = harness.read(|editor| editor.document.state.project.clone());
+            let before = harness.read(|editor| editor.document.accepted().project.clone());
             open_lut(&mut harness);
             assert!(harness.query_by_label("Comparison look").is_some());
             assert!(harness.query_by_label("Comparison look (2)").is_some());
@@ -887,7 +909,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
                 modifiers: egui::Modifiers::NONE,
             });
             settle_controls(&mut harness);
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         }
         for (name, expected) in [
             ("Comparison look", Some(0)),
@@ -902,6 +924,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
                     assert_eq!(
                         editor
                             .document
+                            .accepted()
                             .project
                             .rendering
                             .lut
@@ -913,14 +936,15 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
                     )
                 });
             } else if name == "None" {
-                harness
-                    .read(|editor| assert!(editor.document.state.project.rendering.lut.is_none()));
+                harness.read(|editor| {
+                    assert!(editor.document.accepted().project.rendering.lut.is_none())
+                });
             }
             harness.read(|editor| assert_eq!(editor.treatments.loaded.len(), 2));
             harness.read(|editor| {
                 assert_eq!(
                     (
-                        editor.document.project.input.film_baseline(),
+                        editor.document.accepted().project.input.film_baseline(),
                         editor.photo_settings()
                     ),
                     baseline
@@ -985,18 +1009,19 @@ fn untitled_lut_and_catalogue_reproduction_open_with_independent_labels() {
         h.read(|editor| {
             assert!(!editor.dialogs.is_open());
             assert!(!editor.document.dirty());
-            let active = &editor.document.project.rendering;
+            let active = &editor.document.accepted().project.rendering;
             assert_eq!(active.lut.as_ref().unwrap().id(), lut.id());
             assert_eq!(active.reproduction, Some(selection.record()));
         });
         stage(&mut h, "Rendering");
         choose(&mut h, "None");
         paint_until(&mut h, positive_ready);
-        h.read(|editor| assert!(editor.document.project.rendering.lut.is_none()));
+        h.read(|editor| assert!(editor.document.accepted().project.rendering.lut.is_none()));
         choose(&mut h, "Unnamed LUT");
         paint_until(&mut h, positive_ready);
         h.read(|editor| {
-            let selected = editor.document.project.rendering.lut.as_ref().unwrap();
+            let document = editor.document.accepted();
+            let selected = document.project.rendering.lut.as_ref().unwrap();
             assert_eq!(selected.id(), lut.id());
             assert_eq!(selected.name(), "");
         });
@@ -1029,7 +1054,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
             positive_ready(editor)
                 && editor
                     .document
-                    .state
+                    .accepted()
                     .project
                     .rendering
                     .reproduction
@@ -1060,11 +1085,13 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                         editor.select_treatment(treatments::Source::Imported(file.clone()), cx)
                     });
                     paint_until(&mut harness, |editor| {
-                        positive_ready(editor) && editor.document.project.rendering.lut.is_some()
+                        positive_ready(editor)
+                            && editor.document.accepted().project.rendering.lut.is_some()
                     });
                     std::fs::remove_file(file).unwrap();
                 }
-                let choices = harness.read(|editor| editor.document.state.project.rendering.luts());
+                let choices =
+                    harness.read(|editor| editor.document.accepted().project.rendering.luts());
                 let path = directory.path().join(if imported {
                     "imported.antitone.json"
                 } else {
@@ -1081,8 +1108,9 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                     !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
                 });
                 reopened.read(|editor| assert!(!editor.dialogs.is_open()));
-                reopened
-                    .read(|editor| assert_eq!(editor.document.project.rendering.luts(), choices));
+                reopened.read(|editor| {
+                    assert_eq!(editor.document.accepted().project.rendering.luts(), choices)
+                });
                 reopened.read(|editor| assert!(editor.document.lut.pending.is_none()));
                 reopened.read(|editor| assert!(!editor.document.dirty()));
                 if reopened.read(|editor| editor.document.source) {
@@ -1105,7 +1133,8 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                 editor.document.export.operation.is_none()
             });
             harness.read(|editor| assert!(editor.dialogs.message().is_none()));
-            harness.read(|editor| assert!(editor.document.state.project.rendering.lut.is_none()));
+            harness
+                .read(|editor| assert!(editor.document.accepted().project.rendering.lut.is_none()));
             let cleared = directory.path().join("snapshot-without-look.tif");
             harness.enter(|editor, cx| {
                 editor.export(
@@ -1129,7 +1158,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
     fixture_editor(|mut harness, _| {
         let baseline = harness.read(|editor| {
             (
-                editor.document.project.input.film_baseline(),
+                editor.document.accepted().project.input.film_baseline(),
                 editor.photo_settings(),
             )
         });
@@ -1150,6 +1179,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
         let accepted = harness.read(|editor| {
             editor
                 .document
+                .accepted()
                 .project
                 .rendering
                 .lut
@@ -1162,7 +1192,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
         harness.read(|editor| {
             assert_eq!(
                 (
-                    editor.document.project.input.film_baseline(),
+                    editor.document.accepted().project.input.film_baseline(),
                     editor.photo_settings()
                 ),
                 baseline
@@ -1172,6 +1202,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
             assert_eq!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .rendering
                     .lut
@@ -1193,6 +1224,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
             assert_eq!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .rendering
                     .lut
@@ -1211,7 +1243,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
         harness.read(|editor| {
             assert_eq!(
                 (
-                    editor.document.project.input.film_baseline(),
+                    editor.document.accepted().project.input.film_baseline(),
                     editor.photo_settings()
                 ),
                 baseline
@@ -1221,6 +1253,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
             assert_eq!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .rendering
                     .lut
@@ -1233,7 +1266,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
         });
         choose(&mut harness, "None");
         paint_until(&mut harness, positive_ready);
-        harness.read(|editor| assert!(editor.document.state.project.rendering.lut.is_none()));
+        harness.read(|editor| assert!(editor.document.accepted().project.rendering.lut.is_none()));
     });
 }
 

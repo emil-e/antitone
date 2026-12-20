@@ -129,25 +129,22 @@ impl Editor {
             }
         }
         let context = self.context(cx);
+        let reader = self.document.editing.reader();
         let cx = cx.clone();
         Some(async move {
             let metadata = receive.await.ok().flatten()?;
 
             context.wait_for_dialogs().await?;
-            cx.update(|editor| {
-                let current = editor.document.capture();
-                if Arc::ptr_eq(&current.spatial_metadata, &metadata)
-                    && metadata.matches_inputs(&current.project, &current.spatial_inputs())
-                {
-                    Some(metadata)
-                } else {
-                    editor
-                        .status
-                        .set("Regions no longer match the supporting inputs");
-                    None
-                }
-            })
-            .flatten()
+            let current = reader.accepted().ok()?;
+            let ready = cx.read(|editor| editor.document.spatial.ready());
+            if Arc::ptr_eq(&ready, &metadata)
+                && metadata.matches_inputs(&current.project, &current.spatial_inputs())
+            {
+                Some(metadata)
+            } else {
+                context.status("Regions no longer match the supporting inputs");
+                None
+            }
         })
     }
 
@@ -161,8 +158,7 @@ impl Editor {
 
     fn regions_prepared(
         &mut self,
-
-        document: Arc<Document>,
+        captured: Arc<Document>,
         request: Request,
         result: Result<Option<Metadata>, String>,
     ) {
@@ -184,22 +180,23 @@ impl Editor {
                 return;
             }
         };
+        let current = self.document.accepted();
         let paths_match = metadata.sources().iter().all(|row| {
             match (
-                self.document.source_path(row.input.source),
-                document.source_path(row.input.source),
+                current.source_path(row.input.source),
+                captured.source_path(row.input.source),
             ) {
                 (Ok(current), Ok(captured)) => document::same_path(&current, &captured),
                 _ => false,
             }
         });
         // Supporting peers must still match when their shared geometry is published.
-        let current = self.document.spatial_inputs();
-        let scope = &mut self.document;
+        let inputs = current.spatial_inputs();
         let publish = paths_match
-            && scope
+            && self
+                .document
                 .spatial
-                .publish(request, metadata, &scope.state.project, &current)
+                .publish(request, metadata, &current.project, &inputs)
                 .unwrap_or(false);
         if !publish {
             if foreground {

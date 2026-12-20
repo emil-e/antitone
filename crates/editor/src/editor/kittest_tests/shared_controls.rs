@@ -26,12 +26,13 @@ fn control_state(h: &mut Harness<'_, Editor>, tool_active: bool) {
     ] {
         stage(h, tab);
         if tab == "Conversion" {
-            let orientation = h.read(|editor| editor.document.project.input.scan_orientation());
+            let orientation =
+                h.read(|editor| editor.document.accepted().project.input.scan_orientation());
             assert!(
                 !orientation.is_identity(),
                 "fixture must make Reset meaningful"
             );
-            let before = h.read(|editor| editor.document.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             let history = h.read(|editor| editor.history_label(Direction::Undo));
             for label in [
                 "Turn left",
@@ -52,7 +53,8 @@ fn control_state(h: &mut Harness<'_, Editor>, tool_active: bool) {
                     h.step();
                     h.read(|editor| {
                         assert_eq!(
-                            editor.document.project, before,
+                            editor.document.accepted().project,
+                            before,
                             "blocked {label} must not change accepted settings"
                         );
                         assert_eq!(
@@ -165,7 +167,7 @@ fn film_base_swatch_preserves_measured_rgb_channel_order() {
 fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retirement() {
     editor_harness(|mut h, _| {
         h.update(|editor| {
-            editor.document.project.input = InputSettings::Digital {};
+            editor.document.fixture().project.input = InputSettings::Digital {};
         });
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |editor| {
@@ -185,10 +187,16 @@ fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retiremen
                     .accesskit_node()
                     .is_disabled()
             );
-            let enabled = h.read(|editor| editor.document.project.rendering.grain.enabled);
+            let enabled =
+                h.read(|editor| editor.document.accepted().project.rendering.grain.enabled);
             h.get_by_role_and_label(role, "Enable").click();
             h.step();
-            h.read(|editor| assert_eq!(editor.document.project.rendering.grain.enabled, !enabled));
+            h.read(|editor| {
+                assert_eq!(
+                    editor.document.accepted().project.rendering.grain.enabled,
+                    !enabled
+                )
+            });
             for tool in [
                 "Crop & straighten",
                 "Dust repair",
@@ -197,7 +205,7 @@ fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retiremen
             ] {
                 stage(&mut h, "Photo");
                 click(&mut h, tool);
-                let before = h.read(|editor| editor.document.project.clone());
+                let before = h.read(|editor| editor.document.accepted().project.clone());
                 stage(&mut h, "Rendering");
                 h.get_by_role_and_label(role, "Enable").scroll_to_me();
                 h.try_run_realtime().unwrap();
@@ -212,10 +220,10 @@ fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retiremen
                 let graded = h.read(|editor| {
                     assert!(editor.has_hosted_tool());
                     assert_ne!(
-                        editor.document.project.rendering.grain.enabled,
+                        editor.document.accepted().project.rendering.grain.enabled,
                         before.rendering.grain.enabled
                     );
-                    editor.document.project.clone()
+                    editor.document.accepted().project.clone()
                 });
                 save_capture(
                     &h.render().unwrap(),
@@ -234,7 +242,7 @@ fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retiremen
                 );
                 h.read(|editor| {
                     assert!(!editor.has_hosted_tool());
-                    assert_eq!(editor.document.project, graded);
+                    assert_eq!(editor.document.accepted().project, graded);
                 });
                 assert!(
                     !h.get_by_role_and_label(role, "Enable")
@@ -256,6 +264,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
             assert!(
                 !editor
                     .document
+                    .accepted()
                     .project
                     .input
                     .scan_orientation()
@@ -292,7 +301,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
                     "{tool}: active mask tool must paint"
                 )
             });
-            let before = h.read(|editor| editor.document.project.clone());
+            let before = h.read(|editor| editor.document.accepted().project.clone());
             let history = h.read(|editor| editor.history_label(Direction::Undo).map(str::to_owned));
             match tool {
                 "Flat-field" => {
@@ -372,7 +381,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
             wait_for(&mut h, |editor| !editor.interaction_blocked());
             h.read(|editor| {
                 assert!(!editor.has_hosted_tool(), "{tool}");
-                assert_eq!(editor.document.project, before, "{tool}");
+                assert_eq!(editor.document.accepted().project, before, "{tool}");
                 assert_eq!(
                     editor.history_label(Direction::Undo),
                     history.as_deref(),
@@ -409,6 +418,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
             assert!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .input
                     .scan_orientation()

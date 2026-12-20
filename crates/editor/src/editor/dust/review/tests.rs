@@ -131,7 +131,8 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
     edit.update(|project| {
         *project.input.flat_field_mut().unwrap() =
             Some(FlatFieldSettings::new("reference.dng", map));
-    });
+    })
+    .unwrap();
     editor.commit_project(edit).unwrap();
 
     with_application(editor, |app| {
@@ -157,9 +158,9 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
         set_review_candidate(&review, point);
         let ui = egui::Context::default();
         app.enter(|e, cx| {
-            assert!(e.document.project.input.flat_field().is_some());
+            assert!(e.document.accepted().project.input.flat_field().is_some());
             e.restore_history(history::Direction::Undo, cx);
-            assert!(e.document.project.input.flat_field().is_none());
+            assert!(e.document.accepted().project.input.flat_field().is_none());
             assert!(review.same_frame(e));
             review.request_patches(vec![(0, point)], e, &ui, cx);
         });
@@ -222,7 +223,8 @@ fn nominations_do_not_wait_for_correction_or_display() {
     );
     let settings = FlatFieldSettings::new("reference.dng", map);
     let mut edit = editor.edit_project("Apply correction").unwrap();
-    edit.update(|project| *project.input.flat_field_mut().unwrap() = Some(settings.clone()));
+    edit.update(|project| *project.input.flat_field_mut().unwrap() = Some(settings.clone()))
+        .unwrap();
     editor.commit_project(edit).unwrap();
 
     let correction = crate::editor::correction::Resources::unavailable(settings.map);
@@ -291,20 +293,27 @@ fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
     editor.document.visit.source.ready = None;
     editor
         .document
-        .state
+        .fixture()
         .project
         .source_mut(source)
         .unwrap()
         .orientation = None;
-    let development = editor.document.known_development(source).unwrap();
-    editor.document.record_development(source, development);
+    let development = editor
+        .document
+        .accepted()
+        .known_development(source)
+        .unwrap();
+    editor
+        .document
+        .fixture()
+        .record_development(source, development);
 
     let area = editor
         .selected_area()
         .expect("resolved development supplies the grid");
     let frame = editor.normal_canvas_composition(area).unwrap();
     assert!(matches!(
-        editor.document.image_recipe(source),
+        editor.document.accepted().image_recipe(source),
         Err(Error::UnusableSample(
             "photo orientation has not been acquired"
         ))
@@ -338,7 +347,7 @@ fn authored_dng_finishes_review_without_modifying_the_project() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
     with_application(editor, |app| {
-        let before = app.read(|e| e.document.state.project.clone());
+        let before = app.read(|e| e.document.accepted().project.clone());
         let review = app.enter(|e, cx| Review::start(e, cx).unwrap());
         app.run_until(Duration::from_secs(30), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
@@ -348,7 +357,7 @@ fn authored_dng_finishes_review_without_modifying_the_project() {
             "{}",
             app.read(|e| e.status.get())
         );
-        assert_eq!(before, app.read(|e| e.document.state.project.clone()));
+        assert_eq!(before, app.read(|e| e.document.accepted().project.clone()));
     });
 }
 
@@ -359,7 +368,7 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
     editor.document.source = false;
     let source = editor.document.visit.current_source.unwrap();
     with_application(editor, |app| {
-        let before = app.read(|e| e.document.state.project.clone());
+        let before = app.read(|e| e.document.accepted().project.clone());
         let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
         app.run_until(Duration::from_secs(30), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
@@ -370,7 +379,7 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
             review.approve(e, cx);
             assert_eq!(e.status.get(), "Missing repair services");
             assert!(matches!(*review.phase.borrow(), Phase::Choosing(_)));
-            assert_eq!(before, e.document.state.project);
+            assert_eq!(before, e.document.accepted().project);
 
             e.gpu = Some(gpu);
             let display = e.display.renderer.take().unwrap();
@@ -382,7 +391,8 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
         app.enter(|e, cx| {
             e.display.renderer = Some(display);
             e.document.visit.source.ready = Some(ready);
-            let repairs = e.dust_repairs(source).unwrap().repairs();
+            let document = e.document.accepted();
+            let repairs = document.dust_repairs(source).unwrap().repairs();
             assert_eq!(repairs.len(), 2, "{}", e.status);
             for point in [[96, 96], [224, 128]] {
                 assert!(
@@ -399,11 +409,26 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
             e.begin_dust_cleanup();
             e.select_dust_repair(first);
             e.delete_selected_dust_repair();
-            assert_eq!(e.dust_repairs(source).unwrap().repairs(), &[second]);
+            assert_eq!(
+                e.document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs(),
+                &[second]
+            );
             e.restore_history(history::Direction::Undo, cx);
-            assert_eq!(e.dust_repairs(source).unwrap().repairs().len(), 2);
+            assert_eq!(
+                e.document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()
+                    .len(),
+                2
+            );
             e.restore_history(history::Direction::Undo, cx);
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
         });
     });
 }
@@ -447,7 +472,7 @@ fn private_scan_review_approval_and_single_undo() {
     editor.set_dmin(Some(DVec3::splat(0.8)));
     editor.document.source = false;
     with_application(editor, |app| {
-        let before = app.read(|e| e.document.state.project.clone());
+        let before = app.read(|e| e.document.accepted().project.clone());
         let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
         app.run_until(Duration::from_secs(90), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
@@ -471,11 +496,11 @@ fn private_scan_review_approval_and_single_undo() {
             }
             _ => panic!("{}", app.read(|e| e.status.get())),
         };
-        assert_eq!(before, app.read(|e| e.document.state.project.clone()));
+        assert_eq!(before, app.read(|e| e.document.accepted().project.clone()));
         let graded = app.enter(|e, cx| {
             review.apply(e, cx, selected).unwrap();
             e.set_test_photo_settings(|photo| photo.exposure += 0.5);
-            e.document.state.project.clone()
+            e.document.accepted().project.clone()
         });
         assert_ne!(before, graded);
         app.run_until(Duration::from_secs(180), |_| !review.active());
@@ -483,12 +508,18 @@ fn private_scan_review_approval_and_single_undo() {
             eprintln!("{}", e.status);
             let id = e.document.visit.current_source.unwrap();
             assert!(
-                e.dust_repairs(id).unwrap().repairs().len() >= 2,
+                e.document
+                    .accepted()
+                    .dust_repairs(id)
+                    .unwrap()
+                    .repairs()
+                    .len()
+                    >= 2,
                 "{}",
                 e.status
             );
         });
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
-        assert_eq!(graded, app.read(|e| e.document.state.project.clone()));
+        assert_eq!(graded, app.read(|e| e.document.accepted().project.clone()));
     });
 }

@@ -20,12 +20,18 @@ fn fixture_editor(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir)) {
 
             for id in editor
                 .document
-                .state
+                .accepted()
                 .project
                 .source_ids()
                 .collect::<Vec<_>>()
             {
-                editor.document.state.project.source_mut(id).unwrap().crop = editor.photo_crop();
+                editor
+                    .document
+                    .fixture()
+                    .project
+                    .source_mut(id)
+                    .unwrap()
+                    .crop = editor.photo_crop();
             }
             let (store, _) = preferences::Store::open(
                 directory.path().join("preferences.json"),
@@ -84,7 +90,7 @@ fn export_blocks_photo_navigation_until_the_form_is_dismissed() {
 #[test]
 fn dialog_preserves_project_state_and_exports_all_with_its_own_target() {
     fixture_editor(|mut harness, directory| {
-        let accepted = harness.read(|editor| editor.document.state.project.clone());
+        let accepted = harness.read(|editor| editor.document.accepted().project.clone());
         let active = harness.read(|editor| editor.document.visit.current_source);
         open(&mut harness);
         harness.read(|editor| {
@@ -116,7 +122,7 @@ fn dialog_preserves_project_state_and_exports_all_with_its_own_target() {
         harness.step();
         harness.try_run_realtime().unwrap();
         harness.read(|editor| {
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(editor.document.target(), OutputTarget::DisplayP3);
         });
         let png = harness.render().unwrap();
@@ -133,7 +139,7 @@ fn dialog_preserves_project_state_and_exports_all_with_its_own_target() {
                 "{}",
                 editor.status
             );
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(editor.document.visit.current_source, active);
             assert_eq!(editor.document.target(), OutputTarget::DisplayP3);
         });
@@ -195,7 +201,7 @@ fn hdr_tiff_uses_the_project_peak_even_when_the_preview_is_sdr() {
         });
         let accepted = harness.read(|editor| {
             assert_eq!(editor.preview_target(), OutputTarget::DisplayP3);
-            editor.document.state.project.clone()
+            editor.document.accepted().project.clone()
         });
         open(&mut harness);
         let role = egui::accesskit::Role::ComboBox;
@@ -232,7 +238,7 @@ fn hdr_tiff_uses_the_project_peak_even_when_the_preview_is_sdr() {
                 "{}",
                 editor.status
             );
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
         let file = std::fs::File::open(directory.path().join("patches.tif")).unwrap();
         let mut decoder = tiff::decoder::Decoder::new(file).unwrap();
@@ -251,7 +257,7 @@ fn jpeg_dialog_exposes_quality_and_exports_the_chosen_display_target() {
     use std::{fs::File, io::BufReader};
 
     fixture_editor(|mut harness, directory| {
-        let accepted = harness.read(|editor| editor.document.state.project.clone());
+        let accepted = harness.read(|editor| editor.document.accepted().project.clone());
         open(&mut harness);
         choose(&mut harness, "Format", "JPEG");
         choose(&mut harness, "Target", "sRGB");
@@ -280,7 +286,7 @@ fn jpeg_dialog_exposes_quality_and_exports_the_chosen_display_target() {
                 editor.document.export.summary.as_ref().unwrap().exported(),
                 2
             );
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
         for name in ["patches.jpg", "roll-0.jpg"] {
             let file = File::open(directory.path().join(name)).unwrap();
@@ -316,7 +322,7 @@ fn selected_exr_export_can_be_cancelled_and_retried_without_exporting_unselected
                 3
             );
         });
-        let accepted = harness.read(|editor| editor.document.state.project.clone());
+        let accepted = harness.read(|editor| editor.document.accepted().project.clone());
         open(&mut harness);
         choose(&mut harness, "Format", "EXR");
         choose(&mut harness, "Precision", "Full float · 32-bit");
@@ -368,7 +374,7 @@ fn selected_exr_export_can_be_cancelled_and_retried_without_exporting_unselected
                     && !editor.interaction_blocked()
                     && editor.activities.view().is_none()
             );
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
         assert!(!directory.path().join("patches.exr").exists());
         assert!(!directory.path().join("roll-0.exr").exists());
@@ -387,7 +393,7 @@ fn selected_exr_export_can_be_cancelled_and_retried_without_exporting_unselected
                 "{}",
                 editor.status
             );
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
         for name in ["patches.exr", "roll-0.exr"] {
             let image =
@@ -548,7 +554,7 @@ fn correcting_the_suffix_clears_the_capture_error_and_uses_the_new_filename() {
 #[test]
 fn narrow_dialog_can_be_cancelled_without_exporting_or_changing_the_document() {
     fixture_editor(|mut harness, directory| {
-        let accepted = harness.read(|editor| editor.document.state.project.clone());
+        let accepted = harness.read(|editor| editor.document.accepted().project.clone());
         harness.set_size(egui::vec2(800., 600.));
         open(&mut harness);
         harness.read(|editor| assert!(editor.workspace_input.is_blocked()));
@@ -584,7 +590,7 @@ fn narrow_dialog_can_be_cancelled_without_exporting_or_changing_the_document() {
             assert!(
                 editor.document.export.form.is_none() && editor.document.export.operation.is_none()
             );
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert!(!editor.workspace_input.is_blocked());
             assert!(editor.tool_start_available());
         });

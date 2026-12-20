@@ -186,7 +186,7 @@ fn workload(
     .with_sources(editor.document.cache.clone());
     editor.memory_pressure = crate::sys::memory_pressure();
     editor.apply_cache_budgets();
-    *editor.document = document;
+    editor.document.install(document);
     editor.source_loader = Some(scheduler.clone());
     editor.set_cache_limits(cache_limits::CacheLimits {
         cpu_bytes: 1100 * cache_limits::MIB,
@@ -205,7 +205,7 @@ fn workload(
         let exercise = (|| -> Result<()> {
             let mut paint = Paint::new(device);
             app.enter(|editor, access| {
-                editor.browse_photo(editor.document.project.sources[0].id, access);
+                editor.browse_photo(editor.document.accepted().project.sources[0].id, access);
             });
             let mut all_ui = Vec::new();
             let mut all_frame = Vec::new();
@@ -241,6 +241,7 @@ fn workload(
                         e.document.active_index() != Some(selected)
                             || e.document.visit.current_source
                                 != e.document
+                                    .accepted()
                                     .project
                                     .sources
                                     .get(selected)
@@ -373,7 +374,7 @@ fn workload(
                     app.read(|e| e
                         .document
                         .thumbnails
-                        .ready_count(&e.document, e.document.target()))
+                        .ready_count(&e.document.accepted(), e.document.target()))
                 );
             }
             while app.read(|e| {

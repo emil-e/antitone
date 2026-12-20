@@ -13,7 +13,7 @@ impl Editor {
         let result = self.edit_project("Reproduction").and_then(|mut edit| {
             edit.update(|project| {
                 project.rendering.reproduction = selection.map(Selection::record)
-            });
+            })?;
             self.commit_project(edit)
         });
         if let Err(error) = result {
@@ -22,7 +22,8 @@ impl Editor {
     }
 
     pub(super) fn reproduction_controls(&mut self, ui: &mut egui::Ui) {
-        let current = self.document.project.rendering.reproduction.as_ref();
+        let project = self.document.project_snapshot();
+        let current = project.rendering.reproduction.as_ref();
         let resolved = current.map(Reproduction::resolve);
         let summary = match &resolved {
             None => String::new(),
@@ -93,11 +94,13 @@ impl Editor {
                 crate::editor::editing::ControlScope::Project("Contrast filter"),
             )
         {
-            edit.update(|project| {
+            match edit.update(|project| {
                 project.rendering.reproduction =
                     Some(Selection::BlackAndWhitePrint(print).record());
-            });
-            self.commit_control(edit, response);
+            }) {
+                Ok(()) => self.commit_control(edit, response),
+                Err(error) => self.status.set(format!("Edit rejected: {error}")),
+            }
         }
     }
 }

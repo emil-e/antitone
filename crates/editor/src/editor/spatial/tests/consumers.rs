@@ -13,6 +13,7 @@ use crate::{
 pub(super) fn declared(editor: &Editor) -> Metadata {
     let sources: Vec<_> = editor
         .document
+        .accepted()
         .spatial_inputs()
         .into_iter()
         .map(|input| {
@@ -50,17 +51,21 @@ pub(super) fn declared(editor: &Editor) -> Metadata {
     metadata
 }
 
-fn supplied(editor: &mut Editor) -> Metadata {
-    let metadata = declared(editor);
-    let inputs = editor.document.spatial_inputs();
-    let scope = &mut editor.document;
-    let request = scope.spatial.begin().unwrap();
+fn publish(editor: &mut Editor, metadata: &Metadata) {
+    let current = editor.document.accepted();
+    let inputs = current.spatial_inputs();
+    let store = &mut editor.document.spatial;
+    let request = store.begin().unwrap();
     assert!(
-        scope
-            .spatial
-            .publish(request, metadata.clone(), &scope.state.project, &inputs)
+        store
+            .publish(request, metadata.clone(), &current.project, &inputs)
             .unwrap()
     );
+}
+
+fn supplied(editor: &mut Editor) -> Metadata {
+    let metadata = declared(editor);
+    publish(editor, &metadata);
     editor.auto_crop_margin = 0.;
     metadata
 }
@@ -74,7 +79,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             )
         });
@@ -84,6 +89,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
             assert!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .sources
                     .iter()
@@ -94,7 +100,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
         app.run_until(LIMIT, |editor| !editor.document.auto_crop.reviewing());
         app.read(|editor| {
             assert!(!editor.document.auto_crop.reviewing(), "{}", editor.status);
-            for source in &editor.document.state.project.sources {
+            for source in &editor.document.accepted().project.sources {
                 assert_eq!(
                     source.crop,
                     Some(Crop::from_region([96, 96, 320, 320].into()))
@@ -112,6 +118,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
             assert!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .sources
                     .iter()
@@ -127,6 +134,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
             assert!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .sources
                     .iter()
@@ -145,21 +153,29 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
     let dir = tempfile::tempdir().unwrap();
-    let peer = editor.document.state.project.sources[1].id;
+
     let copy = dir.path().join("supporter.dng");
-    std::fs::copy(editor.document.source_path(peer).unwrap(), &copy).unwrap();
-    editor.document.state.project.source_mut(peer).unwrap().path = copy.clone();
-    editor.document.capture_source_files().unwrap();
+    let peer = {
+        let mut document = editor.document.fixture();
+        let peer = document.project.sources[1].id;
+        std::fs::copy(document.source_path(peer).unwrap(), &copy).unwrap();
+        document.project.source_mut(peer).unwrap().path = copy.clone();
+        document.capture_source_files().unwrap();
+        peer
+    };
     let (_, development) = crate::source::Development::read_header(
         &copy,
         crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
     )
     .unwrap();
-    editor.document.state.record_development(peer, development);
+    editor
+        .document
+        .fixture()
+        .record_development(peer, development);
     supplied(&mut editor);
     editor.document.roll_selection = Default::default();
     editor.document.roll_selection.reconcile(
-        &editor.document.state.project,
+        &editor.document.accepted().project,
         editor.document.visit.current_source,
     );
     let undo = editor.history_label(history::Direction::Undo);
@@ -169,6 +185,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
                 editor,
                 editor
                     .document
+                    .accepted()
                     .project
                     .source_ids()
                     .filter(|id| editor.document.roll_selection.contains(*id))
@@ -179,15 +196,21 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         let accepted = app.update(|editor| {
             assert!(editor.auto_crop_valid());
-            editor.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
-            let accepted = editor.document.state.project.clone();
+            editor
+                .document
+                .fixture()
+                .project
+                .source_mut(peer)
+                .unwrap()
+                .path = "unavailable.dng".into();
+            let accepted = editor.document.accepted().project.clone();
             editor.finish_auto_crop(true);
             accepted
         });
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.read(|editor| {
             assert!(editor.document.auto_crop.reviewing());
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(editor.history_label(history::Direction::Undo), undo);
         });
     });
@@ -199,19 +222,21 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
     let (scheduler, starts) = observed();
     let mut editor = fixture(scheduler.clone());
     let regions = supplied(&mut editor);
-    let first = editor.document.state.project.sources[0].id;
-    let second = editor.document.state.project.sources[1].id;
+    let document = editor.document.accepted();
+    let first = document.project.sources[0].id;
+    let second = document.project.sources[1].id;
     editor.document.roll_selection = Default::default();
     editor
         .document
         .roll_selection
-        .reconcile(&editor.document.state.project, Some(first));
+        .reconcile(&document.project, Some(first));
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
                 editor
                     .document
+                    .accepted()
                     .project
                     .source_ids()
                     .filter(|id| editor.document.roll_selection.contains(*id))
@@ -223,7 +248,7 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
             editor
                 .document
                 .roll_selection
-                .reconcile(&editor.document.state.project, Some(second));
+                .reconcile(&editor.document.accepted().project, Some(second));
         });
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.update(|editor| {
@@ -235,6 +260,7 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
             assert!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .sources
                     .iter()
@@ -258,20 +284,12 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
     row.picture = row.observation.clone();
     roll.common_size = CommonSize::fit(&roll.sources);
     metadata.validate().unwrap();
-    let inputs = editor.document.spatial_inputs();
-    let scope = &mut editor.document;
-    let request = scope.spatial.begin().unwrap();
-    assert!(
-        scope
-            .spatial
-            .publish(request, metadata.clone(), &scope.state.project, &inputs)
-            .unwrap()
-    );
+    publish(&mut editor, &metadata);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             )
         });
@@ -279,7 +297,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
         app.update(|editor| {
             assert!(editor.auto_crop_valid(), "{}", editor.status);
             let crop = editor.auto_crop_preview(first).unwrap().unwrap();
-            let active = editor.document.state.fixture_area(first);
+            let active = editor.document.accepted().fixture_area(first);
             assert_eq!(
                 crop.region(active.into()).unwrap(),
                 [96, active[1], 320, 416 - active[1]].into()
@@ -289,6 +307,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
             assert!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .sources
                     .iter()
@@ -312,7 +331,7 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             )
         });
@@ -395,7 +414,10 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
                 !editor.document.dirty(),
                 "automatic later results do not alter the written accepted baseline"
             );
-            assert_eq!(editor.document.path.as_deref(), Some(path.as_path()));
+            assert_eq!(
+                editor.document.accepted().path.as_deref(),
+                Some(path.as_path())
+            );
         });
         let saved = Project::load(&path).unwrap();
         assert!(saved.sources.iter().all(|source| source.crop.is_none()));
@@ -415,7 +437,7 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
         let reply = programmed(&mut editor);
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("not-queued.antitone");
-        editor.document.path = Some(path.clone());
+        editor.document.fixture().path = Some(path.clone());
         with_application(editor, |app| {
             let accepted = app.enter(|editor, cx| {
                 if analyze {
@@ -423,11 +445,11 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
                 } else {
                     auto_crop::start_review(
                         editor,
-                        editor.document.project.source_ids().collect::<Vec<_>>(),
+                        editor.document.accepted().project.source_ids().collect(),
                         cx,
                     );
                 }
-                let accepted = editor.document.project.clone();
+                let accepted = editor.document.accepted().project.clone();
                 assert!(
                     !editor
                         .application_menu_state()
@@ -454,7 +476,7 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
                     }
             });
             app.read(|editor| {
-                assert_eq!(editor.document.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(*editor.document.spatial.ready(), metadata);
                 assert!(!editor.document.write.pending() && !editor.dialogs.is_open());
             });
@@ -474,16 +496,16 @@ fn save_after_finishing_the_consumer_reports_real_file_failure_without_losing_ac
     let metadata = supplied(&mut editor);
     editor.document.spatial = crate::spatial_metadata::Store::default();
     let reply = programmed(&mut editor);
-    let accepted = editor.document.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("occupied.antitone");
     std::fs::write(&path, b"existing destination").unwrap();
-    editor.document.path = Some(path.clone());
+    editor.document.fixture().path = Some(path.clone());
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             );
             editor.file_action(
@@ -510,7 +532,7 @@ fn save_after_finishing_the_consumer_reports_real_file_failure_without_losing_ac
                 "Could not save project"
             );
             assert!(!editor.document.auto_crop.active());
-            assert_eq!(editor.document.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(*editor.document.spatial.ready(), metadata);
         });
         assert_eq!(std::fs::read(&path).unwrap(), b"existing destination");

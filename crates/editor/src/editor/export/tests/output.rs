@@ -66,7 +66,13 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
                 .uses_sdk()
         );
         editor.set_dmin(Some(DVec3::splat(0.75)));
-        *editor.document.project.input.film_baseline_mut().unwrap() = FilmBaseline::default();
+        *editor
+            .document
+            .fixture()
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap() = FilmBaseline::default();
         // Exercise the real full-resolution source while keeping generated files tiny.
         // The declared film base is a plumbing input, not a grade of this camera photograph.
         *editor.photo_crop_mut() = Some(crate::crop::Crop {
@@ -78,6 +84,7 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
         let project_path = directory.path().join("m9.antitone");
         let saved = editor
             .document
+            .accepted()
             .save(&project_path, crate::project::Save::New)
             .unwrap();
         editor = crate::editor::tests::complete_document_operation(
@@ -90,7 +97,7 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
             "{}",
             editor.status
         );
-        assert_eq!(editor.document.state.project, saved.project);
+        assert_eq!(editor.document.accepted().project, saved.project);
         for (name, format) in [
             ("m9.tif", OutputFormat::Tiff(OutputTarget::Srgb)),
             ("m9.exr", OutputFormat::Exr(ExrPrecision::Full)),
@@ -151,7 +158,13 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             editor.status
         );
         editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-        *editor.document.project.input.film_baseline_mut().unwrap() = FilmBaseline::default();
+        *editor
+            .document
+            .fixture()
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap() = FilmBaseline::default();
         editor.set_test_photo_settings(|photo| {
             *photo = GradeSettings {
                 tone: crate::grade::ToneSettings {
@@ -165,7 +178,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
                 ..Default::default()
             }
         });
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         let directory = tempfile::tempdir().unwrap();
         for (name, format) in [
             ("srgb.tif", OutputFormat::Tiff(OutputTarget::Srgb)),
@@ -203,12 +216,12 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
                     assert!(image.attributes.chromaticities.is_some());
                 }
             }
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         }
         let source = directory.path().join("srgb.tif");
         let expected = tiff_pixels(&source);
         let captured = directory.path().join("captured.tif");
-        let mut edited = editor.document.state.project.clone();
+        let mut edited = editor.document.accepted().project.clone();
         let layers = edited
             .source_mut(editor.document.visit.current_source.unwrap())
             .unwrap()
@@ -234,7 +247,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
         assert!(editor.dialogs.message().is_none(), "{}", editor.status);
         acknowledge_export_summary(&mut editor);
         assert_eq!(tiff_pixels(&captured), expected);
-        assert_eq!(editor.document.state.project, edited);
+        assert_eq!(editor.document.accepted().project, edited);
         assert_eq!(editor.photo_settings().exposure, 0.75);
         editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
             let source = editor.document.visit.current_source.unwrap();
@@ -262,7 +275,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
         assert_eq!(notice.title, FailureCase::Export.title());
         assert!(notice.details.contains("exist"), "{}", notice.details);
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
-        assert_eq!(editor.document.state.project, edited);
+        assert_eq!(editor.document.accepted().project, edited);
     });
 }
 
@@ -291,7 +304,13 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             },
         );
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        *editor.document.project.input.film_baseline_mut().unwrap() = FilmBaseline::default();
+        *editor
+            .document
+            .fixture()
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap() = FilmBaseline::default();
         let area = editor.document.visit.source.ready.as_ref().unwrap().area();
         *editor.photo_crop_mut() = Some(Crop {
             center: [
@@ -305,6 +324,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
         let id = editor.document.visit.current_source.unwrap();
         editor
             .document
+            .fixture()
             .project
             .source_mut(id)
             .unwrap()
@@ -340,11 +360,11 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
                 .unwrap(),
             ),
         ));
-        editor.document.state.project.rendering.lut = Some(look.clone());
+        editor.document.fixture().project.rendering.lut = Some(look.clone());
         let directory = tempfile::tempdir().unwrap();
         let mut reference: Option<Vec<u16>> = None;
         for with_look in [true, false] {
-            editor.document.state.project.rendering.lut = with_look.then(|| look.clone());
+            editor.document.fixture().project.rendering.lut = with_look.then(|| look.clone());
             let path = directory.path().join(format!("look-{with_look}.tif"));
             assert!(
                 editor
@@ -363,10 +383,11 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
                     cx,
                 );
                 // Change live state after capture; neither file may follow this newer value.
-                editor.document.state.project.rendering.lut = (!with_look).then(|| look.clone());
+                editor.document.fixture().project.rendering.lut =
+                    (!with_look).then(|| look.clone());
             });
             assert!(editor.dialogs.message().is_none(), "{}", editor.status);
-            editor.document.state.project.rendering.lut = Some(look.clone());
+            editor.document.fixture().project.rendering.lut = Some(look.clone());
             let pixels = tiff_pixels(&path);
             let (triplets, tail) = pixels.as_chunks::<3>();
             assert!(tail.is_empty());

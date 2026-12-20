@@ -125,7 +125,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
         app.update(|editor| editor.set_flat_preview_bypass(true));
         app.read(|editor| {
             assert!(editor.preview_bypasses_flat_field());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(editor.correction().prepared().is_some());
             assert!(
                 editor
@@ -139,9 +139,20 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
         });
         app.read(|editor| {
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
-            assert_eq!(editor.document.project.sources, before.sources);
-            assert_eq!(editor.document.project.rendering, before.rendering);
-            assert!(editor.document.project.input.flat_field().is_none());
+            assert_eq!(editor.document.accepted().project.sources, before.sources);
+            assert_eq!(
+                editor.document.accepted().project.rendering,
+                before.rendering
+            );
+            assert!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .flat_field()
+                    .is_none()
+            );
             assert!(!editor.preview_bypasses_flat_field());
             assert!(editor.correction().prepared().is_none());
             assert_eq!(
@@ -188,7 +199,7 @@ fn map_upload_failure_preserves_the_previous_correction_and_history() {
             editor.document.flat_correction.is_none()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(Arc::ptr_eq(
                 editor.correction().prepared().unwrap(),
                 &prepared
@@ -294,7 +305,7 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
             editor.document.flat_correction.is_none()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project, expected);
+            assert_eq!(editor.document.accepted().project, expected);
             assert_eq!(
                 editor.correction().prepared().unwrap().field(),
                 &expected.input.flat_field().unwrap().map
@@ -307,7 +318,7 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
         });
         app.enter(|editor, cx| {
             editor.restore_history(super::super::history::Direction::Undo, cx);
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(
                 editor
                     .history_label(super::super::history::Direction::Undo)
@@ -318,7 +329,7 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
                 Some("Correction")
             );
             editor.restore_history(super::super::history::Direction::Redo, cx);
-            assert_eq!(editor.document.project, expected);
+            assert_eq!(editor.document.accepted().project, expected);
             assert!(
                 editor
                     .history_label(super::super::history::Direction::Redo)

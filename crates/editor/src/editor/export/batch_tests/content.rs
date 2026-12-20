@@ -30,19 +30,20 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
         crate::exposure_fixture::neutral_dng(1.3),
     ];
     let mut editor = authored_fixture(&[]);
-    editor.document.project.input = InputSettings::Digital {};
+    editor.document.fixture().project.input = InputSettings::Digital {};
     editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
         editor.add_raws(
             files.iter().map(|file| file.path().to_owned()).collect(),
             cx,
         );
     });
-    let ids = editor.document.project.source_ids().collect::<Vec<_>>();
-    let [first, second] = [ids[0], ids[1]].map(|id| {
-        editor
-            .document
-            .photo_facts(editor.document.project.source(id).unwrap())
-    });
+    let (ids, [first, second]) = {
+        let document = editor.document.accepted();
+        let ids = document.project.source_ids().collect::<Vec<_>>();
+        let facts =
+            [ids[0], ids[1]].map(|id| document.photo_facts(document.project.source(id).unwrap()));
+        (ids, facts)
+    };
     let first_ev = first
         .reference
         .get()
@@ -68,6 +69,7 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
     for id in &ids {
         editor
             .document
+            .fixture()
             .project
             .source_mut(*id)
             .unwrap()
@@ -96,7 +98,7 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
 fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_settings() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
-    let project = editor.document.state.project.clone();
+    let project = editor.document.accepted().project.clone();
     let wb = project.acquisition_wb();
     let calibration = project.calibration().unwrap().unwrap();
     let mut scans = Vec::new();
@@ -104,9 +106,11 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
     for id in project.source_ids() {
         // Independent source loading and scalar processing: no export request,
         // active visit or production GPU output supplies the expected pixels.
-        let scan =
-            crate::scan::DevelopedSource::open(&editor.document.source_path(id).unwrap(), wb)
-                .unwrap();
+        let scan = crate::scan::DevelopedSource::open(
+            &editor.document.accepted().source_path(id).unwrap(),
+            wb,
+        )
+        .unwrap();
         grades.push(project.source(id).unwrap().grade_snapshot());
         scans.push(scan);
     }
@@ -137,6 +141,7 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
     let request = editor.capture_export(&settings).unwrap();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -144,17 +149,19 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
         .exposure += 1.;
     editor.set_test_photo_settings(|photo| photo.exposure += 2.);
 
-    let layers = editor
-        .document
-        .project
-        .source_mut(project.sources[1].id)
-        .unwrap()
-        .adjustment_layers
-        .as_mut()
-        .unwrap();
-    layers
-        .edit(layers.records()[0].id, |layer| layer.grade.exposure = -2.)
-        .unwrap();
+    {
+        let mut document = editor.document.fixture();
+        let layers = document
+            .project
+            .source_mut(project.sources[1].id)
+            .unwrap()
+            .adjustment_layers
+            .as_mut()
+            .unwrap();
+        layers
+            .edit(layers.records()[0].id, |layer| layer.grade.exposure = -2.)
+            .unwrap();
+    }
     let services = editor.output_services().unwrap();
     drop(editor);
     let summary =

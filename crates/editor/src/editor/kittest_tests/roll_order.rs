@@ -29,7 +29,11 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         });
         let (ids, visit) = h.read(|e| {
             (
-                e.document.project.source_ids().collect::<Vec<_>>(),
+                e.document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
                 e.visit_lifetime(),
             )
         });
@@ -68,7 +72,11 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         h.run_steps(3);
         h.read(|e| {
             assert_eq!(
-                e.document.project.source_ids().collect::<Vec<_>>(),
+                e.document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
                 [d, b, c, a]
             );
             assert_eq!(e.export_ids(Scope::All), [d, b, c, a]);
@@ -127,7 +135,11 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         primary(&mut h, target, false);
         h.read(|e| {
             assert_eq!(
-                e.document.project.source_ids().collect::<Vec<_>>(),
+                e.document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
                 [d, b, c, a]
             );
         });
@@ -141,7 +153,11 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         primary(&mut h, target, false);
         h.read(|e| {
             assert_eq!(
-                e.document.project.source_ids().collect::<Vec<_>>(),
+                e.document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
                 [b, c, d, a]
             );
             assert_eq!(e.document.visit.current_source, Some(b));
@@ -149,7 +165,12 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
             assert_eq!(e.history_label(Direction::Undo), Some("Reorder photos"));
         });
         let path = directory.path().join("roll.antitone");
-        h.read(|e| e.document.save(&path, crate::project::Save::New).unwrap());
+        h.read(|e| {
+            e.document
+                .accepted()
+                .save(&path, crate::project::Save::New)
+                .unwrap()
+        });
         assert_eq!(
             crate::project::Project::load(&path)
                 .unwrap()
@@ -160,7 +181,11 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         h.enter(|e, cx| e.restore_history(Direction::Undo, cx));
         h.read(|e| {
             assert_eq!(
-                e.document.project.source_ids().collect::<Vec<_>>(),
+                e.document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
                 [d, b, c, a]
             );
             assert_eq!(e.document.visit.current_source, Some(b));
@@ -191,7 +216,13 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
         wait_for(&mut h, |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
-        let custom = h.read(|e| e.document.project.source_ids().collect::<Vec<_>>());
+        let custom = h.read(|e| {
+            e.document
+                .accepted()
+                .project
+                .source_ids()
+                .collect::<Vec<_>>()
+        });
 
         h.get_by_label("Sort photos").click();
         h.run_steps(3);
@@ -206,7 +237,13 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
             assert_eq!(&shown[2..11], &custom[1..10]);
             assert_eq!(&shown[11..], &custom[11..]);
         });
-        let sorted = h.read(|e| e.document.project.source_ids().collect::<Vec<_>>());
+        let sorted = h.read(|e| {
+            e.document
+                .accepted()
+                .project
+                .source_ids()
+                .collect::<Vec<_>>()
+        });
         let start = h.get_by_label("frame-10.dng").rect().center();
         let before = h.get_by_label("frame-3.dng").rect().left();
         assert!(start.x < before);
@@ -222,7 +259,14 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
         primary(&mut h, edge - egui::vec2(0., 180.), false);
         h.read(|e| {
             assert!(e.document.roll_order.drag.is_none());
-            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), sorted);
+            assert_eq!(
+                e.document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
+                sorted
+            );
         });
 
         let start = h.get_by_label("frame-3.dng").rect().center();
@@ -235,9 +279,25 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
         h.read(|e| {
             assert!(e.fullscreen_requested());
             assert!(e.document.roll_order.drag.is_none());
-            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), sorted);
+            assert_eq!(
+                e.document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
+                sorted
+            );
         });
         primary(&mut h, start, false);
-        h.read(|e| assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), sorted));
+        h.read(|e| {
+            assert_eq!(
+                e.document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
+                sorted
+            )
+        });
     });
 }

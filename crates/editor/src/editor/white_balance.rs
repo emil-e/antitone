@@ -1,6 +1,7 @@
 use super::{
     Balance, Editor, GpuHandles, SourceId, UiContext,
     adjustment_layers::Target,
+    editing::session::Writer,
     measurement,
     picking::{self, Display},
 };
@@ -88,7 +89,13 @@ pub(super) async fn pick_film_baseline(cx: UiContext<'_, Editor>) {
             return;
         }
     };
-    let (ui, gpu) = cx.read(|editor| (editor.context(&cx), editor.gpu.clone()));
+    let (ui, gpu, writer) = cx.read(|editor| {
+        (
+            editor.context(&cx),
+            editor.gpu.clone(),
+            editor.document.editing.writer(),
+        )
+    });
     #[cfg(test)]
     let gate = cx.read(|editor| editor.document.visit.measurement_gate.clone());
     let Some(value) = measurement::run(&ui, FILM_BASELINE.label, async move {
@@ -119,11 +126,10 @@ pub(super) async fn pick_film_baseline(cx: UiContext<'_, Editor>) {
     else {
         return;
     };
-    cx.update(|editor| {
-        if let Err(error) = set_film_white_balance(editor, value) {
-            editor.status.set(error);
-        }
-    });
+    match set_film_white_balance(&writer, value) {
+        Ok(()) => ui.status("Film white balance applied"),
+        Err(error) => ui.status(error),
+    }
 }
 
 pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
@@ -189,26 +195,27 @@ pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
     });
 }
 
-pub(super) fn set_film_white_balance(editor: &mut Editor, value: Balance) -> Result<(), String> {
-    let mut draft = editor
-        .edit_project("Calibration pick")
+pub(super) fn set_film_white_balance(writer: &Writer, value: Balance) -> Result<(), String> {
+    let mut draft = writer
+        .edit("Calibration pick")
         .map_err(|error| error.to_string())?;
     value
         .validate_film_wb()
         .map_err(|error| format!("Pick rejected: {error}"))?;
-    draft.update(|project| {
-        let baseline = project
-            .input
-            .film_baseline_mut()
-            .ok_or("Film white balance requires Film input")?;
-        baseline.wb = value;
-        Ok::<_, String>(())
-    })?;
-    editor
-        .commit_project(draft)
-        .map_err(|error| error.to_string())?;
-    editor.status.set("Film white balance applied");
-    Ok(())
+    draft
+        .try_update(|project| {
+            let baseline =
+                project
+                    .input
+                    .film_baseline_mut()
+                    .ok_or(crate::Error::InvalidParameter(
+                        "Film white balance requires Film input",
+                    ))?;
+            baseline.wb = value;
+            Ok(())
+        })
+        .map_err(|e| e.to_string())?;
+    writer.commit(draft).map_err(|error| error.to_string())
 }
 
 pub(super) fn set_layer(

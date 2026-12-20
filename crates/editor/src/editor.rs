@@ -277,7 +277,8 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         self.install_project(document);
-        if let Some(id) = selected.or_else(|| self.document.project.source_ids().next()) {
+        if let Some(id) = selected.or_else(|| self.document.accepted().project.source_ids().next())
+        {
             self.browse_photo(id, cx);
         }
         if let Some(issue) = self.project_display_issue() {
@@ -359,7 +360,7 @@ impl Editor {
 
     #[cfg(test)]
     fn dmin(&self) -> Option<DVec3> {
-        match self.document.project.input {
+        match self.document.accepted().project.input {
             InputSettings::Film {
                 interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                 ..
@@ -373,16 +374,15 @@ impl Editor {
         if let InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
             ..
-        } = self.negative_mut()
+        } = &mut *self.negative_mut()
         {
             *dmin = value;
         }
-        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
     fn gamma_balance(&self) -> Balance {
-        match self.document.project.input {
+        match self.document.accepted().project.input {
             InputSettings::Film {
                 interpretation:
                     crate::processing::FilmInterpretation::Negative {
@@ -404,11 +404,10 @@ impl Editor {
                     ..
                 },
             ..
-        } = self.negative_mut()
+        } = &mut *self.negative_mut()
         {
             *balance = value;
         }
-        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
@@ -416,11 +415,10 @@ impl Editor {
         if let InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
             ..
-        } = self.negative_mut()
+        } = &mut *self.negative_mut()
         {
             *gamma = value;
         }
-        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
@@ -428,24 +426,25 @@ impl Editor {
         if let InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
             ..
-        } = self.negative_mut()
+        } = &mut *self.negative_mut()
         {
             *response = value;
         }
-        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
-    fn negative_mut(&mut self) -> &mut InputSettings {
-        if !self.document.project.input.is_negative() {
-            self.document.project.input = InputSettings::default();
-        }
-        &mut self.document.project.input
+    fn negative_mut(&mut self) -> std::cell::RefMut<'_, InputSettings> {
+        std::cell::RefMut::map(self.document.fixture(), |document| {
+            if !document.project.input.is_negative() {
+                document.project.input = InputSettings::default();
+            }
+            &mut document.project.input
+        })
     }
 
     #[cfg(test)]
     fn response(&self) -> crate::processing::Response {
-        Self::response_of(&self.document.project.input)
+        Self::response_of(&self.document.accepted().project.input)
             .expect("negative fixture has an interpretation response")
     }
 
@@ -462,7 +461,7 @@ impl Editor {
 
     #[cfg(test)]
     fn gamma(&self) -> f64 {
-        match self.document.project.input {
+        match self.document.accepted().project.input {
             InputSettings::Film {
                 interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
                 ..
@@ -473,6 +472,7 @@ impl Editor {
 
     fn calibration(&self) -> Option<Calibration> {
         self.document
+            .accepted()
             .project
             .input
             .calibration()
@@ -485,7 +485,7 @@ impl Editor {
 
     #[cfg(test)]
     fn load_input(&mut self, input: InputSettings) {
-        self.document.project.input = input;
+        self.document.fixture().project.input = input;
     }
 }
 
@@ -496,6 +496,7 @@ impl host::App for Editor {
     fn document_title(&self) -> Option<host::DocumentTitle> {
         let name = self
             .document
+            .accepted()
             .path
             .as_ref()
             .and_then(|path| path.file_name())

@@ -49,7 +49,7 @@ fn a_decision_gets_escape_before_the_activity_underneath_it() {
 fn slow_measurement_exposes_modal_cancel_without_accepting_a_late_worker_result() {
     let mut editor = with_document_services(fixture());
     add_ready_fixture(&mut editor);
-    let before = editor.document.project.clone();
+    let before = editor.document.accepted().project.clone();
     let gate = crate::editor::measurement::testing::Gate::install(&mut editor);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -92,11 +92,11 @@ fn slow_measurement_exposes_modal_cancel_without_accepting_a_late_worker_result(
         assert!(worker.cancelled.is_cancelled());
         app.read(|editor| {
             assert!(editor.activities.view().is_none());
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
         worker.run();
         app.pump();
-        app.read(|editor| assert_eq!(editor.document.project, before));
+        app.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 
@@ -143,7 +143,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
         let mut editor = with_document_services(fixture());
         add_ready_fixture(&mut editor);
 
-        let before = editor.document.project.clone();
+        let before = editor.document.accepted().project.clone();
         let (_reply, receive) = futures_channel::oneshot::channel();
         match phase {
             0 => editor.document.spatial_reply = Some(receive),
@@ -201,7 +201,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
                 );
                 assert!(editor.interaction_blocked());
                 assert!(!editor.tool_start_available());
-                assert_eq!(editor.document.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             let labels = app_frame(app, &context, vec![]);
             let label = if phase == 0 {
@@ -221,7 +221,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
             app.run_until(Duration::from_secs(10), |editor| {
                 !editor.interaction_blocked()
             });
-            app.read(|editor| assert_eq!(editor.document.project, before));
+            app.read(|editor| assert_eq!(editor.document.accepted().project, before));
             let labels = app_frame(app, &context, vec![]);
             let photo = labels
                 .iter()

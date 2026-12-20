@@ -81,7 +81,7 @@ fn system_quit_coalesces_an_already_pending_host_action() {
 #[test]
 fn system_quit_joins_one_dirty_decision_and_cancel_retires_it_without_mutation() {
     let (mut editor, context) = initialized();
-    let before = editor.document.project.clone();
+    let before = editor.document.accepted().project.clone();
     assert!(editor.document.dirty());
     for _ in 0..3 {
         host::App::request_quit(&mut editor);
@@ -116,7 +116,7 @@ fn system_quit_joins_one_dirty_decision_and_cancel_retires_it_without_mutation()
                 Some(host::QuitState::Running)
             );
             assert!(!editor.allow_close);
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(!editor.document.write.pending() && editor.document.export.operation.is_none());
         });
     });
@@ -126,8 +126,9 @@ fn system_quit_joins_one_dirty_decision_and_cancel_retires_it_without_mutation()
 fn a_clean_system_quit_approves_without_saving_again() {
     let (mut editor, context) = initialized();
     let directory = tempfile::tempdir().unwrap();
-    *editor.document = editor
+    *editor.document.fixture() = editor
         .document
+        .accepted()
         .save(
             &directory.path().join("clean.antitone"),
             crate::project::Save::New,
@@ -155,7 +156,7 @@ fn blocked_system_quit_preserves_live_edits_and_existing_decisions() {
             3 => editor.report_failure(FailureCase::Save, "fixture failure".into()),
             _ => unreachable!(),
         }
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         host::App::request_quit(&mut editor);
         frame(&mut editor, &context, vec![]);
         assert_eq!(
@@ -163,7 +164,7 @@ fn blocked_system_quit_preserves_live_edits_and_existing_decisions() {
             Some(host::QuitState::Running)
         );
         assert!(!editor.allow_close && editor.menus.pending.is_empty());
-        assert_eq!(editor.document.state.project, before);
+        assert_eq!(editor.document.accepted().project, before);
         assert_eq!(editor.editing(), gate == 1);
         drop(edit);
         assert_eq!(editor.dialogs.is_open(), gate == 2 || gate == 3);
@@ -178,8 +179,9 @@ fn system_quit_waits_for_save_success_and_cannot_approve_a_failed_or_stale_save(
         let mut editor = super::super::tests::with_document_services(editor);
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("saved.antitone");
-        *editor.document = editor
+        *editor.document.fixture() = editor
             .document
+            .accepted()
             .save(&path, crate::project::Save::New)
             .unwrap();
         if !success {
@@ -188,13 +190,14 @@ fn system_quit_waits_for_save_success_and_cannot_approve_a_failed_or_stale_save(
         }
         editor
             .document
+            .fixture()
             .project
             .input
             .film_baseline_mut()
             .unwrap()
             .exposure = 0.25;
 
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         crate::application::test_support::with_application(editor, |app| {
             app.update(host::App::request_quit);
             frame(app, &context, vec![]);
@@ -221,7 +224,7 @@ fn system_quit_waits_for_save_success_and_cannot_approve_a_failed_or_stale_save(
                 app.read(|e| {
                     assert_eq!(host::App::quit_state(e), Some(host::QuitState::Pending));
                     assert!(!e.allow_close && e.document.dirty());
-                    assert_eq!(e.document.state.project, before);
+                    assert_eq!(e.document.accepted().project, before);
                     assert!(e.dialogs.is_open());
                 });
                 assert!(path.is_dir());

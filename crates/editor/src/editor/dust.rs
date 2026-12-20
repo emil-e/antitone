@@ -24,13 +24,13 @@ impl Editor {
     }
 
     pub(super) fn find_dust_supported(&self) -> bool {
-        self.document.project.input.is_negative()
+        self.document.accepted().project.input.is_negative()
     }
 
     pub(super) fn can_start_find_dust(&self) -> bool {
         self.tool_start_available()
             && self.find_dust_supported()
-            && self.document.project.input.ready()
+            && self.document.accepted().project.input.ready()
             && self.selected_area().is_some()
     }
 
@@ -510,31 +510,34 @@ impl Editor {
         self.dust_session()
             .is_some_and(|session| session.edit.borrow().show_masks)
     }
+}
 
+impl Document {
     pub(super) fn dust_repairs(&self, source: SourceId) -> Option<&RepairSet> {
-        self.document
-            .state
-            .project
+        self.project
             .source(source)
             .ok()
             .map(|source| &source.repairs)
             .filter(|set| !set.repairs().is_empty())
     }
+}
 
+impl Editor {
     #[cfg(test)]
-    pub(super) fn dust_repairs_mut(&mut self, source: SourceId) -> &mut RepairSet {
-        &mut self
-            .document
-            .project
-            .source_mut(source)
-            .expect("accepted source")
-            .repairs
+    pub(super) fn dust_repairs_mut(&mut self, source: SourceId) -> RefMut<'_, RepairSet> {
+        RefMut::map(self.document.fixture(), |document| {
+            &mut document
+                .project
+                .source_mut(source)
+                .expect("accepted source")
+                .repairs
+        })
     }
 
     pub(super) fn reset_dust_repairs(&mut self, source: SourceId) {
         let result = (|| -> Result<(), Error> {
             let mut transaction = self.edit_photo("Reset Dust repairs")?;
-            transaction.update(|project| {
+            transaction.try_update(|project| {
                 project
                     .source_mut(source)
                     .map(|source| source.repairs.clear())
@@ -557,7 +560,7 @@ impl Editor {
     }
 
     pub(super) fn begin_dust_cleanup(&mut self) {
-        if !self.document.project.input.ready() || !self.tool_start_available() {
+        if !self.document.accepted().project.input.ready() || !self.tool_start_available() {
             return;
         }
         if self.document.visit.dust.brush_source != self.document.visit.current_source
@@ -584,18 +587,23 @@ impl Editor {
             .get(&source)
             .copied()
             .filter(|id| {
-                self.dust_repairs(source)
+                self.document
+                    .accepted()
+                    .dust_repairs(source)
                     .is_some_and(|set| set.repairs().iter().any(|repair| repair.id == *id))
             })
     }
 
     fn dust_repair_current(&self, source: SourceId, previous: &Repair) -> bool {
-        self.dust_repairs(source)
+        self.document
+            .accepted()
+            .dust_repairs(source)
             .is_some_and(|repairs| repairs.repairs().contains(previous))
     }
 
     fn effective_dust_repairs(&self, source: SourceId) -> Vec<Repair> {
-        let Ok(source) = self.document.project.source(source) else {
+        let document = self.document.accepted();
+        let Ok(source) = document.project.source(source) else {
             return Vec::new();
         };
         let mut repairs = source.repairs.repairs().to_vec();
@@ -697,6 +705,8 @@ impl tool::Tool for DustTool {
             return;
         };
         let repair_count = editor
+            .document
+            .accepted()
             .dust_repairs(source)
             .map_or(0, |set| set.repairs().len());
         let searching = !self.interaction.searches.borrow().is_empty();
@@ -952,6 +962,8 @@ impl Interaction {
         let previous = target.and_then(|id| {
             let source = editor.document.visit.current_source?;
             editor
+                .document
+                .accepted()
                 .dust_repairs(source)?
                 .repairs()
                 .iter()
@@ -1192,7 +1204,8 @@ impl Interaction {
             source_point[1].floor() as u32,
         ];
         let source = editor.document.visit.current_source?;
-        let set = editor.dust_repairs(source)?;
+        let document = editor.document.accepted();
+        let set = document.dust_repairs(source)?;
         let selected = editor.selected_dust_repair();
         set.repairs()
             .iter()
@@ -1212,6 +1225,8 @@ impl Interaction {
     fn select_dust_repair(&self, editor: &mut Editor, id: RepairId) {
         if let Some(source) = editor.document.visit.current_source
             && editor
+                .document
+                .accepted()
                 .dust_repairs(source)
                 .is_some_and(|set| set.repairs().iter().any(|repair| repair.id == id))
         {
@@ -1233,7 +1248,7 @@ impl Interaction {
         self.cancel_dust_mask();
         let result = (|| -> Result<(), Error> {
             let mut transaction = editor.edit_photo("Delete Dust repair")?;
-            transaction.update(|project| project.source_mut(source)?.repairs.remove(id))?;
+            transaction.try_update(|project| project.source_mut(source)?.repairs.remove(id))?;
             editor.commit_project(transaction)
         })();
         if result.is_ok() {
@@ -1332,6 +1347,8 @@ impl Interaction {
             let Some(previous) = editor.document.visit.current_source.and_then(|source| {
                 let id = editor.selected_dust_repair()?;
                 editor
+                    .document
+                    .accepted()
                     .dust_repairs(source)?
                     .repairs()
                     .iter()
@@ -1451,7 +1468,7 @@ impl Interaction {
             .ok_or(Error::InvalidParameter("manual donor unavailable"))
             .and_then(|active| validate_dust_offset(draft.offset, mask, active))
             .and_then(|()| {
-                transaction.update(|project| {
+                transaction.try_update(|project| {
                     project
                         .source_mut(source)?
                         .repairs
@@ -1510,7 +1527,8 @@ impl Interaction {
         geometry: crate::viewport::CanvasLayout,
         painter: &egui::Painter,
     ) {
-        let set = editor.dust_repairs(source);
+        let document = editor.document.accepted();
+        let set = document.dust_repairs(source);
         let selected = editor.selected_dust_repair();
         let capture = self.photograph(&editor.document).ok();
         let mask_target = self.mask_draft().and_then(|draft| draft.target());
@@ -1896,8 +1914,8 @@ impl Editor {
         select: bool,
     ) -> Result<RepairId, String> {
         let source = stroke.source;
-        let current = self
-            .document
+        let document = self.document.accepted();
+        let current = document
             .image_recipe(source)
             .map_err(|error| error.to_string())?;
         if current.neutral != stroke.neutral
@@ -1912,14 +1930,14 @@ impl Editor {
             .edit_photo("Dust mask")
             .map_err(|error| error.to_string())?;
         let repair = transaction
-            .update(|project| -> Result<RepairId, Error> {
+            .try_update(|project| -> Result<RepairId, Error> {
                 let photo = project.source_mut(source)?;
                 if let Some(target) = stroke.target() {
                     photo.repairs.set_mask(target, stroke.mask.clone())?;
                     photo.repairs.set_offset(target, offset)?;
                     Ok(target)
                 } else {
-                    let id = self.document.ids.repair(photo)?;
+                    let id = document.ids.repair(photo)?;
                     photo.repairs.add(crate::dust_repair::Repair {
                         id,
                         origin: RepairOrigin::Manual,
@@ -1935,7 +1953,13 @@ impl Editor {
         if select {
             self.document.dust.selected.insert(source, repair);
         }
-        log::info!(repair = repair.0, repairs = self.dust_repairs(source).unwrap().repairs().len(), seconds = stroke.released.elapsed().as_secs_f64(); "dust_donor_accepted");
+
+        log::info!(
+            repair = repair.0,
+            repairs = self.document.accepted().dust_repairs(source).unwrap().repairs().len(),
+            seconds = stroke.released.elapsed().as_secs_f64();
+            "dust_donor_accepted"
+        );
         self.status.set("Donor selected");
         Ok(repair)
     }
@@ -2010,6 +2034,7 @@ mod tests {
         let first_source = editor.document.visit.current_source.unwrap();
         let mut second_record = editor
             .document
+            .accepted()
             .project
             .source(first_source)
             .unwrap()
@@ -2017,7 +2042,7 @@ mod tests {
         second_record.path = "second.ARW".into();
         let second_source = editor
             .document
-            .state
+            .fixture()
             .project
             .add_source(second_record)
             .unwrap();
@@ -2033,8 +2058,9 @@ mod tests {
         assert_eq!(first, RepairId(1));
         assert_eq!(second, RepairId(1));
         editor.dust_repairs_mut(first_source).remove(first).unwrap();
-        assert!(editor.dust_repairs(first_source).is_none());
-        let surviving = editor.dust_repairs(second_source).unwrap().repairs();
+        let document = editor.document.accepted();
+        assert!(document.dust_repairs(first_source).is_none());
+        let surviving = document.dust_repairs(second_source).unwrap().repairs();
         assert_eq!(surviving.len(), 1);
         assert_eq!(surviving[0].id, second);
         assert_eq!(surviving[0].offset, [4, -2]);

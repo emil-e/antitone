@@ -46,15 +46,16 @@ fn render_roll(
     output: &Path,
     picture: Rect,
 ) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
-    let project = &editor.document.state.project;
+    let document = editor.document.accepted();
+    let project = &document.project;
     let calibration = project.calibration()?.ok_or("no installed calibration")?;
     let loader = crate::source::SourceLoader::for_tests();
     let renderer = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)?;
     let mut frames = Vec::new();
     for record in &project.sources {
-        let path = editor.document.source_path(record.id)?;
+        let path = document.source_path(record.id)?;
         let (photo, _) = pollster::block_on(crate::editor::source::acquire(
-            &editor.document,
+            &document,
             record.id,
             loader.provider(None),
         )?)?;
@@ -174,7 +175,7 @@ fn diagnose_sample_rolls() {
                     prepared = false;
                 }
             }
-            let before = editor.document.state.project.clone();
+            let before = editor.document.accepted().project.clone();
             let started = std::time::Instant::now();
             let mut picture = case.area.map(rect);
             if prepared {
@@ -202,6 +203,7 @@ fn diagnose_sample_rolls() {
             if installed {
                 for (mut after, prior) in editor
                     .document
+                    .accepted()
                     .project
                     .sources
                     .clone()
@@ -217,7 +219,7 @@ fn diagnose_sample_rolls() {
                     assert_eq!(&after, prior);
                 }
             } else {
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             }
             let render = if installed {
                 picture
@@ -234,7 +236,7 @@ fn diagnose_sample_rolls() {
                 "name": case.name, "sources": case.sources, "reference": case.reference,
                 "explicit_area": case.area, "status": editor.status.get(), "installed": installed,
                 "seconds_analysis_and_render": started.elapsed().as_secs_f64(),
-                "project": editor.document.state.project, "frames": frames, "render_error": render_error,
+                "project": editor.document.accepted().project, "frames": frames, "render_error": render_error,
                 "preview_contract": "384px original nearest-centres; actual InputPipeline and CPU ACES 100-nit sRGB; not area-averaged settled/export acceptance",
             });
             fs::write(

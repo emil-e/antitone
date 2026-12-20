@@ -3,11 +3,12 @@ use crate::editor::{Transition, files::FileAction};
 use crate::platform::menu::Action;
 
 fn save_baseline(editor: &mut Editor, path: &std::path::Path) {
-    *editor.document = editor
+    let saved = editor
         .document
         .capture()
         .save(path, crate::project::Save::New)
         .unwrap();
+    editor.document.install(saved);
     assert!(!editor.document.dirty());
 }
 
@@ -47,12 +48,21 @@ fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_
             app.run_until(Duration::from_secs(5), |_| call.cancelled.is_cancelled());
             let (accepted, status) = app.read(|editor| {
                 assert!(!editor.dusting() && !editor.dust_search_pending());
-                assert!(editor.document.project.sources.is_empty());
+                assert!(editor.document.accepted().project.sources.is_empty());
                 assert_eq!(
-                    editor.document.project.input.film_baseline().exposure,
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .input
+                        .film_baseline()
+                        .exposure,
                     if open { 0.3 } else { 0. }
                 );
-                (editor.document.state.project.clone(), editor.status.get())
+                (
+                    editor.document.accepted().project.clone(),
+                    editor.status.get(),
+                )
             });
             assert!(
                 call.input.context.source.camera_image().is_ok(),
@@ -61,7 +71,7 @@ fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_
             call.complete(Err("late retired search failure".into()));
             app.pump();
             app.read(|editor| {
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(editor.status.get(), status);
                 assert!(!editor.dialogs.is_open());
                 assert_eq!(editor.history_label(history::Direction::Undo), None);
@@ -79,13 +89,16 @@ fn cancelled_departure_or_failed_open_preserves_the_search_and_it_can_still_acce
         save_baseline(&mut editor, &path);
         editor
             .document
+            .fixture()
             .project
             .input
             .film_baseline_mut()
             .unwrap()
             .exposure = 0.5;
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         let count = editor
+            .document
+            .accepted()
             .dust_repairs(editor.document.visit.current_source.unwrap())
             .unwrap()
             .repairs()
@@ -118,14 +131,15 @@ fn cancelled_departure_or_failed_open_preserves_the_search_and_it_can_still_acce
             });
             assert!(!call.cancelled.is_cancelled());
             app.read(|editor| {
-                assert_eq!(editor.document.path.as_ref(), Some(&path));
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().path.as_ref(), Some(&path));
+                assert_eq!(editor.document.accepted().project, before);
                 assert!(editor.dusting() && editor.dust_search_pending());
             });
             call.complete(Ok(SearchOutcome::Candidate([20, 0])));
             settled(app);
             app.read(|editor| {
-                let repairs = editor.dust_repairs(stroke.source).unwrap().repairs();
+                let document = editor.document.accepted();
+                let repairs = document.dust_repairs(stroke.source).unwrap().repairs();
                 assert_eq!(repairs.len(), count + 1);
                 assert_eq!(repairs.last().unwrap().mask, stroke.mask);
                 assert_eq!(repairs.last().unwrap().offset, [20, 0]);
@@ -140,7 +154,7 @@ fn close_approves_before_search_cleanup_and_application_retirement_withdraws_pub
     let mut editor = editor();
     let directory = tempfile::tempdir().unwrap();
     save_baseline(&mut editor, &directory.path().join("old.antitone"));
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     with_search(editor, |app, gate| {
         app.enter(|editor, cx| {
             queue(editor, [80, 80], cx);
@@ -159,7 +173,7 @@ fn close_approves_before_search_cleanup_and_application_retirement_withdraws_pub
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         app.pump();
         app.read(|editor| {
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(!editor.dialogs.is_open());
         });
     });

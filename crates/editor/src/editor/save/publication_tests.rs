@@ -65,13 +65,14 @@ fn retired_save_can_finish_writing_but_cannot_accept_into_another_document() {
         let mut editor = crate::editor::tests::fixture();
         editor
             .document
+            .fixture()
             .project
             .input
             .film_baseline_mut()
             .unwrap()
             .exposure = 1.25;
-        let expected = editor.document.project.clone();
-        let (starts, published, mut release) = observe(&mut editor.document.state, phase);
+        let expected = editor.document.accepted().project.clone();
+        let (starts, published, mut release) = observe(&mut editor.document.fixture(), phase);
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("captured.antitone");
         with_application(editor, |app| {
@@ -96,9 +97,19 @@ fn retired_save_can_finish_writing_but_cannot_accept_into_another_document() {
             assert_eq!(Project::load(&path).unwrap(), expected);
             app.read(|editor| {
                 assert!(
-                    editor.document.path.is_none() && editor.document.project.sources.is_empty()
+                    editor.document.accepted().path.is_none()
+                        && editor.document.accepted().project.sources.is_empty()
                 );
-                assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
+                assert_eq!(
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .input
+                        .film_baseline()
+                        .exposure,
+                    0.
+                );
                 assert!(!editor.document.write.pending() && !editor.interaction_blocked());
                 assert!(!editor.allow_close && !editor.dialogs.is_open());
             });
@@ -111,14 +122,15 @@ fn file_workflow_retirement_does_not_disown_an_already_published_save() {
     let mut editor = crate::editor::tests::fixture();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
         .unwrap()
         .exposure = 0.75;
-    let expected = editor.document.project.clone();
+    let expected = editor.document.accepted().project.clone();
     let (starts, published, mut release) =
-        observe(&mut editor.document.state, WritePhase::Published);
+        observe(&mut editor.document.fixture(), WritePhase::Published);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("published.antitone");
     with_application(editor, |app| {
@@ -148,8 +160,8 @@ fn file_workflow_retirement_does_not_disown_an_already_published_save() {
         });
         app.read(|editor| {
             assert!(!editor.document.dirty() && !editor.allow_close);
-            assert_eq!(editor.document.project, expected);
-            assert_eq!(editor.document.path.as_ref(), Some(&path));
+            assert_eq!(editor.document.accepted().project, expected);
+            assert_eq!(editor.document.accepted().path.as_ref(), Some(&path));
         });
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
     });
@@ -158,12 +170,12 @@ fn file_workflow_retirement_does_not_disown_an_already_published_save() {
 #[test]
 fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_the_visit() {
     let mut editor = crate::editor::tests::authored_fixture(&["bare-light.dng", "patches.dng"]);
-    let id = editor.document.project.sources[1].id;
+    let id = editor.document.accepted().project.sources[1].id;
     let loader = crate::source::SourceLoader::new();
     editor.source_backend = Some(loader.provider(None));
     editor.source_loader = Some(loader.clone());
     let (starts, published, mut release) =
-        observe(&mut editor.document.state, WritePhase::BeforeWrite);
+        observe(&mut editor.document.fixture(), WritePhase::BeforeWrite);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("during-load.antitone");
     with_application(editor, |app| {
@@ -226,13 +238,13 @@ fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
         "the consuming device must actually reject this resource"
     );
     let mut editor = crate::editor::tests::fixture();
-    editor.document.project.rendering.lut = Some(asset);
+    editor.document.fixture().project.rendering.lut = Some(asset);
     let loader = crate::source::SourceLoader::new();
     loader.close();
     editor.source_backend = Some(loader.provider(None));
     editor.display.renderer =
         Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
-    let expected = editor.document.project.clone();
+    let expected = editor.document.accepted().project.clone();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("portable.antitone");
     with_application(editor, |app| {
@@ -251,6 +263,7 @@ fn an_after_save_close_reprompts_for_accepted_edits_that_were_not_in_the_written
     let mut editor = crate::editor::tests::fixture();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -268,7 +281,8 @@ fn an_after_save_close_reprompts_for_accepted_edits_that_were_not_in_the_written
                 cx,
             );
             let mut edit = editor.edit_project("Later accepted exposure").unwrap();
-            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75);
+            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75)
+                .unwrap();
             editor.commit_project(edit).unwrap();
         });
         app.pump();
@@ -282,7 +296,16 @@ fn an_after_save_close_reprompts_for_accepted_edits_that_were_not_in_the_written
         );
         app.update(|editor| {
             assert!(!editor.allow_close && editor.document.dirty());
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.75
+            );
             assert_eq!(
                 editor.history_label(super::super::history::Direction::Undo),
                 Some("Later accepted exposure")
@@ -303,13 +326,15 @@ fn a_conflicting_edit_declines_save_without_retiring_the_edit_or_queueing_a_tran
     let mut editor = crate::editor::tests::fixture();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
         .unwrap()
         .exposure = 0.75;
     let mut edit = editor.edit_project("Unfinished controls").unwrap();
-    edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 1.5);
+    edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 1.5)
+        .unwrap();
     let preview = edit.preview();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("accepted.antitone");
@@ -325,7 +350,16 @@ fn a_conflicting_edit_declines_save_without_retiring_the_edit_or_queueing_a_tran
         app.pump();
         app.read(|editor| {
             assert!(preview.active());
-            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
+            assert_eq!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .film_baseline()
+                    .exposure,
+                0.75
+            );
             assert!(!editor.document.write.pending() && !editor.document.files.pending());
             assert!(!editor.allow_close && !editor.dialogs.is_open());
         });
@@ -371,7 +405,7 @@ fn metadata_save_and_open_preserve_missing_or_corrupt_photos_and_look_data_witho
             });
             app.read(|editor| {
                 assert!(!editor.document.dirty() && !editor.dialogs.is_open());
-                assert_eq!(editor.document.project, expected);
+                assert_eq!(editor.document.accepted().project, expected);
             });
             assert_eq!(Document::open(&path).unwrap().project, expected);
             assert_eq!(Project::load(&path).unwrap(), expected);

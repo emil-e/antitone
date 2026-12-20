@@ -31,7 +31,7 @@ fn save_dialog_directory_uses_first_roll_member_then_saved_project() {
     let mut document = Document::default();
     assert_eq!(project_save_directory(&document), None);
     for folder in ["first", "second"] {
-        let mut source = editor.document.project.sources[0].clone();
+        let mut source = editor.document.accepted().project.sources[0].clone();
         source.path = directory.path().join(folder).join("photo.ARW");
         document.register(source).unwrap();
     }
@@ -149,7 +149,7 @@ fn click(
 #[test]
 fn cancel_preserves_the_document_and_discard_dispatches_the_guarded_transition() {
     let editor = fixture();
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let context = egui::Context::default();
     with_application(editor, |app| {
         ui_frame(app, &context, vec![]);
@@ -165,7 +165,7 @@ fn cancel_preserves_the_document_and_discard_dispatches_the_guarded_transition()
         click(app, &context, cancel);
         app.read(|e| {
             assert!(!e.document.files.pending() && !e.document.write.pending());
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
         });
         app.enter(|e, cx| e.guard_transition(Transition::New, cx));
         ui_frame(app, &context, vec![]);
@@ -179,7 +179,10 @@ fn cancel_preserves_the_document_and_discard_dispatches_the_guarded_transition()
         click(app, &context, discard);
         app.run_until(Duration::from_secs(15), |e| !e.document.files.pending());
         app.read(|e| {
-            assert_eq!(e.document.state.project, crate::project::Project::default());
+            assert_eq!(
+                e.document.accepted().project,
+                crate::project::Project::default()
+            );
             assert!(!e.dialogs.is_open() && !e.document.dirty());
         });
     });
@@ -260,8 +263,9 @@ fn numeric_save(route: SaveInput) {
     }
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("numeric.antitone");
-    *editor.document = editor
+    *editor.document.fixture() = editor
         .document
+        .accepted()
         .save(&path, crate::project::Save::New)
         .unwrap();
     let id = editor.document.visit.current_source.unwrap();
@@ -484,8 +488,9 @@ fn export_cannot_replace_the_open_project_document() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("project.antitone.json");
-    *editor.document = editor
+    *editor.document.fixture() = editor
         .document
+        .accepted()
         .save(&path, crate::project::Save::New)
         .unwrap();
     let before = std::fs::read(&path).unwrap();
@@ -513,7 +518,7 @@ fn document_and_export_decisions_ignore_outside_clicks_and_cancel_without_dispat
             let path = directory.path().join("existing-file");
             std::fs::write(&path, b"unchanged destination").unwrap();
             let editor = fixture();
-            let before = editor.document.project.clone();
+            let before = editor.document.accepted().project.clone();
             with_application(editor, |app| {
                 app.enter(|editor, cx| match decision {
                     0 => editor.guard_transition(Transition::Close, cx),
@@ -553,7 +558,7 @@ fn document_and_export_decisions_ignore_outside_clicks_and_cancel_without_dispat
                             && editor.document.export.operation.is_none()
                     );
                     assert!(!editor.allow_close && !editor.interaction_blocked());
-                    assert_eq!(editor.document.project, before);
+                    assert_eq!(editor.document.accepted().project, before);
                 });
                 assert_eq!(std::fs::read(&path).unwrap(), b"unchanged destination");
             });
@@ -566,8 +571,9 @@ fn save_decision_queues_the_snapshot_with_its_original_continuation() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("project.antitone");
-    *editor.document = editor
+    *editor.document.fixture() = editor
         .document
+        .accepted()
         .save(&path, crate::project::Save::New)
         .unwrap();
     let id = editor.document.visit.current_source.unwrap();
@@ -661,7 +667,10 @@ fn project_replace_decision_preserves_destination_snapshot_and_continuation() {
             1.25
         );
         app.read(|e| {
-            assert_eq!(e.document.state.project, crate::project::Project::default());
+            assert_eq!(
+                e.document.accepted().project,
+                crate::project::Project::default()
+            );
             assert!(!e.dialogs.is_open() && !e.document.files.pending());
         });
     });
@@ -680,6 +689,7 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
         editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
         editor
             .document
+            .fixture()
             .project
             .input
             .film_baseline_mut()
@@ -722,7 +732,7 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
         );
         assert_eq!(
             expected.recipe.baseline,
-            editor.document.project.input.film_baseline()
+            editor.document.accepted().project.input.film_baseline()
         );
         assert_eq!(
             expected.recipe.grade.layers()[0].grade,
@@ -743,7 +753,7 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
         }
         draft.collision = export::Collision::Replace;
 
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         let context = egui::Context::default();
         with_application(editor, |app| {
             app.enter(|e, cx| {
@@ -771,7 +781,7 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
                     "{}",
                     e.status
                 );
-                assert_eq!(e.document.state.project, before);
+                assert_eq!(e.document.accepted().project, before);
             });
             pollster::block_on(
                 services.write(expected, crate::cancellation::Cancellation::default()),
@@ -824,6 +834,7 @@ fn fixture() -> Editor {
     let mut editor = super::super::tests::with_document_services(Editor::state());
     editor
         .document
+        .fixture()
         .register_with_development(
             Source {
                 starting_ev: None,
@@ -840,7 +851,7 @@ fn fixture() -> Editor {
             [1.; 4],
         )
         .unwrap();
-    editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
+    editor.document.visit.current_source = Some(editor.document.accepted().project.sources[0].id);
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
     editor
 }
@@ -868,6 +879,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             });
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .scan_orientation_mut()
@@ -875,6 +887,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                 .flip_horizontal = true;
             editor
                 .document
+                .fixture()
                 .project
                 .input
                 .scan_orientation_mut()
@@ -891,21 +904,27 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             let crop = editor.photo_crop();
             let orientation = editor.photo_orientation();
             let grade = (
-                editor.document.project.input.film_baseline(),
+                editor.document.accepted().project.input.film_baseline(),
                 editor.photo_settings(),
                 editor.dmin(),
             );
             assert_eq!(
                 editor
                     .document
-                    .state
+                    .accepted()
                     .project
                     .source(id)
                     .unwrap()
                     .orientation,
                 Some(orientation)
             );
-            let mut other = editor.document.state.project.source(id).unwrap().clone();
+            let mut other = editor
+                .document
+                .accepted()
+                .project
+                .source(id)
+                .unwrap()
+                .clone();
             other.path = "second.ARW".into();
             other.orientation = Some(Orientation::default());
             other.crop = None;
@@ -929,7 +948,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             let other_photo = other.adjustment_layers.as_ref().unwrap().records()[0]
                 .adjustment
                 .grade;
-            let other_id = editor.document.register(other).unwrap();
+            let other_id = editor.document.fixture().register(other).unwrap();
             editor.browse_photo(other_id, cx);
             assert_eq!(editor.document.visit.current_source, Some(other_id));
             assert_eq!(editor.photo_settings(), other_photo);
@@ -937,7 +956,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             assert_eq!(editor.document.visit.current_source, Some(id));
             assert_eq!(
                 (
-                    editor.document.project.input.film_baseline(),
+                    editor.document.accepted().project.input.film_baseline(),
                     editor.photo_settings(),
                     editor.dmin(),
                 ),
@@ -945,6 +964,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             );
             let ungraded = editor
                 .document
+                .fixture()
                 .register(Source::new("ungraded.ARW".into()))
                 .unwrap();
             editor.browse_photo(ungraded, cx);
@@ -956,7 +976,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             assert_eq!(editor.photo_crop(), crop);
             assert_eq!(
                 (
-                    editor.document.project.input.film_baseline(),
+                    editor.document.accepted().project.input.film_baseline(),
                     editor.photo_settings(),
                     editor.dmin(),
                 ),
@@ -971,21 +991,21 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
 fn input_rejects_a_conflicting_photo_edit_without_retiring_it_or_changing_accepted_values() {
     let mut editor = fixture();
     editor.set_test_photo_settings(|photo| photo.exposure = 7.123456789012345);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let active = editor.visit_lifetime();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             let edit = editor.edit_photo("Active photo edit").unwrap();
             let owner = edit.preview();
             editor.request_input(crate::processing::InputSettings::Digital {}, cx);
-            assert!(editor.document.visit.project_preview.same_edit(&owner));
+            assert!(editor.document.editing.project_preview().same_edit(&owner));
             assert!(
                 editor.editing(),
                 "a rejected request must not cancel its conflicting owner"
             );
             assert!(!editor.document.write.pending());
             assert!(!editor.dialogs.is_open());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(active.upgrade().is_some());
             assert_eq!(editor.photo_settings().exposure, 7.123456789012345);
             assert!(editor.document.dirty());
@@ -998,7 +1018,7 @@ fn input_rejects_a_conflicting_photo_edit_without_retiring_it_or_changing_accept
 #[test]
 fn save_failure_preserves_dirty_state_and_does_not_continue_transition() {
     let editor = fixture();
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("occupied.antitone");
     std::fs::write(&path, b"existing destination").unwrap();
@@ -1013,7 +1033,7 @@ fn save_failure_preserves_dirty_state_and_does_not_continue_transition() {
         });
         app.run_until(Duration::from_secs(15), |e| !e.document.write.pending());
         app.read(|e| {
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(e.document.dirty() && !e.interaction_blocked());
             assert!(e.document.files.pending());
             assert_eq!(
@@ -1029,9 +1049,15 @@ fn save_failure_preserves_dirty_state_and_does_not_continue_transition() {
 fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
     let mut editor = fixture();
     let one = editor.document.visit.current_source.unwrap();
-    let mut other = editor.document.state.project.source(one).unwrap().clone();
+    let mut other = editor
+        .document
+        .accepted()
+        .project
+        .source(one)
+        .unwrap()
+        .clone();
     other.path = "unvisited.ARW".into();
-    let two = editor.document.state.project.add_source(other).unwrap();
+    let two = editor.document.fixture().register(other).unwrap();
     editor.set_test_photo_settings(|photo| {
         *photo = GradeSettings {
             exposure: 7.123456789012345,
@@ -1050,13 +1076,14 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
     });
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
         .unwrap()
         .exposure = -0.23456789012345678;
     let photo = editor.photo_settings();
-    let roll = editor.document.project.input.film_baseline();
+    let roll = editor.document.accepted().project.input.film_baseline();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("snapshot.antitone");
     with_application(editor, |app| {
@@ -1099,7 +1126,10 @@ fn new_resets_development_and_replaces_the_previous_document() {
         app.enter(|e, _| e.new_project());
         app.run_until(Duration::from_secs(15), |e| !e.document.write.pending());
         app.update(|e| {
-            assert_eq!(e.document.state.project, crate::project::Project::default());
+            assert_eq!(
+                e.document.accepted().project,
+                crate::project::Project::default()
+            );
             assert!(e.document.visit.current_source.is_none());
             assert!(!e.document.dirty());
             assert!(e.dmin().is_none());
@@ -1115,15 +1145,17 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
         app.enter(|editor, cx| {
             let second = editor
                 .document
+                .fixture()
                 .register(Source::new("second.ARW".into()))
                 .unwrap();
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("project.antitone.json");
-            *editor.document = editor
+            *editor.document.fixture() = editor
                 .document
+                .accepted()
                 .save(&path, crate::project::Save::New)
                 .unwrap();
-            let before = editor.document.state.project.clone();
+            let before = editor.document.accepted().project.clone();
             editor.document.source = false;
             editor.document.visit.viewport.zoom = Some(2.);
             editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
@@ -1133,21 +1165,19 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
                 height: 32,
             })));
             let current = editor.document.visit.current_source.unwrap();
-            let facts = editor
-                .document
-                .photo_facts(editor.document.project.source(current).unwrap());
+            let document = editor.document.accepted();
+            let facts = document.photo_facts(document.project.source(current).unwrap());
             editor.browse_photo(second, cx);
             assert_eq!(editor.document.visit.current_source, Some(second));
             editor.browse_photo(current, cx);
             let selected = editor.document.visit.current_source.unwrap();
             assert_eq!(selected, current);
+            let document = editor.document.accepted();
             assert!(Arc::ptr_eq(
                 &facts,
-                &editor
-                    .document
-                    .photo_facts(editor.document.project.source(selected).unwrap())
+                &document.photo_facts(document.project.source(selected).unwrap())
             ));
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(document.project, before);
             assert!(!editor.document.dirty());
         });
     });
@@ -1183,8 +1213,9 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("project.antitone");
-    *editor.document = editor
+    *editor.document.fixture() = editor
         .document
+        .accepted()
         .save(&path, crate::project::Save::New)
         .unwrap();
     let id = editor.document.visit.current_source.unwrap();
@@ -1192,8 +1223,8 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
     with_application(editor, |app| {
         ui_frame(app, &context, vec![]);
         app.update(|e| {
-            let record = &e
-                .document
+            let document = e.document.accepted();
+            let record = &document
                 .project
                 .source(id)
                 .unwrap()
@@ -1214,9 +1245,16 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
                 },
                 move |v| *v = adjustment,
             );
+            assert_eq!(e.photo_settings().exposure, adjustment.grade.exposure);
+            assert_eq!(e.document.accepted().project, document.project);
+            assert!(!e.file_command_available());
+            e.photo_control(
+                ui::ControlResponse::action(egui::Id::new("test-photo-field"), false),
+                |_| unreachable!("release did not change the value"),
+            );
             assert_eq!(
                 e.document
-                    .state
+                    .accepted()
                     .project
                     .source(id)
                     .unwrap()
@@ -1229,10 +1267,7 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
                     .exposure,
                 7.123456789012345
             );
-            assert!(
-                !e.editing(),
-                "Save does not need a control gesture to release authority"
-            );
+            assert!(e.file_command_available());
         });
         ui_frame(
             app,

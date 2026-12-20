@@ -18,7 +18,7 @@ fn native_save_and_export_capture_accepted_crop_without_closing_or_applying_the_
             h.set_size(size);
             h.try_run_realtime().unwrap();
             save_initial(&mut h, directory.path());
-            let accepted = h.read(|editor| editor.document.state.project.clone());
+            let accepted = h.read(|editor| editor.document.accepted().project.clone());
             let source = h.read(|editor| editor.document.visit.current_source.unwrap());
             let area = h.read(|editor| editor.selected_area().unwrap());
             let draft = tools::crop_draft(&mut h);
@@ -29,7 +29,7 @@ fn native_save_and_export_capture_accepted_crop_without_closing_or_applying_the_
             save_existing_project(&mut h);
             h.read(|editor| {
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
             });
             native_file_action(&mut h, Action::Export);
             h.update(|editor| {
@@ -57,7 +57,7 @@ fn native_save_and_export_capture_accepted_crop_without_closing_or_applying_the_
             wait_for(&mut h, |editor| editor.document.export.operation.is_none());
             h.read(|editor| {
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(
                     editor.document.export.summary.as_ref().unwrap().exported(),
                     1,
@@ -80,12 +80,20 @@ fn native_save_and_export_capture_accepted_crop_without_closing_or_applying_the_
             h.read(|editor| {
                 assert!(editor.document.crop_edit().is_none());
                 assert_eq!(
-                    editor.document.project.source(source).unwrap().crop,
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .source(source)
+                        .unwrap()
+                        .crop,
                     Some(draft)
                 );
                 assert!(editor.document.dirty());
-                let written =
-                    crate::project::Project::load(editor.document.path.as_ref().unwrap()).unwrap();
+                let written = crate::project::Project::load(
+                    editor.document.accepted().path.as_ref().unwrap(),
+                )
+                .unwrap();
                 assert_eq!(written, persisted);
             });
         });
@@ -99,7 +107,7 @@ fn save_and_cancelled_export_leave_armed_mask_creation_ready_for_an_ordinary_dra
             h.set_size(size);
             h.try_run_realtime().unwrap();
             save_initial(&mut h, directory.path());
-            let accepted = h.read(|editor| editor.document.state.project.clone());
+            let accepted = h.read(|editor| editor.document.accepted().project.clone());
             h.get_by_label("Add radial").scroll_to_me();
             h.try_run_realtime().unwrap();
             h.get_by_label("Add radial").click();
@@ -117,7 +125,7 @@ fn save_and_cancelled_export_leave_armed_mask_creation_ready_for_an_ordinary_dra
             h.read(|editor| {
                 assert!(editor.document.export.form.is_none());
                 assert!(editor.creating_mask());
-                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.accepted().project, accepted);
             });
             let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
             drag(
@@ -135,6 +143,7 @@ fn save_and_cancelled_export_leave_armed_mask_creation_ready_for_an_ordinary_dra
                 assert_eq!(
                     editor
                         .document
+                        .accepted()
                         .project
                         .source(source)
                         .unwrap()
@@ -147,7 +156,10 @@ fn save_and_cancelled_export_leave_armed_mask_creation_ready_for_an_ordinary_dra
                 );
                 assert!(editor.document.dirty());
                 assert_eq!(
-                    crate::project::Project::load(editor.document.path.as_ref().unwrap()).unwrap(),
+                    crate::project::Project::load(
+                        editor.document.accepted().path.as_ref().unwrap()
+                    )
+                    .unwrap(),
                     persisted
                 );
             });

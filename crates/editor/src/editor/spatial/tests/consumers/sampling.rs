@@ -23,16 +23,8 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
             ],
         });
     }
-    let inputs = editor.document.spatial_inputs();
-    let scope = &mut editor.document;
-    let pending = scope.spatial.begin().unwrap();
-    assert!(
-        scope
-            .spatial
-            .publish(pending, metadata.clone(), &scope.state.project, &inputs)
-            .unwrap()
-    );
-    let accepted = editor.document.state.project.clone();
+    publish(&mut editor, &metadata);
+    let accepted = editor.document.accepted().project.clone();
     let dirty = editor.document.dirty();
     let undo = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
@@ -59,7 +51,7 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
             );
             assert!(editor.document.analysis_review().is_none());
             assert_eq!(
-                editor.document.state.project, accepted,
+                editor.document.accepted().project, accepted,
                 "insufficient interior must not accept areas, skip a photograph or install a partial grade"
             );
             assert_eq!(editor.document.dirty(), dirty);
@@ -98,23 +90,15 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
         ],
     });
     roll.common_size = CommonSize::fit(&roll.sources);
-    let inputs = editor.document.spatial_inputs();
-    let scope = &mut editor.document;
-    let pending = scope.spatial.begin().unwrap();
-    assert!(
-        scope
-            .spatial
-            .publish(pending, metadata.clone(), &scope.state.project, &inputs)
-            .unwrap()
-    );
+    publish(&mut editor, &metadata);
     editor.auto_crop_margin = 0.;
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let target = before.sources[0].id;
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             )
         });
@@ -122,8 +106,8 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
         app.enter(|editor, _| editor.finish_auto_crop(true));
         app.run_until(LIMIT, |editor| !editor.document.auto_crop.reviewing());
         let accepted = app.read(|editor| {
-            let crop = editor
-                .document
+            let document = editor.document.accepted();
+            let crop = document
                 .project
                 .source(target)
                 .unwrap()
@@ -133,9 +117,9 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
                 crop.region([8, 8, 496, 496].into()).unwrap(),
                 analysis::rect([96, 96, 320, 320])
             );
-            assert_eq!(editor.document.state.project.dmin(), before.dmin());
+            assert_eq!(document.project.dmin(), before.dmin());
             assert_eq!(*editor.document.spatial.ready(), metadata);
-            editor.document.state.project.clone()
+            document.project.clone()
         });
         app.enter(|editor, cx| editor.request_manual_analysis(cx));
         app.run_until(LIMIT, |editor| {
@@ -158,9 +142,10 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
                 "{}",
                 editor.status
             );
-            assert!(editor.document.state.project.dmin().is_some());
+            let document = editor.document.accepted();
+            assert!(document.project.dmin().is_some());
             assert_eq!(
-                editor.document.state.project.source(target).unwrap().crop,
+                document.project.source(target).unwrap().crop,
                 accepted.source(target).unwrap().crop,
                 "analysis material support cannot trim the photographic crop"
             );
@@ -193,16 +178,8 @@ fn analyze_uses_an_independent_shared_picture_inset() {
         row.picture = Some(picture);
     }
     roll.common_size = CommonSize::fit(&roll.sources);
-    let inputs = editor.document.spatial_inputs();
-    let scope = &mut editor.document;
-    let request = scope.spatial.begin().unwrap();
-    assert!(
-        scope
-            .spatial
-            .publish(request, metadata.clone(), &scope.state.project, &inputs)
-            .unwrap()
-    );
-    let accepted = editor.document.state.project.clone();
+    publish(&mut editor, &metadata);
+    let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         let mut reply = app.update(crate::editor::analysis::testing::fitting);
         app.enter(|editor, cx| editor.request_analysis(cx));
@@ -217,7 +194,7 @@ fn analyze_uses_an_independent_shared_picture_inset() {
                 assert!(!entry.areas.picture_edited);
             }
             assert_eq!(*editor.document.spatial.ready(), metadata);
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
     });
     scheduler.close();

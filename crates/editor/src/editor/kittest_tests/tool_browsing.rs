@@ -11,7 +11,7 @@ pub(super) fn depart(harness: &mut Harness<'_, Editor>, keyboard: bool) {
     harness.read(|editor| {
         assert_eq!(
             editor.document.visit.current_source,
-            Some(editor.document.project.sources[1].id)
+            Some(editor.document.accepted().project.sources[1].id)
         );
     });
     wait_for(harness, |editor| !editor.document.visit.source.pending());
@@ -33,7 +33,7 @@ fn filmstrip_and_arrows_retire_crop_drafts_only_when_the_active_photo_changes() 
             set_layout(&mut harness, size, width);
             for keyboard in [false, true] {
                 stage(&mut harness, "Photo");
-                let before = harness.read(|editor| editor.document.state.project.clone());
+                let before = harness.read(|editor| editor.document.accepted().project.clone());
                 let history = harness.read(|editor| editor.history_label(Direction::Undo));
                 let visit = harness.read(|editor| editor.visit_lifetime());
                 let draft = tools::crop_draft(&mut harness);
@@ -42,7 +42,7 @@ fn filmstrip_and_arrows_retire_crop_drafts_only_when_the_active_photo_changes() 
                 harness.read(|editor| {
                     assert!(visit.upgrade().is_some());
                     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
-                    assert_eq!(editor.document.state.project, before);
+                    assert_eq!(editor.document.accepted().project, before);
                 });
                 save_capture(
                     &harness.render().unwrap(),
@@ -53,13 +53,13 @@ fn filmstrip_and_arrows_retire_crop_drafts_only_when_the_active_photo_changes() 
                 harness.read(|editor| {
                     assert!(visit.upgrade().is_none());
                     assert!(!editor.cropping());
-                    assert_eq!(editor.document.state.project, before);
+                    assert_eq!(editor.document.accepted().project, before);
                     assert_eq!(editor.history_label(Direction::Undo), history);
                 });
                 return_to_photo(&mut harness);
                 harness.read(|editor| {
                     assert!(!editor.cropping());
-                    assert_eq!(editor.document.state.project, before);
+                    assert_eq!(editor.document.accepted().project, before);
                 });
             }
         }
@@ -81,7 +81,7 @@ fn filmstrip_and_arrows_retire_real_picker_callers_without_measuring_or_acceptin
                 PickerCase::Wb,
             ] {
                 for keyboard in [false, true] {
-                    let before = harness.read(|editor| editor.document.state.project.clone());
+                    let before = harness.read(|editor| editor.document.accepted().project.clone());
                     let history = harness.read(|editor| editor.history_label(Direction::Undo));
                     picking::open(&mut harness, kind);
                     harness.read(|editor| assert_eq!(editor.test_pick(), Some(kind.display())));
@@ -106,7 +106,7 @@ fn filmstrip_and_arrows_retire_real_picker_callers_without_measuring_or_acceptin
                         assert!(editor.test_pick().is_none());
                         assert!(editor.document.visit.interaction_action.is_none());
                         assert!(!editor.measurement_pending());
-                        assert_eq!(editor.document.state.project, before);
+                        assert_eq!(editor.document.accepted().project, before);
                         assert_eq!(editor.history_label(Direction::Undo), history);
                     });
                     return_to_photo(&mut harness);
@@ -128,7 +128,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
         harness.get_by_label("Zoom in").click();
         harness.step();
         let viewport = harness.update(|editor| editor.document.flat_viewport());
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         let (reference, region) = harness.read(|editor| {
             let state = editor.document.flat_edit().unwrap();
             let state = state.borrow();
@@ -154,7 +154,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                     &state.view.ready.as_ref().unwrap().source
                 ));
                 assert_eq!(state.region, Some(region));
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(
                     editor
                         .document
@@ -191,6 +191,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
             assert_eq!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .input
                     .flat_field()
@@ -200,7 +201,12 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
             );
             assert_eq!(editor.document.visit.current_source, active);
             assert_eq!(
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
                 before.source_ids().collect::<Vec<_>>()
             );
             assert_eq!(editor.history_label(Direction::Undo), Some("Correction"));

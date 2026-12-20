@@ -18,7 +18,7 @@ impl Editor {
             || self.has_hosted_tool()
             || self.editing()
             || self.document.auto_orient.is_some()
-            || self.document.project.sources.is_empty()
+            || self.document.accepted().project.sources.is_empty()
         {
             return None;
         }
@@ -31,6 +31,7 @@ impl Editor {
         };
         let targets: Targets = self
             .document
+            .accepted()
             .project
             .sources
             .iter()
@@ -107,8 +108,9 @@ impl Editor {
 
         let mut changes = HashMap::new();
         let mut skipped = 0;
-        for source in &self.document.project.sources {
-            let current = self.document.photo_orientation_for(source);
+        let document = self.document.accepted();
+        for source in &document.project.sources {
+            let current = document.photo_orientation_for(source);
             let target = turns.poses.get(&source.id).and_then(|&target| {
                 (targets[&source.id] == source.orientation).then_some(())?;
                 rotation_to(current, target)
@@ -141,7 +143,7 @@ impl Editor {
                             source.orientation = Some(pose);
                         }
                     }
-                });
+                })?;
                 self.commit_project(edit)
             });
             if let Err(error) = result {
@@ -162,7 +164,8 @@ impl Editor {
 }
 
 fn roll_matches(editor: &Editor, targets: &Targets) -> bool {
-    let ids = editor.document.project.source_ids();
+    let document = editor.document.accepted();
+    let ids = document.project.source_ids();
     ids.len() == targets.len() && ids.into_iter().all(|id| targets.contains_key(&id))
 }
 

@@ -25,6 +25,7 @@ fn native_history_actions_update_accepted_state_and_labels_without_worker_prepar
     let before = editor.history_snapshot();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -43,14 +44,18 @@ fn native_history_actions_update_accepted_state_and_labels_without_worker_prepar
         app.read(|e| {
             assert!(!e.interaction_blocked());
             assert_eq!(
-                e.document.state.project, before,
+                e.document.accepted().project,
+                before,
                 "worker admission must not delay History"
             );
         });
         drop(preparing);
         app.read(|e| {
-            assert_eq!(e.document.state.project, before, "{}", e.status);
-            assert_eq!(e.document.project.input.film_baseline().exposure, 0.);
+            assert_eq!(e.document.accepted().project, before, "{}", e.status);
+            assert_eq!(
+                e.document.accepted().project.input.film_baseline().exposure,
+                0.
+            );
             let state = e.application_menu_state();
             assert_eq!(state.label(Action::Undo), "Undo");
             assert_eq!(state.label(Action::Redo), "Redo Roll exposure");
@@ -68,7 +73,10 @@ fn native_history_actions_update_accepted_state_and_labels_without_worker_prepar
         app.read(|e| {
             assert!(!e.interaction_blocked());
             assert!(!e.cropping());
-            assert_eq!(e.document.project.input.film_baseline().exposure, 0.5);
+            assert_eq!(
+                e.document.accepted().project.input.film_baseline().exposure,
+                0.5
+            );
             assert_eq!(
                 e.application_menu_state().label(Action::Undo),
                 "Undo Roll exposure"
@@ -88,6 +96,7 @@ fn queued_native_history_checks_current_pointer_input_before_the_menu_state_catc
     let before = editor.history_snapshot();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
@@ -107,7 +116,16 @@ fn queued_native_history_checks_current_pointer_input_before_the_menu_state_catc
             modifiers: egui::Modifiers::NONE,
         }],
     );
-    assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
+    assert_eq!(
+        editor
+            .document
+            .accepted()
+            .project
+            .input
+            .film_baseline()
+            .exposure,
+        0.5
+    );
     assert!(!editor.application_menu_state().enabled(Action::Undo));
 }
 
@@ -117,13 +135,14 @@ fn native_undo_and_redo_target_text_without_surrendering_document_history() {
     let before = editor.history_snapshot();
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
         .unwrap()
         .exposure = 0.5;
     editor.record_edit(before, "Roll exposure", None);
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     editor.menus.text_focused = true;
     let state = editor.application_menu_state();
     assert_eq!(state.label(Action::Undo), "Undo");
@@ -136,7 +155,7 @@ fn native_undo_and_redo_target_text_without_surrendering_document_history() {
             matches!(events.as_slice(), [egui::Event::Key { key: egui::Key::Z, pressed: true, modifiers, .. }]
             if modifiers.command && modifiers.shift == (action == Action::Redo))
         );
-        assert_eq!(editor.document.state.project, accepted);
+        assert_eq!(editor.document.accepted().project, accepted);
     }
     editor.menus.text_focused = false;
     assert_eq!(
@@ -208,7 +227,7 @@ fn closing_settings_preserves_the_document_and_quit_still_uses_its_guard() {
     let context = egui::Context::default();
     frame(&mut editor, &context);
     frame(&mut editor, &context);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     for action in [Action::Settings, Action::Close] {
         host::App::menu_action(&mut editor, action);
         frame(&mut editor, &context);
@@ -216,7 +235,7 @@ fn closing_settings_preserves_the_document_and_quit_still_uses_its_guard() {
     assert!(editor.panel.is_none());
     assert!(!editor.allow_close);
     assert!(!editor.document.files.pending());
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
     crate::application::test_support::with_application(editor, |app| {
         app.update(|editor| host::App::menu_action(editor, Action::Settings));
         frame(app, &context);
@@ -238,7 +257,7 @@ fn scopes_menu_updates_the_same_preference_without_dirtying_the_project() {
     let context = egui::Context::default();
     frame(&mut editor, &context);
     frame(&mut editor, &context);
-    let before = editor.document.state.project.clone();
+    let before = editor.document.accepted().project.clone();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("preferences.json");
     std::fs::write(
@@ -274,5 +293,5 @@ fn scopes_menu_updates_the_same_preference_without_dirtying_the_project() {
     let (_, saved) = preferences::Store::open(path, defaults).unwrap();
     assert_eq!(saved.scopes_visible, !visible);
     assert_eq!(saved.cache_limits, Some(editor.cache_limits()));
-    assert_eq!(editor.document.state.project, before);
+    assert_eq!(editor.document.accepted().project, before);
 }

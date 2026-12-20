@@ -94,7 +94,9 @@ impl Editor {
                 .current_source
                 .expect("selected repair has a source");
             assert!(
-                self.dust_repairs(source)
+                self.document
+                    .accepted()
+                    .dust_repairs(source)
                     .is_some_and(|set| set.repairs().iter().any(|repair| repair.id == id))
             );
             self.document.dust.selected.insert(source, id);

@@ -85,10 +85,10 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         });
         let (accepted, selected, visit) = app.read(|e| {
             assert!(e.document.visit.source.ready.is_some(), "{}", e.status);
-            assert_eq!(e.document.state.project.sources.len(), 1);
+            assert_eq!(e.document.accepted().project.sources.len(), 1);
             assert!(e.document.dirty());
             (
-                e.document.state.project.clone(),
+                e.document.accepted().project.clone(),
                 e.document.visit.current_source,
                 e.visit_lifetime(),
             )
@@ -98,7 +98,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         });
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
-            assert_eq!(e.document.state.project, accepted);
+            assert_eq!(e.document.accepted().project, accepted);
             assert_eq!(e.document.visit.current_source, selected);
             assert!(visit.upgrade().is_some());
         });
@@ -108,7 +108,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(
-                e.document.state.project.sources.is_empty(),
+                e.document.accepted().project.sources.is_empty(),
                 "status={} undo={:?}",
                 e.status,
                 e.history_label(crate::editor::history::Direction::Undo)
@@ -124,7 +124,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
                 && !e.correction().pending()
         });
         app.read(|e| {
-            assert_eq!(e.document.state.project, accepted);
+            assert_eq!(e.document.accepted().project, accepted);
             assert!(e.document.visit.source.ready.is_some());
         });
         let cache = app.read(|e| Arc::downgrade(&e.document.cache));
@@ -133,7 +133,10 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         });
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
-            assert_eq!(e.document.state.project, crate::project::Project::default());
+            assert_eq!(
+                e.document.accepted().project,
+                crate::project::Project::default()
+            );
             assert!(!e.document.dirty());
             assert!(e.document.visit.source.ready.is_none());
             assert!(
@@ -169,7 +172,7 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
-        let baseline = app.read(|e| e.document.project.sources.clone());
+        let baseline = app.read(|e| e.document.accepted().project.sources.clone());
         for (target, history) in [
             (InputSettings::Digital {}, None),
             (InputSettings::default(), None),
@@ -187,9 +190,10 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 !e.interaction_blocked() && e.document.input_change.is_none()
             });
             let (snapshot, provider) = app.read(|e| {
-                assert_eq!(e.document.project.input, target, "{}", e.status);
+                assert_eq!(e.document.accepted().project.input, target, "{}", e.status);
                 assert_eq!(
-                    e.document.project.sources, baseline,
+                    e.document.accepted().project.sources,
+                    baseline,
                     "switching does not rewrite saved photos"
                 );
                 (e.document.capture(), e.source_provider().unwrap())
@@ -216,7 +220,7 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 assert_eq!(photo.developed.white_balance(), expected.white_balance);
             }
             app.read(|e| {
-                assert_eq!(e.document.project.sources, baseline);
+                assert_eq!(e.document.accepted().project.sources, baseline);
                 assert_eq!(
                     e.history_label(history::Direction::Undo),
                     Some("Input stage")
@@ -277,7 +281,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             let cold =
                 crate::editor::display::DisplayFixture::for_device(preview.evaluation().device());
             let uncorrected = crate::editor::prepare_source(
-                &e.document,
+                &e.document.accepted(),
                 e.document.visit.current_source.unwrap(),
                 &crate::source::SourceLoader::new(),
                 None,
@@ -290,8 +294,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 )
                 .unwrap();
             (
-                e.document.project.input.clone(),
-                e.document.state.project.input.flat_field().cloned(),
+                e.document.accepted().project.input.clone(),
+                e.document.accepted().project.input.flat_field().cloned(),
                 digital_proxy_pixels(e, &uncorrected, &proxy, None),
             )
         });
@@ -312,15 +316,18 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         );
         app.enter(|e, cx| {
             e.request_input(InputSettings::Digital {}, cx);
-            assert_eq!(e.document.project.input, negative);
+            assert_eq!(e.document.accepted().project.input, negative);
             assert!(e.dialogs.is_open());
             e.dialogs.answer_for_test("Switch stage");
         });
         app.pump();
         app.read(|e| {
-            assert_eq!(e.document.project.input, InputSettings::Digital {});
+            assert_eq!(
+                e.document.accepted().project.input,
+                InputSettings::Digital {}
+            );
             assert!(e.correction().prepared().is_none());
-            assert!(e.document.project.input.flat_field().is_none());
+            assert!(e.document.accepted().project.input.flat_field().is_none());
         });
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked()
@@ -330,14 +337,14 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         });
         app.read(|e| {
             assert_eq!(
-                e.document.project.input,
+                e.document.accepted().project.input,
                 InputSettings::Digital {},
                 "{}",
                 e.status
             );
             assert!(e.correction().prepared().is_none() && !e.document.source);
             assert!(e.source_context().unwrap().correction.map().is_none());
-            assert!(e.document.state.project.input.flat_field().is_none());
+            assert!(e.document.accepted().project.input.flat_field().is_none());
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Input stage")
@@ -365,10 +372,15 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 && !e.correction().pending()
         });
         app.read(|e| {
-            assert_eq!(e.document.project.input, negative, "{}", e.status);
+            assert_eq!(
+                e.document.accepted().project.input,
+                negative,
+                "{}",
+                e.status
+            );
             assert!(e.correction().prepared().is_some() && !e.document.source);
             assert_eq!(
-                e.document.state.project.input.flat_field().cloned(),
+                e.document.accepted().project.input.flat_field().cloned(),
                 correction
             );
         });
@@ -380,7 +392,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         });
         app.enter(|e, cx| {
             assert_eq!(
-                e.document.project.input,
+                e.document.accepted().project.input,
                 InputSettings::Digital {},
                 "{}",
                 e.status
@@ -395,13 +407,13 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         });
         app.read(|e| {
             assert!(
-                e.document.project.input.is_negative()
+                e.document.accepted().project.input.is_negative()
                     && e.document.source
                     && e.correction().prepared().is_none(),
                 "{}",
                 e.status
             );
-            assert!(e.document.state.project.input.flat_field().is_none());
+            assert!(e.document.accepted().project.input.flat_field().is_none());
         });
     });
     scheduler.close();
@@ -428,8 +440,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         };
         project.rendering.grain.enabled = false;
         project.rendering.halation.enabled = false;
-        let source = e
-            .document
+        let document = e.document.accepted();
+        let source = document
             .project
             .source(e.document.visit.current_source.unwrap())
             .unwrap();
@@ -445,7 +457,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                         crate::exposure_reference::UnavailableReference::NoUsablePreview,
                     ),
                 )),
-                e.document.photo_facts(source).initial_orientation(),
+                document.photo_facts(source).initial_orientation(),
             )
             .unwrap();
         recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());
@@ -481,6 +493,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
         let (snapshot, visit, native, store) = app.update(|e| {
             let before = e.history_snapshot();
             e.document
+                .fixture()
                 .project
                 .input
                 .film_baseline_mut()
@@ -488,7 +501,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
                 .exposure = 0.25;
             e.record_edit(before, "Exposure", None);
             (
-                e.document.state.project.clone(),
+                e.document.accepted().project.clone(),
                 e.visit_lifetime(),
                 e.document
                     .visit
@@ -508,7 +521,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
         app.update(|e| e.dialogs.answer_for_test("OK"));
         app.read(|e| {
             assert!(e.document_command_available());
-            assert_eq!(e.document.state.project, snapshot);
+            assert_eq!(e.document.accepted().project, snapshot);
             assert!(visit.upgrade().is_some());
             assert!(Arc::ptr_eq(
                 &e.document.visit.source.ready.as_ref().unwrap().developed,
@@ -547,7 +560,7 @@ fn queued_import_is_retired_by_document_replacement() {
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
-            assert!(e.document.state.project.sources.is_empty());
+            assert!(e.document.accepted().project.sources.is_empty());
             assert!(e.document.visit.source.ready.is_none());
             assert_eq!(e.status.get(), "Project ready");
         });
@@ -572,7 +585,7 @@ fn replacing_an_accepted_import_retires_its_pending_photo_delivery() {
         assert!(request.key.path().ends_with("patches.dng"));
         held.allow_future();
         app.read(|e| {
-            assert_eq!(e.document.project.sources.len(), 1);
+            assert_eq!(e.document.accepted().project.sources.len(), 1);
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Import photos")
@@ -589,7 +602,7 @@ fn replacing_an_accepted_import_retires_its_pending_photo_delivery() {
         app.read(|e| {
             assert!(!e.interaction_blocked());
             assert!(
-                e.document.state.project.sources.is_empty()
+                e.document.accepted().project.sources.is_empty()
                     && e.document.visit.source.ready.is_none()
             );
         });

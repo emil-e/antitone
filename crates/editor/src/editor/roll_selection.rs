@@ -103,14 +103,14 @@ impl Editor {
         modifiers: egui::Modifiers,
         cx: &UiContext<'_, Self>,
     ) {
-        let order: Vec<_> = self.document.project.source_ids().collect();
+        let document = self.document.accepted();
+        let order: Vec<_> = document.project.source_ids().collect();
         let Some(&id) = order.get(index) else {
             return;
         };
-        self.document.roll_selection.reconcile(
-            &self.document.state.project,
-            self.document.visit.current_source,
-        );
+        self.document
+            .roll_selection
+            .reconcile(&document.project, self.document.visit.current_source);
         let active = if modifiers.matches_any(RANGE_CLICK) {
             let anchor = self.document.roll_selection.anchor.unwrap_or(id);
             let start = order
@@ -165,7 +165,7 @@ impl Editor {
         let active = self.document.active_index().unwrap_or(0);
         if let Some(index) = active
             .checked_add_signed(step)
-            .filter(|&index| index < self.document.project.sources.len())
+            .filter(|&index| index < self.document.accepted().project.sources.len())
         {
             self.select_roll_photo(index, egui::Modifiers::NONE, cx);
         }
@@ -195,7 +195,7 @@ impl Editor {
             .document
             .visit
             .current_source
-            .filter(|id| self.document.state.project.contains_source(*id))
+            .filter(|id| self.document.accepted().project.contains_source(*id))
         {
             self.document.roll_selection.only(id);
         }
@@ -205,12 +205,11 @@ impl Editor {
         if self.editing() {
             return;
         }
-        self.document.roll_selection.reconcile(
-            &self.document.state.project,
-            self.document.visit.current_source,
-        );
-        let ids: Vec<_> = self
-            .document
+        let document = self.document.accepted();
+        self.document
+            .roll_selection
+            .reconcile(&document.project, self.document.visit.current_source);
+        let ids: Vec<_> = document
             .project
             .source_ids()
             .filter(|id| self.document.roll_selection.contains(*id))
@@ -236,10 +235,8 @@ impl Editor {
     }
 
     fn remove_selected_photos(&mut self, ids: Vec<SourceId>, cx: &UiContext<'_, Self>) {
-        if ids
-            .iter()
-            .any(|id| !self.document.project.contains_source(*id))
-        {
+        let document = self.document.accepted();
+        if ids.iter().any(|id| !document.project.contains_source(*id)) {
             self.status
                 .set("Photo selection changed; removal cancelled");
             return;
@@ -252,21 +249,22 @@ impl Editor {
             }
         };
         let index = self.document.active_index().unwrap_or(0);
-        draft.update(|project| {
+        let result = draft.update(|project| {
             for id in ids {
                 project
                     .remove_from_filmstrip(id)
                     .expect("confirmed ordered source");
             }
         });
-        if let Err(error) = self.commit_project(draft) {
+        if let Err(error) = result.and_then(|()| self.commit_project(draft)) {
             self.status.set(error.to_string());
             return;
         }
         let scope = &mut self.document;
         scope.retain_source_evidence();
         scope.roll_selection = RollSelection::default();
-        let sources = &scope.project.sources;
+        let updated = scope.accepted();
+        let sources = &updated.project.sources;
         if let Some(id) = sources
             .get(index.min(sources.len().saturating_sub(1)))
             .map(|source| source.id)

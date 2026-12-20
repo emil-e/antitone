@@ -72,7 +72,7 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
             let id = editor.document.visit.current_source.unwrap();
             let composition = editor
                 .source_composition(
-                    editor.document.project.source(id).unwrap(),
+                    editor.document.accepted().project.source(id).unwrap(),
                     editor.document.source_area(id).unwrap(),
                 )
                 .unwrap();
@@ -98,7 +98,7 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
             assert!(editor.document.cache.charges().retained > 0);
         });
         app.pump();
-        let project = app.read(|editor| editor.document.project.clone());
+        let project = app.read(|editor| editor.document.accepted().project.clone());
         send.unbounded_send(Pressure::Warning).unwrap();
         app.run_until(Duration::from_secs(2), |editor| {
             editor.memory_pressure == Pressure::Warning
@@ -110,7 +110,7 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
             assert!(editor.document.cache.can_retain(remaining));
             assert!(!editor.document.cache.can_retain(remaining + 1));
             assert_eq!(editor.cache_limits(), limits);
-            assert_eq!(editor.document.project, project);
+            assert_eq!(editor.document.accepted().project, project);
             assert!(editor.fullscreen_requested());
             assert!(
                 editor.canvas_frame.displayed.is_none(),
@@ -164,7 +164,7 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
                 "active source inputs remain available at zero retention"
             );
             assert_eq!(editor.cache_limits(), limits);
-            assert_eq!(editor.document.project, project);
+            assert_eq!(editor.document.accepted().project, project);
             assert!(editor.fullscreen_requested());
         });
         assert_eq!(renderer.evaluation().cache_policy().generated_bytes, 0);

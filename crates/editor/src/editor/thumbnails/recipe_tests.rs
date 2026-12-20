@@ -15,7 +15,7 @@ pub(super) fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
     })
 }
 
-fn document() -> crate::editor::document_scope::DocumentScope {
+fn document() -> Document {
     let mut document = Document::default();
     document
         .import(
@@ -24,7 +24,7 @@ fn document() -> crate::editor::document_scope::DocumentScope {
         )
         .unwrap();
     document.project.set_dmin(Some([0.8; 3]));
-    document.into()
+    document
 }
 
 fn no_native_thumbnails(
@@ -99,7 +99,6 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     )
     .unwrap();
     let proxy = Arc::new(Proxy::from_source(&scan).unwrap());
-    thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.seed(
         document.source_key(id).unwrap().development(),
         FileKey::new(&document.source_path(id).unwrap()),
@@ -214,10 +213,9 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
     let mut thumbnails = no_native_thumbnails(&device, &queue);
     // This document has locator-only files, not decodable RAWs: the published
     // camera proxy is the only available image source.
-    let mut document: crate::editor::document_scope::DocumentScope = tests::fixture().into();
+    let mut document = tests::fixture();
     document.project.set_dmin(Some([0.8; 3]));
     let id = document.project.sources[0].id;
-    thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.seed(
         document.source_key(id).unwrap().development(),
         FileKey::new(&document.source_path(id).unwrap()),
@@ -465,9 +463,9 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
     thumbnails.processed.services = Some(Services::Controlled(commands));
     let mut editor = Editor::state();
     editor.display.presentation = Ok(presentation);
-    editor.document = document;
+    editor.document = document.into();
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
-    editor.load_input(editor.document.state.project.input.clone());
+    editor.load_input(editor.document.accepted().project.input.clone());
     editor.document.visit.current_source = Some(id);
     let context = egui::Context::default();
     context.enable_accesskit();
@@ -488,7 +486,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
             output.textures_delta.clear();
             output
         };
-        let gamma = app.read(|e| e.document.state.project.input.gamma());
+        let gamma = app.read(|e| e.document.accepted().project.input.gamma());
         for (index, (exposure, gamma)) in [(0.25, gamma), (0.5, gamma), (0.75, gamma), (1., 1.2)]
             .into_iter()
             .enumerate()
@@ -501,21 +499,23 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                         gpu_bytes: 0,
                     });
                 }
-                editor.document.state.project.set_gamma(gamma);
+                editor.document.fixture().project.set_gamma(gamma);
                 editor.set_gamma(gamma);
-                let layers = editor
-                    .document
-                    .project
-                    .source_mut(id)
-                    .unwrap()
-                    .adjustment_layers
-                    .as_mut()
-                    .unwrap();
-                layers
-                    .edit(layers.records()[0].id, |layer| {
-                        layer.grade.exposure = exposure
-                    })
-                    .unwrap();
+                {
+                    let mut document = editor.document.fixture();
+                    let layers = document
+                        .project
+                        .source_mut(id)
+                        .unwrap()
+                        .adjustment_layers
+                        .as_mut()
+                        .unwrap();
+                    layers
+                        .edit(layers.records()[0].id, |layer| {
+                            layer.grade.exposure = exposure
+                        })
+                        .unwrap();
+                }
                 editor.set_test_photo_settings(|photo| photo.exposure = exposure);
             });
             let mut output = frame(app);
@@ -593,7 +593,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
             let outcome =
                 pollster::block_on(worker.clone().process(submission.job, provider)).unwrap();
             assert!(submission.reply.send(outcome).is_ok());
-            let key = app.read(|editor| tests::key(&editor.document, id));
+            let key = app.read(|editor| tests::key(&editor.document.accepted(), id));
             app.run_until(Duration::from_secs(10), |editor| {
                 editor.document.thumbnails.processed.cache.contains(&key)
                     && !editor.document.thumbnails.work.pending()
@@ -607,18 +607,20 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
             });
         }
         app.update(|editor| {
-            let layers = editor
-                .document
-                .project
-                .source_mut(id)
-                .unwrap()
-                .adjustment_layers
-                .as_mut()
-                .unwrap();
-            layers
-                .edit(layers.records()[0].id, |layer| layer.grade.exposure = 1.25)
-                .unwrap();
-            let key = tests::key(&editor.document, id);
+            {
+                let mut document = editor.document.fixture();
+                let layers = document
+                    .project
+                    .source_mut(id)
+                    .unwrap()
+                    .adjustment_layers
+                    .as_mut()
+                    .unwrap();
+                layers
+                    .edit(layers.records()[0].id, |layer| layer.grade.exposure = 1.25)
+                    .unwrap();
+            }
+            let key = tests::key(&editor.document.accepted(), id);
             editor
                 .document
                 .thumbnails
@@ -796,7 +798,7 @@ fn assert_document_cards_finish(show_selected: bool) {
     let frame = crate::frame_raster::FrameRaster::full(
         editor
             .thumbnail_composition(
-                editor.document.state.project.source(selected).unwrap(),
+                editor.document.accepted().project.source(selected).unwrap(),
                 editor.document.source_area(selected).unwrap(),
             )
             .unwrap(),
@@ -824,7 +826,7 @@ fn assert_document_cards_finish(show_selected: bool) {
                 editor
                     .document
                     .thumbnails
-                    .ready_count(&editor.document, editor.document.target()),
+                    .ready_count(&editor.document.accepted(), editor.document.target()),
                 3,
                 "offscreen positives do not wait for selected-view readiness"
             );
@@ -834,7 +836,7 @@ fn assert_document_cards_finish(show_selected: bool) {
                     .thumbnails
                     .processed
                     .cache
-                    .contains(&tests::key(&editor.document, selected))
+                    .contains(&tests::key(&editor.document.accepted(), selected))
             );
         });
         app.read(|editor| {
@@ -892,8 +894,6 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
             .unwrap(),
         ),
     )));
-    let document: crate::editor::document_scope::DocumentScope = document.into();
-    thumbnails = thumbnails.with_sources(document.cache.clone());
     for id in document.project.source_ids() {
         let product = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
         assert!(product.positive().is_some());

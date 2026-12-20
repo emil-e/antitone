@@ -164,6 +164,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 e.source_exposure = -1.;
                 e.photo_orientation_mut().turn_clockwise();
                 e.document
+                    .fixture()
                     .project
                     .input
                     .scan_orientation_mut()
@@ -226,23 +227,19 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                     e.document.target(),
                     matrix,
                     matches!(kind, PickerCase::Wb).then(|| {
-                        e.adjustment_layer_snapshot(
-                            e.document
-                                .state
-                                .project
-                                .source(e.document.visit.current_source.unwrap())
-                                .unwrap(),
-                            e.photo_settings(),
-                        )
-                        .and_then(|layers| {
-                            crate::adjustment_layers::AdjustmentLayerPipeline::new(
-                                e.document.project.input.clone(),
-                                e.document.project.input.film_baseline(),
-                                layers,
-                                matrix,
-                            )
-                        })
-                        .unwrap()
+                        e.document
+                            .project_snapshot()
+                            .source(e.document.visit.current_source.unwrap())
+                            .map(|source| source.grade_snapshot())
+                            .and_then(|layers| {
+                                crate::adjustment_layers::AdjustmentLayerPipeline::new(
+                                    e.document.accepted().project.input.clone(),
+                                    e.document.accepted().project.input.film_baseline(),
+                                    layers,
+                                    matrix,
+                                )
+                            })
+                            .unwrap()
                     }),
                 )
             });
@@ -297,14 +294,14 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
             harness.get_by_label("Scopes").click();
             harness.step();
             stage(&mut harness, "Photo");
-            let before = harness.read(|editor| editor.document.state.project.clone());
+            let before = harness.read(|editor| editor.document.accepted().project.clone());
             crop_draft(&mut harness);
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             capture_tool(&mut harness, &format!("crop-{layout}-offscreen"), size);
             harness.get_by_label("Cancel").click();
             harness.step();
             harness.read(|editor| assert!(editor.document.crop_edit().is_none()));
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             let draft = crop_draft(&mut harness);
             harness.get_by_label("Apply").click();
             harness.step();
@@ -317,7 +314,7 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                     .unwrap()
                     .crop = Some(draft)
             });
-            harness.read(|editor| assert_eq!(editor.document.state.project, expected));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
 
             harness.get_by_label("Scopes").click();
             harness.step();
@@ -349,7 +346,7 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                     harness.get_by_label("View source").click();
                     harness.step();
                 }
-                let before = harness.read(|editor| editor.document.state.project.clone());
+                let before = harness.read(|editor| editor.document.accepted().project.clone());
                 harness.get_by_label(label).scroll_to_me();
                 harness.try_run_realtime().unwrap();
                 harness.get_by_label(label).click();
@@ -360,13 +357,13 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                 harness.get_by_label("Apply").click();
                 harness.step();
                 harness.read(|editor| assert!(!editor.interaction_blocked()));
-                harness.read(|editor| assert_eq!(editor.document.state.project, before));
+                harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
                 drag_patch(&mut harness, egui::pos2(160., 160.));
                 capture_tool(&mut harness, &format!("{name}-{layout}-offscreen"), size);
                 harness.get_by_label("Cancel").click();
                 harness.step();
                 harness.read(|editor| assert!(editor.test_pick().is_none()));
-                harness.read(|editor| assert_eq!(editor.document.state.project, before));
+                harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
                 scroll_to_control(&mut harness, egui::accesskit::Role::Button, label);
                 harness.get_by_label(label).click();
                 harness.step();
@@ -415,7 +412,7 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                             .unwrap()
                     });
                 }
-                harness.read(|editor| assert_eq!(editor.document.state.project, expected));
+                harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
             }
             harness.read(|editor| assert!(editor.preference_store.is_none()));
         });
@@ -475,6 +472,7 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                     harness.update(|editor| {
                         editor
                             .document
+                            .fixture()
                             .project
                             .input
                             .scan_orientation_mut()
@@ -484,7 +482,7 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                     });
                     harness.step();
                 }
-                let before = harness.read(|editor| editor.document.state.project.clone());
+                let before = harness.read(|editor| editor.document.accepted().project.clone());
                 harness.get_by_label("Pick Dmin (film base)").scroll_to_me();
                 harness.try_run_realtime().unwrap();
                 harness.get_by_label("Pick Dmin (film base)").click();
@@ -532,11 +530,11 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                     assert_eq!(editor.canvas_frame.layout.unwrap().0.image, geometry.image)
                 });
                 harness.read(|editor| assert_eq!(editor.test_pick_region(), selection));
-                harness.read(|editor| assert_eq!(editor.document.state.project, before));
+                harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
                 harness.get_by_label("Cancel").click();
                 harness.step();
                 harness.read(|editor| assert!(editor.test_pick().is_none()));
-                harness.read(|editor| assert_eq!(editor.document.state.project, before));
+                harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             });
         }
     }
@@ -556,7 +554,7 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
         });
         harness.get_by_label("Scopes").click();
         harness.step();
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         let selected = harness.read(|editor| editor.document.visit.current_source);
         // The native file chooser is outside this test: supply its resulting path as fixture setup.
         harness.enter(|editor, cx| editor.begin_flat_edit(fixture("bare-light.dng"), None, cx));
@@ -572,13 +570,13 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
             harness.read(|editor| assert!(editor.document.flat_edit().is_some()));
             workflow::wait_settled(&mut harness);
             harness.read(|editor| assert!(editor.test_pick_region().is_some(), "proposed support"));
-            harness.read(|editor| assert_eq!(editor.document.state.project, before));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             capture_tool(&mut harness, &format!("flat-{layout}-offscreen"), size);
         }
         harness.get_by_label("Cancel").click();
         harness.step();
         harness.read(|editor| assert!(editor.document.flat_edit().is_none()));
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
         harness.enter(|editor, cx| editor.begin_flat_edit(fixture("bare-light.dng"), None, cx));
         wait_for(&mut harness, |e| !e.interaction_blocked());
@@ -599,14 +597,14 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
             assert_eq!(
                 editor
                     .document
-                    .state
+                    .accepted()
                     .project
                     .source_ids()
                     .collect::<Vec<_>>(),
                 before.source_ids().collect::<Vec<_>>()
             )
         });
-        harness.read(|editor| assert_eq!(editor.document.state.project.dmin(), before.dmin()));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project.dmin(), before.dmin()));
         harness.read(|editor| assert!(editor.preference_store.is_none()));
     });
 }

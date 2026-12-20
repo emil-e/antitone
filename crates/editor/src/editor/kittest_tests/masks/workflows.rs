@@ -39,6 +39,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
         let snapshot = harness.read(|editor| {
             editor
                 .document
+                .accepted()
                 .project
                 .source(selected)
                 .unwrap()
@@ -71,8 +72,14 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
         assert_eq!(crate::project::Project::load(&path).unwrap(), saved);
         harness.enter(|editor, cx| editor.open_project(path, cx));
         wait_for(&mut harness, |editor| !editor.interaction_blocked());
-        harness
-            .read(|editor| assert_eq!(editor.document.state.project, saved, "{}", editor.status));
+        harness.read(|editor| {
+            assert_eq!(
+                editor.document.accepted().project,
+                saved,
+                "{}",
+                editor.status
+            )
+        });
         harness.get_by_label("working-photo.dng").click();
         harness.step();
         wait_for(&mut harness, |editor| !editor.interaction_blocked());
@@ -81,6 +88,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
             assert_eq!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .source(selected)
                     .unwrap()
@@ -102,12 +110,12 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
                 )
             )
         });
-        harness.read(|editor| assert_eq!(editor.document.state.project, saved));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, saved));
         workflow::wait_settled(&mut harness);
         let size = harness.read(|editor| {
             Composition::with_crop(
                 editor.document.visit.source.ready.as_ref().unwrap().area(),
-                editor.document.project.input.scan_orientation(),
+                editor.document.accepted().project.input.scan_orientation(),
                 editor.photo_orientation(),
                 editor.photo_crop(),
             )
@@ -154,11 +162,12 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
                     );
                 }
             }
-            harness.read(|editor| assert_eq!(editor.document.state.project, saved));
+            harness.read(|editor| assert_eq!(editor.document.accepted().project, saved));
             harness.read(|editor| {
                 assert_eq!(
                     editor
                         .document
+                        .accepted()
                         .project
                         .source(selected)
                         .unwrap()

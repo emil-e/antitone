@@ -5,6 +5,7 @@ fn start(editor: &mut Editor) -> AdjustmentLayerId {
     let source = editor.document.visit.current_source.unwrap();
     let id = editor
         .document
+        .accepted()
         .project
         .source(source)
         .unwrap()
@@ -35,13 +36,13 @@ fn gradient_refinement_does_not_require_an_executable_image() {
                 if let InputSettings::Film {
                     interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                     ..
-                } = &mut editor.document.project.input
+                } = &mut editor.document.fixture().project.input
                 {
                     *dmin = Some(DVec3::ZERO);
                 }
             } else {
-                let layers = editor
-                    .document
+                let mut document = editor.document.fixture();
+                let layers = document
                     .project
                     .source_mut(source)
                     .unwrap()
@@ -59,7 +60,7 @@ fn gradient_refinement_does_not_require_an_executable_image() {
                     .unwrap();
             }
             assert_eq!(editor.prepared_positive_recipe().is_err(), bad_calibration);
-            let before = editor.document.state.project.clone();
+            let before = editor.document.accepted().project.clone();
             let id = start(&mut editor);
             let mask = editor.mask_preview_geometry().unwrap();
             editor.finish_mask(true);
@@ -72,10 +73,10 @@ fn gradient_refinement_does_not_require_an_executable_image() {
                 .unwrap()
                 .edit(id, |layer| layer.mask = mask)
                 .unwrap();
-            assert_eq!(editor.document.state.project, expected);
+            assert_eq!(editor.document.accepted().project, expected);
             assert_eq!(editor.prepared_positive_recipe().is_err(), bad_calibration);
             editor.restore_history(history::Direction::Undo, &UiContext::render_only());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         }
     });
 }
@@ -86,7 +87,7 @@ fn visit_retirement_and_layer_selection_discard_only_the_unfinished_refinement()
         for depart in [false, true] {
             let (mut editor, _, _) = processing::tests::fixture().await;
 
-            let before = editor.document.state.project.clone();
+            let before = editor.document.accepted().project.clone();
             let history = editor.history_label(history::Direction::Undo);
             start(&mut editor);
             if depart {
@@ -97,7 +98,7 @@ fn visit_retirement_and_layer_selection_discard_only_the_unfinished_refinement()
             assert!(!editor.masking());
             assert!(editor.mask_preview_source().is_none());
             editor.finish_mask(true);
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.history_label(history::Direction::Undo), history);
         }
     });
@@ -111,7 +112,7 @@ fn refinement_changes_only_geometry_and_preserves_later_accepted_controls() {
         editor
             .edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.grade.exposure = 0.75))
             .unwrap();
-        let graded = editor.document.state.project.clone();
+        let graded = editor.document.accepted().project.clone();
         let source = editor.document.visit.current_source.unwrap();
         assert_eq!(
             graded
@@ -144,9 +145,9 @@ fn refinement_changes_only_geometry_and_preserves_later_accepted_controls() {
         editor.finish_mask(true);
         assert!(editor.masking());
         assert!(!editor.mask_dragging());
-        assert_eq!(editor.document.state.project, expected);
+        assert_eq!(editor.document.accepted().project, expected);
         editor.restore_history(history::Direction::Undo, &UiContext::render_only());
-        assert_eq!(editor.document.state.project, graded);
+        assert_eq!(editor.document.accepted().project, graded);
     });
 }
 
@@ -155,7 +156,7 @@ fn document_admission_retires_the_gesture_before_preparation_is_polled() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
         start(&mut editor);
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, _| editor.new_project());
             app.read(|editor| {
@@ -163,8 +164,8 @@ fn document_admission_retires_the_gesture_before_preparation_is_polled() {
                     !editor.masking(),
                     "replacement retires the unfinished refinement"
                 );
-                assert_ne!(editor.document.state.project, before);
-                assert!(editor.document.project.sources.is_empty());
+                assert_ne!(editor.document.accepted().project, before);
+                assert!(editor.document.accepted().project.sources.is_empty());
             });
         });
     });
@@ -191,12 +192,13 @@ fn history_retains_refinement_and_release_applies_only_mask_geometry_to_restored
                 } else {
                     project.rendering.grain.amount = 0.12;
                 }
-            });
+            })
+            .unwrap();
             editor.commit_project(edit).unwrap();
             let id = start(&mut editor);
             let mask = editor.mask_preview_geometry().unwrap();
             editor.restore_history(history::Direction::Undo, &UiContext::render_only());
-            let restored = editor.document.state.project.clone();
+            let restored = editor.document.accepted().project.clone();
             let mut expected = restored.clone();
             expected
                 .source_mut(source)
@@ -211,13 +213,13 @@ fn history_retains_refinement_and_release_applies_only_mask_geometry_to_restored
             editor.finish_mask(true);
             assert!(editor.masking());
             assert!(!editor.mask_dragging());
-            assert_eq!(editor.document.state.project, expected);
+            assert_eq!(editor.document.accepted().project, expected);
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
                 Some("Adjustment layers")
             );
             editor.restore_history(history::Direction::Undo, &UiContext::render_only());
-            assert_eq!(editor.document.state.project, restored);
+            assert_eq!(editor.document.accepted().project, restored);
         }
     });
 }
@@ -243,13 +245,13 @@ fn removed_or_changed_mask_targets_cannot_be_overwritten_by_a_held_refinement() 
                     Ok(())
                 })
                 .unwrap();
-            let accepted = editor.document.state.project.clone();
+            let accepted = editor.document.accepted().project.clone();
             let history = editor
                 .history_label(history::Direction::Undo)
                 .map(str::to_owned);
             assert!(editor.mask_preview_source().is_none());
             editor.finish_mask(true);
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
                 history.as_deref()
@@ -268,7 +270,7 @@ fn cancelled_new_keeps_refinement_and_actual_new_retires_it_without_applying() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
         start(&mut editor);
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
                 editor.file_action(FileAction::New, &egui::Context::default(), cx)
@@ -280,7 +282,7 @@ fn cancelled_new_keeps_refinement_and_actual_new_retires_it_without_applying() {
             });
             app.read(|editor| {
                 assert!(editor.masking());
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             app.enter(|editor, cx| {
                 editor.file_action(FileAction::New, &egui::Context::default(), cx)
@@ -293,7 +295,7 @@ fn cancelled_new_keeps_refinement_and_actual_new_retires_it_without_applying() {
             app.update(|editor| editor.finish_mask(true));
             app.read(|editor| {
                 assert!(!editor.masking());
-                assert!(editor.document.project.sources.is_empty());
+                assert!(editor.document.accepted().project.sources.is_empty());
                 assert_eq!(editor.history_label(history::Direction::Undo), None);
             });
         });
@@ -309,7 +311,7 @@ fn snapshots_and_roll_commands_remain_available_during_private_refinement() {
             "idle mask editing does not block file actions"
         );
         start(&mut editor);
-        let before = editor.document.state.project.clone();
+        let before = editor.document.accepted().project.clone();
         crate::application::test_support::with_application(editor, |app| {
             app.read(|editor| {
                 assert!(editor.has_hosted_tool());
@@ -329,7 +331,7 @@ fn snapshots_and_roll_commands_remain_available_during_private_refinement() {
                 assert!(!editor.document.files.pending());
                 assert!(editor.document.export.form.is_some());
                 assert!(editor.masking());
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             app.update(|editor| {
                 editor.document.export.form = None;
@@ -342,7 +344,7 @@ fn snapshots_and_roll_commands_remain_available_during_private_refinement() {
                     editor.document.export.form.is_some(),
                     "export remains reachable immediately after the individual gesture"
                 );
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
         });
     });

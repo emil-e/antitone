@@ -63,7 +63,7 @@ impl Editor {
         let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
             return;
         };
-        edit.update(|project| {
+        match edit.update(|project| {
             let rendering = &mut project.rendering;
             rendering.grain = GrainSettings {
                 enabled: rendering.grain.enabled,
@@ -73,8 +73,10 @@ impl Editor {
                 enabled: rendering.halation.enabled,
                 ..preset.halation()
             };
-        });
-        self.commit_control(edit, response);
+        }) {
+            Ok(()) => self.commit_control(edit, response),
+            Err(error) => self.status.set(format!("Edit rejected: {error}")),
+        }
     }
 
     fn halation_controls(&mut self, ui: &mut egui::Ui) {
@@ -151,7 +153,7 @@ impl Editor {
         let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
             return;
         };
-        let result = edit.update(|project| {
+        let result = edit.try_update(|project| {
             let halation = &mut project.rendering.halation;
             write(halation);
             halation.validate()
@@ -247,7 +249,7 @@ impl Editor {
         let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
             return;
         };
-        let result = edit.update(|project| {
+        let result = edit.try_update(|project| {
             let grain = &mut project.rendering.grain;
             write(grain);
             grain.validate()
@@ -271,22 +273,28 @@ mod tests {
     #[test]
     fn grain_edits_check_the_resized_image_sigma_without_checking_halation() {
         let mut editor = crate::editor::tests::fixture();
-        editor.document.project.rendering.halation.enabled = true;
-        editor.document.project.rendering.halation.size = halation::MAX_SIZE + 1.;
-        // The size control scales both independently saved lengths. A valid Size
-        // can still push the computed image sigma out of range.
-        editor.document.project.rendering.grain.enabled = true;
-        editor.document.project.rendering.grain.size = 0.02;
-        editor.document.project.rendering.grain.image_sigma = 0.04;
+        {
+            let rendering = &mut editor.document.fixture().project.rendering;
+            rendering.halation.enabled = true;
+            rendering.halation.size = halation::MAX_SIZE + 1.;
+            // The size control scales both independently saved lengths. A valid Size
+            // can still push the computed image sigma out of range.
+            rendering.grain.enabled = true;
+            rendering.grain.size = 0.02;
+            rendering.grain.image_sigma = 0.04;
+        }
 
         editor.grain_control(response("amount"), |grain| grain.amount = 0.12);
-        assert_eq!(editor.document.project.rendering.grain.amount, 0.12);
+        assert_eq!(
+            editor.document.accepted().project.rendering.grain.amount,
+            0.12
+        );
 
-        let accepted = editor.document.project.clone();
+        let accepted = editor.document.accepted().project.clone();
         editor.grain_control(response("size"), |grain| {
             *grain = grain.resized(grain::MAX_SIZE);
         });
-        assert_eq!(editor.document.project, accepted);
+        assert_eq!(editor.document.accepted().project, accepted);
         assert!(editor.status.get().contains("image sigma"));
         assert!(!editor.editing());
     }
@@ -294,15 +302,27 @@ mod tests {
     #[test]
     fn halation_edits_check_halation_without_checking_grain() {
         let mut editor = crate::editor::tests::fixture();
-        editor.document.project.rendering.grain.enabled = true;
-        editor.document.project.rendering.grain.image_sigma = grain::MAX_SIZE + 1.;
+        {
+            let grain = &mut editor.document.fixture().project.rendering.grain;
+            grain.enabled = true;
+            grain.image_sigma = grain::MAX_SIZE + 1.;
+        }
 
         editor.halation_control(response("strength"), |halation| halation.strength = 0.25);
-        assert_eq!(editor.document.project.rendering.halation.strength, 0.25);
+        assert_eq!(
+            editor
+                .document
+                .accepted()
+                .project
+                .rendering
+                .halation
+                .strength,
+            0.25
+        );
 
-        let accepted = editor.document.project.clone();
+        let accepted = editor.document.accepted().project.clone();
         editor.halation_control(response("invalid"), |halation| halation.size = f64::NAN);
-        assert_eq!(editor.document.project, accepted);
+        assert_eq!(editor.document.accepted().project, accepted);
         assert!(editor.status.get().contains("halation size"));
         assert!(!editor.editing());
     }

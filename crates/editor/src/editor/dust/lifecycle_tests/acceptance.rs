@@ -36,15 +36,23 @@ fn held_drag_completion_is_preview_only_and_release_records_the_accepted_edit() 
     let mut e = editor();
     let source = e.document.visit.current_source.unwrap();
     e.begin_dust_cleanup();
-    let original = e.dust_repairs(source).unwrap().clone();
+    let original = e.document.accepted().dust_repairs(source).unwrap().clone();
     let geometry = layout(&mut e);
     e.begin_dust_donor_drag(geometry, screen_source_point(geometry, [81., 51.]));
     e.drag_dust_donor(geometry, screen_source_point(geometry, [91., 56.]));
     let captured = capture(&e);
     assert_eq!(captured.repairs[0].offset, [40, 5]);
-    assert_eq!(e.dust_repairs(source), Some(&original));
+    assert_eq!(e.document.accepted().dust_repairs(source), Some(&original));
     e.end_dust_donor_drag();
-    assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].offset, [40, 5]);
+    assert_eq!(
+        e.document
+            .accepted()
+            .dust_repairs(source)
+            .unwrap()
+            .repairs()[0]
+            .offset,
+        [40, 5]
+    );
     assert_eq!(
         e.history_label(history::Direction::Undo),
         Some("Dust donor")
@@ -81,11 +89,11 @@ fn settled(app: &mut TestApplication<'_, Editor>) {
 #[test]
 fn pending_stroke_has_no_donor_or_saved_instruction_then_accepts_only_the_search_result() {
     with_search(editor(), |app, gate| {
-        let before = app.read(|e| (e.document.state.project.clone(), e.document.dirty()));
+        let before = app.read(|e| (e.document.accepted().project.clone(), e.document.dirty()));
         let stroke = app.enter(|e, cx| {
             e.begin_dust_cleanup();
             let stroke = queue(e, [80, 80], cx);
-            assert_eq!(e.document.state.project, before.0);
+            assert_eq!(e.document.accepted().project, before.0);
             assert_eq!(e.document.dirty(), before.1);
             assert!(e.dust_search_pending());
             assert!(e.dust_donor_regions().is_empty());
@@ -99,7 +107,8 @@ fn pending_stroke_has_no_donor_or_saved_instruction_then_accepts_only_the_search
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         settled(app);
         app.read(|e| {
-            let stored = e
+            let document = e.document.accepted();
+            let stored = document
                 .dust_repairs(stroke.source)
                 .unwrap()
                 .repairs()
@@ -158,7 +167,9 @@ fn failed_heal_keeps_the_completed_search_donor_draggable() {
             );
             e.end_dust_donor_drag();
             assert_eq!(
-                e.dust_repairs(stroke.source)
+                e.document
+                    .accepted()
+                    .dust_repairs(stroke.source)
                     .unwrap()
                     .repairs()
                     .last()
@@ -192,9 +203,22 @@ fn changed_support_keeps_the_previous_instruction_until_search_finishes() {
         let (source, previous) = app.enter(|e, cx| {
             e.begin_dust_cleanup();
             let source = e.document.visit.current_source.unwrap();
-            let previous = e.dust_repairs(source).unwrap().repairs()[0].clone();
+            let previous = e
+                .document
+                .accepted()
+                .dust_repairs(source)
+                .unwrap()
+                .repairs()[0]
+                .clone();
             change_support(e, cx);
-            assert_eq!(e.dust_repairs(source).unwrap().repairs()[0], previous);
+            assert_eq!(
+                e.document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()[0],
+                previous
+            );
             assert!(e.dust_donor_regions().is_empty());
             (source, previous)
         });
@@ -203,7 +227,8 @@ fn changed_support_keeps_the_previous_instruction_until_search_finishes() {
         call.complete(Ok(SearchOutcome::Candidate([40, 0])));
         settled(app);
         app.read(|e| {
-            let changed = &e.dust_repairs(source).unwrap().repairs()[0];
+            let document = e.document.accepted();
+            let changed = &document.dust_repairs(source).unwrap().repairs()[0];
             assert!(changed.mask.contains([53, 50]));
             assert_eq!(changed.offset, [40, 0]);
             assert_eq!(changed.id, previous.id);
@@ -228,7 +253,11 @@ fn starting_another_edit_cannot_discard_a_released_pending_mask() {
         settled(app);
         app.read(|e| {
             assert!(
-                e.dust_repairs(source).unwrap().repairs()[0]
+                e.document
+                    .accepted()
+                    .dust_repairs(source)
+                    .unwrap()
+                    .repairs()[0]
                     .mask
                     .contains([53, 50])
             )
@@ -247,13 +276,13 @@ fn deleting_a_repair_retires_its_unfinished_mask_change() {
         let before = app.update(|e| {
             e.delete_selected_dust_repair();
             assert!(!e.dust_search_pending());
-            assert!(e.dust_repairs(source).is_none());
+            assert!(e.document.accepted().dust_repairs(source).is_none());
             e.history_snapshot()
         });
         app.run_until(Duration::from_secs(5), |_| call.cancelled.is_cancelled());
         call.complete(Ok(SearchOutcome::Candidate([30, 0])));
         app.pump();
-        app.read(|e| assert_eq!(e.document.state.project, before));
+        app.read(|e| assert_eq!(e.document.accepted().project, before));
     });
 }
 
@@ -271,8 +300,8 @@ fn reset_cancels_pending_search_and_ignores_its_late_success() {
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         app.pump();
         app.read(|e| {
-            assert_eq!(e.document.state.project, before);
-            assert!(e.dust_repairs(stroke.source).is_none());
+            assert_eq!(e.document.accepted().project, before);
+            assert!(e.document.accepted().dust_repairs(stroke.source).is_none());
         });
     });
 }
@@ -290,7 +319,7 @@ fn retiring_the_document_cancels_its_search_without_publishing_into_the_replacem
         app.pump();
         app.read(|e| {
             assert!(!e.dust_search_pending());
-            assert!(e.document.project.sources.is_empty());
+            assert!(e.document.accepted().project.sources.is_empty());
             assert_eq!(e.history_label(history::Direction::Undo), None);
         });
     });
@@ -312,7 +341,7 @@ fn retirement_before_the_first_poll_never_dispatches_a_search() {
 #[test]
 fn stopped_execution_leaves_no_pending_stroke_or_accepted_edit() {
     with_search(editor(), |app, gate| {
-        let before = app.read(|e| e.document.state.project.clone());
+        let before = app.read(|e| e.document.accepted().project.clone());
         app.close_execution();
         app.enter(|e, cx| {
             e.begin_dust_mask(None);
@@ -324,7 +353,7 @@ fn stopped_execution_leaves_no_pending_stroke_or_accepted_edit() {
                 .insert([80, 80]);
             e.commit_dust_mask(cx);
             assert!(!e.dust_search_pending());
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(e.status.get().contains("stopped"));
         });
         assert!(gate.is_empty());
@@ -342,14 +371,14 @@ fn failed_cancelled_impossible_and_invalid_choices_leave_no_provisional_repair_o
     ];
     for outcome in outcomes {
         with_search(editor(), |app, gate| {
-            let before = app.read(|e| e.document.state.project.clone());
+            let before = app.read(|e| e.document.accepted().project.clone());
             app.enter(|e, cx| {
                 queue(e, [80, 80], cx);
             });
             gate.next(app).complete(outcome);
             settled(app);
             app.read(|e| {
-                assert_eq!(e.document.state.project, before);
+                assert_eq!(e.document.accepted().project, before);
                 assert_eq!(e.history_label(history::Direction::Undo), None);
             });
         });
@@ -378,13 +407,13 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
                 .flat_map(|y| (active.x..active.x + active.width).map(move |x| [x, y]))
                 .collect();
             e.commit_dust_mask(cx);
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             before
         });
         gate.next(app).complete(Ok(SearchOutcome::Impossible));
         settled(app);
         app.read(|e| {
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert!(e.status.get().contains("no clean donor"), "{}", e.status);
             assert_eq!(e.history_label(history::Direction::Undo), None);
         });
@@ -407,7 +436,8 @@ fn pending_strokes_complete_independently_without_overriding_manual_selection() 
         settled(app);
         app.read(|e| {
             assert_eq!(e.selected_dust_repair(), Some(RepairId(1)));
-            let repairs = e.dust_repairs(a.source).unwrap().repairs();
+            let document = e.document.accepted();
+            let repairs = document.dust_repairs(a.source).unwrap().repairs();
             assert_eq!(repairs.len(), 3);
             assert!(repairs.iter().any(|r| r.mask == a.mask));
             assert!(repairs.iter().any(|r| r.mask == b.mask));
@@ -430,7 +460,8 @@ fn older_search_can_accept_its_repair_but_cannot_steal_selection_from_a_newer_st
         first.complete(Ok(SearchOutcome::Candidate([20, 0])));
         settled(app);
         app.read(|e| {
-            let repairs = e.dust_repairs(a.source).unwrap().repairs();
+            let document = e.document.accepted();
+            let repairs = document.dust_repairs(a.source).unwrap().repairs();
             assert!(repairs.iter().any(|r| r.mask == a.mask));
             assert_eq!(e.selected_dust_repair(), selected);
             assert_eq!(
@@ -486,7 +517,7 @@ fn retirement_drops_search_owner_without_borrowing_captured_edits() {
                             }
                             assert!(!e.dusting());
                             assert!(e.dust_session().is_none());
-                            assert_eq!(e.document.state.project, before);
+                            assert_eq!(e.document.accepted().project, before);
                             assert_eq!(e.history_label(history::Direction::Undo), None);
                         };
                         if executing {
@@ -510,7 +541,7 @@ fn retirement_drops_search_owner_without_borrowing_captured_edits() {
                         "retired unpolled work must not start a search"
                     );
                     app.read(|e| {
-                        assert_eq!(e.document.state.project, before);
+                        assert_eq!(e.document.accepted().project, before);
                         assert_eq!(e.cropping(), replace);
                         assert_eq!(e.has_hosted_tool(), replace);
                         assert_eq!(e.history_label(history::Direction::Undo), None);
@@ -525,7 +556,7 @@ fn retirement_drops_search_owner_without_borrowing_captured_edits() {
 #[test]
 fn ending_dust_discards_unfinished_strokes_without_changing_accepted_repairs() {
     with_search(editor(), |app, gate| {
-        let before = app.read(|e| e.document.state.project.clone());
+        let before = app.read(|e| e.document.accepted().project.clone());
         app.enter(|e, cx| {
             queue(e, [80, 80], cx);
         });
@@ -540,7 +571,7 @@ fn ending_dust_discards_unfinished_strokes_without_changing_accepted_repairs() {
         call.complete(Ok(SearchOutcome::Candidate([30, 0])));
         app.pump();
         app.read(|e| {
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
             assert_eq!(e.history_label(history::Direction::Undo), None);
         });
     });
@@ -581,7 +612,7 @@ fn accepted_graph_work_survives_ending_dust_or_replacing_it_with_crop() {
                         .completed_capture()
                         .is_none()
                 );
-                assert_eq!(e.document.state.project, before);
+                assert_eq!(e.document.accepted().project, before);
             });
             drop(hold);
             app.run_until(Duration::from_secs(15), |e| {
@@ -606,7 +637,7 @@ fn accepted_graph_work_survives_ending_dust_or_replacing_it_with_crop() {
                     .clone();
                 assert_eq!(completed.repairs, capture(e).repairs);
                 e.end_tool();
-                assert_eq!(e.document.state.project, before);
+                assert_eq!(e.document.accepted().project, before);
                 assert_eq!(e.history_label(history::Direction::Undo), history);
                 assert_eq!(e.dust_render_state(), "Repairs");
             });
@@ -625,17 +656,18 @@ pub(super) fn coherent_editor() -> Editor {
 fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_reference() {
     let mut e = coherent_editor();
     let source = e.document.visit.current_source.unwrap();
-    let record = e.document.project.source(source).unwrap();
+    let document = e.document.accepted();
+    let record = document.project.source(source).unwrap();
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            e.document.state.fixture_area(record.id),
+            document.fixture_area(record.id),
             [2, 2],
             vec![DVec3::splat(1.2); 4],
         )
         .unwrap(),
     );
     let settings = crate::flat_field::FlatFieldSettings::new(record.path.clone(), field);
-    *e.document.project.input.flat_field_mut().unwrap() = Some(settings);
+    *e.document.fixture().project.input.flat_field_mut().unwrap() = Some(settings);
     pollster::block_on(e.correction().wait_until_ready()).unwrap();
     for origin in [[50, 50], [100, 80]] {
         e.dust_repairs_mut(source)
@@ -773,26 +805,26 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
 fn one_completed_stroke_round_trips_without_a_provisional_entry() {
     let e = coherent_editor();
     with_search(e, |app, gate| {
-        let before = app.read(|e| e.document.state.project.clone());
+        let before = app.read(|e| e.document.accepted().project.clone());
         app.enter(|e, cx| {
             queue(e, [50, 50], cx);
-            assert_eq!(e.document.state.project, before);
+            assert_eq!(e.document.accepted().project, before);
         });
         gate.next(app)
             .complete(Ok(SearchOutcome::Candidate([30, 0])));
         settled(app);
-        let after = app.read(|e| e.document.state.project.clone());
+        let after = app.read(|e| e.document.accepted().project.clone());
         assert_ne!(before, after);
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
         app.run_until(Duration::from_secs(30), |e| {
             !e.interaction_blocked() && !e.document.write.pending()
         });
-        app.read(|e| assert_eq!(e.document.state.project, before));
+        app.read(|e| assert_eq!(e.document.accepted().project, before));
         app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
         app.run_until(Duration::from_secs(30), |e| {
             !e.interaction_blocked() && !e.document.write.pending()
         });
-        app.read(|e| assert_eq!(e.document.state.project, after));
+        app.read(|e| assert_eq!(e.document.accepted().project, after));
     });
 }
 
@@ -806,6 +838,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
         let old = app.read(|e| e.document.visit.current_source.unwrap());
         let (other, index) = app.read(|e| {
             e.document
+                .accepted()
                 .project
                 .source_ids()
                 .enumerate()
@@ -832,8 +865,8 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
         call.complete(Ok(SearchOutcome::Candidate([30, 0])));
         app.pump();
         app.read(|e| {
-            assert!(e.dust_repairs(old).is_none());
-            assert!(e.dust_repairs(other).is_none());
+            assert!(e.document.accepted().dust_repairs(old).is_none());
+            assert!(e.document.accepted().dust_repairs(other).is_none());
             assert!(!Arc::ptr_eq(
                 &captured,
                 &e.document.visit.source.ready.as_ref().unwrap().developed
@@ -841,6 +874,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
         });
         let index = app.read(|e| {
             e.document
+                .accepted()
                 .project
                 .source_ids()
                 .position(|id| id == old)
@@ -855,10 +889,11 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
             .complete(Ok(SearchOutcome::Candidate([30, 0])));
         settled(app);
         app.read(|e| {
-            let repairs = e.dust_repairs(old).unwrap().repairs();
+            let document = e.document.accepted();
+            let repairs = document.dust_repairs(old).unwrap().repairs();
             assert_eq!(repairs.len(), 1);
             assert_eq!(repairs[0].mask, stroke.mask);
-            assert!(e.dust_repairs(other).is_none());
+            assert!(e.document.accepted().dust_repairs(other).is_none());
         });
     });
 }
@@ -878,13 +913,23 @@ fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfa
         app.run_until(Duration::from_secs(10), |e| !e.dust_search_pending());
         app.read(|e| {
             assert_eq!(
-                e.dust_repairs(stroke.source).unwrap().repairs().len(),
+                e.document
+                    .accepted()
+                    .dust_repairs(stroke.source)
+                    .unwrap()
+                    .repairs()
+                    .len(),
                 1,
                 "{}",
                 e.status
             );
             assert_eq!(
-                e.dust_repairs(stroke.source).unwrap().repairs()[0].mask,
+                e.document
+                    .accepted()
+                    .dust_repairs(stroke.source)
+                    .unwrap()
+                    .repairs()[0]
+                    .mask,
                 stroke.mask
             );
             assert!(!e.dust_donor_regions().is_empty());
@@ -938,7 +983,12 @@ fn rapid_stroke_batches_publish_every_accepted_repair_with_the_latest_grade_afte
             settled(app);
             app.read(|e| {
                 assert_eq!(
-                    e.dust_repairs(source).unwrap().repairs().len(),
+                    e.document
+                        .accepted()
+                        .dust_repairs(source)
+                        .unwrap()
+                        .repairs()
+                        .len(),
                     (batch + 1) as usize * 8
                 );
             });
@@ -982,7 +1032,9 @@ fn rapid_stroke_batches_publish_every_accepted_repair_with_the_latest_grade_afte
             assert_eq!(completed.as_ref(), &wanted);
             assert_eq!(completed.repairs.len(), 64);
             assert!(
-                e.dust_repairs(source)
+                e.document
+                    .accepted()
+                    .dust_repairs(source)
                     .unwrap()
                     .repairs()
                     .iter()
@@ -1036,7 +1088,7 @@ fn stroke_tasks_return_their_outcome_and_completion_withdraws_pending_geometry()
                 }
                 let source = editor.document.visit.current_source.unwrap();
                 assert_eq!(
-                    editor.dust_repairs(source).is_some(),
+                    editor.document.accepted().dust_repairs(source).is_some(),
                     matches!(expected, Ok(Some(_)))
                 );
                 let mut searches = session.searches.borrow_mut();

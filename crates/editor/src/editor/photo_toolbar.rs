@@ -73,12 +73,13 @@ impl Editor {
         let commands_enabled = ready && !tool_active;
         let tool_ready = self.tool_start_available() && self.selected_area().is_some();
         let crop_enabled = cropping || tool_ready;
-        let dust_enabled = dusting || tool_ready && self.document.project.input.ready();
+        let document = self.document.accepted();
+        let dust_enabled = dusting || tool_ready && document.project.input.ready();
         let repairs_changed = self
             .document
             .visit
             .current_source
-            .and_then(|source| self.dust_repairs(source))
+            .and_then(|source| document.dust_repairs(source))
             .is_some_and(|set| !set.repairs().is_empty());
         let mut action = None;
 

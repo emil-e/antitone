@@ -46,7 +46,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         let ids = harness.read(|editor| {
             editor
                 .document
-                .state
+                .accepted()
                 .project
                 .source_ids()
                 .collect::<Vec<_>>()
@@ -54,27 +54,30 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         let project_path = directory.path().join("roll.antitone.json");
         harness.update(|e| {
             e.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
-            let layers = e
-                .document
-                .state
-                .project
-                .source_mut(ids[0])
-                .unwrap()
-                .adjustment_layers
-                .as_mut()
-                .unwrap();
-            layers
-                .edit(layers.records()[0].id, |layer| {
-                    layer.grade.exposure = 0.123456789012345
-                })
-                .unwrap();
+            {
+                let mut fixture = e.document.fixture();
+                let layers = fixture
+                    .project
+                    .source_mut(ids[0])
+                    .unwrap()
+                    .adjustment_layers
+                    .as_mut()
+                    .unwrap();
+                layers
+                    .edit(layers.records()[0].id, |layer| {
+                        layer.grade.exposure = 0.123456789012345
+                    })
+                    .unwrap();
+            }
             e.set_test_photo_settings(|photo| photo.exposure = 0.123456789012345);
-            *e.document = e
+            let saved = e
                 .document
+                .accepted()
                 .save(&project_path, crate::project::Save::New)
                 .unwrap();
+            e.document.install(saved);
         });
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         let saved_bytes = std::fs::read(&project_path).unwrap();
         harness.get_by_label("photo-2.dng").click();
         harness.step();
@@ -143,7 +146,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 .click_modifiers(egui::Modifiers::COMMAND);
             harness.step();
         }
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         harness.read(|editor| assert!(!editor.document.dirty()));
         assert_eq!(
             harness
@@ -173,7 +176,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.step();
         request_removal(&mut harness, "photo-2.dng");
         harness.read(|editor| assert!(editor.dialogs.is_open()));
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         harness.step();
         save_capture(&harness.render().unwrap(), "roll-remove-confirm-offscreen");
         harness.key_press(egui::Key::Escape);
@@ -190,7 +193,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         expected
             .sources
             .retain(|source| source.id != ids[0] && source.id != ids[2]);
-        harness.read(|editor| assert_eq!(editor.document.state.project, expected));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[4])));
         harness.read(|editor| assert_eq!(editor.document.active_index(), Some(2)));
         harness.read(|editor| assert!(editor.document.dirty()));
@@ -223,10 +226,10 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.get_by_label("Remove photos").click();
         harness.step();
         wait_for(&mut harness, |editor| {
-            editor.document.project.sources.is_empty()
+            editor.document.accepted().project.sources.is_empty()
         });
         expected.sources.clear();
-        harness.read(|editor| assert_eq!(editor.document.state.project, expected));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         harness.read(|editor| {
             assert!(
                 editor.document.visit.source.ready.is_none()
@@ -247,7 +250,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         });
         open_project(&mut harness, project_path);
         wait_for(&mut harness, |e| !e.correction().pending());
-        harness.read(|editor| assert_eq!(editor.document.state.project, expected));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         harness.read(|editor| assert!(editor.correction().prepared().is_some()));
         harness.read(|editor| {
             assert!(
@@ -264,13 +267,14 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             assert_eq!(
                 editor
                     .document
-                    .state
+                    .accepted()
                     .project
                     .source_ids()
                     .collect::<Vec<_>>(),
                 vec![new_id]
             );
-            let source = editor.document.state.project.source(new_id).unwrap();
+            let document = editor.document.accepted();
+            let source = document.project.source(new_id).unwrap();
             assert_eq!(source.path, paths[0]);
             assert_eq!(
                 source.adjustment_layers.as_ref().unwrap().records()[0]
@@ -280,9 +284,9 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 0.
             );
             assert!(source.repairs.repairs().is_empty());
-            assert_eq!(editor.document.state.project.sources.len(), 1);
+            assert_eq!(document.project.sources.len(), 1);
             assert_eq!(
-                editor.document.project.input.flat_field(),
+                editor.document.accepted().project.input.flat_field(),
                 before.input.flat_field()
             );
             assert_eq!(editor.photo_settings().exposure, 0.);
@@ -342,7 +346,7 @@ fn removal_keyboard_and_context_menu_respect_text_popups_and_drafts() {
         harness.get_by_label("patches.dng").focus();
         harness.step();
         assert!(harness.get_by_label("patches.dng").is_focused());
-        let before = harness.read(|editor| editor.document.state.project.clone());
+        let before = harness.read(|editor| editor.document.accepted().project.clone());
         harness.key_press(egui::Key::Backspace);
         harness.step();
         harness.read(|editor| assert!(editor.dialogs.is_open()));
@@ -371,7 +375,7 @@ fn removal_keyboard_and_context_menu_respect_text_popups_and_drafts() {
                 "Cancel is the safe initial action"
             )
         });
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         // The menu bar is native, so the menu tables carry what a File menu offers.
         let offers_removal = |entries: &[crate::platform::menu::Entry]| {
             entries.iter().any(|entry| matches!(
@@ -463,7 +467,7 @@ fn removal_keyboard_and_context_menu_respect_text_popups_and_drafts() {
         harness.read(|editor| {
             assert!(!editor.dialogs.is_open());
             assert!(editor.document.crop_edit().is_some());
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
         harness.get_by_label("Cancel").click();
         harness.step();
@@ -474,7 +478,7 @@ fn removal_keyboard_and_context_menu_respect_text_popups_and_drafts() {
         save_capture(&harness.render().unwrap(), "roll-remove-narrow-offscreen");
         harness.get_by_label("Cancel").click();
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.state.project, before));
+        harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 
@@ -524,6 +528,7 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
         wait_for(&mut h, |editor| {
             editor
                 .document
+                .accepted()
                 .source_key(first)
                 .ok()
                 .and_then(|key| editor.document.cache.get_proxy(&key))
@@ -538,7 +543,7 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
             assert!(e.document.visit.source.pending());
             assert_eq!(e.photo_crop(), Some(crop));
             assert_eq!(
-                e.document.state.project.source(first).unwrap().crop,
+                e.document.accepted().project.source(first).unwrap().crop,
                 Some(crop)
             );
             assert!(e.document.visit.pending_preview.is_some());

@@ -18,14 +18,22 @@ fn documented_states_render() {
         harness.enter(|editor, cx| editor.add_raws(roll.scans.clone(), cx));
         wait_for_photo(&mut harness);
         assert_eq!(
-            harness.read(|editor| editor.document.project.sources.len()),
+            harness.read(|editor| editor.document.accepted().project.sources.len()),
             roll_size,
             "all scans must be imported"
         );
         orient_roll(&mut harness, roll.orientation);
         harness.read(|editor| {
             assert!(editor.calibration().is_none());
-            assert!(editor.document.project.rendering.reproduction.is_none());
+            assert!(
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .rendering
+                    .reproduction
+                    .is_none()
+            );
         });
         wait_for_with_timeout(&mut harness, WAIT, |e| {
             !e.document.visit.preview.working.updating
@@ -175,7 +183,7 @@ fn wait_for_photo(harness: &mut Harness<'_, Editor>) {
 
 fn visit(harness: &mut Harness<'_, Editor>, index: usize) {
     harness.enter(|e, cx| {
-        let id = e.document.project.sources[index].id;
+        let id = e.document.accepted().project.sources[index].id;
         e.browse_photo(id, cx);
     });
     wait_for_photo(harness);
@@ -208,7 +216,12 @@ fn orient_roll(harness: &mut Harness<'_, Editor>, orientation: Orientation) {
     {
         click(harness, action);
     }
-    harness.read(|e| assert_eq!(e.document.project.input.scan_orientation(), orientation));
+    harness.read(|e| {
+        assert_eq!(
+            e.document.accepted().project.input.scan_orientation(),
+            orientation
+        )
+    });
     click(harness, "Scan geometry");
 }
 
@@ -264,8 +277,8 @@ fn settle_positive(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, WAIT, |e| {
         e.document
             .thumbnails
-            .ready_count(&e.document, e.preview_target())
-            == e.document.project.sources.len()
+            .ready_count(&e.document.accepted(), e.preview_target())
+            == e.document.accepted().project.sources.len()
     });
     settle_view(harness);
 }
@@ -285,8 +298,8 @@ fn select_paper(harness: &mut Harness<'_, Editor>, paper: Paper) {
     harness.get_by_label(paper.name()).click();
     frames(harness);
     harness.read(|e| {
-        let asset = e
-            .document
+        let document = e.document.accepted();
+        let asset = document
             .project
             .rendering
             .reproduction

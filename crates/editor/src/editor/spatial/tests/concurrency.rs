@@ -85,7 +85,7 @@ fn assert_no_regions(
 #[test]
 fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
     let (editor, holds, _files) = held_preparation(4, 2);
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         // Request the real document producer without requiring a selected-source lease.
         let waiter = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
@@ -107,7 +107,7 @@ fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
         assert!(holds.take().is_none());
         app.pump();
         app.read(|e| {
-            assert_eq!(e.document.state.project, accepted);
+            assert_eq!(e.document.accepted().project, accepted);
             assert!(e.document.spatial.ready().roll.is_none());
             assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
             assert!(e.document.spatial_preparing.is_none());
@@ -119,7 +119,7 @@ fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
 #[test]
 fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
     let (editor, holds, _files) = held_preparation(2, 3);
-    let first_id = editor.document.project.sources[0].id;
+    let first_id = editor.document.accepted().project.sources[0].id;
     with_application(editor, |app| {
         let waiter = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
         let [first, sibling] = await_two_sources(app, &holds);
@@ -162,7 +162,7 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
 #[test]
 fn acquisition_failure_retires_the_sibling_without_delivering_its_lease_or_publishing() {
     let (editor, holds, _files) = held_preparation(4, 2);
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         let waiter = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
         let [first, sibling] = await_two_sources(app, &holds);
@@ -177,7 +177,7 @@ fn acquisition_failure_retires_the_sibling_without_delivering_its_lease_or_publi
                 "{}",
                 e.status
             );
-            assert_eq!(e.document.state.project, accepted);
+            assert_eq!(e.document.accepted().project, accepted);
             assert!(e.document.spatial.ready().roll.is_none());
             assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
         });

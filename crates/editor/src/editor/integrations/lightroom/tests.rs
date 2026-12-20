@@ -173,7 +173,7 @@ fn failed_lightroom_receipt_keeps_the_successful_save_and_its_clean_baseline() {
             !editor.document.files.pending()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.path.as_ref(), Some(&path));
+            assert_eq!(editor.document.accepted().path.as_ref(), Some(&path));
             assert!(!editor.document.dirty());
             assert!(editor.dialogs.is_open());
             assert!(
@@ -183,7 +183,7 @@ fn failed_lightroom_receipt_keeps_the_successful_save_and_its_clean_baseline() {
             );
             assert_eq!(
                 Document::open(&path).unwrap().project,
-                editor.document.state.project
+                editor.document.accepted().project
             );
         });
     });
@@ -232,7 +232,7 @@ fn ordinary_save_links_a_new_lightroom_project_without_rendering_and_save_as_kee
             "{}",
             editor.status
         );
-        assert!(editor.document.path.is_none());
+        assert!(editor.document.accepted().path.is_none());
         assert_title(editor, "Untitled", true);
     });
 
@@ -270,7 +270,7 @@ fn opening_a_saved_project_rejects_requested_sources_outside_its_roll() {
     let project = directory.path().join("roll.antitone");
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    let mut source = editor.document.project.sources[0].clone();
+    let mut source = editor.document.accepted().project.sources[0].clone();
     let mut document = Document::default();
     for name in ["a.ARW", "b.ARW", "c.ARW"] {
         source.path = directory.path().join(name);
@@ -318,7 +318,7 @@ fn locating_a_moved_project_preserves_relative_originals_and_saved_grading() {
     let originals = [old_folder.join("a.ARW"), old_folder.join("b.ARW")];
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    let mut source = editor.document.project.sources[0].clone();
+    let mut source = editor.document.accepted().project.sources[0].clone();
     let mut document = Document::default();
     document.path = Some(old.clone());
     for (index, path) in originals.iter().enumerate() {
@@ -495,7 +495,7 @@ fn send_receipts_are_independent_and_project_receipt_preserves_lossless_source_i
     let directory = tempfile::tempdir().unwrap();
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    let mut source = editor.document.project.sources[0].clone();
+    let mut source = editor.document.accepted().project.sources[0].clone();
     let mut document = Document::default();
     source.path = directory.path().join("a.ARW");
     let a = document.register(source.clone()).unwrap();

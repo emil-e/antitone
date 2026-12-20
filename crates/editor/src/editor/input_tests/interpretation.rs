@@ -5,8 +5,11 @@ fn acquire(
     id: SourceId,
     loader: &source_loading::SourceLoader,
 ) -> Result<crate::photo_acquisition::NativePhoto, Error> {
-    let load =
-        crate::editor::source::acquire(scope, id, loader.provider(Some(scope.cache.clone())))?;
+    let load = crate::editor::source::acquire(
+        &scope.accepted(),
+        id,
+        loader.provider(Some(scope.cache.clone())),
+    )?;
     pollster::block_on(load).map(|(photo, _)| photo)
 }
 
@@ -36,8 +39,8 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
             editor.document.importing.is_none() && !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            assert!(editor.document.project.input.is_negative());
-            assert_eq!(editor.document.project.sources.len(), 2);
+            assert!(editor.document.accepted().project.input.is_negative());
+            assert_eq!(editor.document.accepted().project.sources.len(), 2);
             assert_eq!(editor.document.visit.current_source, Some(selected));
             assert_eq!(editor.document.visit.viewport.zoom, Some(1.75));
             assert!(editor.document.visit.adjustment_layers.show_coverage);
@@ -63,7 +66,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
             !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project, before.project);
+            assert_eq!(editor.document.accepted().project, before.project);
             assert_eq!(editor.document.visit.current_source, Some(selected));
             assert!(editor.document.visit.adjustment_layers.show_coverage);
             assert_eq!(
@@ -151,10 +154,11 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
                     };
                     balance.warmth = 0.1;
                 }
-            });
+            })
+            .unwrap();
             editor.commit_project(edit).unwrap();
         });
-        let calibrated = app.read(|editor| editor.document.project.clone());
+        let calibrated = app.read(|editor| editor.document.accepted().project.clone());
         app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.update(|editor| editor.dialogs.answer_for_test("Switch stage"));
         app.run_until(Duration::from_secs(5), |editor| {
@@ -166,7 +170,7 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
             !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project, calibrated);
+            assert_eq!(editor.document.accepted().project, calibrated);
             assert!(acquire(&editor.document, ids[1], &loader).is_ok());
             assert!(acquire(&editor.document, ids[0], &loader).is_ok());
             let directory = tempfile::tempdir().unwrap();
@@ -177,7 +181,7 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
                 .unwrap();
             let reopened: DocumentScope =
                 Document::open(saved.path.as_ref().unwrap()).unwrap().into();
-            assert_eq!(reopened.project.input, calibrated.input);
+            assert_eq!(reopened.accepted().project.input, calibrated.input);
             assert!(acquire(&reopened, ids[1], &loader).is_ok());
             assert!(acquire(&reopened, ids[0], &loader).is_ok());
         });
@@ -193,7 +197,9 @@ fn correction_reference_is_independent_of_imported_camera() {
     document.import(&[raw.path().into()]).unwrap();
     let loader = source_loading::SourceLoader::new();
     with_application(editor_with_loader(loader.clone(), document), |app| {
-        app.enter(|editor, cx| editor.browse_photo(editor.document.project.sources[0].id, cx));
+        app.enter(|editor, cx| {
+            editor.browse_photo(editor.document.accepted().project.sources[0].id, cx)
+        });
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.visit.source.pending()
         });
@@ -217,7 +223,8 @@ fn correction_reference_is_independent_of_imported_camera() {
             editor.document.flat_correction.is_none()
         });
         app.read(|editor| {
-            let input = &editor.document.project.input;
+            let document = editor.document.accepted();
+            let input = &document.project.input;
             assert!(input.flat_field().is_some(), "{}", editor.status);
             assert_eq!(
                 input.interpretation(),
@@ -227,7 +234,7 @@ fn correction_reference_is_independent_of_imported_camera() {
                 input.noise_reduction(),
                 before.project.input.noise_reduction()
             );
-            assert_eq!(editor.document.project.sources, before.project.sources);
+            assert_eq!(document.project.sources, before.project.sources);
         });
         app.enter(|editor, cx| {
             editor.begin_flat_edit(
@@ -253,7 +260,13 @@ fn correction_reference_is_independent_of_imported_camera() {
         });
         app.read(|editor| {
             assert!(
-                editor.document.project.input.flat_field().is_some(),
+                editor
+                    .document
+                    .accepted()
+                    .project
+                    .input
+                    .flat_field()
+                    .is_some(),
                 "a second reference must still apply: {}",
                 editor.status
             );
@@ -300,7 +313,8 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
         app.read(|editor| {
             assert!(editor.document.visit.current_source.is_none());
             assert!(editor.document.visit.source.ready.is_none());
-            let record = editor.document.project.source(id).unwrap();
+            let document = editor.document.accepted();
+            let record = document.project.source(id).unwrap();
             assert_eq!(
                 editor
                     .document
@@ -315,11 +329,11 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
                 .save(&directory.path().join("known.antitone"), Save::New)
                 .unwrap();
             let cold: DocumentScope = Document::open(saved.path.as_ref().unwrap()).unwrap().into();
-            assert!(cold.known_development(id).is_err());
+            assert!(cold.accepted().known_development(id).is_err());
             let provider = loader.provider(Some(cold.cache.clone()));
             camera_thumbnail_proxy(&cold, id, provider);
             assert_eq!(
-                cold.source_preview(cold.project.source(id).unwrap())
+                cold.source_preview(cold.accepted().project.source(id).unwrap())
                     .transform(crate::raw::SourceWhiteBalance::AsShot),
                 expected
             );

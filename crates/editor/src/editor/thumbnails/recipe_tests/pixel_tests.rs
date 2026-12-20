@@ -95,9 +95,9 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         },
     );
     let mut thumbnails = Thumbnails::with_provider(&device, &queue, &renderers, None, provider);
-    let mut fixture = tests::fixture();
-    let id = fixture.project.sources[0].id;
-    let mut development = fixture
+    let mut document = tests::fixture();
+    let id = document.project.sources[0].id;
+    let mut development = document
         .image_recipe(id)
         .unwrap()
         .neutral
@@ -105,10 +105,8 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         .development()
         .clone();
     development.mode = crate::source::DevelopmentWhiteBalance::AsShot;
-    fixture.record_development(id, development);
-    let mut document: crate::editor::document_scope::DocumentScope = fixture.into();
+    document.record_development(id, development);
     document.project.set_dmin(Some([0.8; 3]));
-    let id = document.project.sources[0].id;
     document
         .exposure_slot(id)
         .set(crate::exposure_reference::ReferenceExposure::Unavailable(
@@ -184,7 +182,6 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
             })
         })
         .collect::<Vec<_>>();
-    thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.seed(
         document.source_key(id).unwrap().development(),
         FileKey::new(&document.source_path(id).unwrap()),

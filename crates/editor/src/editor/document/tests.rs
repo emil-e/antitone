@@ -229,12 +229,12 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
         .import_with_progress(&[raw_path], &Default::default(), |_, _| {})
         .unwrap();
     let document: crate::editor::document_scope::DocumentScope = document.into();
-    let id = document.project.sources[0].id;
-    assert!(document.known_development(id).is_err());
+    let id = document.accepted().project.sources[0].id;
+    assert!(document.accepted().known_development(id).is_err());
     let loader = crate::source::SourceLoader::for_tests();
     let sources = loader.provider(Some(document.cache.clone()));
-    document.inspect_fixture(id, sources.clone());
-    let preview = document.source_preview(document.project.source(id).unwrap());
+    document.accepted().inspect_fixture(id, sources.clone());
+    let preview = document.source_preview(document.accepted().project.source(id).unwrap());
     assert_ne!(
         preview.transform(SourceWhiteBalance::AsShot),
         preview.transform(SourceWhiteBalance::Daylight)
@@ -255,21 +255,26 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
     let reopened = Document::open(other.path.as_ref().unwrap()).unwrap();
     for document in [opened, other, reopened] {
         let document: crate::editor::document_scope::DocumentScope = document.into();
-        let accepted = document.project.clone();
+        let accepted = document.accepted().project.clone();
         assert_eq!(
             document
-                .source_preview(document.project.source(id).unwrap())
+                .source_preview(document.accepted().project.source(id).unwrap())
                 .transform(SourceWhiteBalance::AsShot),
             glam::DMat3::IDENTITY
         );
         let loader = crate::source::SourceLoader::for_tests();
-        crate::editor::prepare_source(&document, id, &loader, Some(document.cache.clone()));
+        crate::editor::prepare_source(
+            &document.accepted(),
+            id,
+            &loader,
+            Some(document.cache.clone()),
+        );
         loader.close();
-        let actual = document.source_preview(document.project.source(id).unwrap());
+        let actual = document.source_preview(document.accepted().project.source(id).unwrap());
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {
             assert_eq!(actual.transform(white), preview.transform(white));
         }
-        assert_eq!(document.project, accepted);
+        assert_eq!(document.accepted().project, accepted);
         assert!(!document.dirty());
     }
 }
@@ -411,13 +416,26 @@ fn input_switch_clears_correction_without_removing_independent_photos() {
                 editor.document.input_change.is_none()
             });
             app.read(|editor| {
-                assert_eq!(editor.document.project.input, target);
-                assert!(editor.document.project.input.flat_field().is_none());
+                assert_eq!(editor.document.accepted().project.input, target);
+                assert!(
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .input
+                        .flat_field()
+                        .is_none()
+                );
                 assert_eq!(
-                    editor.document.project.source_ids().collect::<Vec<_>>(),
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .source_ids()
+                        .collect::<Vec<_>>(),
                     ids
                 );
-                assert_eq!(editor.document.project.sources, photos);
+                assert_eq!(editor.document.accepted().project.sources, photos);
             });
         }
     });
@@ -1063,7 +1081,7 @@ fn save_as_keeps_the_reference_filename_and_adopts_the_written_baseline() {
     let saved = document
         .save(&nested.join("project.antitone"), Save::New)
         .unwrap();
-    document.accept_save(saved);
+    document.accept_written(saved);
     assert!(!document.dirty());
     assert_eq!(
         document.project.input.flat_field().unwrap().reference_name,

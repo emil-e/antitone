@@ -67,6 +67,60 @@ impl Default for Document {
     }
 }
 
+impl Document {
+    pub(super) fn require_registrations(&self) -> Result<()> {
+        for source in &self.project.sources {
+            if self
+                .source_files
+                .get(&source.id)
+                .is_none_or(|(path, _)| path != &source.path)
+                || source.starting_ev.is_some()
+            {
+                return Err(Error::InvalidParameter("missing photo registration"));
+            }
+        }
+        Ok(())
+    }
+
+    /// An edit can add registrations, but Undo may still need any of the
+    /// previous ones, including photos absent from the current roll.
+    pub(super) fn require_successor(&self, candidate: &Self) -> Result<()> {
+        candidate.require_registrations()?;
+        if self.path != candidate.path
+            || self.source_files.iter().any(|(id, (path, facts))| {
+                candidate
+                    .source_files
+                    .get(id)
+                    .is_none_or(|(next, registered)| {
+                        path != next || !Arc::ptr_eq(facts, registered)
+                    })
+            })
+        {
+            return Err(Error::InvalidParameter("document registrations changed"));
+        }
+        Ok(())
+    }
+
+    /// The file worker has resolved the destination once, including registrations
+    /// absent from this version but still reachable through Undo or Redo.
+    pub(super) fn adopt_written_locators(&self, project: &mut Project) {
+        for source in &mut project.sources {
+            source.path.clone_from(&self.source_files[&source.id].0);
+        }
+    }
+
+    pub(super) fn accept_written(&mut self, written: Self) {
+        if self.path != written.path {
+            written.adopt_written_locators(&mut self.project);
+            for (id, (locator, _)) in &mut self.source_files {
+                locator.clone_from(&written.source_files[id].0);
+            }
+        }
+        self.path = written.path;
+        self.saved = written.saved;
+    }
+}
+
 #[cfg(test)]
 impl Document {
     /// Seed the allocator when a test installs synthetic records directly.
@@ -158,6 +212,16 @@ impl Document {
             FileKey::from_locator(&path),
             source.starting_ev,
         ))
+    }
+
+    pub(super) fn photo_orientation_for(
+        &self,
+        source: &crate::project::Source,
+    ) -> crate::geometry::Orientation {
+        source
+            .orientation
+            .or_else(|| self.photo_facts(source).initial_orientation())
+            .unwrap_or_default()
     }
 
     pub(super) fn known_development(&self, id: SourceId) -> Result<Development> {
@@ -270,21 +334,6 @@ impl Document {
     pub fn ready_spatial_metadata(&self) -> crate::spatial_metadata::Metadata {
         self.spatial_metadata
             .matching(&self.project, &self.spatial_inputs())
-    }
-
-    /// Accept the written snapshot as a baseline, without replacing edits made since dispatch.
-    pub fn accept_save(&mut self, saved: Self) {
-        let old_path = self.path.clone();
-        rebase_project(
-            &mut self.project,
-            self.path.as_deref(),
-            saved.path.as_deref(),
-        );
-
-        self.path = saved.path;
-        self.saved = saved.saved;
-        let new_path = self.path.clone();
-        self.rebase_source_files(old_path.as_deref(), new_path.as_deref());
     }
 
     pub fn source_path(&self, id: SourceId) -> Result<PathBuf> {

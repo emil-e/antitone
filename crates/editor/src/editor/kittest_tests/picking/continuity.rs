@@ -2,7 +2,7 @@ use super::*;
 
 fn setup(test: impl FnOnce(Harness<'_, Editor>)) {
     editor_harness(|mut h, _| {
-        h.update(|editor| editor.document.project.input = InputSettings::Digital {});
+        h.update(|editor| editor.document.fixture().project.input = InputSettings::Digital {});
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut h);
         stage(&mut h, "Photo");
@@ -23,7 +23,7 @@ fn layer_name_history_preserves_completed_working_view_while_picking() {
 
 fn metadata_replay(completed: bool) {
     setup(|mut h| {
-        let before = h.read(|editor| editor.document.project.clone());
+        let before = h.read(|editor| editor.document.accepted().project.clone());
         h.update(|editor| {
             editor
                 .edit_adjustment_layers_named("Layer name", |layers| {
@@ -34,7 +34,7 @@ fn metadata_replay(completed: bool) {
                 })
                 .unwrap();
         });
-        let after = h.read(|editor| editor.document.project.clone());
+        let after = h.read(|editor| editor.document.accepted().project.clone());
         assert_ne!(before, after);
         open(&mut h, PickerCase::Wb);
         let hold = (!completed).then(crate::background::testing::pause);
@@ -65,7 +65,7 @@ fn metadata_replay(completed: bool) {
             h.enter(|editor, cx| editor.restore_history(direction, cx));
             h.step();
             h.read(|editor| {
-                assert_eq!(&editor.document.project, expected);
+                assert_eq!(&editor.document.accepted().project, expected);
                 assert_eq!(editor.document.visit.preview.working.revision(), revision);
                 if completed {
                     assert!(Arc::ptr_eq(
@@ -191,7 +191,8 @@ fn cropping_replaces_the_working_image_while_picking() {
 fn output_target_replaces_the_working_image_while_picking() {
     changed_inputs(|editor| {
         let mut edit = editor.edit_project("Output target").unwrap();
-        edit.update(|project| project.rendering.display_target = OutputTarget::Srgb);
+        edit.update(|project| project.rendering.display_target = OutputTarget::Srgb)
+            .unwrap();
         editor.commit_project(edit).unwrap();
     });
 }
@@ -253,13 +254,14 @@ fn native_and_keyboard_history_keep_each_real_picker_and_its_selected_region() {
                 PickerCase::FilmWb,
                 PickerCase::Wb,
             ] {
-                let before = h.read(|editor| editor.document.state.project.clone());
+                let before = h.read(|editor| editor.document.accepted().project.clone());
                 h.update(|editor| {
                     let mut edit = editor.edit_project("Grain").unwrap();
-                    edit.update(|project| project.rendering.grain.amount += 0.01);
+                    edit.update(|project| project.rendering.grain.amount += 0.01)
+                        .unwrap();
                     editor.commit_project(edit).unwrap();
                 });
-                let after = h.read(|editor| editor.document.state.project.clone());
+                let after = h.read(|editor| editor.document.accepted().project.clone());
                 open(&mut h, kind);
                 let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
                 drag(
@@ -283,7 +285,7 @@ fn native_and_keyboard_history_keep_each_real_picker_and_its_selected_region() {
                     h.step();
                     h.try_run_realtime().unwrap();
                     h.read(|editor| {
-                        assert_eq!(&editor.document.state.project, expected);
+                        assert_eq!(&editor.document.accepted().project, expected);
                         assert_eq!(editor.test_pick(), Some(kind.display()));
                         assert_eq!(editor.test_pick_region(), Some(region));
                         assert!(!editor.measurement_pending());

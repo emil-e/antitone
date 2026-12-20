@@ -19,9 +19,14 @@ fn record(path: &str) -> Source {
 fn document_replacement_retires_unpolled_correction_resources_without_a_late_error() {
     for replace in [false, true] {
         let mut editor = Editor::state();
-        let id = editor.document.register(record("photo.ARW")).unwrap();
+        let id = editor
+            .document
+            .fixture()
+            .register(record("photo.ARW"))
+            .unwrap();
 
-        let source = editor.document.project.source(id).unwrap();
+        let document = editor.document.accepted();
+        let source = document.project.source(id).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
                 [12, 12, 800, 600],
@@ -31,7 +36,13 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
             .unwrap(),
         );
         let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
-        *editor.document.project.input.flat_field_mut().unwrap() = Some(settings);
+        *editor
+            .document
+            .fixture()
+            .project
+            .input
+            .flat_field_mut()
+            .unwrap() = Some(settings);
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 let _ = editor.correction();
@@ -50,7 +61,13 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
                 assert!(!editor.correction().pending());
                 assert!(editor.correction().prepared().is_none());
                 assert_eq!(
-                    editor.document.project.input.flat_field().is_none(),
+                    editor
+                        .document
+                        .accepted()
+                        .project
+                        .input
+                        .flat_field()
+                        .is_none(),
                     replace
                 );
                 assert!(!editor.interaction_blocked() && editor.activities.view().is_none());
@@ -86,14 +103,15 @@ fn reference_rejection_and_cancel_preserve_document_and_working_context() {
     editor.document.source = false;
     editor
         .document
+        .fixture()
         .project
         .input
         .film_baseline_mut()
         .unwrap()
         .exposure = 2.123456789;
     editor.set_dmin(Some(DVec3::splat(0.2)));
-    let original = editor.document.state.project.clone();
-    let roll = editor.document.project.input.film_baseline();
+    let original = editor.document.accepted().project.clone();
+    let roll = editor.document.accepted().project.input.film_baseline();
     with_application(editor, |app| {
         app.enter(|e, cx| e.begin_flat_edit("light.ARW".into(), None, cx));
         assert!(
@@ -105,7 +123,7 @@ fn reference_rejection_and_cancel_preserve_document_and_working_context() {
             assert!(
                 !e.document.source && e.test_pick().is_none() && e.document.flat_edit().is_none()
             );
-            assert_eq!(e.document.state.project, original);
+            assert_eq!(e.document.accepted().project, original);
             assert_eq!(
                 e.dialogs.message().unwrap().title,
                 FailureCase::FlatReference.title()
@@ -126,8 +144,8 @@ fn reference_rejection_and_cancel_preserve_document_and_working_context() {
             e.begin_flat_edit("other.ARW".into(), None, cx);
             assert!(e.interaction_blocked());
             e.end_tool();
-            assert_eq!(e.document.project.input.film_baseline(), roll);
-            assert_eq!(e.document.state.project, original);
+            assert_eq!(e.document.accepted().project.input.film_baseline(), roll);
+            assert_eq!(e.document.accepted().project, original);
             assert!(!e.document.source);
         });
         app.pump();
@@ -138,7 +156,7 @@ fn reference_rejection_and_cancel_preserve_document_and_working_context() {
 fn failed_map_acceptance_restores_transient_edit_without_accepting_document_changes() {
     let mut editor = crate::editor::tests::authored_fixture(&["illuminated-patches.dng"]);
     editor.document.source = false;
-    let original = editor.document.state.project.clone();
+    let original = editor.document.accepted().project.clone();
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
@@ -170,7 +188,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
         app.run_until(Duration::from_secs(10), |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(e.document.flat_edit().is_none() && e.test_pick().is_none());
-            assert_eq!(e.document.state.project, original);
+            assert_eq!(e.document.accepted().project, original);
             assert!(Arc::ptr_eq(
                 &pixels,
                 &e.document.visit.source.ready.as_ref().unwrap().developed
@@ -196,6 +214,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     editor.document.source = false;
     editor
         .document
+        .fixture()
         .project
         .input
         .scan_orientation_mut()
@@ -203,6 +222,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
         .turn_clockwise();
     editor
         .document
+        .fixture()
         .project
         .input
         .scan_orientation_mut()
@@ -218,7 +238,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     editor.document.visit.viewport.zoom = Some(1.375);
     let composition = Composition::with_crop(
         editor.document.visit.source.ready.as_ref().unwrap().area(),
-        editor.document.project.input.scan_orientation(),
+        editor.document.accepted().project.input.scan_orientation(),
         editor.photo_orientation(),
         editor.photo_crop(),
     )
@@ -234,7 +254,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
         .visit
         .viewport
         .pan(layout, 1., egui::vec2(24., -13.));
-    let original = editor.document.state.project.clone();
+    let original = editor.document.accepted().project.clone();
     let working_layout = editor
         .document
         .visit
@@ -296,11 +316,11 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
             crate::geometry::FramePoint([565., 339.])
         )
     );
-    assert_eq!(editor.document.state.project, original);
+    assert_eq!(editor.document.accepted().project, original);
     editor.set_test_pick_region(Some(editor.photo_crop().unwrap().coverage().unwrap()));
     editor.apply_flat_edit(&UiContext::render_only());
     assert!(!editor.interaction_blocked());
-    assert_eq!(editor.document.state.project, original);
+    assert_eq!(editor.document.accepted().project, original);
     editor.set_test_pick_region(Some(Coverage::rectangle(region)));
     assert_eq!(
         editor.test_pick_region().unwrap().exact_rectangle(area),
@@ -310,7 +330,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
         app.enter(|e, cx| {
             e.dialogs.answer_for_test("OK");
             e.end_tool();
-            assert_eq!(e.document.state.project, original);
+            assert_eq!(e.document.accepted().project, original);
             assert_eq!(
                 e.photo_crop(),
                 original
@@ -319,7 +339,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
                     .crop
             );
             assert_eq!(
-                e.document.project.input.scan_orientation(),
+                e.document.accepted().project.input.scan_orientation(),
                 original.input.scan_orientation()
             );
             assert_eq!(e.document.visit.viewport, viewport);
@@ -401,14 +421,19 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                         }),
                     )
                     .unwrap();
+                let id = e.document.visit.current_source.unwrap();
                 e.document
-                    .state
+                    .fixture()
                     .project
-                    .source_mut(e.document.visit.current_source.unwrap())
+                    .source_mut(id)
                     .unwrap()
                     .adjustment_layers = Some(layers);
                 e.select_adjustment_layer(adjustment_layers::Target::Layer(selected_layer));
-                (e.dmin(), e.document.state.project.clone(), selected_layer)
+                (
+                    e.dmin(),
+                    e.document.accepted().project.clone(),
+                    selected_layer,
+                )
             });
             app.enter(|e, cx| {
                 e.begin_flat_edit(root.join("bare-light.dng"), None, cx);
@@ -416,15 +441,15 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     e.adjustment_layer_target(),
                     adjustment_layers::Target::Layer(selected_layer)
                 );
-                assert_eq!(e.document.state.project, original);
+                assert_eq!(e.document.accepted().project, original);
             });
             app.run_until(Duration::from_secs(60), |e| !e.interaction_blocked());
             app.update(|e| {
-                assert_eq!(e.document.state.project, original);
+                assert_eq!(e.document.accepted().project, original);
                 assert!(e.document.flat_tool.is_active());
                 assert!(e.test_pick_region().is_some());
                 e.end_tool();
-                assert_eq!(e.document.state.project, original);
+                assert_eq!(e.document.accepted().project, original);
                 assert_eq!(e.document.visit.current_source, selected);
                 assert_eq!(
                     e.adjustment_layer_target(),
@@ -443,7 +468,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 );
                 assert_eq!(
                     e.document
-                        .state
+                        .accepted()
                         .project
                         .source(selected.unwrap())
                         .unwrap()
@@ -454,31 +479,38 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                         .adjustment_layers
                 );
                 assert_eq!(
-                    e.document.state.project.source_ids().collect::<Vec<_>>(),
+                    e.document
+                        .accepted()
+                        .project
+                        .source_ids()
+                        .collect::<Vec<_>>(),
                     original.source_ids().collect::<Vec<_>>()
                 );
                 assert_eq!(e.dmin(), rgb);
                 assert_eq!(e.document.visit.current_source, selected);
                 let settings = e
                     .document
-                    .state
+                    .accepted()
                     .project
                     .input
                     .flat_field()
                     .cloned()
                     .unwrap();
-                assert_eq!(e.document.project.sources.len(), original.sources.len());
+                assert_eq!(
+                    e.document.accepted().project.sources.len(),
+                    original.sources.len()
+                );
                 assert_eq!(settings.reference_name, "bare-light.dng");
                 settings
             });
             let directory = tempfile::tempdir().unwrap();
-            let accepted = app.read(|e| e.document.state.project.clone());
+            let accepted = app.read(|e| e.document.accepted().project.clone());
             let persisted =
                 app.read(|e| crate::editor::tests::project_for_save(&e.document.capture()));
             app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
             app.run_until(Duration::from_secs(60), |e| !e.interaction_blocked());
             app.read(|e| {
-                assert_eq!(e.document.state.project, original, "{}", e.status);
+                assert_eq!(e.document.accepted().project, original, "{}", e.status);
                 assert!(e.correction().prepared().is_none());
             });
             app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
@@ -489,7 +521,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 !e.interaction_blocked() && !e.correction().pending()
             });
             app.read(|e| {
-                assert_eq!(e.document.state.project, accepted, "{}", e.status);
+                assert_eq!(e.document.accepted().project, accepted, "{}", e.status);
                 assert_eq!(
                     e.correction().prepared().unwrap().field().clone(),
                     settings.map
@@ -502,7 +534,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             app.read(|e| {
                 assert!(e.status.get().contains("open"), "{}", e.status);
                 assert!(e.document.flat_edit().is_none() && e.test_pick().is_none());
-                assert_eq!(e.document.state.project, accepted);
+                assert_eq!(e.document.accepted().project, accepted);
                 assert_eq!(e.document.visit.current_source, selected);
                 assert!(e.document.visit.source.ready.is_some());
             });
@@ -521,7 +553,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     && !e.document.visit.source.pending()
             });
             app.read(|e| {
-                assert_eq!(e.document.state.project, persisted);
+                assert_eq!(e.document.accepted().project, persisted);
                 assert_eq!(
                     e.correction().prepared().unwrap().field().clone(),
                     settings.map
@@ -548,7 +580,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     && !e.document.visit.source.pending()
             });
             app.read(|e| {
-                assert_eq!(e.document.state.project, missing);
+                assert_eq!(e.document.accepted().project, missing);
                 assert_eq!(
                     e.correction().prepared().unwrap().field().clone(),
                     settings.map

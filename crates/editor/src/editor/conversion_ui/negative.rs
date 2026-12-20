@@ -4,7 +4,7 @@ use crate::{
     color::Balance,
     editor::{
         Editor,
-        ui::{self, ControlResponse, SectionHeader},
+        ui::{self, SectionHeader},
     },
     processing::{
         DEFAULT_GAMMA, DEFAULT_TOE, FilmInterpretation, InputInterpretation, MAX_GAMMA,
@@ -104,7 +104,7 @@ impl Editor {
 
     fn reset_calibration(&mut self) -> Result<(), crate::Error> {
         let mut edit = self.edit_project("Reset Calibration")?;
-        edit.update(|project| {
+        edit.try_update(|project| {
             let Some(FilmInterpretation::Negative {
                 dmin,
                 gamma,
@@ -124,55 +124,6 @@ impl Editor {
         self.commit_project(edit)?;
         self.document.gamma_pivot.retire_gesture();
         Ok(())
-    }
-
-    pub(in crate::editor) fn gamma_control(
-        &mut self,
-        response: ControlResponse,
-        cx: &UiContext<'_, Self>,
-        write: impl FnOnce(&mut f64, &mut Balance),
-    ) {
-        let Some((starting_input, starting_wb)) = self.prepare_gamma_control(response) else {
-            return;
-        };
-        let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
-            return;
-        };
-        let accepted = self.document.project.input.interpretation();
-        let updated = edit.update(|project| {
-            if let Some(FilmInterpretation::Negative {
-                gamma,
-                gamma_balance: balance,
-                ..
-            }) = project.input.film_interpretation_mut()
-            {
-                write(gamma, balance);
-                true
-            } else {
-                false
-            }
-        });
-        if !updated {
-            return;
-        }
-        let proposed = edit.preview().snapshot().unwrap().input.interpretation();
-        let gamma_changed = !gamma_pivot::same_gamma(accepted, proposed);
-        if gamma_changed && self.gamma_compensation_required(starting_input, proposed) {
-            drop(edit);
-            self.compensate_gamma((starting_input, starting_wb), proposed, response, cx);
-            return;
-        }
-        if self.finish_direct_gamma_control(response, gamma_changed)
-            && self.document.gamma_pivot.enabled()
-            && proposed == starting_input
-        {
-            edit.update(|project| {
-                if let Some(baseline) = project.input.film_baseline_mut() {
-                    baseline.wb = starting_wb;
-                }
-            });
-        }
-        self.commit_control(edit, response);
     }
 
     pub(super) fn negative_response_controls(&mut self, ui: &mut egui::Ui) {
@@ -234,13 +185,15 @@ impl Editor {
         let Some(mut draft) = self.begin_control(edit, CONTROL_SCOPE) else {
             return;
         };
-        draft.update(|project| {
+        match draft.update(|project| {
             if let Some(FilmInterpretation::Negative { response, .. }) =
                 project.input.film_interpretation_mut()
             {
                 write(response);
             }
-        });
-        self.commit_control(draft, edit);
+        }) {
+            Ok(()) => self.commit_control(draft, edit),
+            Err(error) => self.status.set(format!("Edit rejected: {error}")),
+        }
     }
 }

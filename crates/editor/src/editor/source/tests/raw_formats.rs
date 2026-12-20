@@ -150,17 +150,20 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             };
             document.import(std::slice::from_ref(path)).unwrap();
             let document: DocumentScope = document.into();
-            let id = document.project.sources[0].id;
-            let expected = document.project.source(id).unwrap();
+            let accepted = document.accepted();
+            let id = accepted.project.sources[0].id;
+            let expected = accepted.project.source(id).unwrap();
             assert_eq!(
                 expected.orientation.unwrap_or_default(),
                 crate::raw::photo_orientation(&header).unwrap()
             );
             let loader = source_loading::SourceLoader::with_gpu(&device, &queue, 3 << 30);
             let load = |document: &DocumentScope, backend: Arc<dyn SourceProvider>| {
-                pollster::block_on(acquire(document, id, document.cache.provider(backend)).unwrap())
-                    .unwrap()
-                    .0
+                pollster::block_on(
+                    acquire(&document.accepted(), id, document.cache.provider(backend)).unwrap(),
+                )
+                .unwrap()
+                .0
             };
             let developed = load(&document, loader.provider(None));
             let scan = developed.developed.clone();
@@ -214,7 +217,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             )
             .unwrap();
             let photograph =
-                PhotographRequest::Recipe(Arc::new(document.image_recipe(id).unwrap()));
+                PhotographRequest::Recipe(Arc::new(accepted.image_recipe(id).unwrap()));
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                 let view = pollster::block_on(renderer.request_frame(
                     &proxy,
@@ -260,7 +263,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 .unwrap();
             let reopened: DocumentScope = Document::open(&project_path).unwrap().into();
 
-            assert_eq!(reopened.project.input, document.project.input);
+            assert_eq!(reopened.accepted().project.input, accepted.project.input);
             let misses = Arc::new(AtomicUsize::new(0));
             let observed = misses.clone();
             let reload = source_loading::SourceLoader::with_gpu(&device, &queue, 3 << 30);
@@ -269,7 +272,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             });
             let reopened_scope = reopened;
             let reopened = load(&reopened_scope, provider);
-            let mut export_recipe = reopened_scope.image_recipe(id).unwrap();
+            let mut export_recipe = reopened_scope.accepted().image_recipe(id).unwrap();
             assert_eq!(misses.load(Ordering::Relaxed), 1);
             let reopened_scan = reopened.developed.clone();
             assert!(

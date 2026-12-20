@@ -15,7 +15,7 @@ impl Editor {
             else {
                 return;
             };
-            let result = edit.update(|project| {
+            let result = edit.try_update(|project| {
                 change(&mut project.grade);
                 project.grade.validate()
             });

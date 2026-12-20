@@ -66,11 +66,17 @@ fn point(output: &FullOutput, name: &str) -> Pos2 {
 }
 
 fn truncate_filmstrip(editor: &mut Editor, keep: usize) {
-    let removed: Vec<_> = editor.document.project.source_ids().skip(keep).collect();
+    let removed: Vec<_> = editor
+        .document
+        .accepted()
+        .project
+        .source_ids()
+        .skip(keep)
+        .collect();
     for id in removed {
         editor
             .document
-            .state
+            .fixture()
             .project
             .remove_from_filmstrip(id)
             .unwrap();
@@ -79,12 +85,12 @@ fn truncate_filmstrip(editor: &mut Editor, keep: usize) {
         .document
         .visit
         .current_source
-        .is_some_and(|id| !editor.document.state.project.contains_source(id))
+        .is_some_and(|id| !editor.document.accepted().project.contains_source(id))
     {
         editor.document.visit.current_source = None;
     }
     editor.document.roll_selection.reconcile(
-        &editor.document.state.project,
+        &editor.document.accepted().project,
         editor.document.visit.current_source,
     );
 }
@@ -162,13 +168,13 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
     let editor = crate::editor::tests::fixture();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            *editor.document = super::tests::fixture();
+            editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 3);
-            let selected = editor.document.state.project.sources[1].id;
+            let selected = editor.document.accepted().project.sources[1].id;
             let name = "京都_Long_Scan_Reference_Roll01_Frame_04397.ARW";
             editor
                 .document
-                .state
+                .fixture()
                 .project
                 .source_mut(selected)
                 .unwrap()
@@ -180,7 +186,7 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
                     && editor.document.visit.source.ready.is_none()
                     && editor.document.visit.pending_preview.is_none()
             );
-            let before = editor.document.state.project.clone();
+            let before = editor.document.accepted().project.clone();
             let context = egui::Context::default();
             frame(editor, &context, vec![], cx);
             let output = frame(editor, &context, vec![], cx);
@@ -197,7 +203,7 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
                 editor.document.visit.source.ready.is_none()
                     && editor.document.visit.pending_preview.is_none()
             );
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             crate::editor::source::testing::complete(editor, Err("RAW unavailable".into()));
             assert!(
                 !editor.interaction_blocked()
@@ -215,7 +221,7 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
                 "an unavailable photo remains selectable"
             );
             assert_eq!(editor.document.visit.current_source, Some(selected));
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -225,10 +231,10 @@ fn modal_input_blocks_filmstrip_mouse_and_keyboard_and_releases_existing_focus()
     let editor = crate::editor::tests::fixture();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            *editor.document = super::tests::fixture();
+            editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 2);
             crate::editor::tests::add_ready_fixture(editor);
-            let before = editor.document.state.project.clone();
+            let before = editor.document.accepted().project.clone();
             let context = egui::Context::default();
             frame(editor, &context, vec![], cx);
             let output = frame(editor, &context, vec![], cx);
@@ -278,7 +284,7 @@ fn modal_input_blocks_filmstrip_mouse_and_keyboard_and_releases_existing_focus()
                     !editor.document.visit.source.pending(),
                     "disabled cards dispatch no work"
                 );
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 editor.set_test_busy(false);
                 if editor.dialogs.is_open() {
                     editor.dialogs.answer_for_test("Cancel");
@@ -290,6 +296,7 @@ fn modal_input_blocks_filmstrip_mouse_and_keyboard_and_releases_existing_focus()
             assert!(
                 editor
                     .document
+                    .accepted()
                     .source_path(editor.document.visit.current_source.unwrap())
                     .unwrap()
                     .ends_with("photo-0.ARW")
@@ -305,9 +312,9 @@ fn a_working_modal_blocks_navigation_while_a_selected_load_is_pending() {
     let editor = crate::editor::tests::fixture();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            *editor.document = super::tests::fixture();
+            editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 2);
-            editor.browse_photo(editor.document.project.sources[0].id, cx);
+            editor.browse_photo(editor.document.accepted().project.sources[0].id, cx);
             assert!(editor.document.visit.source.pending());
             editor.set_test_busy(true);
             let context = egui::Context::default();
@@ -319,7 +326,7 @@ fn a_working_modal_blocks_navigation_while_a_selected_load_is_pending() {
             frame(editor, &context, pointer(point, false), cx);
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(editor.document.state.project.sources[0].id)
+                Some(editor.document.accepted().project.sources[0].id)
             );
         });
     });
@@ -331,13 +338,14 @@ fn card_tooltips_reveal_only_the_source_path_even_when_selection_is_disabled() {
         let editor = crate::editor::tests::fixture();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
-                *editor.document = super::tests::fixture();
+                editor.document.install(super::tests::fixture());
                 truncate_filmstrip(editor, 1);
                 editor.document.visit.current_source =
-                    Some(editor.document.state.project.sources[0].id);
+                    Some(editor.document.accepted().project.sources[0].id);
                 editor.set_test_busy(disabled);
                 let path = editor
                     .document
+                    .accepted()
                     .source_path(editor.document.visit.current_source.unwrap())
                     .unwrap()
                     .display()
@@ -372,11 +380,11 @@ fn disabled_cards_keep_actionable_error_tooltips() {
     let editor = crate::editor::tests::fixture();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-    *editor.document = super::tests::fixture();
+    editor.document.install(super::tests::fixture());
     truncate_filmstrip(editor, 1);
-    editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
+    editor.document.visit.current_source = Some(editor.document.accepted().project.sources[0].id);
     editor.set_test_busy(true);
-    let image_key = super::tests::key(&editor.document, editor.document.visit.current_source.unwrap());
+    let image_key = super::tests::key(&editor.document.accepted(), editor.document.visit.current_source.unwrap());
     editor.document.thumbnails.processed.cache.insert(
         image_key,
         Err("Source unavailable: actionable detail".into()),
@@ -411,12 +419,12 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
         let editor = crate::editor::tests::fixture();
         crate::application::test_support::with_application(editor, |app| {
             let (before, working, viewport) = app.update(|editor| {
-                *editor.document = super::tests::fixture();
+                editor.document.install(super::tests::fixture());
                 truncate_filmstrip(editor, 2);
                 crate::editor::tests::add_ready_fixture(editor);
 
                 (
-                    editor.document.state.project.clone(),
+                    editor.document.accepted().project.clone(),
                     editor.document.visit.current_source,
                     editor.document.visit.viewport,
                 )
@@ -429,7 +437,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 assert_eq!(editor.document.visit.current_source, working);
                 assert_eq!(editor.document.visit.viewport, viewport);
                 assert!(editor.test_pick().is_none());
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
             });
             app.enter(|editor, cx| editor.begin_test_picker(pick, cx));
             app.pump();
@@ -454,7 +462,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 assert_ne!(editor.document.visit.current_source, working);
                 assert_eq!(
                     editor.document.visit.current_source,
-                    Some(editor.document.project.sources[0].id)
+                    Some(editor.document.accepted().project.sources[0].id)
                 );
                 assert_eq!(editor.document.active_index(), Some(0));
                 assert!(editor.test_pick().is_none());
@@ -462,7 +470,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 assert!(!editor.measurement_pending());
                 assert!(editor.document.visit.source.pending());
                 assert!(editor.document.visit.selection_timing.is_some());
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.history_label(history::Direction::Undo), history);
             });
         });
@@ -475,10 +483,10 @@ fn pending_photo_loading_accepts_mouse_and_keyboard_replacement_and_ignores_old_
         let editor = crate::editor::tests::fixture();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
-                *editor.document = super::tests::fixture();
+                editor.document.install(super::tests::fixture());
                 truncate_filmstrip(editor, 2);
-                let first = editor.document.state.project.sources[0].id;
-                let second = editor.document.state.project.sources[1].id;
+                let first = editor.document.accepted().project.sources[0].id;
+                let second = editor.document.accepted().project.sources[1].id;
                 editor.browse_photo(first, cx);
                 let original = editor.visit_lifetime();
                 let obsolete = crate::editor::source::testing::pending(editor, cx);
@@ -539,10 +547,10 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
     let editor = crate::editor::tests::fixture();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            *editor.document = super::tests::fixture();
+            editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 3);
             editor.document.visit.current_source =
-                Some(editor.document.state.project.sources[0].id);
+                Some(editor.document.accepted().project.sources[0].id);
             let context = egui::Context::default();
             frame(editor, &context, vec![], cx);
             let output = frame(editor, &context, vec![], cx);
@@ -590,7 +598,7 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
             assert!(editor.document.visit.source.pending());
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(editor.document.state.project.sources[2].id)
+                Some(editor.document.accepted().project.sources[2].id)
             );
             crate::editor::source::testing::complete(editor, Err("fixture unavailable".into()));
             click(editor, 2, Modifiers::COMMAND);
@@ -602,7 +610,7 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
             assert!(editor.document.visit.source.pending());
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(editor.document.state.project.sources[1].id)
+                Some(editor.document.accepted().project.sources[1].id)
             );
         });
     });

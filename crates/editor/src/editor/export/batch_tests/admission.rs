@@ -40,12 +40,13 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
     }
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
-    let selected = editor.document.project.sources[1].id;
+    let document = editor.document.accepted();
+    let selected = document.project.sources[1].id;
     editor.document.visit.current_source = Some(selected);
     editor
         .document
         .roll_selection
-        .reconcile(&editor.document.state.project, Some(selected));
+        .reconcile(&document.project, Some(selected));
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
     editor.source_backend = Some(loader);
     editor.display.renderer = Some(renderers.renderer(&queue));
@@ -87,8 +88,12 @@ fn export(
 fn failed_bayer_acquisition_preserves_the_destination_and_allows_cold_retry() {
     let source = crate::sony_fixture::source_with_pixels(|_, _| 1024);
     let mut editor = crate::editor::tests::authored_fixture(&[]);
-    editor.document.import(&[source.path().to_owned()]).unwrap();
-    editor.document.project.set_dmin(Some([0.8; 3]));
+    editor
+        .document
+        .fixture()
+        .import(&[source.path().to_owned()])
+        .unwrap();
+    editor.document.fixture().project.set_dmin(Some([0.8; 3]));
     let directory = tempfile::tempdir().unwrap();
     let mut settings = draft(directory.path());
     settings.collision = Collision::Replace;
@@ -128,25 +133,27 @@ fn cold_export_renders_finite_out_of_range_roll_and_effect_amounts() {
 
     let (mut editor, _) = cold_editor(Default::default());
     let directory = tempfile::tempdir().unwrap();
-    let project = &mut editor.document.state.project;
-    project.input.film_baseline_mut().unwrap().exposure = -17.;
-    project.input.film_baseline_mut().unwrap().wb = Balance {
-        warmth: 2.,
-        tint: -2.,
-    };
-    let InputSettings::Film {
-        noise_reduction, ..
-    } = &mut project.input
-    else {
-        unreachable!("film fixture");
-    };
-    *noise_reduction = FilmNoiseReduction {
-        luminance: 1.25,
-        chroma: -0.5,
-        ..Default::default()
-    };
-    project.rendering.halation.enabled = true;
-    project.rendering.halation.strength = 1.25;
+    {
+        let project = &mut editor.document.fixture().project;
+        project.input.film_baseline_mut().unwrap().exposure = -17.;
+        project.input.film_baseline_mut().unwrap().wb = Balance {
+            warmth: 2.,
+            tint: -2.,
+        };
+        let InputSettings::Film {
+            noise_reduction, ..
+        } = &mut project.input
+        else {
+            unreachable!("film fixture");
+        };
+        *noise_reduction = FilmNoiseReduction {
+            luminance: 1.25,
+            chroma: -0.5,
+            ..Default::default()
+        };
+        project.rendering.halation.enabled = true;
+        project.rendering.halation.strength = 1.25;
+    }
 
     let options = draft(directory.path());
     with_application(editor, |app| {
@@ -172,12 +179,11 @@ fn unavailable_reproduction_blocks_display_but_not_scene_linear_export() {
     let directory = tempfile::tempdir().unwrap();
     let mut options = draft(directory.path());
     options.kind = Kind::Tiff;
-    let project = &mut editor.document.state.project;
-    project.rendering.reproduction = Some(Reproduction::ColourPrint {
+    let selection = Some(Reproduction::ColourPrint {
         negative: None,
         paper: "retired_paper".into(),
     });
-    let selection = project.rendering.reproduction.clone();
+    editor.document.fixture().project.rendering.reproduction = selection.clone();
 
     let error = editor.capture_export(&options).err().unwrap().to_string();
     assert!(error.contains("retired_paper") && error.contains("reset"));
@@ -193,7 +199,7 @@ fn unavailable_reproduction_blocks_display_but_not_scene_linear_export() {
             .all(|photo| { photo.test_recipe().unwrap().luts.reproduction == selection })
     );
 
-    editor.document.state.project.rendering.reproduction = None;
+    editor.document.fixture().project.rendering.reproduction = None;
     options.kind = Kind::Tiff;
     assert_eq!(editor.capture_export(&options).unwrap().photos.len(), 2);
 }
@@ -214,7 +220,8 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     let path = directory.path().join("roll.antitone");
     let id = editor.document.visit.current_source.unwrap();
     let crop = [200, 200, 24, 16];
-    let project = &mut editor.document.state.project;
+    let mut document = editor.document.fixture();
+    let project = &mut document.project;
     let input = project.input.interpretation();
     let roll = project.input.film_baseline();
     let roll_orientation = project.input.scan_orientation();
@@ -230,30 +237,32 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     let map =
         Arc::new(FlatField::from_nodes(crop, [2, 2], vec![left, right, left, right]).unwrap());
     *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new("reference.dng", map));
-    editor
-        .document
-        .state
-        .save(&path, crate::project::Save::New)
-        .unwrap();
+    document.save(&path, crate::project::Save::New).unwrap();
+    drop(document);
     editor.document = editor.document.replacement(Document::open(&path).unwrap());
     editor.document.visit.current_source = Some(id);
-    editor
-        .document
-        .roll_selection
-        .reconcile(&editor.document.state.project, Some(id));
-
-    let source_path = editor.document.source_path(id).unwrap();
+    let source_path = {
+        let document = editor.document.accepted();
+        editor
+            .document
+            .roll_selection
+            .reconcile(&document.project, Some(id));
+        document.source_path(id).unwrap()
+    };
 
     let mut options = draft(directory.path());
     options.scope = Scope::Selected;
     options.precision = ExrPrecision::Full;
     let request = editor.capture_export(&options).unwrap();
     assert!(matches!(request.photos[0].input, Input::Acquire(_)));
-    assert!(editor.document.known_development(id).is_err());
+    assert!(editor.document.accepted().known_development(id).is_err());
     assert!(reads.lock().unwrap().is_empty());
 
-    editor.document.project.source_mut(id).unwrap().crop = None;
-    *editor.document.project.input.flat_field_mut().unwrap() = None;
+    {
+        let project = &mut editor.document.fixture().project;
+        project.source_mut(id).unwrap().crop = None;
+        *project.input.flat_field_mut().unwrap() = None;
+    }
     let services = editor.output_services().unwrap();
     drop(editor);
     let summary =
@@ -318,19 +327,22 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
     for missing in [false, true] {
         let (mut editor, reads) = cold_editor(Default::default());
         let directory = tempfile::tempdir().unwrap();
-        let bad = editor.document.project.sources[0].id;
-        let good = editor.document.project.sources[1].id;
-        let unavailable = editor.document.project.source_mut(bad).unwrap();
-        if missing {
-            unavailable.path = directory.path().join("unavailable.dng");
-        } else {
-            // A saved crop can outlive the source geometry it was authored against.
-            unavailable.crop = Some(crate::crop::Crop::from_region(
-                [100_000, 100_000, 16, 16].into(),
-            ));
-        }
-        let expected_read = editor.document.source_path(good).unwrap();
-        let before = editor.document.project.clone();
+        let good = {
+            let mut document = editor.document.fixture();
+            let bad = document.project.sources[0].id;
+            let unavailable = document.project.source_mut(bad).unwrap();
+            if missing {
+                unavailable.path = directory.path().join("unavailable.dng");
+            } else {
+                // A saved crop can outlive the source geometry it was authored against.
+                unavailable.crop = Some(crate::crop::Crop::from_region(
+                    [100_000, 100_000, 16, 16].into(),
+                ));
+            }
+            document.project.sources[1].id
+        };
+        let expected_read = editor.document.accepted().source_path(good).unwrap();
+        let before = editor.document.accepted().project.clone();
         let selected = editor.document.visit.current_source;
         let mut selected_draft = draft(directory.path());
         selected_draft.scope = Scope::Selected;
@@ -366,7 +378,7 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
             );
             assert_eq!(exr_size(&all_folder.join("roll-1.exr")), [16, 16]);
             app.read(|editor| {
-                assert_eq!(editor.document.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.document.visit.current_source, selected);
                 assert!(editor.document.visit.source.ready.is_none());
             });
@@ -378,10 +390,12 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
 fn cold_digital_export_reports_a_bad_recorded_baseline_and_continues() {
     let (mut editor, _) = cold_editor(Default::default());
     let directory = tempfile::tempdir().unwrap();
-    let project = &mut editor.document.state.project;
-    project.input = crate::processing::InputSettings::Digital {};
-    project.sources[0].starting_ev = Some(1000.);
-    project.sources[1].starting_ev = Some(0.);
+    {
+        let project = &mut editor.document.fixture().project;
+        project.input = crate::processing::InputSettings::Digital {};
+        project.sources[0].starting_ev = Some(1000.);
+        project.sources[1].starting_ev = Some(0.);
+    }
 
     let bad = directory.path().join("roll-0.exr");
     std::fs::write(&bad, b"existing output").unwrap();
@@ -437,7 +451,8 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
                 let folder = directory.path().join(format!("{precision:?}-{with_look}"));
                 std::fs::create_dir(&folder).unwrap();
                 app.update(|editor| {
-                    editor.document.project.rendering.lut = with_look.then(|| large.clone())
+                    editor.document.fixture().project.rendering.lut =
+                        with_look.then(|| large.clone())
                 });
                 let mut settings = draft(&folder);
                 settings.scope = Scope::Selected;
@@ -458,7 +473,7 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
                 "EXR bypass must preserve decoded samples exactly, {precision:?}"
             );
         }
-        app.update(|editor| editor.document.project.rendering.lut = Some(large));
+        app.update(|editor| editor.document.fixture().project.rendering.lut = Some(large));
         let folder = directory.path().join("tiff");
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join("roll-1.tif");
@@ -487,7 +502,7 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
             1,
             "no leftover temporary output"
         );
-        app.update(|editor| editor.document.project.rendering.lut = Some(look(3)));
+        app.update(|editor| editor.document.fixture().project.rendering.lut = Some(look(3)));
         let retried = export(app, &settings);
         assert_eq!((retried.exported(), retried.failed()), (1, 0));
         let mut decoder = tiff::decoder::Decoder::new(std::fs::File::open(&path).unwrap()).unwrap();

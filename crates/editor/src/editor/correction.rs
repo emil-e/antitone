@@ -83,7 +83,8 @@ impl Editor {
     }
 
     pub(super) fn correction(&self) -> Resources {
-        let settings = self.document.project.input.flat_field();
+        let project = self.document.project_snapshot();
+        let settings = project.input.flat_field();
         self.document.correction.get(settings, || {
             let Some(settings) = settings else {
                 return Resources::default();
@@ -126,14 +127,14 @@ mod tests {
     #[test]
     fn accepted_maps_prepare_without_producer_registration_and_old_readers_keep_their_map() {
         let mut editor = authored_fixture(&["patches.dng"]);
-        let first = set_map(&mut editor.document.state, 1.1);
+        let first = set_map(&mut editor.document.fixture(), 1.1);
         let captured = editor.correction();
         let prepared = pollster::block_on(captured.clone().acquire())
             .unwrap()
             .expect("accepted map has a GPU working copy without a restore hook");
         assert_eq!(prepared.field(), &first.map);
 
-        let second = set_map(&mut editor.document.state, 1.2);
+        let second = set_map(&mut editor.document.fixture(), 1.2);
         let current = pollster::block_on(editor.correction().acquire())
             .unwrap()
             .unwrap();
@@ -147,6 +148,7 @@ mod tests {
 
         editor
             .document
+            .fixture()
             .project
             .input
             .film_baseline_mut()
@@ -160,6 +162,7 @@ mod tests {
         ));
         editor
             .document
+            .fixture()
             .project
             .input
             .flat_field_mut()
@@ -173,7 +176,13 @@ mod tests {
                 .unwrap()
                 .unwrap(),
         ));
-        *editor.document.project.input.flat_field_mut().unwrap() = None;
+        *editor
+            .document
+            .fixture()
+            .project
+            .input
+            .flat_field_mut()
+            .unwrap() = None;
         assert!(
             pollster::block_on(editor.correction().acquire())
                 .unwrap()
@@ -190,7 +199,7 @@ mod tests {
         editor.install_project(document);
         let captured = editor.correction();
         editor.new_project();
-        assert!(editor.document.project.sources.is_empty());
+        assert!(editor.document.accepted().project.sources.is_empty());
         assert!(
             pollster::block_on(editor.correction().acquire())
                 .unwrap()

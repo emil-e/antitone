@@ -1,11 +1,9 @@
 use super::{
-    document::Document, history::History, photo_scope::PhotoScope, source_sampling::SamplingInputs,
+    document::Document, editing::session::Editing, photo_scope::PhotoScope,
+    source_sampling::SamplingInputs,
 };
 use crate::project::SourceId;
-use std::{
-    ops::{Deref, DerefMut},
-    sync::Arc,
-};
+use std::sync::Arc;
 
 #[cfg(test)]
 mod tests;
@@ -17,8 +15,8 @@ mod spatial_tests;
 /// Captured documents are data snapshots, not histories or continuation owners.
 pub(super) struct DocumentScope {
     pub thumbnails: super::Thumbnails,
-    pub document_preview: super::editing::Preview<Document>,
-    pub project_preview: super::editing::Preview<crate::project::Project>,
+    pub editing: Editing,
+    pub control: Option<super::editing::controls::Gesture>,
     pub gamma_pivot: super::conversion_ui::negative::gamma_pivot::State,
 
     #[cfg(test)]
@@ -43,7 +41,7 @@ pub(super) struct DocumentScope {
     pub flat_tool: super::tool::Installation,
     #[cfg(test)]
     pub flat_fixture: std::rc::Weak<std::cell::RefCell<super::flat::FlatTool>>,
-    pub state: Document,
+
     pub cache: Arc<crate::source::SourceCache>,
     pub spatial: crate::spatial_metadata::Store,
     pub sampling_inputs: SamplingInputs,
@@ -56,7 +54,7 @@ pub(super) struct DocumentScope {
             Result<Option<crate::spatial_metadata::Metadata>, String>,
         >,
     >,
-    pub history: History,
+
     pub visit: PhotoScope,
     pub write: super::save::State,
     pub files: super::files::State,
@@ -74,19 +72,12 @@ pub(super) struct DocumentScope {
 }
 
 impl DocumentScope {
-    pub(super) fn photo_orientation_for(
-        &self,
-        source: &crate::project::Source,
-    ) -> crate::geometry::Orientation {
-        source
-            .orientation
-            .or_else(|| self.photo_facts(source).initial_orientation())
-            .unwrap_or_default()
-    }
-
     pub(super) fn active_index(&self) -> Option<usize> {
         let active = self.visit.current_source?;
-        self.state.project.source_ids().position(|id| id == active)
+        self.accepted()
+            .project
+            .source_ids()
+            .position(|id| id == active)
     }
 
     pub fn replacement(&self, state: Document) -> Self {
@@ -97,17 +88,20 @@ impl DocumentScope {
     }
 
     pub(super) fn project_snapshot(&self) -> super::editing::ProjectVersion {
-        self.visit
-            .project_preview
-            .snapshot()
-            .or_else(|| self.project_preview.snapshot())
-            .map(super::editing::ProjectVersion::from)
-            .or_else(|| {
-                self.document_preview
-                    .snapshot()
-                    .map(|document| document.project.clone())
-            })
-            .unwrap_or_else(|| self.state.project.clone())
+        self.editing.effective()
+    }
+
+    pub(super) fn accepted(&self) -> Arc<Document> {
+        self.editing.accepted()
+    }
+
+    pub(super) fn dirty(&self) -> bool {
+        self.accepted().dirty()
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixture(&mut self) -> std::cell::RefMut<'_, Document> {
+        self.editing.fixture()
     }
 
     /// Capture the effective project version before a tool applies its private draft.
@@ -125,10 +119,7 @@ impl DocumentScope {
         &self,
         id: SourceId,
     ) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
-        if let Some(document) = self.document_preview.snapshot() {
-            return document.image_recipe(id);
-        }
-        self.state.image_recipe_in(&self.project_snapshot(), id)
+        self.editing.reader().photograph(id)
     }
 
     pub(super) fn target(&self) -> super::OutputTarget {
@@ -137,51 +128,54 @@ impl DocumentScope {
 
     #[cfg(test)]
     pub(super) fn set_target(&mut self, target: super::OutputTarget) {
-        self.state.project.rendering.display_target = target;
+        self.fixture().project.rendering.display_target = target;
     }
 
-    pub(super) fn effective_document(&self) -> Document {
-        let mut document = self.capture();
-        document.project = self.project_snapshot();
-        document
+    pub(super) fn effective_document(&self) -> Arc<Document> {
+        self.editing.effective_document()
     }
 
     pub fn capture(&self) -> Document {
-        let mut document = self.state.clone();
+        let mut document = (*self.accepted()).clone();
         document.spatial_metadata = self.spatial.ready();
 
         document
     }
 
     pub(super) fn source_area(&self, id: SourceId) -> Result<crate::raw::Rect, crate::Error> {
-        Ok(self.known_development(id)?.layout.active_area.into())
+        Ok(self
+            .accepted()
+            .known_development(id)?
+            .layout
+            .active_area
+            .into())
     }
 
+    #[cfg(test)]
     pub fn accept_save(&mut self, saved: Document) {
-        self.history
-            .rebase(self.state.path.as_deref(), saved.path.as_deref());
-        self.state.accept_save(saved);
+        self.editing.accept_written(saved);
     }
 
+    #[cfg(test)]
     pub(super) fn retire_edits(&mut self) {
-        self.document_preview = Default::default();
-        self.project_preview = Default::default();
-        self.visit.project_preview = Default::default();
+        self.editing.retire_edits();
     }
 
+    #[cfg(test)]
     pub fn install(&mut self, document: Document) {
         self.retire_edits();
-        self.state = document;
+        *self.fixture() = document;
         self.retain_source_evidence();
     }
 
     pub(super) fn retain_source_evidence(&self) {
-        self.sampling_inputs.retain(&self.state);
-        self.photo_analysis.retain(&self.state);
+        let accepted = self.accepted();
+        self.sampling_inputs.retain(&accepted);
+        self.photo_analysis.retain(&accepted);
     }
 
     pub fn source_preview(&self, source: &crate::project::Source) -> crate::raw::SourcePreview {
-        let Ok(key) = self.source_key(source.id) else {
+        let Ok(key) = self.accepted().source_key(source.id) else {
             return Default::default();
         };
         self.cache.source_viewing(&key).unwrap_or_default()
@@ -195,8 +189,7 @@ impl From<Document> for DocumentScope {
         let visit = PhotoScope::new(&tools);
         Self {
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
-            document_preview: Default::default(),
-            project_preview: Default::default(),
+            control: None,
 
             correction: Default::default(),
             flat_preview_bypass: Default::default(),
@@ -229,9 +222,8 @@ impl From<Document> for DocumentScope {
 
             #[cfg(test)]
             spatial_reply: None,
-            state,
+            editing: Editing::new(state).expect("opened or newly created document"),
             cache,
-            history: History::default(),
             visit,
             write: super::save::State::default(),
             files: super::files::State::default(),
@@ -244,18 +236,5 @@ impl From<Document> for DocumentScope {
             #[cfg(test)]
             analysis_fit_work: None,
         }
-    }
-}
-
-impl Deref for DocumentScope {
-    type Target = Document;
-    fn deref(&self) -> &Self::Target {
-        &self.state
-    }
-}
-
-impl DerefMut for DocumentScope {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.state
     }
 }

@@ -9,7 +9,9 @@ use crate::{
 use crate::{
     application::UiContext,
     editor::{
-        Editor, GpuHandles, measurement,
+        Editor, GpuHandles,
+        editing::ProjectEdit,
+        measurement,
         ui::{self, ControlResponse},
     },
 };
@@ -35,6 +37,8 @@ struct Gesture {
     id: egui::Id,
     initial: Pair,
     reference: ReferenceWork,
+    preview: Option<ProjectEdit>,
+    seen: bool,
 }
 
 /// The roll owns the toggle and in-flight edit; reference work belongs to one gesture.
@@ -49,7 +53,6 @@ pub(in crate::editor) struct State {
 
 struct Pending {
     gamma: (f64, Balance),
-    response: ControlResponse,
     _task: crate::application::Task<()>,
 }
 
@@ -72,28 +75,11 @@ impl State {
         !self.bypassed
     }
 
-    fn gesture(&self, response: ControlResponse) -> Option<&Gesture> {
-        self.gesture
-            .as_ref()
-            .filter(|gesture| gesture.id == response.id)
+    fn cancel_active(&mut self) {
+        if self.gesture.is_some() {
+            self.retire_gesture();
+        }
     }
-}
-
-pub(super) fn same_gamma(a: InputInterpretation, b: InputInterpretation) -> bool {
-    a.gamma() == b.gamma() && a.gamma_balance() == b.gamma_balance()
-}
-
-fn basis_input(mut input: InputInterpretation) -> InputInterpretation {
-    if let InputInterpretation::Film(FilmInterpretation::Negative {
-        gamma,
-        gamma_balance: balance,
-        ..
-    }) = &mut input
-    {
-        *gamma = crate::processing::DEFAULT_GAMMA;
-        *balance = Balance::default();
-    }
-    input
 }
 
 impl Editor {
@@ -127,12 +113,7 @@ impl Editor {
     pub(in crate::editor) fn toggle_gamma_pivot(&mut self) {
         let state = &mut self.document.gamma_pivot;
         state.bypassed = !state.bypassed;
-        if let Some(gesture) = state.gesture.take() {
-            self.document.history.finish_control(gesture.id);
-        }
-        if let Some(pending) = &mut state.pending {
-            pending.response.active = false;
-        }
+        state.cancel_active();
         self.status.set(if state.enabled() {
             "Gamma midtone lock on"
         } else {
@@ -140,127 +121,170 @@ impl Editor {
         });
     }
 
-    pub(super) fn gamma_compensation_required(
-        &self,
-        starting: InputInterpretation,
-        proposed: InputInterpretation,
-    ) -> bool {
-        !same_gamma(starting, proposed)
-            && basis_input(starting) == basis_input(proposed)
-            && self.gamma_pivot_available(starting)
-            && self.document.gamma_pivot.enabled()
-    }
-
-    fn gamma_input_pending(&self, response: ControlResponse) -> bool {
-        self.document
-            .gamma_pivot
-            .pending
-            .as_ref()
-            .is_some_and(|pending| pending.response.id == response.id)
-    }
-
-    pub(super) fn prepare_gamma_control(&mut self, response: ControlResponse) -> Option<Pair> {
-        self.observe_gamma_control(response);
-        if !response.changed && self.gamma_input_pending(response) {
-            return None;
-        }
-        Some(self.gamma_control_initial(response))
-    }
-
-    fn observe_gamma_control(&mut self, response: ControlResponse) {
+    pub(in crate::editor) fn begin_gamma_pass(&mut self, interrupted: bool) {
         let state = &mut self.document.gamma_pivot;
-        if state.gesture(response).is_some_and(|_| {
-            response.started || response.cancelled || (!response.active && !response.changed)
-        }) {
-            state.gesture = None;
+        if interrupted {
+            state.cancel_active();
+        } else if let Some(gesture) = &mut state.gesture {
+            gesture.seen = false;
         }
-        if let Some(pending) = &mut state.pending
-            && pending.response.id == response.id
+    }
+
+    pub(in crate::editor) fn end_gamma_pass(&mut self, released: bool) {
+        // A release can hide the inspector in the same pass, e.g. entering fullscreen.
+        if self
+            .document
+            .gamma_pivot
+            .gesture
+            .as_ref()
+            .is_some_and(|gesture| !gesture.seen)
         {
-            if response.cancelled && pending.response.active {
-                state.pending = None;
-            } else if response.started || !response.active {
-                pending.response.active = false;
+            if released {
+                self.release_gamma();
+            } else {
+                self.document.gamma_pivot.cancel_active();
             }
         }
     }
 
-    fn gamma_control_initial(&self, response: ControlResponse) -> Pair {
-        if let Some(gesture) = self.document.gamma_pivot.gesture(response) {
-            return gesture.initial;
-        }
-        let initial = self.control_initial(response, CONTROL_SCOPE);
-        (
-            initial.input.interpretation(),
-            initial.input.film_baseline().wb,
-        )
-    }
-
-    pub(super) fn finish_direct_gamma_control(
-        &mut self,
-        response: ControlResponse,
-        changed: bool,
-    ) -> bool {
-        let supersedes_proposal = changed || self.gamma_input_pending(response);
-        if supersedes_proposal {
-            self.document.gamma_pivot.pending = None;
-        }
-        self.gamma_value_accepted(response);
-        supersedes_proposal
-    }
-
-    fn gamma_value_accepted(&mut self, response: ControlResponse) {
+    fn release_gamma(&mut self) {
         let state = &mut self.document.gamma_pivot;
-        if !response.active && state.gesture(response).is_some() {
-            state.gesture = None;
+        let Some(gesture) = state.gesture.take() else {
+            return;
+        };
+        // A newer solve owns the release. Its completion will apply just the
+        // gamma/WB pair to the then-current project, without reserving the edit.
+        if state.pending.is_none()
+            && let Some(edit) = gesture.preview
+            && let Err(error) = self.commit_project(edit)
+        {
+            self.status.set(format!("Edit rejected: {error}"));
         }
     }
 
-    pub(super) fn compensate_gamma(
+    pub(in crate::editor) fn gamma_control(
         &mut self,
-        initial: Pair,
-        candidate: InputInterpretation,
         response: ControlResponse,
         cx: &UiContext<'_, Self>,
+        write: impl FnOnce(&mut f64, &mut Balance),
     ) {
-        let gamma = (candidate.gamma(), candidate.gamma_balance());
         let state = &mut self.document.gamma_pivot;
-        let continuing = state.gesture(response).is_some();
-        if let Some(pending) = &mut state.pending
-            && continuing
-            && pending.gamma == gamma
-            && pending.response.id == response.id
+        if let Some(gesture) = &mut state.gesture
+            && gesture.id == response.id
         {
-            pending.response = response;
+            if response.cancelled || !response.enabled {
+                state.retire_gesture();
+                return;
+            }
+            gesture.seen = true;
+            if response.changed {
+                self.propose_gamma(response.id, cx, write);
+            }
             if !response.active {
-                state.gesture = None;
+                self.release_gamma();
             }
             return;
         }
-        state.pending = None;
-        let retained = state
-            .gesture
-            .take()
-            .filter(|gesture| gesture.id == response.id);
-        let gpu = self.gpu.clone();
-        let reference = match retained
-            .map(|gesture| Ok(gesture.reference))
-            .unwrap_or_else(|| capture_reference(self, initial.0, gpu.clone()))
-        {
-            Ok(reference) => reference,
-            Err(error) => {
-                self.status.set(format!("Edit rejected: {error}"));
+
+        if response.changed && response.enabled && !response.cancelled {
+            state.cancel_active();
+            if state.enabled() && self.gamma_pivot_available(self.input().interpretation()) {
+                self.propose_gamma(response.id, cx, write);
+                if !response.active {
+                    self.release_gamma();
+                }
                 return;
+            }
+        }
+
+        let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
+            return;
+        };
+        self.document.gamma_pivot.retire_gesture();
+        match edit.update(|project| {
+            if let Some(FilmInterpretation::Negative {
+                gamma,
+                gamma_balance,
+                ..
+            }) = project.input.film_interpretation_mut()
+            {
+                write(gamma, gamma_balance);
+            }
+        }) {
+            Ok(()) => self.commit_control(edit, response),
+            Err(error) => self.status.set(format!("Edit rejected: {error}")),
+        }
+    }
+
+    fn propose_gamma(
+        &mut self,
+        id: egui::Id,
+        cx: &UiContext<'_, Self>,
+        write: impl FnOnce(&mut f64, &mut Balance),
+    ) {
+        let input = self.input();
+        let state = &mut self.document.gamma_pivot;
+        let initial = state
+            .gesture
+            .as_ref()
+            .map(|gesture| gesture.initial)
+            .unwrap_or((input.interpretation(), input.film_baseline().wb));
+        let mut candidate = initial.0;
+        let InputInterpretation::Film(FilmInterpretation::Negative {
+            gamma,
+            gamma_balance,
+            ..
+        }) = &mut candidate
+        else {
+            return;
+        };
+        write(gamma, gamma_balance);
+        let gamma = (*gamma, *gamma_balance);
+        if state.gesture.is_some() && state.requested_gamma() == Some(gamma) {
+            return;
+        }
+        state.pending = None;
+        if candidate == initial.0 {
+            // Dropping the preview restores the exact original pair, including
+            // any manually authored baseline. Keep the gesture's captured photo.
+            if let Some(gesture) = &mut state.gesture {
+                gesture.preview = None;
+            }
+        } else if gamma != (input.gamma(), input.gamma_balance()) {
+            self.compensate_gamma(initial, candidate, id, cx);
+        }
+    }
+
+    fn compensate_gamma(
+        &mut self,
+        initial: Pair,
+        candidate: InputInterpretation,
+        id: egui::Id,
+        cx: &UiContext<'_, Self>,
+    ) {
+        let gpu = self.gpu.clone();
+
+        let reference = match &self.document.gamma_pivot.gesture {
+            Some(gesture) => gesture.reference.clone(),
+            None => {
+                let reference = match capture_reference(self, initial.0, gpu.clone()) {
+                    Ok(reference) => reference,
+                    Err(error) => {
+                        self.status.set(format!("Edit rejected: {error}"));
+                        return;
+                    }
+                };
+                self.document.gamma_pivot.gesture = Some(Gesture {
+                    id,
+                    initial,
+                    reference: reference.clone(),
+                    preview: None,
+                    seen: true,
+                });
+                reference
             }
         };
         let (starting_input, starting_wb) = initial;
-        if response.active {
-            self.document.gamma_pivot.gesture = Some(Gesture {
-                id: response.id,
-                initial,
-                reference: reference.clone(),
-            });
-        }
         #[cfg(test)]
         let gate = self.document.gamma_pivot.edit_gate.clone();
         let Some(task) = cx.spawn(move |cx| async move {
@@ -301,50 +325,66 @@ impl Editor {
                 .map_err(|error| error.to_string())
             }
             .await;
-            cx.update(|editor| {
-                let state = &mut editor.document.gamma_pivot;
-                let pending = state.pending.take().expect("live gamma proposal");
-                let accepted = result.and_then(|wb| {
-                    let mut edit = editor
-                        .edit_project("Gamma & balance")
-                        .map_err(|error| error.to_string())?;
-                    edit.update(|project| {
-                        let crate::processing::InputSettings::Film {
-                            interpretation:
-                                FilmInterpretation::Negative {
-                                    gamma,
-                                    gamma_balance: balance,
-                                    ..
-                                },
-                            baseline,
-                            ..
-                        } = &mut project.input
-                        else {
-                            return Err("Gamma compensation requires Film input".to_owned());
-                        };
-                        *gamma = candidate.gamma();
-                        *balance = candidate.gamma_balance();
-                        baseline.wb = wb;
-                        Ok(())
-                    })?;
-                    editor.commit_control(edit, pending.response);
-                    editor.gamma_value_accepted(pending.response);
-                    Ok(())
-                });
-                if let Err(error) = accepted {
-                    editor.status.set(format!("Edit rejected: {error}"));
-                    editor.document.history.finish_control(pending.response.id);
-                }
-            });
+
+            cx.update(|editor| editor.gamma_solved(candidate, result));
         }) else {
+            self.document.gamma_pivot.retire_gesture();
             self.status.set("Application stopped");
             return;
         };
         self.document.gamma_pivot.pending = Some(Pending {
-            gamma,
-            response,
+            gamma: (candidate.gamma(), candidate.gamma_balance()),
             _task: task,
         });
+    }
+
+    fn gamma_solved(&mut self, candidate: InputInterpretation, result: Result<Balance, String>) {
+        let state = &mut self.document.gamma_pivot;
+        state.pending = None;
+        let preview = state
+            .gesture
+            .as_mut()
+            .and_then(|gesture| gesture.preview.take());
+        let published = result.and_then(|wb| {
+            let mut edit = match preview {
+                Some(edit) => edit,
+                None => self
+                    .edit_project("Gamma & balance")
+                    .map_err(|error| error.to_string())?,
+            };
+            edit.try_update(|project| {
+                let crate::processing::InputSettings::Film {
+                    interpretation:
+                        FilmInterpretation::Negative {
+                            gamma,
+                            gamma_balance,
+                            ..
+                        },
+                    baseline,
+                    ..
+                } = &mut project.input
+                else {
+                    return Err(Error::InvalidParameter(
+                        "Gamma compensation requires Film input",
+                    ));
+                };
+                *gamma = candidate.gamma();
+                *gamma_balance = candidate.gamma_balance();
+                baseline.wb = wb;
+                Ok(())
+            })
+            .map_err(|error| error.to_string())?;
+            if let Some(gesture) = &mut self.document.gamma_pivot.gesture {
+                gesture.preview = Some(edit);
+            } else {
+                self.commit_project(edit)
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok(())
+        });
+        if let Err(error) = published {
+            self.status.set(format!("Edit rejected: {error}"));
+        }
     }
 }
 
@@ -389,7 +429,8 @@ fn capture_reference(
 }
 
 fn automatic_reference(editor: &Editor) -> Result<Option<Coverage>, String> {
-    let project = &editor.document.state.project;
+    let document = editor.document.accepted();
+    let project = &document.project;
     let id = editor
         .document
         .visit
@@ -406,7 +447,7 @@ fn automatic_reference(editor: &Editor) -> Result<Option<Coverage>, String> {
             .ok()
             .and_then(|crop| crop.coverage().ok())
     {
-        let inputs = editor.document.spatial_inputs();
+        let inputs = document.spatial_inputs();
         if spatial.matches_inputs(project, &inputs) {
             return Ok(Some(picture));
         }

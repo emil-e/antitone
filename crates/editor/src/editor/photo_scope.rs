@@ -9,7 +9,7 @@ pub(super) struct PhotoScope {
     pub current_source: Option<super::SourceId>,
     pub adjustment_layers: super::AdjustmentLayerEditor,
     pub viewport: super::Viewport,
-    pub project_preview: super::editing::Preview<crate::project::Project>,
+    pub control: Option<super::editing::controls::Gesture>,
     pub tools: super::tool::ToolHost<dyn super::tool::Tool>,
     pub crop: super::tool::Installation,
     #[cfg(test)]
@@ -23,8 +23,7 @@ pub(super) struct PhotoScope {
     pub picker: super::picking::State,
     pub analysis_view: super::analysis::ReviewView,
     pub auto_crop_view: super::auto_crop::ReviewView,
-    #[cfg(test)]
-    lifetime: std::sync::Arc<()>,
+    pub(super) lifetime: std::sync::Arc<()>,
     #[cfg(test)]
     pub measurement_gate: Option<super::measurement::testing::Gate>,
     pub interaction_action: Option<crate::application::Task<()>>,
@@ -37,7 +36,7 @@ impl PhotoScope {
             current_source: None,
             adjustment_layers: Default::default(),
             viewport: Default::default(),
-            project_preview: Default::default(),
+            control: None,
             tools: host.another_scope(),
             crop: Default::default(),
             #[cfg(test)]
@@ -51,7 +50,6 @@ impl PhotoScope {
             picker: Default::default(),
             analysis_view: Default::default(),
             auto_crop_view: Default::default(),
-            #[cfg(test)]
             lifetime: Default::default(),
             #[cfg(test)]
             measurement_gate: None,

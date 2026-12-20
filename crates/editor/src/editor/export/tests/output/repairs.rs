@@ -45,7 +45,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
     let id = editor.document.visit.current_source.unwrap();
-    let area = editor.document.state.fixture_area(id);
+    let area = editor.document.accepted().fixture_area(id);
     let area = Rect {
         x: area[0],
         y: area[1],
@@ -54,6 +54,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
     };
     editor
         .document
+        .fixture()
         .project
         .source_mut(id)
         .unwrap()
@@ -65,10 +66,10 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
         size: [32, 32],
         angle: 0.,
     });
-    let clean = editor.document.image_recipe(id).unwrap();
+    let clean = editor.document.accepted().image_recipe(id).unwrap();
     let scan = DevelopedSource::open(
-        &editor.document.source_path(id).unwrap(),
-        editor.document.project.acquisition_wb(),
+        &editor.document.accepted().source_path(id).unwrap(),
+        editor.document.accepted().project.acquisition_wb(),
     )
     .unwrap();
     let source = crate::scan::ImageSource::from_recipe(&scan, &clean.neutral).unwrap();
@@ -89,7 +90,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
     assert!(editor.dialogs.message().is_none(), "{}", editor.status);
     acknowledge_export_summary(&mut editor);
     assert_eq!(tiff_pixels(&path).len(), 32 * 32 * 3);
-    editor.document.project.rendering.grain = GrainSettings {
+    editor.document.fixture().project.rendering.grain = GrainSettings {
         enabled: true,
         amount: 0.,
         size: crate::photographic::stages::grain::MAX_SIZE,
@@ -108,6 +109,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
     acknowledge_export_summary(&mut editor);
     editor
         .document
+        .fixture()
         .project
         .source_mut(id)
         .unwrap()
@@ -165,10 +167,11 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             "Captured export look".into(),
             Arc::new(crate::colour_treatments::Lut3D::new(2, [-2.; 3], [2.; 3], nodes).unwrap()),
         ));
-        editor.document.state.project.rendering.lut = Some(look.clone());
+        editor.document.fixture().project.rendering.lut = Some(look.clone());
         let id = editor.document.visit.current_source.unwrap();
         editor
             .document
+            .fixture()
             .project
             .source_mut(id)
             .unwrap()
@@ -183,6 +186,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         let saved = directory.path().join("repaired.antitone");
         editor
             .document
+            .accepted()
             .project
             .save(&saved, crate::project::Save::New)
             .unwrap();
@@ -198,10 +202,10 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         );
         let id = editor.document.visit.current_source.unwrap();
         let dirty = editor.document.dirty();
-        let recipe = editor.document.image_recipe(id).unwrap();
+        let recipe = editor.document.accepted().image_recipe(id).unwrap();
         let scan = DevelopedSource::open(
-            &editor.document.source_path(id).unwrap(),
-            editor.document.project.acquisition_wb(),
+            &editor.document.accepted().source_path(id).unwrap(),
+            editor.document.accepted().project.acquisition_wb(),
         )
         .unwrap();
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
@@ -254,9 +258,9 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             let path = directory.path().join(name);
             editor = wait(editor, |editor, cx| {
                 editor.export(path.clone(), format, Overwrite::Refuse, cx);
-                editor.document.state.project.rendering.lut = None;
+                editor.document.fixture().project.rendering.lut = None;
             });
-            editor.document.state.project.rendering.lut = Some(look.clone());
+            editor.document.fixture().project.rendering.lut = Some(look.clone());
             assert!(editor.dialogs.message().is_none(), "{}", editor.status);
             acknowledge_export_summary(&mut editor);
             assert!(path.exists());
@@ -293,6 +297,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         let area = editor.document.visit.source.ready.as_ref().unwrap().area();
         let border = editor
             .document
+            .fixture()
             .project
             .source_mut(id)
             .unwrap()
@@ -304,10 +309,10 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             size: [32, 32],
             angle: 0.2,
         });
-        let recipe = editor.document.image_recipe(id).unwrap();
+        let recipe = editor.document.accepted().image_recipe(id).unwrap();
         let scan = DevelopedSource::open(
-            &editor.document.source_path(id).unwrap(),
-            editor.document.project.acquisition_wb(),
+            &editor.document.accepted().source_path(id).unwrap(),
+            editor.document.accepted().project.acquisition_wb(),
         )
         .unwrap();
         let input = crate::scan::ImageSource::from_recipe(&scan, &recipe.neutral).unwrap();
@@ -334,6 +339,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         assert_eq!(tiff_pixels(&cropped).len(), 32 * 32 * 3);
         editor
             .document
+            .fixture()
             .project
             .source_mut(id)
             .unwrap()
@@ -343,6 +349,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         *editor.photo_crop_mut() = None;
         editor
             .document
+            .fixture()
             .project
             .source_mut(id)
             .unwrap()
@@ -391,17 +398,14 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         }
         let before = directory.path().join("repaired.tif");
         let area = editor.document.visit.source.ready.as_ref().unwrap().area();
-        let repairs = &mut editor
-            .document
-            .state
-            .project
-            .source_mut(id)
-            .unwrap()
-            .repairs;
-        repairs.clear();
-        repairs
-            .insert(edge_border(area), RepairOrigin::Manual, [64, 0])
-            .unwrap();
+        {
+            let mut document = editor.document.fixture();
+            let repairs = &mut document.project.source_mut(id).unwrap().repairs;
+            repairs.clear();
+            repairs
+                .insert(edge_border(area), RepairOrigin::Manual, [64, 0])
+                .unwrap();
+        }
         editor = wait(editor, |editor, cx| {
             editor.export(
                 before.clone(),

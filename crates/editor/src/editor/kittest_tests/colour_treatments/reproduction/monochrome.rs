@@ -25,18 +25,19 @@ fn selected_bw(editor: &Editor) -> Option<BwSelection> {
 fn named_bw_paper_persists_exports_and_only_admits_supported_material_choices() {
     fixture_editor(|mut h, _| {
         let paper = MonochromePaper::default();
-        let before = h.read(|e| e.document.project.clone());
-        let input = h.read(|e| e.document.project.input.clone());
+        let before = h.read(|e| e.document.accepted().project.clone());
+        let input = h.read(|e| e.document.accepted().project.input.clone());
         choose_component(&mut h, "Process", "Black & white print");
         let selected = h.read(|e| {
-            let asset = e.document.project.rendering.reproduction.as_ref().unwrap();
+            let document = e.document.accepted();
+            let asset = document.project.rendering.reproduction.as_ref().unwrap();
             assert_eq!(
                 asset.resolve().unwrap(),
                 ReproductionSelection::BlackAndWhitePrint(paper.into())
             );
-            assert_eq!(e.document.project.rendering.grain, before.rendering.grain);
-            assert_eq!(e.document.project.input, input);
-            assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
+            assert_eq!(document.project.rendering.grain, before.rendering.grain);
+            assert_eq!(document.project.input, input);
+            assert_eq!(document.project.rendering.lut, before.rendering.lut);
             asset.clone()
         });
         open_component(&mut h, "Simulated negative");
@@ -73,7 +74,16 @@ fn named_bw_paper_persists_exports_and_only_admits_supported_material_choices() 
         let treated = directory.path().join("paper.tif");
         export(&mut h, treated.clone());
         choose_component(&mut h, "Process", "None");
-        h.read(|e| assert!(e.document.project.rendering.reproduction.is_none()));
+        h.read(|e| {
+            assert!(
+                e.document
+                    .accepted()
+                    .project
+                    .rendering
+                    .reproduction
+                    .is_none()
+            )
+        });
         let bypassed = directory.path().join("bypassed.tif");
         export(&mut h, bypassed.clone());
         assert_ne!(
@@ -90,7 +100,12 @@ fn named_bw_paper_persists_exports_and_only_admits_supported_material_choices() 
         paint_until(&mut h, positive_ready);
         h.read(|e| {
             assert_eq!(
-                e.document.project.rendering.reproduction.as_ref(),
+                e.document
+                    .accepted()
+                    .project
+                    .rendering
+                    .reproduction
+                    .as_ref(),
                 Some(&selected)
             )
         });
@@ -202,8 +217,8 @@ fn contrast_steps_group_drag_and_follow_the_paper() {
 #[test]
 fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable() {
     fixture_editor(|mut h, _| {
-        let before = h.read(|e| e.document.project.clone());
-        let input = h.read(|e| e.document.project.input.clone());
+        let before = h.read(|e| e.document.accepted().project.clone());
+        let input = h.read(|e| e.document.accepted().project.input.clone());
         let first = BwNegative::from_id("kodak_tmax_100_d76_7m30s").unwrap();
         choose_component(&mut h, "Process", "Black & white print");
         choose_component(&mut h, "Simulated negative", first.name());
@@ -243,9 +258,15 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
                         };
                         assert_eq!(selected_bw(e), Some(selection));
 
-                        assert_eq!(e.document.project.input, input);
-                        assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
-                        assert_eq!(e.document.project.rendering.grain, before.rendering.grain);
+                        assert_eq!(e.document.accepted().project.input, input);
+                        assert_eq!(
+                            e.document.accepted().project.rendering.lut,
+                            before.rendering.lut
+                        );
+                        assert_eq!(
+                            e.document.accepted().project.rendering.grain,
+                            before.rendering.grain
+                        );
                         selections.push(selection);
                     });
                 }
@@ -271,7 +292,15 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
         });
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("bw-negative-and-paper.antitone");
-        let selected = h.read(|e| e.document.project.rendering.reproduction.clone().unwrap());
+        let selected = h.read(|e| {
+            e.document
+                .accepted()
+                .project
+                .rendering
+                .reproduction
+                .clone()
+                .unwrap()
+        });
         h.enter(|e, cx| e.save_project(path.clone(), crate::project::Save::New, None, cx));
         wait_for(&mut h, |e| !e.interaction_blocked());
         h.read(|e| assert!(!e.dialogs.is_open() && !e.document.dirty()));
@@ -287,7 +316,16 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
             assert_eq!(selected_bw(e).unwrap().negative, None);
         });
         choose_component(&mut h, "Process", "None");
-        h.read(|e| assert!(e.document.project.rendering.reproduction.is_none()));
+        h.read(|e| {
+            assert!(
+                e.document
+                    .accepted()
+                    .project
+                    .rendering
+                    .reproduction
+                    .is_none()
+            )
+        });
         choose_component(&mut h, "Process", "Colour print");
         open_component(&mut h, "Simulated negative");
         assert!(h.query_by_label(first.name()).is_none());
@@ -311,11 +349,11 @@ fn process_switch_replaces_incompatible_stock_and_paper_in_one_undoable_edit() {
         let negative = BwNegative::from_id("kodak_tmax_100_d76_7m30s").unwrap();
         choose_component(&mut h, "Process", "Black & white print");
         choose_component(&mut h, "Simulated negative", negative.name());
-        let before = h.read(|e| e.document.project.rendering.clone());
+        let before = h.read(|e| e.document.accepted().project.rendering.clone());
         choose_component(&mut h, "Process", "Colour print");
         let after = h.read(|e| {
             assert!(!e.dialogs.is_open());
-            let output = &e.document.project.rendering;
+            let output = &e.document.accepted().project.rendering;
             assert_eq!(output.lut.as_ref(), Some(&imported));
             assert_eq!(
                 selected_colour(e),
@@ -328,16 +366,19 @@ fn process_switch_replaces_incompatible_stock_and_paper_in_one_undoable_edit() {
         });
         h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         paint_until(&mut h, positive_ready);
-        h.read(|e| assert_eq!(e.document.project.rendering, before));
+        h.read(|e| assert_eq!(e.document.accepted().project.rendering, before));
         h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Redo, cx));
         paint_until(&mut h, positive_ready);
-        h.read(|e| assert_eq!(e.document.project.rendering, after));
+        h.read(|e| assert_eq!(e.document.accepted().project.rendering, after));
         choose_component(&mut h, "Simulated negative", "Kodak Portra 400");
         choose_component(&mut h, "Process", "Black & white print");
         h.read(|e| {
             assert!(!e.dialogs.is_open());
             assert_eq!(selected_bw(e), Some(MonochromePaper::default().into()));
-            assert_eq!(e.document.project.rendering.lut.as_ref(), Some(&imported));
+            assert_eq!(
+                e.document.accepted().project.rendering.lut.as_ref(),
+                Some(&imported)
+            );
         });
     });
 }

@@ -40,7 +40,7 @@ fn settle(app: &mut App<'_>) {
 fn setup() -> (crate::fixture_path::FixturePath, Editor) {
     let file = crate::raw_fixture::bayer_dng_with_rgb([16000, 20000, 24000]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
-    editor.document.project.input = Calibration {
+    editor.document.fixture().project.input = Calibration {
         dmin: glam::DVec3::splat(0.8),
     }
     .into();
@@ -52,7 +52,7 @@ fn setup() -> (crate::fixture_path::FixturePath, Editor) {
 fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_open() {
     let (_file, mut editor) = setup();
     let id = editor.document.visit.current_source.unwrap();
-    let [x, y, width, height] = editor.document.state.fixture_area(id);
+    let [x, y, width, height] = editor.document.accepted().fixture_area(id);
     let [dx, dy] = [width / 20, height / 20];
     let fallback = Coverage::rectangle([x + dx, y + dy, width - 2 * dx, height - 2 * dy].into());
     assert_eq!(automatic_reference(&editor).unwrap(), None);
@@ -64,14 +64,15 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
         angle: 0.,
         sides: [Some(8.), Some(52.), Some(10.), Some(48.)],
     };
-    let detected = auto_crop::declared_picture_regions(&editor.document, &geometry);
-    let inputs = editor.document.spatial_inputs();
+    let document = editor.document.accepted();
+    let detected = auto_crop::declared_picture_regions(&document, &geometry);
+    let inputs = document.spatial_inputs();
     let request = editor.document.spatial.begin().unwrap();
     assert!(
         editor
             .document
             .spatial
-            .publish(request, detected, &editor.document.state.project, &inputs)
+            .publish(request, detected, &document.project, &inputs)
             .unwrap()
     );
     assert_eq!(
@@ -79,31 +80,64 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
         Some(Coverage::rectangle([x + 8, y + 10, 44, 38].into()))
     );
 
-    let mut peer = editor.document.project.source(id).unwrap().clone();
+    let mut peer = editor
+        .document
+        .accepted()
+        .project
+        .source(id)
+        .unwrap()
+        .clone();
     peer.path = peer.path.with_file_name("new-photo.dng");
-    let new_id = editor.document.project.add_source(peer).unwrap();
+    let new_id = editor.document.fixture().project.add_source(peer).unwrap();
     assert_eq!(automatic_reference(&editor).unwrap(), None);
     assert!(editor.document.spatial_preparing.is_none());
     editor
         .document
+        .fixture()
         .project
         .remove_from_filmstrip(new_id)
         .unwrap();
     assert!(automatic_reference(&editor).unwrap().is_some());
 
-    let source = editor.document.project.source_mut(id).unwrap();
-    let original = std::mem::replace(&mut source.path, "another-photo.dng".into());
+    let original = std::mem::replace(
+        &mut editor
+            .document
+            .fixture()
+            .project
+            .source_mut(id)
+            .unwrap()
+            .path,
+        "another-photo.dng".into(),
+    );
     assert_eq!(automatic_reference(&editor).unwrap(), None);
     assert!(editor.document.spatial_preparing.is_none());
-    editor.document.project.source_mut(id).unwrap().path = original;
+    editor
+        .document
+        .fixture()
+        .project
+        .source_mut(id)
+        .unwrap()
+        .path = original;
 
     let crop = crate::crop::Crop::from_region([x + 10, y + 12, 24, 18].into());
-    editor.document.project.source_mut(id).unwrap().crop = Some(crop);
+    editor
+        .document
+        .fixture()
+        .project
+        .source_mut(id)
+        .unwrap()
+        .crop = Some(crop);
     assert_eq!(
         automatic_reference(&editor).unwrap(),
         Some(crop.coverage().unwrap())
     );
-    editor.document.project.source_mut(id).unwrap().crop = None;
+    editor
+        .document
+        .fixture()
+        .project
+        .source_mut(id)
+        .unwrap()
+        .crop = None;
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone");
@@ -127,7 +161,7 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
     with_application(editor, |app| {
         let expected = |app: &App<'_>, gamma| {
             let (source, input, wb, gpu) = app.read(|editor| {
-                let project = &editor.document.state.project;
+                let project = &editor.document.accepted().project;
                 let gpu = editor.gpu.clone().unwrap();
                 (
                     capture_reference(editor, project.input.interpretation(), Some(gpu.clone()))
@@ -155,6 +189,7 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
         app.enter(|editor, cx| {
             let other = editor
                 .document
+                .accepted()
                 .project
                 .source_ids()
                 .position(|id| id != start_source)
@@ -166,9 +201,9 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
                 && editor.document.visit.source.ready.is_some()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project.input.gamma(), 0.75);
+            assert_eq!(editor.document.accepted().project.input.gamma(), 0.75);
             assert_eq!(
-                editor.document.project.input.film_baseline().wb,
+                editor.document.accepted().project.input.film_baseline().wb,
                 Balance::default()
             );
         });
@@ -183,10 +218,17 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
         first.run();
         second.run();
         settle(app);
+        app.read(|editor| {
+            assert_eq!(
+                editor.document.project_snapshot().input.film_baseline().wb,
+                expected_first
+            );
+            assert_eq!(editor.document.accepted().project.input.gamma(), 0.75);
+        });
         release(app);
         app.read(|editor| {
             assert_eq!(
-                editor.document.project.input.film_baseline().wb,
+                editor.document.accepted().project.input.film_baseline().wb,
                 expected_first
             );
             assert!(editor.document.gamma_pivot.gesture.is_none());
@@ -197,9 +239,9 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
         propose(app, 0.8, false);
         settle(app);
         app.read(|editor| {
-            assert_eq!(editor.document.project.input.gamma(), 0.8);
+            assert_eq!(editor.document.accepted().project.input.gamma(), 0.8);
             assert_eq!(
-                editor.document.project.input.film_baseline().wb,
+                editor.document.accepted().project.input.film_baseline().wb,
                 expected_second
             );
             assert!(editor.document.gamma_pivot.gesture.is_none());
@@ -233,8 +275,41 @@ fn repeated_held_input_keeps_the_same_gamma_calculation() {
         });
         release(app);
         app.read(|editor| {
-            assert_eq!(editor.document.project.input.gamma(), 0.9);
+            assert_eq!(editor.document.accepted().project.input.gamma(), 0.9);
             assert!(!editor.editing());
+        });
+    });
+}
+
+#[test]
+fn releasing_a_newer_pending_gamma_discards_the_earlier_preview_even_on_failure() {
+    let (_file, editor) = setup();
+    with_application(editor, |app| {
+        let before = app.read(|editor| editor.history_snapshot());
+        let prior_undo = app.read(|editor| editor.history_label(Direction::Undo));
+        propose(app, 0.85, true);
+        settle(app);
+        let gate = measurement::testing::Gate::default();
+        app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
+        propose(app, 0.9, true);
+        let last = gate.next(app);
+        app.read(|editor| {
+            assert_eq!(editor.document.project_snapshot().input.gamma(), 0.85);
+            assert_eq!(editor.history_snapshot(), before);
+            assert!(editor.editing());
+        });
+        release(app);
+        app.read(|editor| {
+            assert!(!editor.editing());
+            assert_eq!(editor.document.project_snapshot(), before);
+            assert!(editor.document.gamma_pivot.calculating());
+        });
+        last.panic();
+        settle(app);
+        app.read(|editor| {
+            assert!(editor.status.get().starts_with("Edit rejected:"));
+            assert_eq!(editor.history_snapshot(), before);
+            assert_eq!(editor.history_label(Direction::Undo), prior_undo);
         });
     });
 }
@@ -245,14 +320,13 @@ fn an_unchanged_new_gesture_and_pin_toggle_leave_the_submitted_edit_intact() {
     with_application(editor, |app| {
         let gate = measurement::testing::Gate::default();
         app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
-        let before = app.read(|editor| editor.document.project.input.film_baseline().wb);
+        let before = app.read(|editor| editor.document.accepted().project.input.film_baseline().wb);
         propose(app, 0.9, true);
         let solve = gate.next(app);
         release(app);
         app.enter(|editor, cx| {
             editor.gamma_control(
                 ControlResponse {
-                    started: true,
                     active: true,
                     ..ControlResponse::action(egui::Id::new("test-document-field"), false)
                 },
@@ -267,8 +341,11 @@ fn an_unchanged_new_gesture_and_pin_toggle_leave_the_submitted_edit_intact() {
         solve.run();
         settle(app);
         app.read(|editor| {
-            assert_eq!(editor.document.project.input.gamma(), 0.9);
-            assert_ne!(editor.document.project.input.film_baseline().wb, before);
+            assert_eq!(editor.document.accepted().project.input.gamma(), 0.9);
+            assert_ne!(
+                editor.document.accepted().project.input.film_baseline().wb,
+                before
+            );
             assert!(!editor.document.gamma_pivot.enabled());
         });
     });
@@ -295,7 +372,7 @@ fn gamma_calculation_does_not_reserve_tool_admission() {
         solve.run();
         settle(app);
         app.read(|editor| {
-            assert_eq!(editor.document.project.input.gamma(), 0.9);
+            assert_eq!(editor.document.accepted().project.input.gamma(), 0.9);
             assert!(
                 editor.cropping(),
                 "publication does not end the independent tool"
@@ -308,12 +385,15 @@ fn gamma_calculation_does_not_reserve_tool_admission() {
 fn bypass_is_uncompensated_and_a_locked_gesture_returns_exactly_to_its_start() {
     let (_file, editor) = setup();
     with_application(editor, |app| {
-        let wb = app.read(|editor| editor.document.project.input.film_baseline().wb);
+        let wb = app.read(|editor| editor.document.accepted().project.input.film_baseline().wb);
         app.update(Editor::toggle_gamma_pivot);
         propose(app, 0.7, false);
         app.read(|editor| {
-            assert_eq!(editor.document.project.input.gamma(), 0.7);
-            assert_eq!(editor.document.project.input.film_baseline().wb, wb);
+            assert_eq!(editor.document.accepted().project.input.gamma(), 0.7);
+            assert_eq!(
+                editor.document.accepted().project.input.film_baseline().wb,
+                wb
+            );
             assert!(!editor.document.gamma_pivot.calculating());
         });
         app.update(Editor::toggle_gamma_pivot);
@@ -327,14 +407,10 @@ fn bypass_is_uncompensated_and_a_locked_gesture_returns_exactly_to_its_start() {
                 editor.document.project_snapshot().input.film_baseline().wb,
                 wb
             );
-            assert_eq!(
-                editor.document.project.input.film_baseline().wb,
-                editor.document.project_snapshot().input.film_baseline().wb
-            );
-            assert!(
-                !editor.editing(),
-                "accepted values retain no mutation authority"
-            );
+            assert_eq!(editor.document.project_snapshot().input.gamma(), 0.9);
+            assert_eq!(editor.document.accepted().project, before);
+            assert_eq!(editor.history_label(Direction::Undo), prior_undo);
+            assert!(editor.editing());
         });
         propose(app, 0.7, true);
         settle(app);
@@ -355,13 +431,49 @@ fn bypass_is_uncompensated_and_a_locked_gesture_returns_exactly_to_its_start() {
                 },
             );
         });
-        let manual = app.read(|editor| editor.document.project.input.film_baseline().wb);
+        let manual = app.read(|editor| editor.document.accepted().project.input.film_baseline().wb);
         propose(app, 0.8, true);
         settle(app);
         propose(app, 0.7, true);
         settle(app);
         release(app);
-        app.read(|editor| assert_eq!(editor.document.project.input.film_baseline().wb, manual));
+        app.read(|editor| {
+            assert_eq!(
+                editor.document.accepted().project.input.film_baseline().wb,
+                manual
+            )
+        });
+    });
+}
+
+#[test]
+fn interruption_discards_a_solved_preview_and_does_not_cancel_an_already_submitted_edit() {
+    let (_file, editor) = setup();
+    with_application(editor, |app| {
+        let before = app.read(|editor| editor.history_snapshot());
+        propose(app, 0.9, true);
+        settle(app);
+        app.update(|editor| {
+            assert!(editor.editing());
+            editor.begin_control_pass(true);
+            editor.end_control_pass(true);
+            assert!(!editor.editing());
+            assert_eq!(editor.document.project_snapshot(), before);
+            assert_eq!(editor.history_snapshot(), before);
+        });
+
+        let gate = measurement::testing::Gate::default();
+        app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
+        propose(app, 0.8, false);
+        let solve = gate.next(app);
+        app.update(|editor| {
+            editor.begin_control_pass(true);
+            editor.end_control_pass(false);
+        });
+        assert!(!solve.cancelled.is_cancelled());
+        solve.run();
+        settle(app);
+        app.read(|editor| assert_eq!(editor.document.accepted().project.input.gamma(), 0.8));
     });
 }
 
@@ -440,7 +552,7 @@ fn completed_gamma_work_cannot_publish_to_a_replacement_document() {
         completed.wait(app);
         app.pump();
         app.read(|editor| {
-            assert_eq!(editor.document.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(editor.document.gamma_pivot.enabled());
             assert!(editor.document.gamma_pivot.gesture.is_none());
             assert_eq!(editor.status.get(), "replacement document");
@@ -487,7 +599,7 @@ fn leaving_the_input_mode_retires_pending_gamma_even_after_returning() {
             let completed = late.completed.clone();
             late.run();
             completed.wait(app);
-            app.read(|editor| assert_eq!(editor.document.project, returned));
+            app.read(|editor| assert_eq!(editor.document.accepted().project, returned));
         });
     }
 }
@@ -533,6 +645,39 @@ fn a_no_net_gamma_gesture_preserves_redo_and_replay_restores_the_exact_pair() {
 }
 
 #[test]
+fn a_released_gamma_result_cannot_displace_a_new_live_adjustment() {
+    let (_file, editor) = setup();
+    with_application(editor, |app| {
+        let gate = measurement::testing::Gate::after_work();
+        app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
+        let before = app.read(|editor| editor.history_snapshot());
+        propose(app, 0.8, false);
+        let solve = gate.next(app);
+        let mut exposure = app.read(|editor| editor.edit_project("Exposure").unwrap());
+        exposure
+            .update(|project| project.grade.exposure = 0.75)
+            .unwrap();
+        solve.run();
+        settle(app);
+        app.read(|editor| {
+            assert!(
+                editor
+                    .status
+                    .get()
+                    .contains("finish or cancel the current edit")
+            );
+            assert_eq!(editor.history_snapshot(), before);
+            assert_eq!(editor.document.project_snapshot().grade.exposure, 0.75);
+            editor.commit_project(exposure).unwrap();
+            let mut expected = before;
+            expected.grade.exposure = 0.75;
+            assert_eq!(editor.history_snapshot(), expected);
+            assert_eq!(editor.history_label(Direction::Undo), Some("Exposure"));
+        });
+    });
+}
+
+#[test]
 fn gamma_publication_preserves_independent_calibration_and_response_edits() {
     for field in ["calibration", "response"] {
         let (_file, editor) = setup();
@@ -555,7 +700,8 @@ fn gamma_publication_preserves_independent_calibration_and_response_edits() {
                         }
                     }
                     _ => unreachable!(),
-                });
+                })
+                .unwrap();
                 editor.commit_project(edit).unwrap();
                 editor.history_snapshot()
             });
@@ -569,8 +715,8 @@ fn gamma_publication_preserves_independent_calibration_and_response_edits() {
                 let mut expected = changed.as_ref().clone();
                 expected.set_gamma(0.8);
                 expected.input.film_baseline_mut().unwrap().wb =
-                    editor.document.project.input.film_baseline().wb;
-                assert_eq!(*editor.document.project, expected, "{field}");
+                    editor.document.accepted().project.input.film_baseline().wb;
+                assert_eq!(*editor.document.accepted().project, expected, "{field}");
             });
         });
     }

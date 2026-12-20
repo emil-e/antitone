@@ -48,7 +48,8 @@ pub(super) use inspector::{
 
 mod interaction;
 pub(super) use interaction::{
-    ControlResponse, focused_delete, numeric_cancelled, surrender_keyboard_focus,
+    ControlResponse, control_interrupted, focused_delete, numeric_cancelled,
+    surrender_keyboard_focus,
 };
 
 mod parameter;

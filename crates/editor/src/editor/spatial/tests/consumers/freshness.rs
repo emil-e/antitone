@@ -6,22 +6,24 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
     for add_peer in [false, true] {
         let (scheduler, _) = observed();
         let mut editor = fixture(scheduler.clone());
-        let peer = editor.document.state.project.sources[1].id;
+        let accepted = editor.document.accepted().project.clone();
+        let peer = accepted.sources[1].id;
         let metadata = supplied(&mut editor);
         editor.document.spatial = crate::spatial_metadata::Store::default();
         let reply = programmed(&mut editor);
         editor.document.roll_selection = Default::default();
-        editor.document.roll_selection.reconcile(
-            &editor.document.state.project,
-            editor.document.visit.current_source,
-        );
-        let accepted = editor.document.state.project.clone();
+        editor
+            .document
+            .roll_selection
+            .reconcile(&accepted, editor.document.visit.current_source);
+
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 auto_crop::start_review(
                     editor,
                     editor
                         .document
+                        .accepted()
                         .project
                         .source_ids()
                         .filter(|id| editor.document.roll_selection.contains(*id))
@@ -37,14 +39,30 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                     "producer must capture the programmed reply"
                 );
                 if add_peer {
-                    let mut new_peer = editor.document.project.source(peer).unwrap().clone();
+                    let mut new_peer = editor
+                        .document
+                        .accepted()
+                        .project
+                        .source(peer)
+                        .unwrap()
+                        .clone();
                     new_peer.path = new_peer.path.with_file_name("patches.dng");
-                    editor.document.project.add_source(new_peer).unwrap();
+                    editor
+                        .document
+                        .fixture()
+                        .project
+                        .add_source(new_peer)
+                        .unwrap();
                     // Only the two original developments are known. Their bindings still match.
-                    assert_eq!(editor.document.spatial_inputs().len(), 2);
+                    assert_eq!(editor.document.accepted().spatial_inputs().len(), 2);
                 } else {
-                    editor.document.project.source_mut(peer).unwrap().path =
-                        "unavailable.dng".into();
+                    editor
+                        .document
+                        .fixture()
+                        .project
+                        .source_mut(peer)
+                        .unwrap()
+                        .path = "unavailable.dng".into();
                 }
             });
             reply.send(Ok(Some(metadata))).unwrap();
@@ -58,6 +76,7 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                 assert_eq!(
                     editor
                         .document
+                        .accepted()
                         .project
                         .source(accepted.sources[0].id)
                         .unwrap()
@@ -85,7 +104,7 @@ fn a_ready_waiter_cannot_resume_against_a_replacement_publication() {
     let original = supplied(&mut editor);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let photos = editor.document.project.source_ids().collect();
+            let photos = editor.document.accepted().project.source_ids().collect();
             auto_crop::start_review(editor, photos, cx);
             assert!(editor.document.auto_crop.active());
             assert!(editor.document.spatial_preparing.is_none());
@@ -104,7 +123,7 @@ fn a_ready_waiter_cannot_resume_against_a_replacement_publication() {
 fn analysis_verification_checks_offscreen_supporting_geometry_before_review() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
-    let peer = editor.document.state.project.sources[1].id;
+    let peer = editor.document.accepted().project.sources[1].id;
     supplied(&mut editor);
     let mut request = analysis::testing::reviewed(editor.analysis_request().unwrap(), |_| {
         crate::scan_regions::Areas::default()
@@ -121,6 +140,7 @@ fn analysis_verification_checks_offscreen_supporting_geometry_before_review() {
     assert!(
         editor
             .document
+            .accepted()
             .project
             .sources
             .iter()
@@ -136,11 +156,15 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
     let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw");
     // Only the locator base is hypothetical; all actual source files remain committed/read-only.
-    editor.document.path = Some(root.join("origin.antitone"));
-    for source in &mut editor.document.state.project.sources {
-        source.path = source.path.file_name().unwrap().into();
+    {
+        let mut document = editor.document.fixture();
+        document.path = Some(root.join("origin.antitone"));
+        for source in &mut document.project.sources {
+            source.path = source.path.file_name().unwrap().into();
+        }
+        document.capture_source_files().unwrap();
     }
-    editor.document.capture_source_files().unwrap();
+
     let metadata = supplied(&mut editor);
     editor.document.spatial = crate::spatial_metadata::Store::default();
     // Keep the saved project on the sources' volume: a relative locator cannot span volumes,
@@ -158,7 +182,7 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.source_ids().collect::<Vec<_>>(),
+                editor.document.accepted().project.source_ids().collect(),
                 cx,
             );
             let written = editor.document.capture().save(&path, Save::New).unwrap();
@@ -166,6 +190,7 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
             assert!(
                 editor
                     .document
+                    .accepted()
                     .project
                     .sources
                     .iter()

@@ -27,7 +27,7 @@ impl Editor {
         if self.document.visit.source.ready.is_none() {
             return Ok(None);
         }
-        if !self.document.project.input.ready() {
+        if !self.document.accepted().project.input.ready() {
             return Ok(None);
         }
         let id = self
@@ -70,8 +70,8 @@ impl Editor {
         overwrite: Overwrite,
         cx: &UiContext<'_, Self>,
     ) {
-        if self
-            .document
+        let document = self.document.accepted();
+        if document
             .path
             .as_ref()
             .is_some_and(|project| super::document::same_path(project, &path))
@@ -90,14 +90,13 @@ impl Editor {
                 return;
             }
         };
-        let mut protected = self
-            .document
+        let mut protected = document
             .project
             .sources
             .iter()
-            .filter_map(|s| self.document.source_path(s.id).ok())
+            .filter_map(|s| document.source_path(s.id).ok())
             .collect::<Vec<_>>();
-        protected.extend(self.document.path.clone());
+        protected.extend(document.path.clone());
         if let Err(error) = require_safe(&photo.path, &protected) {
             self.status.set(error.to_string());
             self.report_failure(FailureCase::Export, self.status.get());
@@ -199,7 +198,7 @@ fn verify_tiff(path: &std::path::Path) {
 fn captured_export_completes_without_paint_without_rereading_live_document_data() {
     for replace_data in [false, true] {
         let editor = fixture();
-        let accepted = editor.document.state.project.clone();
+        let accepted = editor.document.accepted().project.clone();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("captured.tif");
         with_application(editor, |app| {
@@ -226,9 +225,9 @@ fn captured_export_completes_without_paint_without_rereading_live_document_data(
                 );
                 assert!(editor.activities.view().is_none());
                 if replace_data {
-                    assert!(editor.document.state.project.sources.is_empty());
+                    assert!(editor.document.accepted().project.sources.is_empty());
                 } else {
-                    assert_eq!(editor.document.state.project, accepted);
+                    assert_eq!(editor.document.accepted().project, accepted);
                 }
             });
             verify_tiff(&path);
@@ -434,7 +433,7 @@ fn a_stop_after_publication_acknowledges_the_committed_file_without_rewriting_su
 #[test]
 fn running_cancel_waits_for_acknowledgement_and_preserves_the_destination() {
     let mut editor = fixture();
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let (starts, release) = hold_first_write(&mut editor);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("existing.tif");
@@ -467,7 +466,7 @@ fn running_cancel_waits_for_acknowledgement_and_preserves_the_destination() {
                 editor.interaction_blocked()
                     && editor.activities.view().unwrap().cancel_label().is_none()
             );
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
         assert_eq!(std::fs::read(&path).unwrap(), b"existing destination");
         release.send(()).unwrap();
@@ -481,7 +480,7 @@ fn running_cancel_waits_for_acknowledgement_and_preserves_the_destination() {
                     && editor.dialogs.message().is_none()
             );
             assert!(editor.status.get().contains("cancel"));
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
         });
         assert_eq!(std::fs::read(&path).unwrap(), b"existing destination");
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
@@ -491,7 +490,7 @@ fn running_cancel_waits_for_acknowledgement_and_preserves_the_destination() {
 #[test]
 fn successful_export_does_not_dismiss_the_unread_failure_and_summary() {
     let editor = fixture();
-    let accepted = editor.document.state.project.clone();
+    let accepted = editor.document.accepted().project.clone();
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().join("missing");
     let path = folder.join("retry.tif");
@@ -542,7 +541,7 @@ fn successful_export_does_not_dismiss_the_unread_failure_and_summary() {
                     && !editor.interaction_blocked()
                     && editor.activities.view().is_none()
             );
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.accepted().project, accepted);
             assert_eq!(
                 editor.document.export.summary.as_ref().unwrap().exported(),
                 1

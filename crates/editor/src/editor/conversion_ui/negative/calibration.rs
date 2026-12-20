@@ -239,21 +239,26 @@ fn set_gamma_balance(editor: &mut Editor, dmin: DVec3, balance: Balance) -> Resu
     let mut edit = editor
         .edit_project("Set gamma balance from patch")
         .map_err(|error| error.to_string())?;
-    edit.update(|project| {
+    edit.try_update(|project| {
         let Some(FilmInterpretation::Negative {
             dmin: Some(current_dmin),
             gamma_balance,
             ..
         }) = project.input.film_interpretation_mut()
         else {
-            return Err("Gamma balance requires a measured film base");
+            return Err(crate::Error::InvalidParameter(
+                "Gamma balance requires a measured film base",
+            ));
         };
         if *current_dmin != dmin {
-            return Err("Film base changed during gamma balance pick");
+            return Err(crate::Error::InvalidParameter(
+                "Film base changed during gamma balance pick",
+            ));
         }
         *gamma_balance = balance;
         Ok(())
-    })?;
+    })
+    .map_err(|e| e.to_string())?;
     editor
         .commit_project(edit)
         .map_err(|error| error.to_string())?;
@@ -266,15 +271,19 @@ pub(in crate::editor) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(
         .edit_project("Calibration pick")
         .map_err(|error| error.to_string())?;
     let was_calibrated = editor.calibration().is_some();
-    draft.update(|project| {
-        let Some(FilmInterpretation::Negative { dmin, .. }) =
-            project.input.film_interpretation_mut()
-        else {
-            return Err("Film base picks require a negative input");
-        };
-        *dmin = Some(value);
-        Ok(())
-    })?;
+    draft
+        .try_update(|project| {
+            let Some(FilmInterpretation::Negative { dmin, .. }) =
+                project.input.film_interpretation_mut()
+            else {
+                return Err(crate::Error::InvalidParameter(
+                    "Film base picks require a negative input",
+                ));
+            };
+            *dmin = Some(value);
+            Ok(())
+        })
+        .map_err(|e| e.to_string())?;
     editor
         .commit_project(draft)
         .map_err(|error| error.to_string())?;

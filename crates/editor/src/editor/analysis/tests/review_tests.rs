@@ -50,7 +50,7 @@ fn add_review_photo(editor: &mut Editor, source: Source) -> SourceId {
         .clone();
     editor
         .document
-        .state
+        .fixture()
         .register_resolved(source, development)
         .unwrap()
 }
@@ -75,17 +75,17 @@ fn removal_keeps_the_review_owner_but_outdated_membership_cannot_start_fitting()
         app.enter(|editor, cx| editor.request_removal(cx));
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
         app.run_until(Duration::from_secs(15), |editor| {
-            editor.document.project.source(removed).is_err()
+            editor.document.accepted().project.source(removed).is_err()
         });
         let after = app.read(|editor| {
             assert!(editor.document.analysis_review().is_some());
-            editor.document.state.project.clone()
+            editor.document.accepted().project.clone()
         });
         app.enter(|editor, cx| editor.confirm_analysis_review(cx));
         app.read(|editor| {
             assert!(editor.document.analysis_review().is_some());
             assert!(!editor.analysis_fitting());
-            assert_eq!(editor.document.state.project, after);
+            assert_eq!(editor.document.accepted().project, after);
             assert!(
                 editor.status.get().starts_with("Cannot analyze:"),
                 "{}",
@@ -115,7 +115,7 @@ fn resizing_the_picture_leaves_the_internal_opening_and_accepted_areas_unchanged
                 areas.picture = Some(picture.corners().map(|p| p.0));
             });
 
-            let before = editor.document.state.project.clone();
+            let before = editor.document.accepted().project.clone();
             let mut viewport = Viewport::default();
             viewport.zoom = Some(0.5);
             let geometry = viewport.layout_composition(
@@ -149,7 +149,7 @@ fn resizing_the_picture_leaves_the_internal_opening_and_accepted_areas_unchanged
             assert!(edited.picture_edited);
             assert_eq!(edited.opening, Some(opening.corners().map(|p| p.0)));
             assert_ne!(editor.test_pick_region(), Some(picture));
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -191,7 +191,7 @@ fn manual_analysis_warns_before_replacing_edits_on_any_photo() {
         let editor = ready_state();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
-                let mut other = editor.document.state.project.sources[0].clone();
+                let mut other = editor.document.accepted().project.sources[0].clone();
                 other.id = SourceId(0);
                 other.path = "other.ARW".into();
                 match field {
@@ -248,11 +248,11 @@ fn manual_analysis_warns_before_replacing_edits_on_any_photo() {
                 }
                 add_review_photo(editor, other);
 
-                let before = editor.document.state.project.clone();
+                let before = editor.document.accepted().project.clone();
                 prepared(editor, cx);
                 assert!(editor.analysis_replaces_photos(), "field {field}");
                 editor.finish_pick(cx);
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert!(!editor.analysis_fitting() && editor.document.analysis_review().is_none());
                 assert!(!editor.analysis_preparing());
             });
@@ -265,7 +265,7 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
     crate::application::test_support::with_application(ready_state(), |app| {
         let (before, first, other) = app.enter(|editor, cx| {
             let first = editor.document.visit.current_source;
-            let mut other = editor.document.state.project.sources[0].clone();
+            let mut other = editor.document.accepted().project.sources[0].clone();
             other.id = SourceId(0);
             other.path = "other.ARW".into();
             let layers = other.adjustment_layers.as_mut().unwrap();
@@ -284,17 +284,18 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 .clone();
             let other = editor
                 .document
+                .fixture()
                 .register_resolved(other, development)
                 .unwrap();
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             prepared(editor, cx);
-            let before = editor.document.state.project.clone();
+            let before = editor.document.accepted().project.clone();
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
 
             let ready = NativePhoto {
                 reference: None,
                 developed: crate::editor::tests::developed_fixture(),
-                key: editor.document.source_key(other).unwrap(),
+                key: editor.document.accepted().source_key(other).unwrap(),
             };
             crate::editor::source::testing::complete(editor, Ok(ready));
             editor.confirm_analysis_review(cx);
@@ -313,7 +314,7 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 editor.document.roll_selection.contains(first.unwrap())
                     && editor.document.roll_selection.contains(other)
             );
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
         });
     });
 }
@@ -323,7 +324,7 @@ fn retired_grades_do_not_trigger_the_photo_reset_warning() {
     let editor = ready_state();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let mut retired = editor.document.state.project.sources[0].clone();
+            let mut retired = editor.document.accepted().project.sources[0].clone();
             retired.id = SourceId(0);
             retired.path = "retired.ARW".into();
             let layers = retired.adjustment_layers.as_mut().unwrap();
@@ -332,28 +333,15 @@ fn retired_grades_do_not_trigger_the_photo_reset_warning() {
                     layer.grade.tone.contrast = 1.3
                 })
                 .unwrap();
-            let retired = editor.document.state.project.add_source(retired).unwrap();
-            editor
-                .document
-                .state
-                .project
-                .remove_from_filmstrip(retired)
-                .unwrap();
-            editor
-                .document
-                .project
-                .input
-                .film_baseline_mut()
-                .unwrap()
-                .exposure = 1.;
-            editor
-                .document
-                .project
-                .input
-                .film_baseline_mut()
-                .unwrap()
-                .wb
-                .tint = 0.2;
+            let retired = {
+                let mut document = editor.document.fixture();
+                let id = document.project.add_source(retired).unwrap();
+                document.project.remove_from_filmstrip(id).unwrap();
+                let baseline = document.project.input.film_baseline_mut().unwrap();
+                baseline.exposure = 1.;
+                baseline.wb.tint = 0.2;
+                id
+            };
             prepared(editor, cx);
             assert!(!editor.analysis_replaces_photos());
             assert!(!editor.analysis_fitting());
@@ -368,7 +356,7 @@ fn retired_grades_do_not_trigger_the_photo_reset_warning() {
                     .len(),
                 1
             );
-            assert!(editor.document.project.source(retired).is_err());
+            assert!(editor.document.accepted().project.source(retired).is_err());
         });
     });
 }
@@ -381,7 +369,7 @@ fn preparation_cancellation_and_failed_work_preserve_grade_and_areas() {
                 let request = editor.analysis_request().unwrap();
                 let approved = approved(&request);
                 let reply = analysis::testing::preparation(editor);
-                let before = editor.document.state.project.clone();
+                let before = editor.document.accepted().project.clone();
                 editor.prepare_analysis_review(request, cx);
                 if !fail {
                     editor.cancel_analysis();
@@ -405,7 +393,7 @@ fn preparation_cancellation_and_failed_work_preserve_grade_and_areas() {
                 assert!(
                     editor.document.analysis_review().is_none() && !editor.interaction_blocked()
                 );
-                assert_eq!(editor.document.state.project, before);
+                assert_eq!(editor.document.accepted().project, before);
                 assert!(
                     editor
                         .history_label(super::super::super::history::Direction::Undo)
@@ -420,12 +408,12 @@ fn preparation_cancellation_and_failed_work_preserve_grade_and_areas() {
 fn one_picture_selection_applies_to_the_roll_without_editing_the_project() {
     crate::application::test_support::with_application(ready_state(), |app| {
         let (before, mut reply) = app.enter(|editor, cx| {
-            let mut other = editor.document.state.project.sources[0].clone();
+            let mut other = editor.document.accepted().project.sources[0].clone();
             other.id = SourceId(0);
             other.path = "other.ARW".into();
             let other = add_review_photo(editor, other);
             prepared(editor, cx);
-            let before = editor.document.state.project.clone();
+            let before = editor.document.accepted().project.clone();
             let original = editor.document.analysis_review().unwrap().approved.entries[1]
                 .areas
                 .clone();
@@ -447,7 +435,7 @@ fn one_picture_selection_applies_to_the_roll_without_editing_the_project() {
             );
             let reply = analysis::testing::fitting(editor);
             editor.confirm_analysis_review(cx);
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             (before, reply)
         });
         let request = analysis::testing::request(app, &mut reply);
@@ -467,7 +455,7 @@ fn one_picture_selection_applies_to_the_roll_without_editing_the_project() {
             editor.document.analysis_operation().is_none()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.state.project, before);
+            assert_eq!(editor.document.accepted().project, before);
             assert!(editor.document.analysis_review().is_none() && editor.test_pick().is_none());
         });
     });
@@ -596,7 +584,7 @@ fn composed_review_shows_reset_consequence_and_has_one_analyze_or_cancel_action(
         let ctx = egui::Context::default();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(prepared);
-            let before = app.read(|e| e.document.state.project.clone());
+            let before = app.read(|e| e.document.accepted().project.clone());
             let labels = super::super::super::tests::app_frame(app, &ctx, vec![]);
             assert!(labels.iter().any(|(s, _)| s == "Tool warning"));
             assert!(
@@ -617,7 +605,7 @@ fn composed_review_shows_reset_consequence_and_has_one_analyze_or_cancel_action(
             assert!(app.read(|e| !e.analysis_fitting()));
             click_label(app, &ctx, if accept { "Analyze roll" } else { "Cancel" });
             app.read(|e| {
-                assert_eq!(e.document.state.project, before);
+                assert_eq!(e.document.accepted().project, before);
                 assert_eq!(e.analysis_fitting(), accept);
                 if !accept {
                     assert!(e.document.analysis_review().is_none());
@@ -633,7 +621,7 @@ fn review_browsing_and_cancel_keep_the_displayed_photo_without_changing_multi_se
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             let first = editor.document.visit.current_source.unwrap();
-            let mut other = editor.document.state.project.sources[0].clone();
+            let mut other = editor.document.accepted().project.sources[0].clone();
             other.id = SourceId(0);
             other.path = "other.ARW".into();
             let other = add_review_photo(editor, other);
