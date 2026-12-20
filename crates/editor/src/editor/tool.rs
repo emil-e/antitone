@@ -126,13 +126,18 @@ pub(super) trait Tool: 'static {
 
 /// Workspace interactions can use their host model directly. Independent
 /// tools run in the same slot through the adapter below.
-pub(super) trait WorkspaceTool<C = Editor>: 'static {
-    fn presentation(&self, context: &C) -> Presentation;
+pub(super) trait WorkspaceTool: 'static {
+    fn presentation(&self, context: &Editor) -> Presentation;
 
-    fn drawer(&mut self, _body: &mut ui::DrawerBody<'_>, _context: &mut C, _cx: &UiContext<'_, C>) {
+    fn drawer(
+        &mut self,
+        _body: &mut ui::DrawerBody<'_>,
+        _context: &mut Editor,
+        _cx: &UiContext<'_, Editor>,
+    ) {
     }
 
-    fn roll_preview(&self, _context: &C) -> RollPreview {
+    fn roll_preview(&self, _context: &Editor) -> RollPreview {
         RollPreview::default()
     }
 
@@ -140,16 +145,16 @@ pub(super) trait WorkspaceTool<C = Editor>: 'static {
         &mut self,
         _canvas: &mut Canvas<'_>,
         _selected: Option<Composition>,
-        _context: &mut C,
-        _cx: &UiContext<'_, C>,
+        _context: &mut Editor,
+        _cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
         None
     }
 
     /// Tool-specific input may consume keys before the host's standard actions.
-    fn shortcuts(&mut self, _ui: &mut egui::Ui, _context: &mut C) {}
+    fn shortcuts(&mut self, _ui: &mut egui::Ui, _context: &mut Editor) {}
 
-    fn action(&mut self, action: Action, context: &mut C, cx: &UiContext<'_, C>);
+    fn action(&mut self, action: Action, context: &mut Editor, cx: &UiContext<'_, Editor>);
 }
 
 impl<T: Tool> WorkspaceTool for T {
@@ -219,24 +224,22 @@ impl Surface for dyn Tool {
     }
 }
 
-impl<C: 'static> ToolHost<dyn WorkspaceTool<C>> {
-    pub(super) fn install(
-        &self,
-        tool: impl WorkspaceTool<C>,
-    ) -> Installation<dyn WorkspaceTool<C>> {
+impl ToolHost<dyn WorkspaceTool> {
+    pub(super) fn install(&self, tool: impl WorkspaceTool) -> Installation<dyn WorkspaceTool> {
         self.install_shared(Rc::new(RefCell::new(tool)))
     }
 }
 
-impl<C: 'static> Tools<dyn WorkspaceTool<C>> {
+impl Tools<dyn WorkspaceTool> {
+    #[cfg(test)]
     pub(super) fn install(
         &self,
-        tool: impl WorkspaceTool<C>,
-    ) -> Option<Installation<dyn WorkspaceTool<C>>> {
+        tool: impl WorkspaceTool,
+    ) -> Option<Installation<dyn WorkspaceTool>> {
         self.install_shared(Rc::new(RefCell::new(tool)))
     }
 
-    pub(super) fn presentation(&self, context: &C) -> Option<Presentation> {
+    pub(super) fn presentation(&self, context: &Editor) -> Option<Presentation> {
         self.read(|tool| tool.presentation(context))
     }
 
@@ -244,31 +247,31 @@ impl<C: 'static> Tools<dyn WorkspaceTool<C>> {
         &self,
         canvas: &mut Canvas<'_>,
         selected: Option<Composition>,
-        context: &mut C,
-        cx: &UiContext<'_, C>,
+        context: &mut Editor,
+        cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
         self.dispatch(|tool| tool.canvas(canvas, selected, context, cx))
             .flatten()
     }
 
-    pub(super) fn action(&self, action: Action, context: &mut C, cx: &UiContext<'_, C>) {
+    pub(super) fn action(&self, action: Action, context: &mut Editor, cx: &UiContext<'_, Editor>) {
         self.dispatch(|tool| tool.action(action, context, cx));
     }
 
-    pub(super) fn roll_preview(&self, context: &C) -> RollPreview {
+    pub(super) fn roll_preview(&self, context: &Editor) -> RollPreview {
         self.read(|tool| tool.roll_preview(context))
             .unwrap_or_default()
     }
 
-    pub(super) fn shortcuts(&self, ui: &mut egui::Ui, context: &mut C) {
+    pub(super) fn shortcuts(&self, ui: &mut egui::Ui, context: &mut Editor) {
         self.dispatch(|tool| tool.shortcuts(ui, context));
     }
 
     pub(super) fn drawer(
         &self,
         body: &mut ui::DrawerBody<'_>,
-        context: &mut C,
-        cx: &UiContext<'_, C>,
+        context: &mut Editor,
+        cx: &UiContext<'_, Editor>,
     ) {
         self.dispatch(|tool| tool.drawer(body, context, cx));
     }

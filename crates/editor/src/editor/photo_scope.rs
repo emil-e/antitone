@@ -1,4 +1,5 @@
 use super::Editor;
+use std::rc::Rc;
 
 #[cfg(test)]
 mod tests;
@@ -17,7 +18,7 @@ pub(super) struct PhotoScope {
     pub preview_lookup: Option<crate::application::Task<()>>,
     pub pending_preview: Option<super::thumbnails::SelectedPreview>,
     pub return_notice: Option<String>,
-    pub picker: super::picking::State,
+    pub picker: Rc<super::picking::Picker<dyn super::tool::WorkspaceTool>>,
     pub analysis_view: super::analysis::ReviewView,
 
     #[cfg(test)]
@@ -26,11 +27,16 @@ pub(super) struct PhotoScope {
 }
 
 impl PhotoScope {
-    pub(super) fn new(host: &super::tool::ToolHost<dyn super::tool::WorkspaceTool>) -> Self {
+    pub(super) fn new(
+        host: &super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
+        viewer: super::viewer::Handle,
+    ) -> Self {
+        let tools = host.another_scope();
         Self {
+            picker: Rc::new(super::picking::Picker::new(viewer, tools.handle())),
             adjustment_layers: Default::default(),
             control: None,
-            tools: host.another_scope(),
+            tools,
             crop: Default::default(),
 
             dust: Default::default(),
@@ -40,7 +46,6 @@ impl PhotoScope {
             preview_lookup: None,
             pending_preview: None,
             return_notice: None,
-            picker: Default::default(),
             analysis_view: Default::default(),
 
             #[cfg(test)]
@@ -88,6 +93,6 @@ impl Editor {
 
     pub(super) fn begin_visit(&mut self) {
         self.canvas_frame = Default::default();
-        self.document.visit = PhotoScope::new(&self.document.tools);
+        self.document.visit = PhotoScope::new(&self.document.tools, self.document.viewer.handle());
     }
 }

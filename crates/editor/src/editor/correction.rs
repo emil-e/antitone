@@ -5,7 +5,11 @@ pub(super) use crate::photographic::stages::flat_field::{
     GpuFlatField,
     resources::{Cache, Resources},
 };
-use std::{cell::RefCell, sync::Arc};
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
 
 #[cfg(test)]
 pub(super) mod testing;
@@ -19,7 +23,22 @@ struct Entry {
 
 /// A memo, not accepted state: every request resolves against the current map.
 #[derive(Default)]
-pub(super) struct State(RefCell<Entry>);
+pub(super) struct State(Rc<RefCell<Entry>>);
+
+pub(super) struct Handle {
+    entry: Weak<RefCell<Entry>>,
+    cache: Option<Arc<Cache>>,
+}
+
+impl Handle {
+    pub(super) fn resolve(
+        &self,
+        settings: Option<&FlatFieldSettings>,
+    ) -> Result<Resources, String> {
+        let state = State(self.entry.upgrade().ok_or("Correction service closed")?);
+        Ok(state.resolve(settings, self.cache.as_ref()))
+    }
+}
 
 impl From<Option<Arc<GpuFlatField>>> for State {
     fn from(correction: Option<Arc<GpuFlatField>>) -> Self {
@@ -29,23 +48,34 @@ impl From<Option<Arc<GpuFlatField>>> for State {
 
 impl From<Resources> for State {
     fn from(resources: Resources) -> Self {
-        Self(RefCell::new(Entry {
+        Self(Rc::new(RefCell::new(Entry {
             resources,
             ..Default::default()
-        }))
+        })))
     }
 }
 
 impl State {
-    fn get(
+    pub(super) fn handle(&self, cache: Option<Arc<Cache>>) -> Handle {
+        Handle {
+            entry: Rc::downgrade(&self.0),
+            cache,
+        }
+    }
+
+    fn resolve(
         &self,
         settings: Option<&FlatFieldSettings>,
-        prepare: impl FnOnce() -> Resources,
+        cache: Option<&Arc<Cache>>,
     ) -> Resources {
         let mut entry = self.0.borrow_mut();
         if entry.resources.map() != settings.map(|settings| &settings.map) {
             *entry = Entry {
-                resources: prepare(),
+                resources: match (settings, cache) {
+                    (None, _) => Resources::default(),
+                    (Some(settings), Some(cache)) => cache.prepare(Some(&settings.map)),
+                    (Some(settings), None) => Resources::unavailable(settings.map.clone()),
+                },
                 ..Default::default()
             };
         }
@@ -84,16 +114,9 @@ impl Editor {
 
     pub(super) fn correction(&self) -> Resources {
         let project = self.document.project_snapshot();
-        let settings = project.input.flat_field();
-        self.document.correction.get(settings, || {
-            let Some(settings) = settings else {
-                return Resources::default();
-            };
-            match self.correction_cache() {
-                Some(cache) => cache.prepare(Some(&settings.map)),
-                None => Resources::unavailable(settings.map.clone()),
-            }
-        })
+        self.document
+            .correction
+            .resolve(project.input.flat_field(), self.correction_cache().as_ref())
     }
 
     pub(super) fn correction_feedback(&mut self) {

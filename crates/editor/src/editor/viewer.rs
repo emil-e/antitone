@@ -294,6 +294,24 @@ impl Viewer {
 }
 
 impl Handle {
+    pub(super) fn loaded(&self) -> Option<NativePhoto> {
+        Viewer(self.0.upgrade()?).loaded()
+    }
+
+    pub(super) fn id(&self) -> Option<SourceId> {
+        Viewer(self.0.upgrade()?).id()
+    }
+
+    pub(super) fn viewport(&self) -> Option<Viewport> {
+        Some(Viewer(self.0.upgrade()?).viewport())
+    }
+
+    pub(super) fn set_viewport(&self, viewport: Viewport) {
+        if let Some(state) = self.0.upgrade() {
+            Viewer(state).set_viewport(viewport);
+        }
+    }
+
     pub(super) fn composition(&self, provisional: Option<Rect>) -> Option<Composition> {
         let viewer = Viewer(self.0.upgrade()?);
         viewer.framing(viewer.native_area().or(provisional)?).ok()

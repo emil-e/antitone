@@ -1,9 +1,8 @@
+#[cfg(test)]
+use super::picking;
 use super::{
-    Balance, Editor, GpuHandles, SourceId, UiContext,
-    adjustment_layers::Target,
-    editing::session::Writer,
-    measurement,
-    picking::{self, Display},
+    Balance, Editor, GpuHandles, SourceId, UiContext, adjustment_layers::Target,
+    editing::session::Writer, measurement, picking::Display,
 };
 use crate::{
     Error, coverage::Coverage, exposure_reference::ReferenceExposure, grade::GradingSnapshot,
@@ -38,18 +37,22 @@ pub(super) struct LayerInput {
 }
 
 impl LayerInput {
+    #[cfg(test)]
     pub fn capture(editor: &Editor) -> Result<Self, String> {
-        let photo =
-            editor.document.viewer.id().ok_or_else(|| {
-                Error::UnusableSample("no photographic source selected").to_string()
-            })?;
-        let project = editor.document.project_snapshot();
+        LayerPick::new(editor).capture().map(|(input, _)| input)
+    }
+
+    fn for_target(
+        reader: &super::editing::session::Reader,
+        photo: SourceId,
+        target: Target,
+    ) -> Result<Self, String> {
+        let project = reader.effective().map_err(|error| error.to_string())?;
         let source = project.source(photo).map_err(|error| error.to_string())?;
-        let recipe = editor
-            .document
-            .photograph_for(photo)
+        let recipe = reader
+            .photograph(photo)
             .map_err(|error| error.to_string())?;
-        let Target::Layer(id) = editor.adjustment_layer_target() else {
+        let Target::Layer(id) = target else {
             return Err("Select an adjustment layer for WB".into());
         };
         let index = source
@@ -74,28 +77,31 @@ impl LayerInput {
 }
 
 pub(super) async fn pick_film_baseline(cx: UiContext<'_, Editor>) {
-    let viewer = cx.read(|editor| editor.document.viewer.handle());
-    let Some((region, captured)) = picking::pick_with(&cx, FILM_BASELINE, move |editor| {
-        Ok::<_, String>((editor.capture_source_context()?, film_wb_input(&viewer)?))
-    })
-    .await
+    let (picker, ui, viewer, source, writer) = cx.read(|editor| {
+        (
+            editor.document.visit.picker.clone(),
+            editor.context(&cx),
+            editor.document.viewer.handle(),
+            editor.source_capture(),
+            editor.document.editing.writer(),
+        )
+    });
+    let Some((region, captured)) = picker
+        .pick(&ui, FILM_BASELINE, move || {
+            Ok::<_, String>((source.capture()?, film_wb_input(&viewer)?))
+        })
+        .await
     else {
         return;
     };
     let (source, input) = match captured {
         Ok(input) => input,
         Err(error) => {
-            cx.update(|editor| editor.status.set(error));
+            ui.status(error);
             return;
         }
     };
-    let (ui, gpu, writer) = cx.read(|editor| {
-        (
-            editor.context(&cx),
-            editor.gpu.clone(),
-            editor.document.editing.writer(),
-        )
-    });
+    let gpu = cx.read(|editor| editor.gpu.clone());
     #[cfg(test)]
     let gate = cx.read(|editor| editor.document.visit.measurement_gate.clone());
     let Some(value) = measurement::run(&ui, FILM_BASELINE.label, async move {
@@ -132,29 +138,57 @@ pub(super) async fn pick_film_baseline(cx: UiContext<'_, Editor>) {
     }
 }
 
+struct LayerPick {
+    viewer: super::viewer::Handle,
+    reader: super::editing::session::Reader,
+    selection: super::adjustment_layers::LayerSelection,
+}
+
+impl LayerPick {
+    fn new(editor: &Editor) -> Self {
+        Self {
+            viewer: editor.document.viewer.handle(),
+            reader: editor.document.editing.reader(),
+            selection: editor.document.visit.adjustment_layers.selection(),
+        }
+    }
+
+    fn capture(&self) -> Result<(LayerInput, (SourceId, Target)), String> {
+        let photo = self.viewer.id().ok_or("No selected source")?;
+        let accepted = self.reader.accepted().map_err(|error| error.to_string())?;
+        let target = self.selection.target(photo, &accepted);
+        let input = LayerInput::for_target(&self.reader, photo, target)?;
+        Ok((input, (photo, target)))
+    }
+}
+
 pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
-    let Some((region, captured)) = picking::pick_with(&cx, LAYER, |editor| {
-        Ok::<_, String>((
-            editor.capture_source_context()?,
-            LayerInput::capture(editor)?,
-            (
-                editor.document.viewer.id().ok_or("No selected source")?,
-                editor.adjustment_layer_target(),
-            ),
-        ))
-    })
-    .await
+    let (picker, ui, source, layer) = cx.read(|editor| {
+        (
+            editor.document.visit.picker.clone(),
+            editor.context(&cx),
+            editor.source_capture(),
+            LayerPick::new(editor),
+        )
+    });
+    let Some((region, captured)) = picker
+        .pick(&ui, LAYER, move || {
+            let source = source.capture()?;
+            let (input, target) = layer.capture()?;
+            Ok::<_, String>((source, input, target))
+        })
+        .await
     else {
         return;
     };
     let (source, input, target) = match captured {
         Ok(input) => input,
         Err(error) => {
-            cx.update(|editor| editor.status.set(error));
+            ui.status(error);
             return;
         }
     };
-    let (ui, gpu) = cx.read(|editor| (editor.context(&cx), editor.gpu.clone()));
+    let gpu = cx.read(|editor| editor.gpu.clone());
     #[cfg(test)]
     let gate = cx.read(|editor| editor.document.visit.measurement_gate.clone());
     let Some(value) = measurement::run(&ui, LAYER.label, async move {

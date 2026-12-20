@@ -2,11 +2,7 @@ use crate::{
     application::UiContext,
     color::Balance,
     coverage::Coverage,
-    editor::{
-        Editor, measurement,
-        picking::{self, Display},
-        source, ui,
-    },
+    editor::{Editor, measurement, picking::Display, source, ui},
     processing::FilmInterpretation,
 };
 use glam::DVec3;
@@ -151,12 +147,17 @@ fn reference_swatch(rgb: DVec3) -> egui::Color32 {
 }
 
 pub(in crate::editor) async fn pick_dmin(cx: UiContext<'_, Editor>) {
-    let Some((region, captured)) =
-        picking::pick_with(&cx, DMIN, Editor::capture_source_context).await
-    else {
+    let (picker, ui, source) = cx.read(|editor| {
+        (
+            editor.document.visit.picker.clone(),
+            editor.context(&cx),
+            editor.source_capture(),
+        )
+    });
+    let Some((region, captured)) = picker.pick(&ui, DMIN, move || source.capture()).await else {
         return;
     };
-    let Some(value) = measure_reference(&cx, DMIN, region, captured).await else {
+    let Some(value) = measure_reference(&cx, &ui, DMIN, region, captured).await else {
         return;
     };
     cx.update(|editor| {
@@ -167,25 +168,35 @@ pub(in crate::editor) async fn pick_dmin(cx: UiContext<'_, Editor>) {
 }
 
 pub(in crate::editor) async fn pick_gamma(cx: UiContext<'_, Editor>) {
-    let Some((region, captured)) = picking::pick_with(&cx, GAMMA, |editor| {
-        let calibration = editor
-            .input()
-            .calibration()
-            .ok_or("Measure Dmin before picking gamma balance")?;
-        Ok::<_, String>((editor.capture_source_context()?, calibration.dmin))
-    })
-    .await
+    let (picker, ui, source, reader) = cx.read(|editor| {
+        (
+            editor.document.visit.picker.clone(),
+            editor.context(&cx),
+            editor.source_capture(),
+            editor.document.editing.reader(),
+        )
+    });
+    let Some((region, captured)) = picker
+        .pick(&ui, GAMMA, move || {
+            let project = reader.effective().map_err(|error| error.to_string())?;
+            let calibration = project
+                .input
+                .calibration()
+                .ok_or("Measure Dmin before picking gamma balance")?;
+            Ok::<_, String>((source.capture()?, calibration.dmin))
+        })
+        .await
     else {
         return;
     };
     let (source, dmin) = match captured {
         Ok(input) => input,
         Err(error) => {
-            cx.update(|editor| editor.status.set(error));
+            ui.status(error);
             return;
         }
     };
-    let Some(patch) = measure_reference(&cx, GAMMA, region, Ok(source)).await else {
+    let Some(patch) = measure_reference(&cx, &ui, GAMMA, region, Ok(source)).await else {
         return;
     };
     cx.update(|editor| {
@@ -200,6 +211,7 @@ pub(in crate::editor) async fn pick_gamma(cx: UiContext<'_, Editor>) {
 
 async fn measure_reference(
     cx: &UiContext<'_, Editor>,
+    ui: &crate::editor::context::Context<'_>,
     display: Display,
     region: Coverage,
     captured: Result<impl Future<Output = Result<source::Context, String>>, String>,
@@ -207,14 +219,14 @@ async fn measure_reference(
     let source = match captured {
         Ok(source) => source,
         Err(error) => {
-            cx.update(|editor| editor.status.set(error));
+            ui.status(error);
             return None;
         }
     };
-    let (ui, gpu) = cx.read(|editor| (editor.context(cx), editor.gpu.clone()));
+    let gpu = cx.read(|editor| editor.gpu.clone());
     #[cfg(test)]
     let gate = cx.read(|editor| editor.document.visit.measurement_gate.clone());
-    measurement::run(&ui, display.label, async move {
+    measurement::run(ui, display.label, async move {
         let context = source.await?;
         let field = context
             .correction

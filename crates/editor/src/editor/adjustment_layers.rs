@@ -1,7 +1,10 @@
 use super::*;
 use crate::editor::editing::ControlScope;
 use crate::project::{AdjustmentLayerId, AdjustmentLayers};
-use std::cell::Cell;
+use std::{
+    cell::Cell,
+    rc::{Rc, Weak},
+};
 
 mod controls;
 mod list;
@@ -14,8 +17,41 @@ pub(super) enum Target {
 }
 
 #[derive(Default)]
+struct Selection {
+    current: Cell<Option<(SourceId, AdjustmentLayerId)>>,
+}
+
+impl Selection {
+    fn target(&self, source: Option<SourceId>, accepted: &Document) -> Target {
+        let layers = source
+            .and_then(|id| accepted.project.source(id).ok())
+            .and_then(|source| source.adjustment_layers.as_ref());
+        let selected = self
+            .current
+            .get()
+            .filter(|(selected_source, id)| {
+                Some(*selected_source) == source
+                    && layers.is_some_and(|layers| layers.get(*id).is_some())
+            })
+            .or_else(|| Some((source?, layers?.records().last()?.id)));
+        self.current.set(selected);
+        selected.map_or(Target::None, |(_, id)| Target::Layer(id))
+    }
+}
+
+pub(super) struct LayerSelection(Weak<Selection>);
+
+impl LayerSelection {
+    pub(super) fn target(&self, photo: SourceId, accepted: &Document) -> Target {
+        self.0
+            .upgrade()
+            .map_or(Target::None, |s| s.target(Some(photo), accepted))
+    }
+}
+
+#[derive(Default)]
 pub(super) struct AdjustmentLayerEditor {
-    selected: Cell<Option<(SourceId, AdjustmentLayerId)>>,
+    selected: Rc<Selection>,
     rename: Option<(SourceId, AdjustmentLayerId, String)>,
     reorder: list::LayerReorder,
 
@@ -24,11 +60,17 @@ pub(super) struct AdjustmentLayerEditor {
     rename_focus: bool,
 }
 
-#[cfg(test)]
 impl AdjustmentLayerEditor {
+    pub(super) fn selection(&self) -> LayerSelection {
+        LayerSelection(Rc::downgrade(&self.selected))
+    }
+
+    #[cfg(test)]
     pub(super) fn selection_only(&self) -> Self {
         Self {
-            selected: Cell::new(self.selected.get()),
+            selected: Rc::new(Selection {
+                current: self.selected.current.clone(),
+            }),
             ..Default::default()
         }
     }
@@ -54,19 +96,11 @@ impl Editor {
     pub(super) fn adjustment_layer_target(&self) -> Target {
         let source = self.document.viewer.id();
         let accepted = self.document.accepted();
-        let layers = source
-            .and_then(|id| accepted.project.source(id).ok())
-            .and_then(|source| source.adjustment_layers.as_ref());
-        let selection = &self.document.visit.adjustment_layers.selected;
-        let selected = selection
-            .get()
-            .filter(|(selected_source, id)| {
-                Some(*selected_source) == source
-                    && layers.is_some_and(|layers| layers.get(*id).is_some())
-            })
-            .or_else(|| Some((source?, layers?.records().last()?.id)));
-        selection.set(selected);
-        selected.map_or(Target::None, |(_, id)| Target::Layer(id))
+        self.document
+            .visit
+            .adjustment_layers
+            .selected
+            .target(source, &accepted)
     }
 
     pub(super) fn select_adjustment_layer(&mut self, target: Target) {
@@ -105,7 +139,12 @@ impl Editor {
                 })
                 .map(|source| (source, id)),
         };
-        self.document.visit.adjustment_layers.selected.set(selected);
+        self.document
+            .visit
+            .adjustment_layers
+            .selected
+            .current
+            .set(selected);
         self.document.visit.adjustment_layers.rename = None;
     }
 

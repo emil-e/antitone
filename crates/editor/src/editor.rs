@@ -221,6 +221,15 @@ impl Editor {
         )
     }
 
+    fn photo_pick_available(&self) -> bool {
+        self.tool_start_available()
+            && self
+                .document
+                .viewer
+                .id()
+                .is_some_and(|id| self.document.accepted().project.source(id).is_ok())
+    }
+
     fn regions(&self) -> spatial::Regions {
         self.document.spatial.handle(self.source_backend.clone())
     }
