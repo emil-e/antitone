@@ -591,7 +591,6 @@ pub(super) mod card;
 pub(super) struct ThumbnailProvider {
     wanted: Vec<ImageKey>,
     camera_previews_wanted: Vec<(usize, ImageKey, PathBuf)>,
-    awaiting_correction: bool,
     composing: Vec<ResidentCalculation>,
 }
 
@@ -820,6 +819,7 @@ impl ThumbnailProvider {
         editor: &'a Editor,
         source: &Source,
         path: &std::path::Path,
+        executor: &crate::application::Executor<'_>,
     ) -> CardImage<'a> {
         let key = editor.thumbnail_key(source);
         let thumbnails = &editor.document.thumbnails;
@@ -838,14 +838,13 @@ impl ThumbnailProvider {
                 let pixels = match &*thumbnail.product {
                     Product::Graded(frame) => ThumbnailPixels::Finished(frame.texture.clone()),
                     Product::Camera(image) => {
-                        let correction = editor.correction();
                         let request = if thumbnail.current {
                             editor.thumbnail_request(source)?
                         } else {
                             editor.thumbnail_inspection(source)?
                         };
+                        let correction = editor.display_correction(executor);
                         if correction.pending() {
-                            self.awaiting_correction = true;
                             return Ok(None);
                         }
                         let correction = if correction.error().is_none() {
@@ -903,7 +902,6 @@ impl ThumbnailProvider {
         let mut seen_previews = std::collections::HashSet::new();
         self.camera_previews_wanted
             .retain(|(_, key, _)| seen_previews.insert(key.source.id));
-        self.awaiting_correction |= lower_priority.awaiting_correction;
         self.composing.extend(lower_priority.composing);
     }
 
@@ -916,14 +914,10 @@ impl ThumbnailProvider {
         let Self {
             wanted,
             camera_previews_wanted,
-            awaiting_correction,
             composing,
         } = self;
         editor.document.thumbnails.composing = composing;
         editor.document.thumbnails.processed.touch_visible(&wanted);
-        if awaiting_correction {
-            editor.document.correction.observe(cx);
-        }
 
         let thumbnails = &mut editor.document.thumbnails;
         thumbnails.repaint.get_or_init(|| context.clone());

@@ -106,14 +106,14 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
             let correction = e.correction();
             let map = correction
                 .map()
-                .filter(|_| !e.preview_bypasses_flat_field() && correction.error().is_none())
+                .filter(|_| !e.document.flat.preview_bypassed() && correction.error().is_none())
                 .cloned();
             PhotographRequest::inspection(e.source_parameters(e.source_exposure).unwrap())
                 .unwrap()
                 .with_inspection_correction(map)
         } else {
             let mut recipe = e.expected_preview().unwrap();
-            if e.preview_bypasses_flat_field() {
+            if e.document.flat.preview_bypassed() {
                 recipe.neutral.correction = None;
             }
             PhotographRequest::Recipe(Arc::new(recipe))

@@ -69,6 +69,13 @@ impl<'scope> Context<'scope> {
         answer
     }
 
+    pub(super) fn report(&self, message: dialogs::Message) {
+        if self.executor.is_open() {
+            drop(self.dialogs.report(message));
+            self.request_repaint();
+        }
+    }
+
     pub(super) async fn wait_for_dialogs(&self) -> Option<()> {
         self.dialogs.wait_for_dialogs().await?;
         self.executor.is_open().then_some(())

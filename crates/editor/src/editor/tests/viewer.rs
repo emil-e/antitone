@@ -162,11 +162,7 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
                 .cloned()
                 .unwrap(),
         });
-        editor.document.set_flat_edit(Some(flat::FlatEdit {
-            view: reference,
-            region: None,
-            task: None,
-        }));
+        editor.install_flat_fixture(reference, None);
         warm(&mut editor, &context, size);
         assert_eq!(editor.canvas_frame.layout.unwrap().0.canvas, canvas);
         assert_eq!(

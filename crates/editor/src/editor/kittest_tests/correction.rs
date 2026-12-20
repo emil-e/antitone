@@ -173,7 +173,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
         harness.step();
         wait_settled(&mut harness);
         harness.read(|editor| {
-            assert!(editor.preview_bypasses_flat_field());
+            assert!(editor.document.flat.preview_bypassed());
             let working = &editor.document.viewer.preview().working;
             assert!(
                 working.error().is_none(),
@@ -265,7 +265,7 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
             let working = &editor.document.viewer.preview().working;
             !editor.editing()
                 && !editor.interaction_blocked()
-                && editor.preview_bypasses_flat_field()
+                && editor.document.flat.preview_bypassed()
                 && working.error().is_none()
                 && working.displayed.is_some()
         });
@@ -391,7 +391,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
                     .max_element()
                     < 3e-5
             );
-            assert!(editor.preview_bypasses_flat_field());
+            assert!(editor.document.flat.preview_bypassed());
         });
 
         save_existing_project(&mut harness);
@@ -400,7 +400,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
         wait_opened_photo(&mut harness);
         wait_settled(&mut harness);
         harness.read(|editor| {
-            assert!(!editor.preview_bypasses_flat_field());
+            assert!(!editor.document.flat.preview_bypassed());
             let display = editor.canvas_frame.displayed.as_ref().unwrap();
             assert_eq!(display.view().capture().correction_map(), Some(&map));
             assert_eq!(
@@ -761,7 +761,7 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
         harness.read(|e| {
             assert!((e.gamma() - desired).abs() < 1e-12, "{}", e.status);
             assert_eq!(e.document.accepted().project.input.gamma(), e.gamma());
-            assert!(e.interaction_blocked() && e.document.flat_correction.is_some());
+            assert!(e.interaction_blocked() && e.document.flat.applying());
         });
         harness.run_until(Duration::from_secs(20), |e| !e.interaction_blocked());
         harness.read(|e| {
@@ -1203,7 +1203,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             harness.step();
             wait_settled(&mut harness);
             harness.read(|editor| {
-                assert_eq!(editor.preview_bypasses_flat_field(), bypass);
+                assert_eq!(editor.document.flat.preview_bypassed(), bypass);
                 assert!(editor.correction().prepared().is_some());
                 let capture = editor
                     .canvas_frame

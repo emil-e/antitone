@@ -643,7 +643,11 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
     ));
 
     set_fixture_correction(&mut editor, None);
-    editor.document.correction = None.into();
+    editor
+        .document
+        .correction
+        .publisher()
+        .publish(Default::default());
 
     paint(&mut editor, &capture);
     let cleared = editor

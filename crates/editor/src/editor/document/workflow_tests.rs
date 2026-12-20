@@ -355,9 +355,9 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
         let cx = app.access();
         app.run_until(Duration::from_secs(15), |e| {
-            let _ = e.correction();
-            e.document.correction.observe(&cx);
-            !e.interaction_blocked() && !e.document.viewer.loading() && !e.correction().pending()
+            !e.interaction_blocked()
+                && !e.document.viewer.loading()
+                && !e.display_correction(&cx.executor()).pending()
         });
         app.read(|e| {
             assert_eq!(

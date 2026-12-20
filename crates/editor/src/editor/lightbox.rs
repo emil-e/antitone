@@ -69,6 +69,7 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) -> ThumbnailProvider {
         let mut demand = ThumbnailProvider::default();
+        let executor = cx.executor();
         let focus_active = std::mem::take(&mut self.document.lightbox.focus_active);
         let preferred_width = TILE_WIDTHS[self.document.lightbox.size];
         let mut action = None;
@@ -122,7 +123,7 @@ impl Editor {
                             ui.is_enabled().then(egui::Sense::click),
                         );
                         let contents = card::Card {
-                            image: demand.lookup(self, source, &path),
+                            image: demand.lookup(self, source, &path, &executor),
                             warning: None,
                             outline: None,
                         };

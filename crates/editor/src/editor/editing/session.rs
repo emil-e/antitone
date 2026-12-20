@@ -139,10 +139,12 @@ impl Editing {
         Ok(edit)
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn owns_document_edit(&self, edit: &DocumentEdit) -> bool {
         self.0.borrow().owns_document_edit(edit)
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn commit_document(&self, edit: DocumentEdit) -> Result<(), Error> {
         self.0.borrow_mut().commit_document(edit)
     }

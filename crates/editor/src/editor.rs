@@ -110,8 +110,6 @@ mod flat;
 mod source_sampling;
 mod spatial;
 
-#[cfg(test)]
-use flat::FlatEdit;
 mod auto_crop;
 mod auto_orient;
 #[cfg(test)]

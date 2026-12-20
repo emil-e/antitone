@@ -1087,9 +1087,8 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
         });
         let cx = app.access();
         app.run_until(Duration::from_secs(10), |editor| {
-            let _ = editor.correction();
-            editor.document.correction.observe(&cx);
-            !editor.correction().pending() && !editor.document.viewer.loading()
+            !editor.display_correction(&cx.executor()).pending()
+                && !editor.document.viewer.loading()
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before);

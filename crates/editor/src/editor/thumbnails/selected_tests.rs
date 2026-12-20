@@ -551,7 +551,11 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                     .input
                     .flat_field_mut()
                     .unwrap() = None;
-                editor.document.correction = None.into();
+                editor
+                    .document
+                    .correction
+                    .publisher()
+                    .publish(Default::default());
                 editor.validate_pending_preview();
                 assert!(
                     proxy.same_source(

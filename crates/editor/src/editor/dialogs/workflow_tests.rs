@@ -182,10 +182,10 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
             );
             serde_json::to_value(&rejected.project).unwrap();
             editor.start_correction(rejected, cx);
-            assert!(editor.interaction_blocked() && editor.document.flat_correction.is_some());
+            assert!(editor.interaction_blocked() && editor.document.flat.applying());
         });
         app.run_until(std::time::Duration::from_secs(10), |editor| {
-            editor.document.flat_correction.is_none()
+            !editor.document.flat.applying()
         });
         let details = app.update(|editor| {
             let failure = editor.dialogs.message().unwrap();
@@ -216,7 +216,7 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
             editor.start_correction(candidate, cx);
         });
         app.run_until(std::time::Duration::from_secs(10), |editor| {
-            editor.document.flat_correction.is_none()
+            !editor.document.flat.applying()
         });
         app.update(|editor| {
             assert!(
@@ -249,30 +249,31 @@ fn rejected_support_and_accepted_state_remain_visible_until_acknowledgement() {
     ));
     let before = editor.document.accepted().project.clone();
     let region = editor.test_pick_region();
-    editor.apply_flat_edit(&UiContext::render_only());
-    let failure = editor.dialogs.message().unwrap();
-    assert_eq!(failure.title, FailureCase::FlatSupport.title());
-    assert_eq!(failure.presentation().severity, Severity::Warning);
-    assert_eq!(editor.test_pick_region(), region);
-    assert_eq!(editor.document.accepted().project, before);
-    assert!(!editor.interaction_blocked() && !editor.document.write.pending());
-    assert!(
-        editor.document.flat_edit().unwrap().borrow().task.is_none()
-            && !editor.document.write.pending()
-    );
-    editor.clear_lut();
-    assert!(editor.dialogs.is_open());
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
+            editor.apply_flat_edit(cx);
+            let failure = editor.dialogs.message().unwrap();
+            assert_eq!(failure.title, FailureCase::FlatSupport.title());
+            assert_eq!(failure.presentation().severity, Severity::Warning);
+            assert_eq!(editor.test_pick_region(), region);
+            assert_eq!(editor.document.accepted().project, before);
+            assert!(!editor.interaction_blocked() && !editor.document.write.pending());
+            assert!(
+                editor.document.flat_edit().unwrap().borrow().task.is_none()
+                    && !editor.document.write.pending()
+            );
+            editor.clear_lut();
+            assert!(editor.dialogs.is_open());
+
             editor.start_correction(editor.document.capture(), cx);
             assert!(
                 editor.dialogs.is_open(),
                 "starting a retry must retain the error"
             );
-            assert!(editor.document.flat_correction.is_some());
+            assert!(editor.document.flat.applying());
         });
         app.run_until(std::time::Duration::from_secs(10), |editor| {
-            editor.document.flat_correction.is_none()
+            !editor.document.flat.applying()
         });
         app.update(|editor| {
             assert_eq!(
