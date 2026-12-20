@@ -273,13 +273,13 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
             arm(&mut h, radial);
             let before = h.read(|editor| editor.document.state.project.clone());
             let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
-            let status = h.read(|editor| editor.status.clone());
+            let status = h.read(|editor| editor.status.get());
             pointer(&mut h, image.center(), true);
             h.read(|editor| assert!(editor.mask_dragging()));
             pointer(&mut h, image.center(), false);
             h.read(|editor| {
                 assert!(editor.creating_mask() && !editor.mask_dragging());
-                assert_eq!(editor.status, status);
+                assert_eq!(editor.status.get(), status);
                 assert_eq!(editor.document.state.project, before);
             });
             hold_drag(

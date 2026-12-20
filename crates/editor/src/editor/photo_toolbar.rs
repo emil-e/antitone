@@ -202,7 +202,8 @@ impl Editor {
                     Ok(())
                 });
                 if let Err(error) = result {
-                    self.status = format!("Photo orientation rejected: {error}");
+                    self.status
+                        .set(format!("Photo orientation rejected: {error}"));
                 }
             }
         }

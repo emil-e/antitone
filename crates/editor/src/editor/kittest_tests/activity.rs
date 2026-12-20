@@ -29,7 +29,7 @@ fn activity_footer_preserves_geometry_and_keeps_cancel_in_place_until_acknowledg
                 .native_pixels_per_point = Some(density);
             set_layout(&mut h, size, width);
             workflow::wait_settled(&mut h);
-            h.update(|editor| editor.status = "DSC04293.ARW · 8640 × 5760".into());
+            h.update(|editor| editor.status.set("DSC04293.ARW · 8640 × 5760"));
             h.step();
             let idle = geometry(&h);
             assert_eq!(idle.0.height(), ui::FOOTER_HEIGHT);
@@ -87,7 +87,7 @@ fn activity_footer_preserves_geometry_and_keeps_cancel_in_place_until_acknowledg
                 save_capture(&h.render().unwrap(), &format!("activity-footer-{density}x"));
             }
 
-            h.update(|editor| editor.status = "A long status message ".repeat(20));
+            h.update(|editor| editor.status.set("A long status message ".repeat(20)));
             activity.status("Very long background operation ".repeat(20));
             activity.progress(999_999, 1_000_000);
             h.step();

@@ -434,7 +434,11 @@ fn batch_skips_missing_and_unresolved_framing() {
     });
     let before = e.document.state.project.clone();
     e.begin_auto_crop_review(e.document.project.source_ids().collect::<Vec<_>>());
-    assert!(e.status.contains("1 proposed, 3 skipped"), "{}", e.status);
+    assert!(
+        e.status.get().contains("1 proposed, 3 skipped"),
+        "{}",
+        e.status
+    );
     assert_eq!(e.document.state.project, before);
     assert!(ids[1..].iter().all(|&id| e.auto_crop_preview(id).is_none()));
     let draft = preview(&e, ids[0]);
@@ -591,7 +595,7 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
             e.status
         );
         assert!(
-            e.status.contains("not applied"),
+            e.status.get().contains("not applied"),
             "case {case}: {}",
             e.status
         );
@@ -753,7 +757,11 @@ fn confirmed_removal_preserves_the_batch_owner_but_its_old_targets_cannot_be_app
                 editor.history_label(history::Direction::Undo),
                 Some("Remove photos")
             );
-            assert!(editor.status.contains("not applied"), "{}", editor.status);
+            assert!(
+                editor.status.get().contains("not applied"),
+                "{}",
+                editor.status
+            );
         });
     });
 }
@@ -818,7 +826,7 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
             assert!(!e.document.auto_crop.reviewing());
             assert_eq!(e.document.state.project, before);
             assert_eq!(e.document.visit.viewport, viewport);
-            assert!(e.status.contains("Crop unchanged"));
+            assert!(e.status.get().contains("Crop unchanged"));
             let warnings = e.roll_preview().warnings;
             assert!(matches!(warnings.as_slice(), [(id, message)]
                 if *id == photo && message.contains("Automatic crop unavailable")));
@@ -873,7 +881,7 @@ fn photo_keeps_its_manual_draft_when_preparation_cannot_offer_a_crop() {
                 } else {
                     "picture region is unavailable"
                 };
-                assert!(e.status.contains(reason), "{}", e.status);
+                assert!(e.status.get().contains(reason), "{}", e.status);
                 assert_eq!(e.document.crop_edit().unwrap().draft, small());
                 assert_eq!(e.document.state.project, before);
             });

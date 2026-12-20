@@ -130,7 +130,7 @@ impl Review {
         if !selected.is_empty()
             && let Err(e) = self.apply(editor, cx, selected)
         {
-            editor.status = e;
+            editor.status.set(e);
         }
     }
     #[cfg(test)]
@@ -242,7 +242,7 @@ impl Review {
                 drop(activity);
                 cx.update(|editor| {
                     let Some(response) = response else {
-                        editor.status = "Dust search cancelled".into();
+                        editor.status.set("Dust search cancelled");
                         if editor.finding_dust() {
                             editor.end_tool();
                         }
@@ -262,11 +262,11 @@ impl Review {
                     match result {
                         Ok(choice) => {
                             *state.borrow_mut() = Phase::Choosing(choice);
-                            editor.status = "Review the suggested locations".into();
+                            editor.status.set("Review the suggested locations");
                         }
                         Err(e) => {
                             *state.borrow_mut() = Phase::Finished(e.clone());
-                            editor.status = e;
+                            editor.status.set(e);
                         }
                     }
                 });
@@ -512,7 +512,9 @@ impl Review {
                 drop(activity);
                 cx.update(|editor| {
                     let Some(result) = result else {
-                        editor.status = "Repair creation cancelled; selection kept".into();
+                        editor
+                            .status
+                            .set("Repair creation cancelled; selection kept");
                         return;
                     };
                     let outcome = result.and_then(|batch| {
@@ -531,14 +533,16 @@ impl Review {
                     });
                     match outcome {
                         Ok(message) => {
-                            editor.status = message;
-                            *state.borrow_mut() = Phase::Finished(editor.status.clone());
+                            editor.status.set(&message);
+                            *state.borrow_mut() = Phase::Finished(message);
                             if editor.finding_dust() {
                                 editor.end_tool();
                             }
                         }
                         Err(error) => {
-                            editor.status = format!("Could not create dust repairs: {error}");
+                            editor
+                                .status
+                                .set(format!("Could not create dust repairs: {error}"));
                         }
                     }
                 });

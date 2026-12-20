@@ -317,7 +317,7 @@ fn wait_gamma(h: &mut Harness<'_, Editor>) {
     wait_for(h, |editor| !editor.document.gamma_pivot.calculating());
     h.read(|editor| {
         assert!(
-            !editor.status.starts_with("Edit rejected:"),
+            !editor.status.get().starts_with("Edit rejected:"),
             "{}",
             editor.status
         )

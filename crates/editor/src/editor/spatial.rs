@@ -71,7 +71,7 @@ impl Editor {
                 task: None,
             });
 
-            self.status = "Preparing film and picture regions…".into();
+            self.status.set("Preparing film and picture regions…");
             let sources = self.source_provider();
             let sampler = self.document.sampling_inputs.access();
 
@@ -124,42 +124,38 @@ impl Editor {
                 self.document.spatial_preparing.as_mut().unwrap().task = Some(task);
             } else {
                 self.cancel_spatial();
-                self.status =
-                    "Regions unavailable: Application stopped; accepted edits unchanged".into();
+                self.status
+                    .set("Regions unavailable: Application stopped; accepted edits unchanged");
             }
         }
-        let dialogs = self.dialogs.changes();
+        let context = self.context(cx);
         let cx = cx.clone();
         Some(async move {
             let metadata = receive.await.ok().flatten()?;
 
-            loop {
-                let dialog_changed = dialogs.listen();
-                if cx.read(|editor| editor.dialogs.is_open()) {
-                    dialog_changed.await;
-                    continue;
+            context.wait_for_dialogs().await?;
+            cx.update(|editor| {
+                let current = editor.document.capture();
+                if Arc::ptr_eq(&current.spatial_metadata, &metadata)
+                    && metadata.matches_inputs(&current.project, &current.spatial_inputs())
+                {
+                    Some(metadata)
+                } else {
+                    editor
+                        .status
+                        .set("Regions no longer match the supporting inputs");
+                    None
                 }
-                return cx
-                    .update(|editor| {
-                        let current = editor.document.capture();
-                        if Arc::ptr_eq(&current.spatial_metadata, &metadata)
-                            && metadata.matches_inputs(&current.project, &current.spatial_inputs())
-                        {
-                            Some(metadata)
-                        } else {
-                            editor.status = "Regions no longer match the supporting inputs".into();
-                            None
-                        }
-                    })
-                    .flatten();
-            }
+            })
+            .flatten()
         })
     }
 
     pub(super) fn cancel_spatial(&mut self) {
         if self.document.spatial_preparing.take().is_some() {
             self.document.spatial.cancel();
-            self.status = "Region preparation cancelled; accepted edits unchanged".into();
+            self.status
+                .set("Region preparation cancelled; accepted edits unchanged");
         }
     }
 
@@ -181,7 +177,9 @@ impl Editor {
             Err(error) => {
                 self.document.spatial.cancel();
                 if foreground {
-                    self.status = format!("Regions unavailable: {error}; accepted edits unchanged");
+                    self.status.set(format!(
+                        "Regions unavailable: {error}; accepted edits unchanged"
+                    ));
                 }
                 return;
             }
@@ -205,7 +203,7 @@ impl Editor {
                 .unwrap_or(false);
         if !publish {
             if foreground {
-                self.status = "Regions discarded: source inputs changed".into();
+                self.status.set("Regions discarded: source inputs changed");
             }
             return;
         }

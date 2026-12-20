@@ -549,7 +549,7 @@ fn queued_import_is_retired_by_document_replacement() {
         app.read(|e| {
             assert!(e.document.state.project.sources.is_empty());
             assert!(e.document.visit.source.ready.is_none());
-            assert_eq!(e.status, "Project ready");
+            assert_eq!(e.status.get(), "Project ready");
         });
     });
     scheduler.close();

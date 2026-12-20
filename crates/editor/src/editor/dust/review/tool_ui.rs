@@ -147,7 +147,7 @@ impl tool::Tool for Review {
             self.approve(editor, cx);
         } else {
             editor.end_tool();
-            editor.status = "Dust review closed; no repairs created".into();
+            editor.status.set("Dust review closed; no repairs created");
         }
     }
 }

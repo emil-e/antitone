@@ -238,7 +238,7 @@ impl Editor {
             .roll_selection
             .reconcile(&self.document.state.project, selected);
 
-        self.status = format!("{} {label}", direction.verb());
+        self.status.set(format!("{} {label}", direction.verb()));
     }
 
     pub(super) fn history_label(&self, direction: Direction) -> Option<&'static str> {

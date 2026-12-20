@@ -534,10 +534,15 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
         let reading = app
             .access()
             .spawn(move |cx| async move {
-                let worker = cx.clone();
                 let region = picking::pick(&cx, LAYER).await?;
-                measurement::run(&cx, LAYER.label, async move {
-                    measurement::query(&worker, move |cancelled| {
+                let (ui, gate) = cx.read(|editor| {
+                    (
+                        editor.context(&cx),
+                        editor.document.visit.measurement_gate.clone(),
+                    )
+                });
+                measurement::run(&ui, LAYER.label, async move {
+                    measurement::query(gate, move |cancelled| {
                         input.measure(
                             &image.source,
                             image.reference.as_ref(),
@@ -827,7 +832,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
                     editor
                         .history_label(crate::editor::history::Direction::Undo)
                         .map(str::to_owned),
-                    editor.status.clone(),
+                    editor.status.get(),
                 )
             });
             let completed = worker.completed.clone();
@@ -840,7 +845,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
                     editor.history_label(crate::editor::history::Direction::Undo),
                     accepted.1.as_deref()
                 );
-                assert_eq!(editor.status, accepted.2);
+                assert_eq!(editor.status.get(), accepted.2);
                 assert!(editor.test_pick().is_none());
                 if matches!(replacement, Replacement::Crop) {
                     assert!(editor.cropping());

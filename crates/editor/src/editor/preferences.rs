@@ -209,8 +209,9 @@ impl Editor {
         if let Some(store) = &mut self.preference_store
             && let Err(error) = store.save(&self.preferences)
         {
-            self.status = format!("Unable to save application preferences: {error}");
-            log::warn!(error = self.status.as_str(); "preferences_save_failed");
+            let message = format!("Unable to save application preferences: {error}");
+            log::warn!(error = message.as_str(); "preferences_save_failed");
+            self.status.set(message);
         }
     }
 

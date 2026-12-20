@@ -97,9 +97,9 @@ fn source_scope_cancellation_retires_the_continuation_before_publication() {
                     app.read(|editor| {
                         assert!(!editor.document.visit.source.pending());
                         if retirement == 0 {
-                            assert_eq!(editor.status, "completed source request");
+                            assert_eq!(editor.status.get(), "completed source request");
                         } else {
-                            assert_ne!(editor.status, "completed source request");
+                            assert_ne!(editor.status.get(), "completed source request");
                         }
                     });
                 });

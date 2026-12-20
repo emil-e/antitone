@@ -21,7 +21,7 @@ impl Editor {
             });
             match result {
                 Ok(_) => self.commit_control(edit, response),
-                Err(error) => self.status = format!("Edit rejected: {error}"),
+                Err(error) => self.status.set(format!("Edit rejected: {error}")),
             }
         });
     }

@@ -219,7 +219,7 @@ impl Editor {
                     .edit(layer, write)
             });
             if let Err(error) = result {
-                self.status = format!("Edit rejected: {error}");
+                self.status.set(format!("Edit rejected: {error}"));
                 return;
             }
         }

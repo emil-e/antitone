@@ -88,10 +88,12 @@ pub(super) fn finish(state: &RefCell<MaskEdit>, editor: &mut Editor) {
                 edit.cancel_gesture();
             }
             editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
-            editor.status = format!("{} selected", state.borrow().kind.title());
+            editor
+                .status
+                .set(format!("{} selected", state.borrow().kind.title()));
         }
         Err(error) => {
-            editor.status = format!("Mask rejected: {error}");
+            editor.status.set(format!("Mask rejected: {error}"));
             let mut edit = state.borrow_mut();
             edit.cancel_gesture();
             edit.error = Some(match error {
@@ -179,7 +181,7 @@ impl tool::Tool for MaskTool {
         let captured = self.edit.borrow().dragging();
         if captured && (!allowed || !down && !released) {
             self.edit.borrow_mut().cancel_gesture();
-            editor.status = "Mask gesture cancelled".into();
+            editor.status.set("Mask gesture cancelled");
         }
         let captured = self.edit.borrow().dragging();
         let layout = canvas.layout(&mut editor.document.visit.viewport, composition);
@@ -245,11 +247,11 @@ impl tool::Tool for MaskTool {
 
     fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
         if matches!(action, tool::Action::Dismiss) {
-            editor.status = if self.edit.borrow().creating() {
-                "Mask creation cancelled".into()
+            editor.status.set(if self.edit.borrow().creating() {
+                "Mask creation cancelled"
             } else {
-                "Mask editing finished".into()
-            };
+                "Mask editing finished"
+            });
             editor.end_tool();
         }
     }

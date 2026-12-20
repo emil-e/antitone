@@ -154,7 +154,7 @@ impl Editor {
                 editor.document.lut.pending = None;
                 match result {
                     Ok(Some(asset)) => editor.set_lut(Some(asset)),
-                    Ok(None) => editor.status = "LUT preparation cancelled".into(),
+                    Ok(None) => editor.status.set("LUT preparation cancelled"),
                     Err(message) => editor.treatment_failed(message),
                 }
             });

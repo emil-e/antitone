@@ -39,7 +39,8 @@ impl Editor {
     ) -> Option<futures_channel::oneshot::Receiver<bool>> {
         let (send, receive) = futures_channel::oneshot::channel();
         if self.document.write.pending() || self.editing() {
-            self.status = "Finish or cancel the current edit before saving".into();
+            self.status
+                .set("Finish or cancel the current edit before saving");
             return None;
         }
         let mut document = self.document.capture();
@@ -69,7 +70,7 @@ impl Editor {
                         }
                         editor.document.accept_save(document);
                         editor.welcome = false;
-                        editor.status = "Project saved".into();
+                        editor.status.set("Project saved");
                         if let Err(error) = notification {
                             editor.external_failed(format!(
                                 "The project was saved, but could not be linked: {error}"
@@ -77,7 +78,7 @@ impl Editor {
                         }
                     }
                     Err(error) => {
-                        editor.status = format!("Save failed: {error}");
+                        editor.status.set(format!("Save failed: {error}"));
                         editor.save_failed(error);
                     }
                 }

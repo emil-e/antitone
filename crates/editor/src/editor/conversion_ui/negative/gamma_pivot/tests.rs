@@ -374,7 +374,7 @@ fn stale_gamma_completion_and_invalid_gamma_leave_accepted_state_unchanged() {
         settle(app);
         app.enter(|editor, _| {
             assert_eq!(editor.history_snapshot(), before);
-            assert!(editor.status.starts_with("Edit rejected:"));
+            assert!(editor.status.get().starts_with("Edit rejected:"));
             assert!(editor.document.gamma_pivot.enabled());
         });
         let gate = measurement::testing::Gate::default();
@@ -431,7 +431,7 @@ fn completed_gamma_work_cannot_publish_to_a_replacement_document() {
         app.update(|editor| {
             let saved = editor.document.capture();
             editor.document = editor.document.replacement(saved);
-            editor.status = "replacement document".into();
+            editor.status.set("replacement document");
         });
         app.pump();
         assert!(late.cancelled.is_cancelled());
@@ -443,7 +443,7 @@ fn completed_gamma_work_cannot_publish_to_a_replacement_document() {
             assert_eq!(editor.document.project, before);
             assert!(editor.document.gamma_pivot.enabled());
             assert!(editor.document.gamma_pivot.gesture.is_none());
-            assert_eq!(editor.status, "replacement document");
+            assert_eq!(editor.status.get(), "replacement document");
         });
     });
 }

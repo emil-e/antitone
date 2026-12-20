@@ -53,7 +53,11 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
             Duration::from_secs(240),
             |editor, cx| editor.request_analysis(cx),
         );
-        assert!(editor.status.starts_with("Analyzed"), "{}", editor.status);
+        assert!(
+            editor.status.get().starts_with("Analyzed"),
+            "{}",
+            editor.status
+        );
         let document = editor.document.capture();
         let approved = assemble_review(&document, || false, |_, _| {})
             .unwrap()

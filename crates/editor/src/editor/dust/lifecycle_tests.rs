@@ -321,7 +321,11 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
                         .unwrap_or_default(),
                     before
                 );
-                assert!(e.status.contains("no changes applied"), "{}", e.status);
+                assert!(
+                    e.status.get().contains("no changes applied"),
+                    "{}",
+                    e.status
+                );
                 assert_eq!(e.document.state.project, project);
             });
         });
@@ -582,7 +586,7 @@ fn photo_widget_accepts_exposure_edits_without_discarding_authored_repairs() {
                     cx,
                 );
                 assert_eq!(e.photo_settings().exposure, 16.);
-                assert!(!e.status.contains("rejected:"), "{}", e.status);
+                assert!(!e.status.get().contains("rejected:"), "{}", e.status);
                 assert_eq!(e.dust_repairs(source).unwrap().repairs(), &[repair]);
             });
         });

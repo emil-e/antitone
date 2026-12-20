@@ -118,7 +118,7 @@ fn unsupported_project_open_requires_acknowledgement_without_discarding_edits() 
                 .is_some()
         );
 
-        harness.update(|editor| editor.status = "An unrelated operation finished".into());
+        harness.update(|editor| editor.status.set("An unrelated operation finished"));
         harness.step();
         assert!(harness.query_by_label("Could not open project").is_some());
         harness.read(|editor| {
@@ -273,7 +273,7 @@ fn dropped_scans_are_not_replayed_after_a_modal_and_non_raw_drops_do_not_import(
             .unwrap();
         drop_paths(&mut harness, [project_file]);
         harness.read(|editor| {
-            assert_eq!(editor.status, "No RAW files were dropped");
+            assert_eq!(editor.status.get(), "No RAW files were dropped");
             assert!(!editor.document.files.pending());
             assert!(editor.document.importing.is_none());
             assert!(editor.document.path.is_none());
@@ -1100,7 +1100,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
                 e.has_hosted_tool(),
                 e.dialogs.is_open(),
                 e.document.write.pending(),
-                e.status.clone()
+                e.status.get()
             ))
         );
         harness

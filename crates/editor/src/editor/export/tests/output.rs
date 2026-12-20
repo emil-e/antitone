@@ -411,7 +411,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
                 .cancelled
                 .cancel();
         });
-        assert!(editor.status.contains("cancel"), "{}", editor.status);
+        assert!(editor.status.get().contains("cancel"), "{}", editor.status);
         assert_eq!(std::fs::read(&path).unwrap(), b"existing destination");
         assert_eq!(
             std::fs::read_dir(directory.path()).unwrap().count(),

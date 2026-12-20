@@ -226,7 +226,7 @@ fn unavailable_services_finish_the_activity_without_opening_review() {
             assert_eq!(e.document.state.project, before);
             assert!(!e.interaction_blocked());
             assert!(e.activities.view().is_none());
-            assert!(e.status.contains("unavailable"));
+            assert!(e.status.get().contains("unavailable"));
         });
     });
     scheduler.close();

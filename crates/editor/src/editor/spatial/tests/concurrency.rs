@@ -137,7 +137,7 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
         app.read(|e| {
             assert!(e.document.spatial.ready().roll.is_none());
             assert!(
-                e.status.contains("authored sibling failure"),
+                e.status.get().contains("authored sibling failure"),
                 "{}",
                 e.status
             );
@@ -173,7 +173,7 @@ fn acquisition_failure_retires_the_sibling_without_delivering_its_lease_or_publi
         assert_no_regions(app, waiter);
         app.read(|e| {
             assert!(
-                e.status.contains("authored acquisition failure"),
+                e.status.get().contains("authored acquisition failure"),
                 "{}",
                 e.status
             );

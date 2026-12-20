@@ -54,7 +54,7 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         app.read(|editor| {
             assert!(
-                editor.status.contains("too few eligible roll picture samples for the dense tail"),
+                editor.status.get().contains("too few eligible roll picture samples for the dense tail"),
                 "{}", editor.status
             );
             assert!(editor.document.analysis_review().is_none());
@@ -153,7 +153,11 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
         });
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         app.read(|editor| {
-            assert!(editor.status.contains("Analyzed"), "{}", editor.status);
+            assert!(
+                editor.status.get().contains("Analyzed"),
+                "{}",
+                editor.status
+            );
             assert!(editor.document.state.project.dmin().is_some());
             assert_eq!(
                 editor.document.state.project.source(target).unwrap().crop,

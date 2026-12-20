@@ -178,19 +178,20 @@ impl Editor {
         cancelled: bool,
     ) {
         if cancelled {
-            self.status = "Analysis cancelled".into();
+            self.status.set("Analysis cancelled");
             return;
         }
         match result {
             Ok(Some(outcome)) => {
                 if let Err(error) = verify(snapshot) {
-                    self.status = format!("Analysis discarded: {error}; grade unchanged");
+                    self.status
+                        .set(format!("Analysis discarded: {error}; grade unchanged"));
                     return;
                 }
                 let mut transaction = match self.edit_project("Analyze roll") {
                     Ok(edit) => edit,
                     Err(error) => {
-                        self.status = format!("Analysis rejected: {error}");
+                        self.status.set(format!("Analysis rejected: {error}"));
                         return;
                     }
                 };
@@ -198,7 +199,7 @@ impl Editor {
                     .update(|project| outcome.grade.apply(project))
                     .and_then(|()| self.commit_project(transaction))
                 {
-                    self.status = format!("Analysis rejected: {error}");
+                    self.status.set(format!("Analysis rejected: {error}"));
                     return;
                 }
                 self.document.visit.adjustment_layers = AdjustmentLayerEditor::default();
@@ -215,25 +216,28 @@ impl Editor {
                 } else {
                     "frames"
                 };
-                self.status = format!("Analyzed {} {unit}. {calibration}", outcome.frames);
+                let mut status = format!("Analyzed {} {unit}. {calibration}", outcome.frames);
                 match outcome.balance_source {
-                    BalanceSource::LowChromaSpread => self.status.push_str(
+                    BalanceSource::LowChromaSpread => status.push_str(
                         " Used statistical white balance; little measured colour variation.",
                     ),
-                    BalanceSource::NoPhotoVotes => self
-                        .status
-                        .push_str(" Used statistical white balance; no photo votes."),
+                    BalanceSource::NoPhotoVotes => {
+                        status.push_str(" Used statistical white balance; no photo votes.")
+                    }
                     BalanceSource::PhotoVotes(votes) if votes != outcome.frames => {
-                        self.status.push_str(&format!(
+                        status.push_str(&format!(
                             " Shared WB used {votes}/{} photo votes.",
                             outcome.frames
                         ));
                     }
                     BalanceSource::PhotoVotes(_) => {}
                 }
+                self.status.set(status);
             }
-            Ok(None) => self.status = "Analysis cancelled".into(),
-            Err(error) => self.status = format!("Analysis failed: {error}. Grade unchanged."),
+            Ok(None) => self.status.set("Analysis cancelled"),
+            Err(error) => self
+                .status
+                .set(format!("Analysis failed: {error}. Grade unchanged.")),
         }
     }
 }
@@ -323,7 +327,9 @@ impl tool::Tool for AnalyzeTool {
             && let Some(id) = source
             && let Err(error) = self.operation.edit_region(id, region)
         {
-            editor.status = format!("Cannot set picture area: {error}");
+            editor
+                .status
+                .set(format!("Cannot set picture area: {error}"));
         }
         let region = source.and_then(|id| self.operation.selected_region(id));
         view.show_cursor(drag, region);
@@ -583,18 +589,20 @@ impl Operation {
         match &*self.phase.borrow() {
             Phase::Regions => {
                 editor.cancel_spatial();
-                editor.status = "Analysis cancelled; grade unchanged".into();
+                editor.status.set("Analysis cancelled; grade unchanged");
                 editor.end_tool();
             }
             Phase::Manual {
                 decision: Some(_), ..
             } => {
-                editor.status = "Analysis review cancelled; grade unchanged".into();
+                editor
+                    .status
+                    .set("Analysis review cancelled; grade unchanged");
                 editor.end_tool();
             }
             Phase::Preparing | Phase::AutomaticFit | Phase::Manual { decision: None, .. } => {
                 self.cancelled.cancel();
-                editor.status = "Cancelling analysis…".into();
+                editor.status.set("Cancelling analysis…");
             }
         }
     }
@@ -624,7 +632,7 @@ impl Operation {
         editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
         editor.document.visit.analysis_view = ReviewView::default();
         editor.document.visit.analysis_view.viewport.fit();
-        editor.status = "Set picture area for roll".into();
+        editor.status.set("Set picture area for roll");
         let (decision, result) = oneshot::channel();
         *self.phase.borrow_mut() = Phase::Manual {
             review: Review { approved },
@@ -649,7 +657,9 @@ impl Operation {
             }
             let document = editor.document.capture();
             if let Err(error) = verify_areas(&document, &review.approved) {
-                editor.status = format!("Cannot analyze: {error}. Grade unchanged.");
+                editor
+                    .status
+                    .set(format!("Cannot analyze: {error}. Grade unchanged."));
                 return;
             }
             let Some(decision) = decision.take() else {
@@ -680,7 +690,7 @@ impl Operation {
             *self.activity.borrow_mut() = Some(activity.reporter());
         }
         *self.phase.borrow_mut() = Phase::Preparing;
-        editor.status = "Preparing analysis areas…".into();
+        editor.status.set("Preparing analysis areas…");
         activity
     }
 
@@ -702,7 +712,7 @@ impl Operation {
             *self.activity.borrow_mut() = Some(activity.reporter());
         }
         activity.progress(0, total);
-        editor.status = "Analyzing roll…".into();
+        editor.status.set("Analyzing roll…");
         FitInput {
             activity,
             photo_analysis: editor.document.photo_analysis.access(),
@@ -754,11 +764,15 @@ async fn sampling_review(
     let mut approved = cx.update(|editor| match result {
         Ok(Some(approved)) if !cancelled.is_cancelled() => Some(approved),
         Err(error) if !cancelled.is_cancelled() => {
-            editor.status = format!("Area preparation failed: {error}. Grade unchanged.");
+            editor.status.set(format!(
+                "Area preparation failed: {error}. Grade unchanged."
+            ));
             None
         }
         _ => {
-            editor.status = "Analysis-area preparation cancelled; grade unchanged".into();
+            editor
+                .status
+                .set("Analysis-area preparation cancelled; grade unchanged");
             None
         }
     })??;
@@ -777,7 +791,9 @@ async fn sampling_review(
     cx.update(|editor| {
         let document = editor.document.capture();
         if let Err(error) = verify_areas(&document, &approved) {
-            editor.status = format!("Cannot analyze: {error}. Grade unchanged.");
+            editor
+                .status
+                .set(format!("Cannot analyze: {error}. Grade unchanged."));
             return None;
         }
         let request = Request {

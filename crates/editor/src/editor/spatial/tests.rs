@@ -101,7 +101,11 @@ fn confirm_with_cached_camera_evidence(
         !editor.interaction_blocked() && editor.document.analysis_operation().is_none()
     });
     app.read(|editor| {
-        assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
+        assert!(
+            editor.status.get().starts_with("Analyzed 2"),
+            "{}",
+            editor.status
+        );
         assert!(editor.document.analysis_review().is_none());
         assert!(Arc::ptr_eq(&editor.document.spatial.ready(), &metadata));
         assert_eq!(editor.document.sampling_inputs.retained_bytes(), retained);
@@ -193,7 +197,7 @@ fn missing_cached_camera_evidence_and_an_unavailable_worker_preserve_the_entire_
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(
-                e.status.contains("RAW development worker stopped"),
+                e.status.get().contains("RAW development worker stopped"),
                 "{}",
                 e.status
             );

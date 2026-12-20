@@ -181,8 +181,9 @@ impl Editor {
                 } else if let Some((status, error)) = self.preview_status() {
                     status.compact(ui).on_hover_text(error.to_string());
                 } else {
-                    ui.add(egui::Label::new(&self.status).truncate())
-                        .on_hover_text(&self.status);
+                    let status = self.status.get();
+                    ui.add(egui::Label::new(&status).truncate())
+                        .on_hover_text(status);
                 }
             },
             view.as_ref().and_then(|view| view.footer_activity()),

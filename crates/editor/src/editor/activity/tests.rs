@@ -12,7 +12,7 @@ fn save_feedback_is_owned_by_the_document_write_not_its_callers_waiter() {
             drop(editor.start_save(path.clone(), crate::project::Save::New, cx));
             assert!(editor.document.write.pending() && editor.interaction_blocked());
             assert_eq!(editor.activities.view().unwrap().title, "Saving project…");
-            editor.status = "Unrelated status".into();
+            editor.status.set("Unrelated status");
             assert_eq!(editor.activities.view().unwrap().title, "Saving project…");
         });
         app.pump();
@@ -77,7 +77,7 @@ fn export_activity_closes_before_awaited_failure_feedback() {
                 cx,
             );
             assert!(editor.document.export.operation.is_some());
-            editor.status = "Unrelated preview status".into();
+            editor.status.set("Unrelated preview status");
             assert_eq!(editor.activities.view().unwrap().title, "Exporting…");
             before
         });
@@ -161,7 +161,7 @@ fn analysis_cancellation_is_reachable_from_every_stage_and_stays_pending_until_a
             });
             app.read(|editor| {
                 assert!(!editor.interaction_blocked() && editor.activities.view().is_none());
-                assert_eq!(editor.status, "Analysis cancelled");
+                assert_eq!(editor.status.get(), "Analysis cancelled");
             });
         });
     }
@@ -220,7 +220,7 @@ fn retired_analysis_progress_and_cancel_actions_cannot_touch_the_new_task() {
         });
         app.pump();
         assert!(reply.result.send(Ok(None)).is_err());
-        app.read(|editor| assert!(!editor.status.contains("Analysis cancelled")));
+        app.read(|editor| assert!(!editor.status.get().contains("Analysis cancelled")));
     });
 }
 
@@ -355,7 +355,7 @@ fn matching_success_retires_source_and_measurement_activity() {
                     app.read(|editor| editor.history_label(crate::editor::history::Direction::Undo)),
                     Some("Calibration pick"),
                     "{}",
-                    app.read(|editor| editor.status.clone())
+                    app.read(|editor| editor.status.get())
                 );
             }
             assert!(

@@ -148,7 +148,7 @@ impl Editor {
             self.commit_project(draft)
         })();
         if let Err(error) = result {
-            self.status = format!("Orientation rejected: {error}");
+            self.status.set(format!("Orientation rejected: {error}"));
             return;
         }
         self.document.visit.viewport.fit();

@@ -161,7 +161,7 @@ pub(in crate::editor) async fn pick_dmin(cx: UiContext<'_, Editor>) {
     };
     cx.update(|editor| {
         if let Err(error) = set_dmin(editor, value) {
-            editor.status = error;
+            editor.status.set(error);
         }
     });
 }
@@ -181,7 +181,7 @@ pub(in crate::editor) async fn pick_gamma(cx: UiContext<'_, Editor>) {
     let (source, dmin) = match captured {
         Ok(input) => input,
         Err(error) => {
-            cx.update(|editor| editor.status = error);
+            cx.update(|editor| editor.status.set(error));
             return;
         }
     };
@@ -193,7 +193,7 @@ pub(in crate::editor) async fn pick_gamma(cx: UiContext<'_, Editor>) {
             .map_err(|error| error.to_string())
             .and_then(|balance| set_gamma_balance(editor, dmin, balance));
         if let Err(error) = result {
-            editor.status = format!("Pick rejected: {error}");
+            editor.status.set(format!("Pick rejected: {error}"));
         }
     });
 }
@@ -207,24 +207,29 @@ async fn measure_reference(
     let source = match captured {
         Ok(source) => source,
         Err(error) => {
-            cx.update(|editor| editor.status = error);
+            cx.update(|editor| editor.status.set(error));
             return None;
         }
     };
-    let gpu = cx.read(|editor| editor.gpu.clone());
-    let worker_cx = cx.clone();
-    measurement::run(cx, display.label, async move {
+    let (ui, gpu) = cx.read(|editor| (editor.context(cx), editor.gpu.clone()));
+    #[cfg(test)]
+    let gate = cx.read(|editor| editor.document.visit.measurement_gate.clone());
+    measurement::run(&ui, display.label, async move {
         let context = source.await?;
         let field = context
             .correction
             .gpu()
             .map_err(|error| error.to_string())?;
-        measurement::query(&worker_cx, move |cancelled| {
-            let gpu = measurement::query_gpu(gpu.as_ref())?;
-            query::reference(gpu, &context.source, field, region, &|| {
-                cancelled.is_cancelled()
-            })
-        })
+        measurement::query(
+            #[cfg(test)]
+            gate,
+            move |cancelled| {
+                let gpu = measurement::query_gpu(gpu.as_ref())?;
+                query::reference(gpu, &context.source, field, region, &|| {
+                    cancelled.is_cancelled()
+                })
+            },
+        )
         .await
     })
     .await
@@ -252,7 +257,7 @@ fn set_gamma_balance(editor: &mut Editor, dmin: DVec3, balance: Balance) -> Resu
     editor
         .commit_project(edit)
         .map_err(|error| error.to_string())?;
-    editor.status = "Gamma balance set".into();
+    editor.status.set("Gamma balance set");
     Ok(())
 }
 
@@ -277,6 +282,6 @@ pub(in crate::editor) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(
     if !was_calibrated && editor.calibration().is_some() {
         editor.document.source = false;
     }
-    editor.status = "Dmin measured".into();
+    editor.status.set("Dmin measured");
     Ok(())
 }

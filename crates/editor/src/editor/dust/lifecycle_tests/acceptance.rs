@@ -325,7 +325,7 @@ fn stopped_execution_leaves_no_pending_stroke_or_accepted_edit() {
             e.commit_dust_mask(cx);
             assert!(!e.dust_search_pending());
             assert_eq!(e.document.state.project, before);
-            assert!(e.status.contains("stopped"));
+            assert!(e.status.get().contains("stopped"));
         });
         assert!(gate.is_empty());
     });
@@ -385,7 +385,7 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
         settled(app);
         app.read(|e| {
             assert_eq!(e.document.state.project, before);
-            assert!(e.status.contains("no clean donor"), "{}", e.status);
+            assert!(e.status.get().contains("no clean donor"), "{}", e.status);
             assert_eq!(e.history_label(history::Direction::Undo), None);
         });
     });

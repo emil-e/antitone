@@ -187,7 +187,12 @@ fn a_live_project_edit_keeps_exclusive_edit_authority() {
         app.read(|editor| {
             assert_eq!(editor.document.project, before);
             assert_eq!(editor.history_label(Direction::Undo), prior_undo);
-            assert!(editor.status.contains("finish or cancel the current edit"));
+            assert!(
+                editor
+                    .status
+                    .get()
+                    .contains("finish or cancel the current edit")
+            );
         });
         app.update(|editor| editor.commit_project(edit).unwrap());
         app.read(|editor| {
@@ -228,7 +233,7 @@ fn a_pending_open_cannot_gain_an_edit_after_its_departure_check() {
             assert!(editor.document.files.opening());
             assert_eq!(editor.document.project, before);
             assert_eq!(editor.history_label(Direction::Undo), prior_undo);
-            assert!(editor.status.contains("leaving this project"));
+            assert!(editor.status.get().contains("leaving this project"));
         });
         drop(hold);
         app.run_until(LIMIT, |editor| !editor.document.files.opening());
@@ -253,14 +258,14 @@ fn reopening_the_same_roll_retires_the_original_command() {
             reply.send(Ok(HashMap::from([(shown, turn)]))).unwrap();
             let reopened = editor.document.capture();
             editor.document = editor.document.replacement(reopened);
-            editor.status = "Replacement roll".into();
+            editor.status.set("Replacement roll");
         });
         app.pump();
         app.read(|editor| {
             assert!(editor.document.auto_orient.is_none());
             assert_eq!(editor.document.project, before);
             assert_eq!(editor.history_label(Direction::Undo), None);
-            assert_eq!(editor.status, "Replacement roll");
+            assert_eq!(editor.status.get(), "Replacement roll");
         });
     });
 }
@@ -346,7 +351,7 @@ fn failed_analysis_does_not_accept_an_orientation_edit() {
         app.read(|editor| {
             assert_eq!(editor.document.project, before);
             assert_eq!(editor.history_label(Direction::Undo), prior_undo);
-            assert!(editor.status.contains("Photo prediction failed"));
+            assert!(editor.status.get().contains("Photo prediction failed"));
         });
     });
 }

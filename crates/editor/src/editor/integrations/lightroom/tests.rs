@@ -177,7 +177,7 @@ fn failed_lightroom_receipt_keeps_the_successful_save_and_its_clean_baseline() {
             assert!(!editor.document.dirty());
             assert!(editor.dialogs.is_open());
             assert!(
-                editor.status.contains("could not be linked"),
+                editor.status.get().contains("could not be linked"),
                 "{}",
                 editor.status
             );

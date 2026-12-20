@@ -47,10 +47,9 @@ fn start(
     original.last_edit = Instant::now() - Duration::from_secs(1);
     original.request_with(
         editor.display.renderer.as_ref(),
-        &mut editor.status,
+        &editor.status.handle(),
         &egui::Context::default(),
         &cx.executor(),
-        crate::editor::canvas::report_status(cx),
     );
 }
 
@@ -86,10 +85,9 @@ fn reference_demand(
     original.last_edit = Instant::now() - Duration::from_secs(1);
     original.request_with(
         e.display.renderer.as_ref(),
-        &mut e.status,
+        &e.status.handle(),
         &egui::Context::default(),
         &cx.executor(),
-        crate::editor::canvas::report_status(cx),
     );
     resource
 }
@@ -412,29 +410,29 @@ fn only_the_live_attempt_can_report_failure_when_identical_demand_returns() {
         let hold_successor = crate::background::testing::pause();
         app.enter(|e, cx| {
             original.leave();
-            e.status = "Waiting for current view".into();
+            e.status.set("Waiting for current view");
             start(&mut original, e, wanted.clone(), cx);
         });
         app.pump();
         assert!(retired.upgrade().is_none());
         app.read(|e| {
             assert!(original.refining() && original.rendered().is_none());
-            assert_eq!(e.status, "Waiting for current view");
+            assert_eq!(e.status.get(), "Waiting for current view");
         });
 
         drop(hold_successor);
         app.run_until(Duration::from_secs(15), |_| original.failed());
         app.enter(|e, cx| {
             assert!(!original.refining() && original.rendered().is_none());
-            assert!(e.status.starts_with("Original view failed:"));
-            e.status = "Later feedback".into();
+            assert!(e.status.get().starts_with("Original view failed:"));
+            e.status.set("Later feedback");
             start(&mut original, e, wanted, cx);
             assert!(!original.refining());
         });
         app.pump();
         app.read(|e| {
             assert!(original.failed());
-            assert_eq!(e.status, "Later feedback");
+            assert_eq!(e.status.get(), "Later feedback");
         });
     });
 }

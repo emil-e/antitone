@@ -14,22 +14,19 @@ pub(super) fn query_gpu(capture: Option<&GpuHandles>) -> Result<&GpuHandles, Err
 
 /// Await photographic work with cancellable measurement feedback, independently of selection.
 pub(super) async fn run<T>(
-    cx: &UiContext<'_, Editor>,
+    cx: &context::Context<'_>,
     label: &str,
     work: impl Future<Output = Result<T, String>>,
 ) -> Option<T> {
-    let cancelled = Cancellation::default();
-    let activity = cx.read(|editor| {
-        editor.activities.start(
-            ActivityOptions::new(format!("Measuring {label}…"))
-                .modal()
-                .cancellable(
-                    "Cancel measurement",
-                    "Cancelling measurement…",
-                    cancelled.clone(),
-                ),
-        )
-    });
+    let activity = cx.activity(
+        ActivityOptions::new(format!("Measuring {label}…"))
+            .modal()
+            .cancellable(
+                "Cancel measurement",
+                "Cancelling measurement…",
+                Cancellation::default(),
+            ),
+    )?;
     let stopped = async {
         activity.cancelled().await;
         None
@@ -37,18 +34,16 @@ pub(super) async fn run<T>(
     let result = futures_lite::future::or(stopped, async { Some(work.await) }).await;
     drop(activity);
     if let Some(Err(error)) = &result {
-        cx.update(|editor| editor.status = error.clone());
+        cx.status(error);
     }
     result.and_then(Result::ok)
 }
 
 /// Execute the captured synchronous measurement off the UI thread.
 pub(super) async fn query<T: Send + 'static>(
-    _cx: &UiContext<'_, Editor>,
+    #[cfg(test)] gate: Option<testing::Gate>,
     work: impl FnOnce(Cancellation) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, String> {
-    #[cfg(test)]
-    let gate = _cx.read(|editor| editor.document.visit.measurement_gate.clone());
     crate::background::run(move |cancelled| {
         #[cfg(test)]
         if let Some(gate) = &gate

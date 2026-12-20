@@ -59,9 +59,11 @@ mod files;
 use files::FileAction;
 #[cfg(test)]
 use files::Transition;
+mod context;
 mod dialogs;
 
 mod activity;
+mod status;
 mod welcome;
 mod workspace;
 mod workspace_input;
@@ -180,7 +182,7 @@ pub struct Editor {
     canvas_frame: canvas::Frame,
     display: canvas::preview::Display,
     treatments: treatments::Session,
-    status: String,
+    status: status::Status,
     workspace_input: workspace_input::WorkspaceInput,
     activities: Activities,
     #[cfg(test)]
@@ -209,6 +211,15 @@ pub struct Editor {
 impl Editor {
     fn preview_target(&self) -> OutputTarget {
         self.display.target(self.document.target())
+    }
+
+    fn context<'scope>(&self, runtime: &UiContext<'scope, Self>) -> context::Context<'scope> {
+        context::Context::new(
+            runtime.executor(),
+            &self.activities,
+            &self.dialogs,
+            &self.status,
+        )
     }
 
     fn interaction_blocked(&self) -> bool {
@@ -256,7 +267,7 @@ impl Editor {
         self.apply_cache_budgets();
         self.canvas_frame = Default::default();
         self.remember_imported_lut();
-        self.status = "Project ready".into();
+        self.status.set("Project ready");
     }
 
     fn activate_project(

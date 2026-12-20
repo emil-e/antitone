@@ -518,7 +518,7 @@ fn pending_photo_loading_accepts_mouse_and_keyboard_replacement_and_ignores_old_
                     !editor.interaction_blocked()
                         && editor.document.visit.current_source == Some(second)
                 );
-                assert_ne!(editor.status, "obsolete failure");
+                assert_ne!(editor.status.get(), "obsolete failure");
                 editor.begin_crop();
                 assert!(editor.cropping());
                 assert!(editor.document.visit.source.pending());
@@ -528,7 +528,7 @@ fn pending_photo_loading_accepts_mouse_and_keyboard_replacement_and_ignores_old_
             app.read(|editor| {
                 assert_eq!(editor.document.active_index(), Some(1));
                 assert!(editor.cropping());
-                assert_ne!(editor.status, "obsolete failure");
+                assert_ne!(editor.status.get(), "obsolete failure");
             });
         });
     }

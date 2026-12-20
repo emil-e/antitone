@@ -106,7 +106,7 @@ fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
             let history = editor
                 .history_label(history::Direction::Undo)
                 .map(str::to_owned);
-            let status = editor.status.clone();
+            let status = editor.status.get();
             editor.test_mask_preview(collapsed);
             assert!(editor.mask_preview_source().is_none());
             editor.finish_mask(true);
@@ -117,7 +117,7 @@ fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
                 editor.history_label(history::Direction::Undo),
                 history.as_deref()
             );
-            assert_eq!(editor.status, status);
+            assert_eq!(editor.status.get(), status);
         }
     });
 }

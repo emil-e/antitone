@@ -179,7 +179,8 @@ impl Editor {
             self.document.thumbnails.release_selected();
             self.document.thumbnails.clear_visible();
             self.document.visit.viewport.fit();
-            self.status = "No photos in this roll. Add scans to continue.".into();
+            self.status
+                .set("No photos in this roll. Add scans to continue.");
             return;
         };
         self.load_photo(selected, cx);
@@ -209,13 +210,14 @@ impl Editor {
 
         self.document.visit.selection_timing =
             Some(Arc::new(SelectionTiming::new(Some(selected), started)));
-        self.status = self
-            .document
-            .project
-            .source(selected)
-            .ok()
-            .and_then(|source| source.path.file_name())
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        self.status.set(
+            self.document
+                .project
+                .source(selected)
+                .ok()
+                .and_then(|source| source.path.file_name())
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+        );
 
         self.start_source_acquisition(selected, cx);
 
@@ -300,7 +302,7 @@ impl Editor {
                     "source_ready"
                 );
 
-                self.status = format!(
+                self.status.set(format!(
                     "{} • {} × {}",
                     ready
                         .key
@@ -310,9 +312,9 @@ impl Editor {
                         .to_string_lossy(),
                     ready.area().width,
                     ready.area().height
-                );
+                ));
                 if let Some(notice) = self.document.visit.return_notice.take() {
-                    self.status = notice;
+                    self.status.set(notice);
                 }
                 self.document.visit.source.ready = Some(ready);
             }
@@ -324,7 +326,7 @@ impl Editor {
                 );
 
                 self.document.visit.selection_timing = None;
-                self.status = error;
+                self.status.set(error);
             }
         }
     }

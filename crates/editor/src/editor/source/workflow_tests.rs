@@ -463,7 +463,12 @@ fn a_source_provider_failure_finishes_the_visit_activity_without_publishing() {
         app.read(|editor| {
             assert!(editor.document.visit.source.ready.is_none());
             assert!(editor.activities.view().is_none());
-            assert!(editor.status.contains("RAW development worker stopped"));
+            assert!(
+                editor
+                    .status
+                    .get()
+                    .contains("RAW development worker stopped")
+            );
         });
     });
 }
@@ -533,7 +538,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                 assert!(old_view.upgrade().is_none());
                 (
                     editor.visit_lifetime(),
-                    editor.status.clone(),
+                    editor.status.get(),
                     editor
                         .document
                         .visit
@@ -558,7 +563,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
             app.pump();
             app.read(|editor| {
                 assert!(view.upgrade().is_some());
-                assert_eq!(editor.status, status);
+                assert_eq!(editor.status.get(), status);
                 match (current, &editor.document.visit.source.ready) {
                     (Some(current), Some(ready)) => {
                         assert!(Arc::ptr_eq(&current, &ready.developed))

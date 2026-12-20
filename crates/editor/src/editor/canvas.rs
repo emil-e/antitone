@@ -136,15 +136,6 @@ fn preview_mapping(image: egui::Rect, draw: egui::Rect) -> crate::geometry::Text
     }
 }
 
-pub(super) fn report_status<'scope>(
-    cx: &UiContext<'scope, Editor>,
-) -> impl FnOnce(String) + 'scope {
-    let cx = cx.clone();
-    move |message| {
-        cx.update(|editor| editor.status = message);
-    }
-}
-
 impl Editor {
     pub(super) fn prepare_selected_proxy(
         &mut self,
@@ -511,7 +502,7 @@ impl SourceView {
         exposure: f64,
         white_balance: crate::raw::SourceWhiteBalance,
         output: preview::Output<'_, 'scope>,
-        (status, report): (&mut String, impl FnOnce(String) + 'scope),
+        status: &status::Handle,
     ) -> Option<crate::rendering::preview::PaintedFrame> {
         let ReferenceImage { source, proxy, .. } = self.ready.as_ref()?;
         let preview = source.metadata().source_preview(source.white_balance());
@@ -544,20 +535,15 @@ impl SourceView {
             source: source.clone(),
         });
         if let Some(renderer) = &output.display.renderer {
-            self.original.request_with(
-                Some(renderer),
-                status,
-                canvas.ui.ctx(),
-                &output.executor,
-                report,
-            );
+            self.original
+                .request_with(Some(renderer), status, canvas.ui.ctx(), &output.executor);
         }
         let original = self.original.rendered();
         let draw = layout.image.intersect(layout.canvas);
         let presentation = match &output.display.presentation {
             Ok(presentation) => presentation,
             Err(error) => {
-                *status = error.to_string();
+                status.set(error.to_string());
                 canvas.ui.label("Preview unavailable");
                 return None;
             }
@@ -570,7 +556,7 @@ impl SourceView {
             let frame = match preview_frame(composition, proxy.size()) {
                 Ok(frame) => frame,
                 Err(error) => {
-                    *status = error.to_string();
+                    status.set(error.to_string());
                     return None;
                 }
             };
@@ -592,7 +578,7 @@ impl SourceView {
                 output.display.renderer.as_ref()?.queue().clone(),
                 canvas.ui.ctx().clone(),
             )
-            .map_err(|error| *status = error.to_string())
+            .map_err(|error| status.set(error.to_string()))
             .ok()
         });
         let Some(paint) = paint else {

@@ -80,7 +80,8 @@ impl Editor {
             Ok::<_, Error>(())
         });
         if let Err(error) = result {
-            self.status = format!("Film baseline edit rejected: {error}");
+            self.status
+                .set(format!("Film baseline edit rejected: {error}"));
             return;
         }
         self.commit_control(edit, response);
@@ -229,7 +230,9 @@ fn edit_noise_reduction(
         noise_reduction.validate()
     });
     if let Err(error) = result {
-        editor.status = format!("Noise reduction edit rejected: {error}");
+        editor
+            .status
+            .set(format!("Noise reduction edit rejected: {error}"));
         return;
     }
     editor.commit_control(edit, response);

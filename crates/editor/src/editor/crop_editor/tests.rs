@@ -205,7 +205,7 @@ fn photo_scope_drop_discards_crop_navigation_without_copying_it_into_the_next_vi
     h.frame(vec![]);
     assert_ne!(h.editor.document.crop_viewport(), normal);
     let project = h.editor.document.state.project.clone();
-    let status = h.editor.status.clone();
+    let status = h.editor.status.get();
     h.editor
         .replace_photo_scope(h.editor.document.visit.current_source);
     assert!(h.editor.document.crop_edit().is_none());
@@ -213,7 +213,8 @@ fn photo_scope_drop_discards_crop_navigation_without_copying_it_into_the_next_vi
     assert!(h.editor.photo_crop().is_none());
     assert_eq!(h.editor.document.state.project, project);
     assert_eq!(
-        h.editor.status, status,
+        h.editor.status.get(),
+        status,
         "owner retirement must not simulate Dismiss"
     );
 }
@@ -814,7 +815,7 @@ impl Harness {
                     let input_allowed = self.editor.canvas_input_allowed(ui, canvas);
                     let layout = ui
                         .add_enabled_ui(input_allowed, |ui| {
-                            crop.interact(ui, &response, layout, &mut self.editor.status)
+                            crop.interact(ui, &response, layout, &self.editor.status.handle())
                         })
                         .inner;
                     crop.paint(ui, layout);

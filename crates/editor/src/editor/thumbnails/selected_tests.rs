@@ -419,12 +419,12 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
                 assert!(!editor.interaction_blocked());
                 assert!(editor.document.visit.pending_preview.is_none());
                 assert!(editor.document.visit.selection_timing.is_none());
-                assert_eq!(editor.status, "current load failed");
+                assert_eq!(editor.status.get(), "current load failed");
 
                 let failed = editor.visit_lifetime();
                 editor.browse_photo(b_id, cx);
                 assert!(failed.upgrade().is_some());
-                assert_eq!(editor.status, "current load failed");
+                assert_eq!(editor.status.get(), "current load failed");
                 assert!(editor.document.visit.pending_preview.is_none());
                 assert!(!editor.document.visit.source.pending());
 
@@ -442,7 +442,7 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
             });
             app.pump();
             app.read(|editor| {
-                assert_eq!(editor.status, "Project ready");
+                assert_eq!(editor.status.get(), "Project ready");
                 assert!(editor.document.project.sources.is_empty());
             });
         });

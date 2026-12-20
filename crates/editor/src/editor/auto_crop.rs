@@ -38,7 +38,7 @@ fn capture_review(editor: &mut Editor, photos: Vec<SourceId>) -> Option<Draft> {
         return None;
     }
     let draft = Draft::capture(&review_inputs(editor), photos, editor.auto_crop_margin);
-    editor.status.clone_from(&draft.summary);
+    editor.status.set(&draft.summary);
     Some(draft)
 }
 
@@ -244,14 +244,16 @@ impl tool::Tool for AutoCropTool {
                     return;
                 };
                 if snapshot.entries.is_empty() {
-                    editor.status = "Auto-crop has no proposals to apply".into();
+                    editor.status.set("Auto-crop has no proposals to apply");
                     return;
                 }
                 match apply_review(editor, &snapshot) {
                     Ok(()) => {
                         editor.document.visit.viewport.fit();
-                        editor.status =
-                            format!("Auto-crop applied to {} photos", snapshot.entries.len());
+                        editor.status.set(format!(
+                            "Auto-crop applied to {} photos",
+                            snapshot.entries.len()
+                        ));
                         editor.end_tool();
                     }
                     Err(Rejection { source, error }) => {
@@ -261,13 +263,16 @@ impl tool::Tool for AutoCropTool {
                         {
                             draft.record_problem(source, reason.clone());
                         }
-                        editor.status =
-                            format!("Auto-crop not applied: {reason}. Cancel and start again.");
+                        editor.status.set(format!(
+                            "Auto-crop not applied: {reason}. Cancel and start again."
+                        ));
                     }
                 }
             }
             tool::Action::Dismiss => {
-                editor.status = "Auto-crop cancelled; photo geometry unchanged".into();
+                editor
+                    .status
+                    .set("Auto-crop cancelled; photo geometry unchanged");
                 editor.end_tool();
             }
             _ => {}
@@ -334,7 +339,9 @@ impl Draft {
             return;
         }
         if !percent.is_finite() || !(0.0..=framing::MAX_MARGIN_PERCENT).contains(&percent) {
-            editor.status = "Auto-crop margin rejected: invalid percentage".into();
+            editor
+                .status
+                .set("Auto-crop margin rejected: invalid percentage");
             return;
         }
         let mut failed_source = None;
@@ -359,8 +366,9 @@ impl Draft {
                     entry.draft = draft;
                 }
                 editor.auto_crop_margin = percent;
-                editor.status =
-                    format!("Auto-crop draft margin: {percent:.2}% · Apply to accept, or Cancel.");
+                editor.status.set(format!(
+                    "Auto-crop draft margin: {percent:.2}% · Apply to accept, or Cancel."
+                ));
             }
             Err(error) => {
                 let reason = reason(error);
@@ -368,7 +376,9 @@ impl Draft {
                     failed_source.expect("failed proposal retains source"),
                     reason.clone(),
                 );
-                editor.status = format!("Auto-crop draft unchanged: {reason}");
+                editor
+                    .status
+                    .set(format!("Auto-crop draft unchanged: {reason}"));
             }
         }
     }

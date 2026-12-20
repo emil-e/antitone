@@ -38,7 +38,8 @@ impl WorkspaceInput {
     }
 
     fn repaint(&self) {
-        if let Some(context) = self.state.context.borrow().as_ref() {
+        let context = self.state.context.borrow().clone();
+        if let Some(context) = context {
             context.request_repaint();
         }
     }

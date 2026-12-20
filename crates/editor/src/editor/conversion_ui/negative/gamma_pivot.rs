@@ -133,12 +133,11 @@ impl Editor {
         if let Some(pending) = &mut state.pending {
             pending.response.active = false;
         }
-        self.status = if state.enabled() {
+        self.status.set(if state.enabled() {
             "Gamma midtone lock on"
         } else {
             "Gamma midtone lock off"
-        }
-        .into();
+        });
     }
 
     pub(super) fn gamma_compensation_required(
@@ -250,7 +249,7 @@ impl Editor {
         {
             Ok(reference) => reference,
             Err(error) => {
-                self.status = format!("Edit rejected: {error}");
+                self.status.set(format!("Edit rejected: {error}"));
                 return;
             }
         };
@@ -333,12 +332,12 @@ impl Editor {
                     Ok(())
                 });
                 if let Err(error) = accepted {
-                    editor.status = format!("Edit rejected: {error}");
+                    editor.status.set(format!("Edit rejected: {error}"));
                     editor.document.history.finish_control(pending.response.id);
                 }
             });
         }) else {
-            self.status = "Application stopped".into();
+            self.status.set("Application stopped");
             return;
         };
         self.document.gamma_pivot.pending = Some(Pending {

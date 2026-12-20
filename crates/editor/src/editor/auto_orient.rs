@@ -51,7 +51,9 @@ impl Editor {
                     if !roll_matches(editor, &targets)
                         || editor.auto_orient_inversion() != Some(inversion)
                     {
-                        editor.status = "Auto Orient not applied: the roll changed".into();
+                        editor
+                            .status
+                            .set("Auto Orient not applied: the roll changed");
                         return None;
                     }
                     let activity = editor.activities.start(
@@ -78,7 +80,9 @@ impl Editor {
             cx.update(|editor| {
                 editor.document.auto_orient = None;
                 if stop.is_cancelled() {
-                    editor.status = "Auto Orient cancelled; orientations unchanged".into();
+                    editor
+                        .status
+                        .set("Auto Orient cancelled; orientations unchanged");
                 } else {
                     editor.finish_auto_orient(&targets, result.as_ref());
                 }
@@ -90,12 +94,14 @@ impl Editor {
         let turns = match result {
             Ok(turns) => turns,
             Err(reason) => {
-                self.status = format!("Auto Orient unavailable: {reason}. Orientations unchanged.");
+                self.status.set(format!(
+                    "Auto Orient unavailable: {reason}. Orientations unchanged."
+                ));
                 return;
             }
         };
         if !roll_matches(self, targets) || !self.photo_turns_current(turns) {
-            self.status = "Auto Orient not applied: the roll changed".into();
+            self.status.set("Auto Orient not applied: the roll changed");
             return;
         }
 
@@ -119,7 +125,8 @@ impl Editor {
         if count > 0 {
             // Open and Close have already passed the unsaved-changes decision.
             if self.document.files.opening() || self.allow_close {
-                self.status = "Auto Orient not applied: leaving this project".into();
+                self.status
+                    .set("Auto Orient not applied: leaving this project");
                 return;
             }
             let changed_visit = self
@@ -138,19 +145,19 @@ impl Editor {
                 self.commit_project(edit)
             });
             if let Err(error) = result {
-                self.status = format!("Auto Orient not applied: {error}");
+                self.status.set(format!("Auto Orient not applied: {error}"));
                 return;
             }
             if changed_visit {
                 self.document.visit.viewport.fit();
             }
         }
-        self.status = match (count, skipped) {
+        self.status.set(match (count, skipped) {
             (0, 0) => "No turns needed".into(),
             (0, _) => format!("No turns applied; {skipped} photos skipped"),
             (_, 0) => format!("Auto-oriented {count} photos"),
             (_, _) => format!("Auto-oriented {count} photos; {skipped} skipped"),
-        };
+        });
     }
 }
 

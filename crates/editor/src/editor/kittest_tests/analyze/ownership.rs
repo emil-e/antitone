@@ -30,7 +30,7 @@ fn automatic_preparation_failure_preserves_the_grade_instead_of_asking_for_an_ar
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
             assert!(
-                editor.status.contains("scan unavailable"),
+                editor.status.get().contains("scan unavailable"),
                 "{}",
                 editor.status
             );

@@ -328,7 +328,7 @@ fn exercise_analyze(
     harness.step();
     harness.read(|editor| assert!(editor.document.analysis_review().is_none()));
     harness.read(|editor| assert!(!editor.analysis_fitting()));
-    harness.read(|editor| assert!(editor.status.contains("grade unchanged")));
+    harness.read(|editor| assert!(editor.status.get().contains("grade unchanged")));
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
 
     open_recovery(harness);
@@ -358,7 +358,7 @@ fn exercise_analyze(
     drop(admission);
     wait_for(harness, |editor| !editor.interaction_blocked());
     harness.read(|editor| assert!(!editor.analysis_fitting()));
-    harness.read(|editor| assert_eq!(editor.status, "Analysis cancelled"));
+    harness.read(|editor| assert_eq!(editor.status.get(), "Analysis cancelled"));
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
 
     open_recovery(harness);
@@ -370,7 +370,13 @@ fn exercise_analyze(
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
     wait_for(harness, |editor| !editor.interaction_blocked());
     harness.read(|editor| assert!(!editor.analysis_fitting()));
-    harness.read(|editor| assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status));
+    harness.read(|editor| {
+        assert!(
+            editor.status.get().starts_with("Analyzed 2"),
+            "{}",
+            editor.status
+        )
+    });
     harness.read(|editor| {
         let photo = editor.document.project.source(selected).unwrap();
         let global = &photo.adjustment_layers.as_ref().unwrap().records()[0];
@@ -452,7 +458,10 @@ fn exercise_analyze(
                     .all(|value| (value - 3000. / 4031.).abs() <= 2. / 65535.)
             );
             assert!(
-                editor.status.contains("little measured colour variation"),
+                editor
+                    .status
+                    .get()
+                    .contains("little measured colour variation"),
                 "the authored neutral ramp should use the low-chroma fallback: {}",
                 editor.status,
             );
@@ -493,6 +502,7 @@ fn exercise_analyze(
         assert!(
             editor
                 .status
+                .get()
                 .contains("too few eligible roll picture samples for the dense tail"),
             "{}",
             editor.status
@@ -725,7 +735,7 @@ fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitti
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
             assert!(
-                editor.status.contains("source unavailable"),
+                editor.status.get().contains("source unavailable"),
                 "{}",
                 editor.status
             );

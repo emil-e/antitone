@@ -95,7 +95,7 @@ impl Tool for Probe {
         body.guidance("Probe body");
         if reset {
             self.actions.set(self.actions.get() + 1);
-            editor.status = "Probe draft reset".into();
+            editor.status.set("Probe draft reset");
         }
     }
 
@@ -244,7 +244,7 @@ fn tool_composes_its_drawer_and_handles_enabled_header_actions() {
                         "reset intent does not end the interaction"
                     );
                     if enabled && reset == Some(true) {
-                        assert_eq!(editor.status, "Probe draft reset");
+                        assert_eq!(editor.status.get(), "Probe draft reset");
                     }
                 });
             });

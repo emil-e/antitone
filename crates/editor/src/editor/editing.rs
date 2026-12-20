@@ -393,7 +393,7 @@ impl Editor {
 
     pub(super) fn commit_control(&mut self, edit: ProjectEdit, response: ui::ControlResponse) {
         if let Err(error) = self.commit_project_in_group(edit, Some(response.id)) {
-            self.status = format!("Edit rejected: {error}");
+            self.status.set(format!("Edit rejected: {error}"));
         }
         if !response.active {
             self.document.history.finish_control(response.id);
