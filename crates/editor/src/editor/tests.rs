@@ -339,7 +339,7 @@ pub(super) fn complete_analysis_preparation(
 ) -> Editor {
     complete_analysis_operation(editor, timeout, |e, cx| {
         start(e, cx);
-        assert!(e.document.spatial_preparing.is_some() || e.analysis_preparing());
+        assert!(e.document.spatial.preparing() || e.analysis_preparing());
     })
 }
 
@@ -355,7 +355,7 @@ pub(super) fn complete_analysis_operation(
             start(editor, cx);
         });
         app.run_until(timeout, |editor| {
-            editor.document.spatial_preparing.is_none()
+            !editor.document.spatial.preparing()
                 && !editor.analysis_preparing()
                 && !editor.analysis_fitting()
                 && !editor.document.viewer.loading()

@@ -37,7 +37,7 @@ impl Editor {
             .iter()
             .map(|source| (source.id, source.orientation))
             .collect();
-        let Some(regions) = self.prepare_regions(cx) else {
+        let Some(regions) = self.regions().prepare(&self.context(cx)) else {
             return;
         };
         self.document.auto_orient = cx.spawn(move |cx| async move {

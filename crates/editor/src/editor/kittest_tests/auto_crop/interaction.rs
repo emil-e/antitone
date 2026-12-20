@@ -166,9 +166,9 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                 });
                 // Hold region publication while the real tool continuation waits for it.
                 let reply = h.update(|editor| {
-                    editor.document.spatial = crate::spatial_metadata::Store::default();
+                    *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
                     let (reply, receive) = futures_channel::oneshot::channel();
-                    editor.document.spatial_reply = Some(receive);
+                    editor.document.spatial.set_reply(receive);
                     reply
                 });
                 h.get_by_role_and_label(egui::accesskit::Role::Button, "Auto-crop roll")
@@ -179,11 +179,9 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                 h.step();
                 h.step();
                 h.read(|editor| {
+                    assert!(editor.interaction_blocked() && editor.document.spatial.preparing());
                     assert!(
-                        editor.interaction_blocked() && editor.document.spatial_preparing.is_some()
-                    );
-                    assert!(
-                        editor.document.spatial_reply.is_none(),
+                        !editor.document.spatial.has_reply(),
                         "producer must capture the held reply rather than reuse ready metadata"
                     );
                     assert!(
@@ -221,13 +219,12 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                     .click();
                     h.step();
                     wait_for(&mut h, |editor| {
-                        editor.document.spatial_preparing.is_none()
-                            && !editor.document.auto_crop.active()
+                        !editor.document.spatial.preparing() && !editor.document.auto_crop.active()
                     });
                     h.read(|editor| {
                         assert!(!editor.document.auto_crop.active());
                         assert!(
-                            editor.document.spatial_preparing.is_none(),
+                            !editor.document.spatial.preparing(),
                             "modal Cancel stops the producer"
                         );
                         assert_eq!(editor.document.accepted().project, before);
@@ -236,7 +233,7 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                 let sent = reply.send(Ok(Some((*metadata).clone())));
                 assert_eq!(sent.is_err(), cancel);
                 wait_for(&mut h, |editor| {
-                    editor.document.spatial_preparing.is_none()
+                    !editor.document.spatial.preparing()
                         && (cancel || editor.document.auto_crop.reviewing())
                 });
                 h.read(|editor| assert_eq!(editor.document.accepted().project, before));
@@ -258,8 +255,7 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                         .click();
                     h.step();
                     wait_for(&mut h, |editor| {
-                        editor.document.spatial_preparing.is_none()
-                            && !editor.document.auto_crop.active()
+                        !editor.document.spatial.preparing() && !editor.document.auto_crop.active()
                     });
                     h.read(|editor| {
                         assert!(!editor.document.auto_crop.active());

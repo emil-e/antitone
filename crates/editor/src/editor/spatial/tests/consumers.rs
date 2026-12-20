@@ -54,7 +54,7 @@ pub(super) fn declared(editor: &Editor) -> Metadata {
 fn publish(editor: &mut Editor, metadata: &Metadata) {
     let current = editor.document.accepted();
     let inputs = current.spatial_inputs();
-    let store = &mut editor.document.spatial;
+    let mut store = editor.document.spatial.store();
     let request = store.begin().unwrap();
     assert!(
         store
@@ -336,15 +336,7 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
             )
         });
         let held = control.wait_in(app, LIMIT);
-        let request = app.read(|editor| {
-            editor
-                .document
-                .spatial_preparing
-                .as_ref()
-                .unwrap()
-                .activity
-                .clone()
-        });
+        let request = app.read(|editor| editor.document.spatial.activity().unwrap());
         app.read(|editor| {
             use crate::platform::menu::Action;
             let state = editor.application_menu_state();
@@ -365,10 +357,10 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
         let received = std::rc::Rc::new(std::cell::Cell::new(false));
         let completed = received.clone();
         let _waiter = app.enter(|editor, cx| {
-            let regions = editor.prepare_regions(cx).unwrap();
+            let regions = editor.regions().prepare(&editor.context(cx)).unwrap();
             editor.end_tool();
             assert!(
-                editor.document.spatial_preparing.is_some(),
+                editor.document.spatial.preparing(),
                 "retiring the tool leaves the independent producer alive"
             );
             assert!(
@@ -392,14 +384,14 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
         assert!(app.read(|editor| {
             editor
                 .document
-                .spatial_preparing
-                .as_ref()
-                .is_some_and(|p| p.activity == request)
+                .spatial
+                .activity()
+                .is_some_and(|p| p == request)
         }));
         assert!(held.resume());
         app.run_until(LIMIT, |editor| {
             !editor.document.write.pending()
-                && editor.document.spatial_preparing.is_none()
+                && !editor.document.spatial.preparing()
                 && received.get()
         });
         app.read(|editor| {
@@ -433,7 +425,7 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
         let (scheduler, _) = observed();
         let mut editor = fixture(scheduler.clone());
         let metadata = supplied(&mut editor);
-        editor.document.spatial = crate::spatial_metadata::Store::default();
+        *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
         let reply = programmed(&mut editor);
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("not-queued.antitone");
@@ -461,14 +453,14 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
                     cx,
                 );
                 assert!(!editor.document.write.pending() && !editor.document.files.pending());
-                assert!(editor.document.spatial_preparing.is_some());
+                assert!(editor.document.spatial.preparing());
                 accepted
             });
             app.pump();
             assert!(!path.exists());
             reply.send(Ok(Some(metadata.clone()))).unwrap();
             app.run_until(LIMIT, |editor| {
-                editor.document.spatial_preparing.is_none()
+                !editor.document.spatial.preparing()
                     && if analyze {
                         editor.document.analysis_review().is_some()
                     } else {
@@ -494,7 +486,7 @@ fn save_after_finishing_the_consumer_reports_real_file_failure_without_losing_ac
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
     let metadata = supplied(&mut editor);
-    editor.document.spatial = crate::spatial_metadata::Store::default();
+    *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
     let reply = programmed(&mut editor);
     let accepted = editor.document.accepted().project.clone();
     let directory = tempfile::tempdir().unwrap();

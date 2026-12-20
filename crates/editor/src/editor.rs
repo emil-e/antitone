@@ -223,6 +223,16 @@ impl Editor {
         )
     }
 
+    fn regions(&self) -> spatial::Regions {
+        self.document.spatial.handle(self.source_backend.clone())
+    }
+
+    fn cancel_spatial(&mut self) {
+        if self.document.spatial.cancel() {
+            self.status.set(spatial::CANCELLED);
+        }
+    }
+
     fn interaction_blocked(&self) -> bool {
         self.activities.has_modal()
     }

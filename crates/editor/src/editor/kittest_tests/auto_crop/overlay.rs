@@ -3,7 +3,7 @@ use super::{margin::expected_crop, *};
 pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
     wait_for(h, |e| {
         let working = &e.document.viewer.preview().working;
-        if e.document.spatial_preparing.is_some() || !e.document.auto_crop.reviewing() {
+        if e.document.spatial.preparing() || !e.document.auto_crop.reviewing() {
             return false;
         }
         assert!(e.auto_crop_context());

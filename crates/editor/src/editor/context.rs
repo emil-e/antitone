@@ -34,6 +34,10 @@ impl<'scope> Context<'scope> {
         }
     }
 
+    pub(super) fn has_modal(&self) -> bool {
+        self.activities.has_modal()
+    }
+
     pub(super) fn activity(&self, options: ActivityOptions) -> Option<Activity> {
         if !self.executor.is_open() {
             return None;

@@ -509,7 +509,7 @@ fn install_roll_support(editor: &mut Editor, picture: Option<SourceId>) {
             assert!(row.sampling_areas().picture.is_none());
         }
     }
-    editor.document.spatial = crate::spatial_metadata::Store::restored(metadata);
+    *editor.document.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
 }
 
 #[test]

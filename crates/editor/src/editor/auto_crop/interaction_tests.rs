@@ -37,7 +37,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                 );
                 app.read(|editor| {
                     assert!(
-                        editor.document.spatial_preparing.is_some(),
+                        editor.document.spatial.preparing(),
                         "shared work has an independent owner"
                     );
                     assert!(!editor.document.auto_crop.active());
@@ -49,7 +49,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                         Ok(Some(metadata))
                     })
                     .unwrap();
-                app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
+                app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
                 app.pump();
                 let successor = app.update(|editor| {
                     editor.begin_crop();
@@ -111,7 +111,7 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
         with_application(editor, |app| {
             let (reply, state) = app.enter(|editor, cx| {
                 let (reply, receive) = oneshot::channel();
-                editor.document.spatial_reply = Some(receive);
+                editor.document.spatial.set_reply(receive);
                 start_review(
                     editor,
                     editor.document.accepted().project.source_ids().collect(),
@@ -130,7 +130,7 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
             assert!(reply.send(Ok(Some(Default::default()))).is_err());
             app.read(|editor| {
                 assert!(!editor.document.auto_crop.active());
-                assert!(editor.document.spatial_preparing.is_none());
+                assert!(!editor.document.spatial.preparing());
                 assert!(editor.document.accepted().project.sources.is_empty());
                 assert_eq!(editor.history_label(history::Direction::Undo), None);
             });

@@ -132,6 +132,12 @@ struct Service {
 pub(super) struct Handle(std::rc::Weak<Service>);
 
 impl Handle {
+    pub(super) fn has_modal(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|service| Activities(service).has_modal())
+    }
+
     pub(super) fn start(&self, options: Options) -> Option<Activity> {
         Some(Activities(self.0.upgrade()?).start(options))
     }

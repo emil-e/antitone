@@ -906,7 +906,7 @@ impl Editor {
         if !self.can_request_analysis() {
             return;
         }
-        let Some(regions) = self.prepare_regions(cx) else {
+        let Some(regions) = self.regions().prepare(&self.context(cx)) else {
             return;
         };
         let operation = Operation::new();

@@ -396,17 +396,12 @@ fn dismissing_while_joining_shared_regions_retires_work_and_reports_cancellation
     let mut editor = fixture(sources.clone());
     let before = editor.document.accepted().project.clone();
     let (_reply, receive) = futures_channel::oneshot::channel();
-    editor.document.spatial_reply = Some(receive);
+    editor.document.spatial.set_reply(receive);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.request_analysis(cx);
             assert!(
-                editor
-                    .document
-                    .spatial_preparing
-                    .as_ref()
-                    .unwrap()
-                    .visible()
+                editor.document.spatial.activity().unwrap().view().is_some()
                     && editor.interaction_blocked()
             );
         });
@@ -414,7 +409,7 @@ fn dismissing_while_joining_shared_regions_retires_work_and_reports_cancellation
         app.update(|editor| editor.hosted_action(tool::Action::Dismiss));
         app.pump();
         app.read(|editor| {
-            assert!(!editor.has_hosted_tool() && editor.document.spatial_preparing.is_none());
+            assert!(!editor.has_hosted_tool() && !editor.document.spatial.preparing());
             assert!(!editor.interaction_blocked() && editor.activities.view().is_none());
             assert!(
                 editor.status.get().contains("cancelled"),

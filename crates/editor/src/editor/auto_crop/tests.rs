@@ -52,20 +52,21 @@ pub(super) fn hold_preparation(
     Metadata,
 ) {
     let metadata = declared_regions(&editor.document.accepted());
-    editor.document.spatial = Default::default();
+    *editor.document.spatial.store() = Default::default();
     let (reply, receive) = futures_channel::oneshot::channel();
-    editor.document.spatial_reply = Some(receive);
+    editor.document.spatial.set_reply(receive);
     (reply, metadata)
 }
 
 fn publish_regions(editor: &mut Editor, metadata: Metadata) {
     let document = editor.document.accepted();
     let inputs = document.spatial_inputs();
-    let request = editor.document.spatial.begin().unwrap();
+    let request = editor.document.spatial.store().begin().unwrap();
     assert!(
         editor
             .document
             .spatial
+            .store()
             .publish(request, metadata, &document.project, &inputs)
             .unwrap()
     );
@@ -941,7 +942,7 @@ fn photo_keeps_its_manual_draft_when_preparation_cannot_offer_a_crop() {
         with_application(e, |app| {
             let reply = app.enter(|e, cx| {
                 let (reply, receive) = futures_channel::oneshot::channel();
-                e.document.spatial_reply = Some(receive);
+                e.document.spatial.set_reply(receive);
                 request_auto_crop(before.sources[0].id, e, cx);
                 assert!(e.document.crop_auto_crop_pending());
                 reply

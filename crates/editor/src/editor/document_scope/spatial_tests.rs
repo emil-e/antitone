@@ -49,12 +49,13 @@ fn metadata(document: &Document, inset: f64) -> Metadata {
 }
 
 fn publish(scope: &mut DocumentScope, metadata: Metadata) {
-    let request = scope.spatial.begin().unwrap();
+    let request = scope.spatial.store().begin().unwrap();
     let document = scope.accepted();
     let inputs = document.spatial_inputs();
     assert!(
         scope
             .spatial
+            .store()
             .publish(request, metadata, &document.project, &inputs)
             .unwrap()
     );
@@ -174,7 +175,7 @@ fn save_as_rebases_paths_without_rebinding_region_identity_or_replacing_publicat
     let regions = metadata(&scope.capture(), 8.);
     publish(&mut scope, regions.clone());
     let path = new.join("save-as.antitone");
-    let pending = scope.spatial.begin().unwrap();
+    let pending = scope.spatial.store().begin().unwrap();
     scope.accept_save(scope.capture().save(&path, Save::New).unwrap());
     let document = scope.accepted();
     assert!(document.project.sources[0].path.is_relative());
@@ -192,6 +193,7 @@ fn save_as_rebases_paths_without_rebinding_region_identity_or_replacing_publicat
     assert!(
         scope
             .spatial
+            .store()
             .publish(pending, regions.clone(), &document.project, &inputs)
             .unwrap()
     );

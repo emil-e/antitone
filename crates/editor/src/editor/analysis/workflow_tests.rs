@@ -61,7 +61,7 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
 }
 
 pub(super) fn preparing(editor: &Editor) -> bool {
-    editor.document.spatial_preparing.is_some() || editor.analysis_preparing()
+    editor.document.spatial.preparing() || editor.analysis_preparing()
 }
 
 pub(super) fn start(app: &TestApplication<'_, Editor>) {

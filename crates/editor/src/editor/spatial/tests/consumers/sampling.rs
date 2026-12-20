@@ -30,7 +30,7 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_manual_analysis(cx));
         app.run_until(LIMIT, |editor| {
-            editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
+            !editor.document.spatial.preparing() && !editor.analysis_preparing()
         });
         app.enter(|editor, cx| {
             editor.document.edit_analysis_review(|review| {
@@ -123,7 +123,7 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
         });
         app.enter(|editor, cx| editor.request_manual_analysis(cx));
         app.run_until(LIMIT, |editor| {
-            editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
+            !editor.document.spatial.preparing() && !editor.analysis_preparing()
         });
         app.enter(|editor, cx| {
             editor.document.edit_analysis_review(|review| {
