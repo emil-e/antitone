@@ -259,13 +259,12 @@ impl Editor {
             .expect("usable fixture layer");
     }
 
+    pub(super) fn selected_photo(&self) -> Option<viewer::SelectedPhoto> {
+        self.document.viewer.handle().selected()
+    }
+
     pub(super) fn photo_crop(&self) -> Option<Crop> {
-        let project = self.document.project_snapshot();
-        self.document
-            .viewer
-            .id()
-            .and_then(|id| project.source(id).ok())
-            .and_then(|source| source.crop)
+        self.selected_photo()?.effective_crop
     }
 
     #[cfg(test)]
@@ -280,13 +279,10 @@ impl Editor {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn photo_orientation(&self) -> Orientation {
-        let project = self.document.project_snapshot();
-        self.document
-            .viewer
-            .id()
-            .and_then(|id| project.source(id).ok())
-            .map(|source| self.document.accepted().photo_orientation_for(source))
+        self.selected_photo()
+            .map(|photo| photo.orientation)
             .unwrap_or_default()
     }
 
@@ -315,35 +311,54 @@ impl Editor {
         label: &'static str,
         edit: impl FnOnce(&mut Orientation, &mut Option<Crop>) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let mut draft = self.edit_photo(label)?;
-        let before_orientation = self.photo_orientation();
-        let mut orientation = before_orientation;
-        let mut crop = self.photo_crop();
-        edit(&mut orientation, &mut crop)?;
-        if let Some(candidate) = crop {
-            let area = self
-                .document
-                .viewer
-                .native_area()
-                .or_else(|| self.document.viewer.area())
-                .ok_or(Error::InvalidParameter(
-                    "Photo geometry source is unavailable",
-                ))?;
-            candidate.region(area)?;
+        if edit_photo_geometry(
+            &self.document.editing.writer(),
+            &self.document.viewer.handle(),
+            self.document.viewer.lifetime(),
+            label,
+            edit,
+        )? {
+            self.document.viewer.fit();
         }
-        if orientation == before_orientation && crop == self.photo_crop() {
-            return Ok(());
-        }
-        let source = self.document.viewer.id().expect("current edit source");
-        draft.update(|project| {
-            let source = project.source_mut(source).expect("current edit source");
-            if orientation != before_orientation {
-                source.orientation = Some(orientation);
-            }
-            source.crop = crop;
-        })?;
-        self.commit_project(draft)?;
-        self.document.viewer.fit();
         Ok(())
     }
+}
+
+pub(super) fn edit_photo_geometry(
+    writer: &session::Writer,
+    viewer: &viewer::Handle,
+    visit: std::sync::Weak<()>,
+    label: &'static str,
+    edit: impl FnOnce(&mut Orientation, &mut Option<Crop>) -> Result<(), Error>,
+) -> Result<bool, Error> {
+    let photo = viewer
+        .selected()
+        .ok_or(Error::InvalidParameter("no photo"))?;
+    let mut draft = writer.edit_photo(label, photo.id, visit)?;
+    let mut orientation = photo.orientation;
+    let mut crop = photo.effective_crop;
+    edit(&mut orientation, &mut crop)?;
+    if let Some(candidate) = crop {
+        let area =
+            match &photo.loaded {
+                Some(key) => key.development().layout.active_area.into(),
+                None => photo.area(writer.reader().accepted()?.as_ref()).ok_or(
+                    Error::InvalidParameter("Photo geometry source is unavailable"),
+                )?,
+            };
+        candidate.region(area)?;
+    }
+    if orientation == photo.orientation && crop == photo.effective_crop {
+        return Ok(false);
+    }
+    draft.try_update(|project| {
+        let source = project.source_mut(photo.id)?;
+        if orientation != photo.orientation {
+            source.orientation = Some(orientation);
+        }
+        source.crop = crop;
+        Ok(())
+    })?;
+    writer.commit(draft)?;
+    Ok(true)
 }

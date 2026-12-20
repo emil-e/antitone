@@ -418,15 +418,16 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
         );
         app.enter(|editor, cx| {
             editor.finish_auto_crop(false);
-            editor.auto_crop_margin = 1.;
+
             auto_crop::start_review(
                 editor,
                 editor.document.accepted().project.source_ids().collect(),
                 cx,
             );
         });
-        app.run_until(LIMIT, |editor| !editor.document.spatial.preparing());
-        app.read(|editor| {
+        app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
+        app.update(|editor| {
+            editor.adjust_auto_crop_margin(1.);
             assert_eq!(*editor.document.spatial.ready(), *regions);
             assert_eq!(editor.document.accepted().project, accepted);
             assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);

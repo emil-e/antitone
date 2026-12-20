@@ -24,6 +24,116 @@ pub(super) struct Frame {
     pub preserve_anchor: bool,
 }
 
+/// The output and submission record borrowed for this paint. A standalone
+/// surface needs neither a filmstrip cache nor selection instrumentation.
+pub(super) struct Target<'a, 'scope> {
+    output: preview::Output<'a, 'scope>,
+    frame: &'a mut Frame,
+    selection: Option<Selection<'a>>,
+}
+
+struct Selection<'a> {
+    visit: std::sync::Weak<()>,
+    pending: &'a mut Option<thumbnails::SelectedPreview>,
+    timing: Option<Arc<SelectionTiming>>,
+    inspection: Option<Result<PhotographRequest, Error>>,
+}
+
+impl Selection<'_> {
+    fn matches(&self, viewer: &viewer::Handle) -> bool {
+        viewer
+            .lifetime()
+            .is_some_and(|visit| visit.ptr_eq(&self.visit))
+    }
+}
+
+impl<'a, 'scope> Target<'a, 'scope> {
+    pub(super) fn new(output: preview::Output<'a, 'scope>, frame: &'a mut Frame) -> Self {
+        Self {
+            output,
+            frame,
+            selection: None,
+        }
+    }
+
+    pub(super) fn composition(&self, viewer: &viewer::Handle) -> Option<Composition> {
+        let provisional = self
+            .selection
+            .as_ref()
+            .filter(|s| s.matches(viewer))
+            .and_then(|s| s.pending.as_ref())
+            .map(thumbnails::SelectedPreview::area);
+        viewer.composition(provisional)
+    }
+
+    pub(super) fn paint(
+        self,
+        viewer: &viewer::Handle,
+        canvas: &mut Canvas<'_>,
+        view: ImageView,
+    ) -> bool {
+        self.submit(viewer, canvas, view, None)
+    }
+
+    fn submit(
+        self,
+        viewer: &viewer::Handle,
+        canvas: &mut Canvas<'_>,
+        view: ImageView,
+        photograph: Option<Result<PhotographRequest, Error>>,
+    ) -> bool {
+        // A tool may paint a different viewer into this surface. Only the
+        // selected visit can use or retire its provisional upload.
+        let mut selection = self.selection.filter(|s| s.matches(viewer));
+        let inspection = selection.as_mut().and_then(|s| s.inspection.take());
+        let (subject, capture) = match inspection {
+            Some(request) => ("Source inspection", request),
+            None => (
+                "Positive preview",
+                photograph.unwrap_or_else(|| {
+                    viewer
+                        .photograph()
+                        .map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)))
+                }),
+            ),
+        };
+        let cached = selection
+            .as_ref()
+            .and_then(|s| s.pending.as_ref())
+            .map(|p| &p.proxy);
+        let result = viewer.image(canvas.ui.ctx(), view, cached, capture, self.output);
+        self.frame.displayed = match result {
+            Ok(Some(drawable)) => match selection {
+                Some(selection) => {
+                    let cached = drawable.cached_proxy;
+                    if !cached {
+                        *selection.pending = None;
+                    }
+                    drawable.paint(canvas, |image| {
+                        SelectionPaint::new(image, selection.timing, cached)
+                    })
+                }
+                None => drawable.paint(canvas, |image| image),
+            },
+            Ok(None) => {
+                if view.visible().is_positive() {
+                    canvas.ui.label(if viewer.updating() {
+                        "Loading preview…"
+                    } else {
+                        "Preview unavailable"
+                    });
+                }
+                None
+            }
+            Err(error) => {
+                preview_error(canvas.ui, view.layout.canvas, subject, &error);
+                None
+            }
+        };
+        self.frame.displayed.is_some()
+    }
+}
+
 impl Editor {
     fn show_canvas(
         &mut self,
@@ -235,21 +345,14 @@ impl Editor {
         source: &Source,
         area: crate::geometry::SourceRegion,
     ) -> Result<Composition, Error> {
-        let photo_orientation = if self.document.viewer.id() == Some(source.id) {
-            self.photo_orientation()
-        } else {
-            self.document.accepted().photo_orientation_for(source)
-        };
-        let crop = if self.document.viewer.id() == Some(source.id) {
-            self.photo_crop()
-        } else {
-            source.crop
-        };
+        if self.document.viewer.id() == Some(source.id) {
+            return self.document.viewer.framing(area);
+        }
         Composition::with_crop(
             area,
             self.document.project_snapshot().input.scan_orientation(),
-            photo_orientation,
-            crop,
+            self.document.accepted().photo_orientation_for(source),
+            source.crop,
         )
     }
 
@@ -276,16 +379,41 @@ impl Editor {
         view: ImageView,
         cx: &UiContext<'_, Self>,
     ) -> bool {
-        if self.document.source {
-            return self.paint_inspection(canvas, view, cx);
-        }
-        let photograph = self.document.photograph().map(|mut recipe| {
-            if self.preview_bypasses_flat_field() {
+        if !self.document.source && self.preview_bypasses_flat_field() {
+            let photograph = self.document.photograph().map(|mut recipe| {
                 recipe.neutral.correction = None;
-            }
-            recipe
+                recipe
+            });
+            return self.paint_photograph(canvas, view, photograph, cx);
+        }
+        let viewer = self.document.viewer.handle();
+        self.canvas_target(cx).paint(&viewer, canvas, view)
+    }
+
+    pub(super) fn canvas_target<'scope>(
+        &mut self,
+        cx: &UiContext<'scope, Self>,
+    ) -> Target<'_, 'scope> {
+        self.target(cx, self.document.source)
+    }
+
+    fn target<'scope>(
+        &mut self,
+        cx: &UiContext<'scope, Self>,
+        inspect: bool,
+    ) -> Target<'_, 'scope> {
+        let inspection = inspect.then(|| self.inspection_request());
+        let output = self
+            .display
+            .output(self.document.target(), self.allow_close, cx.executor());
+        let mut target = Target::new(output, &mut self.canvas_frame);
+        target.selection = Some(Selection {
+            visit: self.document.viewer.lifetime(),
+            pending: &mut self.document.visit.pending_preview,
+            timing: self.document.visit.selection_timing.clone(),
+            inspection,
         });
-        self.paint_photograph(canvas, view, photograph, cx)
+        target
     }
 
     pub(super) fn paint_inspection(
@@ -294,8 +422,12 @@ impl Editor {
         view: ImageView,
         cx: &UiContext<'_, Self>,
     ) -> bool {
-        let capture = self
-            .source_parameters(self.source_exposure)
+        let viewer = self.document.viewer.handle();
+        self.target(cx, true).paint(&viewer, canvas, view)
+    }
+
+    fn inspection_request(&self) -> Result<PhotographRequest, Error> {
+        self.source_parameters(self.source_exposure)
             .and_then(PhotographRequest::inspection)
             .map(|capture| {
                 if self.preview_bypasses_flat_field() {
@@ -307,8 +439,7 @@ impl Editor {
                     .filter(|_| correction.error().is_none())
                     .cloned();
                 capture.with_inspection_correction(map)
-            });
-        self.paint_request(canvas, view, "Source inspection", capture, cx)
+            })
     }
 
     pub(super) fn paint_photograph(
@@ -318,66 +449,10 @@ impl Editor {
         photograph: Result<crate::image_recipe::ImageRecipe, Error>,
         cx: &UiContext<'_, Self>,
     ) -> bool {
+        let viewer = self.document.viewer.handle();
         let capture = photograph.map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)));
-        self.paint_request(canvas, view, "Positive preview", capture, cx)
-    }
-
-    fn paint_request(
-        &mut self,
-        canvas: &mut Canvas<'_>,
-        view: ImageView,
-        subject: &str,
-        capture: Result<PhotographRequest, Error>,
-        cx: &UiContext<'_, Self>,
-    ) -> bool {
-        let capture = match capture {
-            Ok(capture) => capture,
-            Err(error) => {
-                self.document.viewer.clear();
-                preview_error(canvas.ui, view.layout.canvas, subject, &error);
-                return false;
-            }
-        };
-        let output = self
-            .display
-            .output(self.document.target(), self.allow_close, cx.executor());
-        let cached = self
-            .document
-            .visit
-            .pending_preview
-            .as_ref()
-            .map(|pending| &pending.proxy);
-        let result = self
-            .document
-            .viewer
-            .image(canvas.ui.ctx(), view, cached, capture, output);
-        self.canvas_frame.displayed = match result {
-            Ok(Some(drawable)) => {
-                let cached = drawable.cached_proxy;
-                let visit = &mut self.document.visit;
-                if !cached {
-                    visit.pending_preview = None;
-                }
-                drawable.paint(canvas, |image| {
-                    SelectionPaint::new(image, visit.selection_timing.clone(), cached)
-                })
-            }
-            Ok(None) => {
-                if view.visible().is_positive() {
-                    canvas.ui.label(if self.document.viewer.updating(false) {
-                        "Loading preview…"
-                    } else {
-                        "Preview unavailable"
-                    });
-                }
-                None
-            }
-            Err(error) => {
-                preview_error(canvas.ui, view.layout.canvas, subject, &error);
-                None
-            }
-        };
-        self.canvas_frame.displayed.is_some()
+        self.target(cx, false)
+            .submit(&viewer, canvas, view, Some(capture))
     }
 
     fn empty_viewer(&mut self, ui: &mut egui::Ui, canvas: egui::Rect, cx: &UiContext<'_, Self>) {

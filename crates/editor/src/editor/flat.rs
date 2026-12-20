@@ -236,7 +236,7 @@ impl FlatTool {
         let installation = {
             let tool = Rc::new(RefCell::new(self));
             document.flat_fixture = Rc::downgrade(&tool);
-            document.tools.install_fixture(tool)
+            document.tools.install_shared(tool)
         };
         #[cfg(not(test))]
         let installation = document.tools.install(self);
@@ -244,7 +244,7 @@ impl FlatTool {
     }
 }
 
-impl tool::Tool for FlatTool {
+impl tool::WorkspaceTool for FlatTool {
     fn presentation(&self, editor: &Editor) -> tool::Presentation {
         let state = self.state.borrow();
         tool::Presentation {

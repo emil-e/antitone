@@ -34,6 +34,18 @@ impl<'scope> Context<'scope> {
         }
     }
 
+    pub(super) fn status_handle(&self) -> status::Handle {
+        self.status.clone()
+    }
+
+    pub(super) fn activities(&self) -> activity::Handle {
+        self.activities.clone()
+    }
+
+    pub(super) fn input_available(&self) -> bool {
+        self.executor.is_open() && self.activities.input_available()
+    }
+
     pub(super) fn has_modal(&self) -> bool {
         self.activities.has_modal()
     }

@@ -7,7 +7,7 @@ struct AroundCanvas {
     trace: Rc<RefCell<Vec<(&'static str, f32)>>>,
 }
 
-impl Tool for AroundCanvas {
+impl WorkspaceTool for AroundCanvas {
     fn presentation(&self, _editor: &Editor) -> Presentation {
         Presentation {
             identity: ui::ToolIdentity {

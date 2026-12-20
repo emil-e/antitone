@@ -1,119 +1,254 @@
-use super::*;
-use crate::{auto_crop as framing, geometry::SourcePoint, viewport::CanvasLayout};
-use canvas::outline;
-#[cfg(test)]
-use std::rc::Weak;
-use std::{cell::RefCell, rc::Rc};
+use super::{
+    activity,
+    canvas::{self, outline},
+    context::Context,
+    editing::session::Writer,
+    spatial::{Evidence, Regions},
+    status, tool, ui,
+    viewer::{self, SelectedPhoto, source_composition},
+};
+use crate::{
+    Error,
+    application::Task,
+    auto_crop as framing,
+    canvas::Canvas,
+    crop::Crop,
+    geometry::SourcePoint,
+    project::SourceId,
+    spatial_metadata::Metadata,
+    viewport::{CanvasLayout, Viewport},
+};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 mod review;
-use review::{Draft, Entry, Inputs, Rejection, SelectedPhoto, accepted, reason};
+use review::{Draft, Entry, Inputs, Rejection, accepted, reason};
 
+#[cfg(test)]
+use super::*;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
-pub(super) use testing::declared_picture_regions;
+pub(super) use testing::{declared_picture_regions, start_review};
+#[cfg(test)]
+mod standalone;
 
-fn review_inputs(editor: &Editor) -> Inputs {
-    let scope = &editor.document;
-    let selected = scope.viewer.id().map(|id| SelectedPhoto {
-        id,
-        effective_crop: editor.photo_crop(),
-        loaded: scope.viewer.loaded().map(|ready| ready.key),
-    });
-    Inputs::new(scope, selected)
+pub(super) struct Suggestions {
+    viewer: viewer::Handle,
+    reader: super::editing::session::Reader,
+    regions: Regions,
 }
 
-pub(super) fn review_available(editor: &Editor) -> bool {
-    editor.tool_start_available()
-        && editor.document.viewer.id().is_some()
-        && !editor.document.accepted().project.sources.is_empty()
-}
+impl Suggestions {
+    /// A one-photo suggestion seeds the caller's existing draft without installing a batch review.
+    pub(super) fn propose_photo_crop<'s>(
+        &self,
+        photo: SourceId,
+        cx: &Context<'s>,
+    ) -> Option<impl Future<Output = Option<Result<Crop, String>>> + use<'s>> {
+        let selected = self.viewer.selected()?;
+        if cx.has_modal() || selected.id != photo {
+            return None;
+        }
+        let reader = self.reader.clone();
+        selected.area(reader.accepted().ok()?.as_ref())?;
 
-fn capture_review(editor: &mut Editor, photos: Vec<SourceId>) -> Option<Draft> {
-    if photos.is_empty() || !review_available(editor) {
-        return None;
+        let visit = self.viewer.lifetime()?;
+        let viewer = self.viewer.clone();
+        let regions = self.regions.prepare(cx)?;
+        Some(async move {
+            let metadata = regions.await?;
+            let document = reader.accepted().ok()?;
+            visit.upgrade()?;
+            let inputs = Inputs::new(document, metadata, Some(viewer.selected()?));
+            Some(
+                Entry::propose(&inputs, photo, framing::DEFAULT_MARGIN_PERCENT)
+                    .map(|entry| entry.crop())
+                    .map_err(reason),
+            )
+        })
     }
-    let draft = Draft::capture(&review_inputs(editor), photos, editor.auto_crop_margin);
-    editor.status.set(&draft.summary);
-    Some(draft)
 }
 
-type Review = RefCell<Option<Draft>>;
+pub(super) struct AutoCrop<T: ?Sized> {
+    viewer: viewer::Handle,
+    writer: Writer,
+    tools: tool::Tools<T>,
+    installation: tool::Installation<T>,
+    #[cfg(test)]
+    fixture: std::rc::Weak<RefCell<ReviewTool>>,
+}
 
-/// Tests can observe retirement without retaining the unfinished batch.
-#[cfg(test)]
-#[derive(Default)]
-pub(super) struct State(Weak<Review>);
+impl<T: ?Sized + tool::Surface> AutoCrop<T> {
+    pub(super) fn new(viewer: viewer::Handle, writer: Writer, tools: tool::Tools<T>) -> Self {
+        Self {
+            viewer,
+            writer,
+            tools,
+            installation: Default::default(),
+            #[cfg(test)]
+            fixture: Default::default(),
+        }
+    }
 
-#[cfg(test)]
-impl State {
-    fn current(&self) -> Option<Rc<Review>> {
-        self.0.upgrade()
+    pub(super) fn suggestions(&self, regions: Regions) -> Suggestions {
+        Suggestions {
+            viewer: self.viewer.clone(),
+            reader: self.writer.reader(),
+            regions,
+        }
     }
 
     pub(super) fn active(&self) -> bool {
-        self.current().is_some()
+        self.installation.is_active()
     }
 
-    pub(super) fn reviewing(&self) -> bool {
-        self.current().is_some_and(|state| state.borrow().is_some())
+    pub(super) fn review_available(&self) -> bool {
+        self.tools.is_live()
+            && self.viewer.selected().is_some()
+            && self
+                .writer
+                .reader()
+                .accepted()
+                .is_ok_and(|document| !document.project.sources.is_empty())
     }
 
-    #[cfg(test)]
-    pub(super) fn snapshot(&self) -> Option<Draft> {
-        self.current()?.borrow().clone()
+    pub(super) fn start_review(
+        &mut self,
+        photos: Vec<SourceId>,
+        regions: Regions,
+        cx: &Context<'_>,
+    ) -> Option<()> {
+        if photos.is_empty() || !self.review_available() || !cx.input_available() {
+            return None;
+        }
+        let viewer = self.viewer.clone();
+        let evidence = regions.evidence();
+        let regions = regions.prepare(cx)?;
+        let reader = self.writer.reader();
+        // The task belongs to the tool; its only authority over the host is
+        // to dismiss this installation if preparation fails.
+        let (installed, receipt) = futures_channel::oneshot::channel::<tool::Installation<T>>();
+        let proposals = cx.spawn(async move |cx| {
+            let installation = receipt.await.ok()?;
+            let draft = regions.await.and_then(|metadata| {
+                let document = reader.accepted().ok()?;
+                if !cx.input_available() || document.project.sources.is_empty() {
+                    return None;
+                }
+                let inputs = Inputs::new(document, metadata, viewer.selected());
+                Some(Draft::capture(
+                    &inputs,
+                    photos,
+                    framing::DEFAULT_MARGIN_PERCENT,
+                ))
+            });
+            if let Some(draft) = &draft {
+                cx.status(&draft.summary);
+            } else {
+                installation.dismiss();
+                cx.request_repaint();
+            }
+            draft
+        })?;
+        self.install(evidence, proposals, cx)?;
+        installed.send(self.installation.clone()).ok()
+    }
+
+    fn install(
+        &mut self,
+        regions: Evidence,
+        proposals: Task<Option<Draft>>,
+        cx: &Context<'_>,
+    ) -> Option<()> {
+        let tool = ReviewTool {
+            session: ReviewSession {
+                status: cx.status_handle(),
+                activities: cx.activities(),
+                viewer: self.viewer.clone(),
+                writer: self.writer.clone(),
+                regions,
+            },
+            proposals,
+            view: Default::default(),
+        };
+        let tool = Rc::new(RefCell::new(tool));
+        #[cfg(test)]
+        let fixture = Rc::downgrade(&tool);
+        self.installation = T::install_tool(&self.tools, tool)?;
+        #[cfg(test)]
+        {
+            self.fixture = fixture;
+        }
+        Some(())
     }
 }
 
 #[derive(Default)]
-pub(super) struct ReviewView {
-    pub viewport: Viewport,
+struct ReviewView {
+    visit: std::sync::Weak<()>,
+    viewport: Viewport,
     drag: Option<MarginDrag>,
 }
 
-pub(super) struct AutoCropTool {
-    review: Rc<Review>,
-    preparation: Option<crate::application::Task<()>>,
+struct ReviewSession {
+    viewer: viewer::Handle,
+    activities: activity::Handle,
+    status: status::Handle,
+    writer: Writer,
+    regions: Evidence,
 }
 
-impl AutoCropTool {
-    fn new(review: Option<Draft>) -> Self {
-        Self {
-            review: Rc::new(RefCell::new(review)),
-            preparation: None,
-        }
+impl ReviewSession {
+    fn inputs(&self) -> Option<Inputs> {
+        Some(Inputs::new(
+            self.writer.reader().accepted().ok()?,
+            self.regions.ready()?,
+            self.viewer.selected(),
+        ))
     }
 
-    fn install(self, editor: &mut Editor) {
-        editor.document.visit.auto_crop_view = ReviewView::default();
-        #[cfg(test)]
-        let state = Rc::downgrade(&self.review);
-        editor.document.auto_crop_tool = editor.document.tools.install(self);
-        #[cfg(test)]
-        {
-            editor.document.auto_crop.0 = state;
-        }
+    fn apply(&self, draft: &Draft) -> Result<(), Rejection> {
+        let regions = self.regions.ready().ok_or_else(|| {
+            Rejection::batch(Error::UnusableSample(
+                "picture regions are no longer available",
+            ))
+        })?;
+        draft.apply(&self.writer, regions, self.viewer.selected())
     }
 }
 
-impl tool::Tool for AutoCropTool {
-    fn presentation(&self, editor: &Editor) -> tool::Presentation {
-        let (warning, enabled) = self
-            .review
-            .borrow()
-            .as_ref()
-            .map_or((None, false), |draft| {
-                let inputs = review_inputs(editor);
-                let blocked = editor.interaction_blocked();
-                let valid = draft.preview_valid(&inputs);
-                let warning = draft.warning(valid).map(str::to_owned).or_else(|| {
-                    inputs
-                        .selected
-                        .as_ref()
-                        .and_then(|photo| draft.problem(&inputs, photo.id, !blocked))
-                });
-                (warning, !blocked && valid)
+struct ReviewTool {
+    session: ReviewSession,
+    proposals: Task<Option<Draft>>,
+    view: ReviewView,
+}
+
+impl ReviewTool {
+    fn draft(&self) -> Option<&Draft> {
+        self.proposals.get()?.as_ref()
+    }
+
+    fn draft_mut(&mut self) -> Option<&mut Draft> {
+        self.proposals.get_mut()?.as_mut()
+    }
+}
+
+impl tool::Tool for ReviewTool {
+    fn presentation(&self) -> tool::Presentation {
+        let (warning, enabled) = self.draft().map_or((None, false), |draft| {
+            let Some(inputs) = self.session.inputs() else {
+                return (draft.warning(false).map(str::to_owned), false);
+            };
+            let blocked = self.session.activities.has_modal();
+            let valid = draft.preview_valid(&inputs);
+            let warning = draft.warning(valid).map(str::to_owned).or_else(|| {
+                inputs
+                    .selected
+                    .as_ref()
+                    .and_then(|photo| draft.problem(&inputs, photo.id, !blocked))
             });
+            (warning, !blocked && valid)
+        });
         tool::Presentation {
             identity: ui::ToolIdentity {
                 icon: ui::icons::Icon::BatchCrop,
@@ -132,13 +267,14 @@ impl tool::Tool for AutoCropTool {
         }
     }
 
-    fn roll_preview(&self, editor: &Editor) -> tool::RollPreview {
+    fn roll_preview(&self) -> tool::RollPreview {
         let mut preview = tool::RollPreview::default();
-        if let Some(draft) = self.review.borrow().as_ref() {
-            let inputs = review_inputs(editor);
+        if let Some(draft) = self.draft()
+            && let Some(inputs) = self.session.inputs()
+        {
             let project = &inputs.document.project;
             let current = draft.preview_current(&inputs);
-            let check_loaded = !editor.interaction_blocked();
+            let check_loaded = !self.session.activities.has_modal();
             for entry in &draft.entries {
                 let warning = if current {
                     entry.preview_problem(&inputs, check_loaded)
@@ -148,9 +284,13 @@ impl tool::Tool for AutoCropTool {
                 if let Some(warning) = warning {
                     preview.warnings.push((entry.source, warning.into()));
                 } else if let Ok(source) = project.source(entry.source)
-                    && let Ok(composition) = editor
-                        .source_composition(source, entry.development.layout.active_area.into())
-                        .and_then(|composition| composition.cropped(entry.crop()))
+                    && let Ok(composition) = source_composition(
+                        &inputs.document,
+                        inputs.selected.as_ref(),
+                        source,
+                        entry.development.layout.active_area.into(),
+                    )
+                    .and_then(|composition| composition.cropped(entry.crop()))
                 {
                     preview
                         .images
@@ -172,14 +312,9 @@ impl tool::Tool for AutoCropTool {
         preview
     }
 
-    fn drawer(
-        &mut self,
-        body: &mut ui::DrawerBody<'_>,
-        editor: &mut Editor,
-        _cx: &UiContext<'_, Editor>,
-    ) {
-        if let Some(draft) = self.review.borrow_mut().as_mut() {
-            draft.controls(body, editor);
+    fn drawer(&mut self, body: &mut ui::DrawerBody<'_>, _cx: &Context<'_>) {
+        if let Some(draft) = self.proposals.get_mut().and_then(Option::as_mut) {
+            draft.controls(body, &self.session);
         } else {
             body.progress("Preparing proposals…");
         }
@@ -187,98 +322,112 @@ impl tool::Tool for AutoCropTool {
 
     fn canvas(
         &mut self,
-        canvas: &mut crate::canvas::Canvas<'_>,
-        selected: Option<Composition>,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
+        canvas: &mut Canvas<'_>,
+
+        target: canvas::Target<'_, '_>,
+        _cx: &Context<'_>,
     ) -> Option<CanvasLayout> {
-        let selected = selected?;
-        let layout = if let Some(draft) = self.review.borrow_mut().as_mut() {
-            let layout = canvas.layout(
-                &mut editor.document.visit.auto_crop_view.viewport,
-                selected.uncropped(),
-            );
-            let (claimed, cursor) =
-                draft.margin_interaction(editor, canvas.ui, canvas.response, layout);
-            let layout = if claimed {
-                layout
-            } else {
-                canvas
-                    .navigate_explicit(&mut editor.document.visit.auto_crop_view.viewport, layout)
-                    .0
+        let selected = target.composition(&self.session.viewer)?;
+        let Some(draft) = self.proposals.get_mut().and_then(Option::as_mut) else {
+            let layout = self.session.viewer.navigate(canvas, selected)?;
+            target.paint(&self.session.viewer, canvas, layout.view());
+            return Some(layout);
+        };
+
+        let visit = self.session.viewer.lifetime()?;
+        if !self.view.visit.ptr_eq(&visit) {
+            self.view = ReviewView {
+                visit,
+                ..Default::default()
             };
-            if let Some(cursor) = cursor {
-                canvas.ui.ctx().set_cursor_icon(cursor);
-            }
+        }
+        let layout = canvas.layout(&mut self.view.viewport, selected.uncropped());
+        let (claimed, cursor) = draft.margin_interaction(
+            &self.session,
+            &mut self.view.drag,
+            canvas.ui,
+            canvas.response,
+            layout,
+        );
+        let layout = if claimed {
             layout
         } else {
-            editor.document.viewer.navigate(canvas, selected)
+            canvas.navigate_explicit(&mut self.view.viewport, layout).0
         };
-        editor.paint_canvas(canvas, layout.view(), cx);
-        if let Some(draft) = self.review.borrow().as_ref() {
-            let inputs = review_inputs(editor);
-            if draft.artwork_visible(canvas.ui)
-                && let Some(outline) = draft.outline(&inputs, layout)
-            {
-                outline::paint(canvas.ui, layout.canvas, outline, false, 64);
-            }
+        if let Some(cursor) = cursor {
+            canvas.ui.ctx().set_cursor_icon(cursor);
+        }
+        target.paint(&self.session.viewer, canvas, layout.view());
+        if draft.artwork_visible(canvas.ui)
+            && let Some(inputs) = self.session.inputs()
+            && let Some(outline) = draft.outline(&inputs, layout)
+        {
+            outline::paint(canvas.ui, layout.canvas, outline, false, 64);
         }
         Some(layout)
     }
 
-    fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
+    fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {
         match action {
-            tool::Action::Primary if !editor.interaction_blocked() => {
-                let Some(snapshot) = self.review.borrow().clone() else {
-                    return;
+            tool::Action::Primary if !cx.has_modal() => {
+                let Some(snapshot) = self.draft() else {
+                    return tool::Outcome::Stay;
                 };
                 if snapshot.entries.is_empty() {
-                    editor.status.set("Auto-crop has no proposals to apply");
-                    return;
+                    self.session
+                        .status
+                        .set("Auto-crop has no proposals to apply");
+                    return tool::Outcome::Stay;
                 }
-                match apply_review(editor, &snapshot) {
+                match self.session.apply(snapshot) {
                     Ok(()) => {
-                        editor.document.viewer.fit();
-                        editor.status.set(format!(
+                        self.session.viewer.fit();
+                        self.session.status.set(format!(
                             "Auto-crop applied to {} photos",
                             snapshot.entries.len()
                         ));
-                        editor.end_tool();
+                        return tool::Outcome::Finish;
                     }
                     Err(Rejection { source, error }) => {
                         let reason = reason(error);
                         if let Some(source) = source
-                            && let Some(draft) = self.review.borrow_mut().as_mut()
+                            && let Some(draft) = self.draft_mut()
                         {
                             draft.record_problem(source, reason.clone());
                         }
-                        editor.status.set(format!(
+                        self.session.status.set(format!(
                             "Auto-crop not applied: {reason}. Cancel and start again."
                         ));
                     }
                 }
             }
             tool::Action::Dismiss => {
-                editor
+                self.session
                     .status
                     .set("Auto-crop cancelled; photo geometry unchanged");
-                editor.end_tool();
+                return tool::Outcome::Finish;
             }
             _ => {}
         }
+        tool::Outcome::Stay
     }
 }
 
-fn apply_review(editor: &Editor, draft: &Draft) -> Result<(), Rejection> {
-    let mut transaction = editor.edit_project("Auto-crop").map_err(Rejection::batch)?;
-    let candidate = draft.candidate(&review_inputs(editor))?;
-    transaction
-        .try_replace(candidate)
-        .map_err(Rejection::batch)?;
-    editor.commit_project(transaction).map_err(Rejection::batch)
-}
-
 impl Draft {
+    fn apply(
+        &self,
+        writer: &Writer,
+        regions: Arc<Metadata>,
+        selected: Option<SelectedPhoto>,
+    ) -> Result<(), Rejection> {
+        let mut edit = writer.edit("Auto-crop").map_err(Rejection::batch)?;
+        let document = writer.reader().accepted().map_err(Rejection::batch)?;
+        let inputs = Inputs::new(document, regions, selected);
+        edit.try_replace(self.candidate(&inputs)?)
+            .map_err(Rejection::batch)?;
+        writer.commit(edit).map_err(Rejection::batch)
+    }
+
     fn warning(&self, valid: bool) -> Option<&'static str> {
         if self.entries.is_empty() {
             Some("No crops found. Try cropping these photos by hand.")
@@ -289,8 +438,10 @@ impl Draft {
         }
     }
 
-    fn controls(&mut self, body: &mut ui::DrawerBody<'_>, editor: &mut Editor) {
-        let inputs = review_inputs(editor);
+    fn controls(&mut self, body: &mut ui::DrawerBody<'_>, session: &ReviewSession) {
+        let Some(inputs) = session.inputs() else {
+            return;
+        };
         if !inputs.document.project.input.capabilities().auto_crop {
             return;
         }
@@ -300,8 +451,8 @@ impl Draft {
             self.attempted
         ));
         let mut show = self.show_outline;
-        let mut margin = editor.auto_crop_margin;
-        let editable = !editor.interaction_blocked() && self.preview_valid(&inputs);
+        let mut margin = self.margin;
+        let editable = !session.activities.has_modal() && self.preview_valid(&inputs);
         if !self.entries.is_empty() {
             body.controls(|ui| {
                 ui.add_enabled_ui(editable, |ui| {
@@ -319,18 +470,20 @@ impl Draft {
             });
         }
         self.show_outline = show;
-        if margin != editor.auto_crop_margin {
-            self.adjust_margin(editor, margin);
+        if margin != self.margin {
+            self.adjust_margin(session, margin);
         }
     }
 
-    fn adjust_margin(&mut self, editor: &mut Editor, percent: f64) {
-        let inputs = review_inputs(editor);
-        if editor.interaction_blocked() || !self.valid(&inputs) {
+    fn adjust_margin(&mut self, session: &ReviewSession, percent: f64) {
+        let Some(inputs) = session.inputs() else {
+            return;
+        };
+        if session.activities.has_modal() || !self.valid(&inputs) {
             return;
         }
         if !percent.is_finite() || !(0.0..=framing::MAX_MARGIN_PERCENT).contains(&percent) {
-            editor
+            session
                 .status
                 .set("Auto-crop margin rejected: invalid percentage");
             return;
@@ -356,8 +509,8 @@ impl Draft {
                 for (entry, draft) in self.entries.iter_mut().zip(proposals) {
                     entry.draft = draft;
                 }
-                editor.auto_crop_margin = percent;
-                editor.status.set(format!(
+                self.margin = percent;
+                session.status.set(format!(
                     "Auto-crop draft margin: {percent:.2}% · Apply to accept, or Cancel."
                 ));
             }
@@ -367,66 +520,12 @@ impl Draft {
                     failed_source.expect("failed proposal retains source"),
                     reason.clone(),
                 );
-                editor
+                session
                     .status
                     .set(format!("Auto-crop draft unchanged: {reason}"));
             }
         }
     }
-}
-
-/// Admit the request immediately; cancelled or failed region preparation owns its own feedback.
-pub(super) fn propose_photo_crop<'scope>(
-    editor: &mut Editor,
-    photo: SourceId,
-    cx: &UiContext<'scope, Editor>,
-) -> Option<impl Future<Output = Option<Result<Crop, String>>> + use<'scope>> {
-    if editor.interaction_blocked()
-        || editor.document.viewer.area().is_none()
-        || editor.document.viewer.id() != Some(photo)
-    {
-        return None;
-    }
-
-    let regions = editor.regions().prepare(&editor.context(cx))?;
-    let cx = cx.clone();
-    Some(async move {
-        regions.await?;
-        Some(cx.read(|editor| {
-            let entry = Entry::propose(&review_inputs(editor), photo, editor.auto_crop_margin)
-                .map_err(reason)?;
-            Ok(entry.crop())
-        }))
-    })
-}
-
-pub(super) fn start_review(editor: &mut Editor, photos: Vec<SourceId>, cx: &UiContext<'_, Editor>) {
-    if photos.is_empty() || !review_available(editor) || !editor.prepare_tool() {
-        return;
-    }
-    let Some(regions) = editor.regions().prepare(&editor.context(cx)) else {
-        return;
-    };
-    let mut tool = AutoCropTool::new(None);
-    let state = Rc::downgrade(&tool.review);
-    let Some(task) = cx.spawn(move |cx| async move {
-        let regions_ready = regions.await.is_some();
-        cx.update(|editor| {
-            let Some(state) = state.upgrade() else { return };
-            let draft = regions_ready
-                .then(|| capture_review(editor, photos))
-                .flatten();
-            if let Some(draft) = draft {
-                *state.borrow_mut() = Some(draft);
-            } else {
-                editor.end_tool();
-            }
-        });
-    }) else {
-        return;
-    };
-    tool.preparation = Some(task);
-    tool.install(editor);
 }
 
 #[derive(Clone, Copy)]
@@ -485,37 +584,40 @@ impl Draft {
 
     fn margin_interaction(
         &mut self,
-        editor: &mut Editor,
+        session: &ReviewSession,
+        active_drag: &mut Option<MarginDrag>,
         ui: &egui::Ui,
         response: &egui::Response,
         layout: CanvasLayout,
     ) -> (bool, Option<egui::CursorIcon>) {
-        let inputs = review_inputs(editor);
+        let Some(inputs) = session.inputs() else {
+            *active_drag = None;
+            return (false, None);
+        };
         if !ui.is_enabled()
             || !response.enabled()
             || !self.artwork_visible(ui)
-            || editor.interaction_blocked()
+            || session.activities.has_modal()
             || ui.input(|input| input.key_down(egui::Key::Space))
             || !self.preview_valid(&inputs)
         {
-            editor.document.visit.auto_crop_view.drag = None;
+            *active_drag = None;
             return (false, None);
         }
         let Some(entry) = self.selected_entry(&inputs) else {
-            editor.document.visit.auto_crop_view.drag = None;
+            *active_drag = None;
             return (false, None);
         };
         let Some(outline) = entry.outline(layout) else {
-            editor.document.visit.auto_crop_view.drag = None;
+            *active_drag = None;
             return (false, None);
         };
 
         let press = ui
             .input(|input| input.pointer.press_origin())
             .and_then(|point| hit(outline, point).map(|handle| (point, handle)));
-        let drag = &mut editor.document.visit.auto_crop_view.drag;
         if response.drag_started_by(egui::PointerButton::Primary) {
-            *drag = press.map(|(point, handle)| MarginDrag {
+            *active_drag = press.map(|(point, handle)| MarginDrag {
                 source: entry.source,
                 proposal: entry.proposal,
                 handle,
@@ -524,11 +626,11 @@ impl Draft {
                         .composition
                         .frame_to_source(layout.frame_point(point)),
                 ),
-                percent: editor.auto_crop_margin,
+                percent: self.margin,
             });
         }
-        let drag =
-            drag.filter(|drag| drag.source == entry.source && drag.proposal == entry.proposal);
+        let drag = active_drag
+            .filter(|drag| drag.source == entry.source && drag.proposal == entry.proposal);
         let claimed = drag.is_some() && response.dragged_by(egui::PointerButton::Primary)
             || press.is_some() && response.clicked_by(egui::PointerButton::Primary);
         if let Some(drag) = drag
@@ -540,8 +642,8 @@ impl Draft {
                     .composition
                     .frame_to_source(layout.frame_point(point)),
             );
-            if percent != editor.auto_crop_margin {
-                self.adjust_margin(editor, percent);
+            if percent != self.margin {
+                self.adjust_margin(session, percent);
             }
         }
         let handle = if response.dragged_by(egui::PointerButton::Primary) {
@@ -550,7 +652,7 @@ impl Draft {
             response.hover_pos().and_then(|point| hit(outline, point))
         };
         if response.drag_stopped_by(egui::PointerButton::Primary) {
-            editor.document.visit.auto_crop_view.drag = None;
+            *active_drag = None;
         }
         (
             claimed,

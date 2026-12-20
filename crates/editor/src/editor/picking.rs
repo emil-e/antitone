@@ -80,10 +80,10 @@ impl State {
 
     fn install<C: View + 'static>(
         &mut self,
-        tools: &tool::Tools<dyn tool::Tool<C>>,
+        tools: &tool::Tools<dyn tool::WorkspaceTool<C>>,
         display: Display,
         submit: Option<Submit<C>>,
-    ) -> Option<tool::Installation<C>> {
+    ) -> Option<tool::Installation<dyn tool::WorkspaceTool<C>>> {
         let state = Rc::new(RefCell::new(Interaction::new(display)));
         let observer = Rc::downgrade(&state);
         let installed = tools.install(PickTool { state, submit })?;
@@ -187,7 +187,7 @@ impl<C: View> PickTool<C> {
     }
 }
 
-impl<C: View + 'static> tool::Tool<C> for PickTool<C> {
+impl<C: View + 'static> tool::WorkspaceTool<C> for PickTool<C> {
     fn presentation(&self, context: &C) -> tool::Presentation {
         let state = self.state.borrow();
         tool::Presentation {

@@ -639,7 +639,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
             scroll_to_control(&mut h, egui::accesskit::Role::Button, "Auto-crop");
             click_action(&mut h, "Auto-crop");
             wait_for(&mut h, |editor| !editor.document.crop_auto_crop_pending());
-            let expected = margin::expected_crop(&h, id, h.read(|editor| editor.auto_crop_margin));
+            let expected = margin::expected_crop(&h, id, crate::auto_crop::DEFAULT_MARGIN_PERCENT);
             h.read(|editor| {
                 let edit = editor.document.crop_edit().unwrap();
                 assert_eq!(edit.draft, expected);
@@ -832,13 +832,14 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
                 });
                 roll.common_size = crate::spatial_metadata::CommonSize::fit(&roll.sources);
                 publish_regions(editor, metadata);
-                editor.auto_crop_margin = 0.;
+
                 expected
             });
             let before = h.read(|editor| editor.document.accepted().project.clone());
             stage(&mut h, "Conversion");
             click_action(&mut h, "Auto-crop roll");
             overlay::wait_context(&mut h);
+            workflow::enter_numeric(&mut h, "Margin", "0");
             assert!(!h.get_by_label("Apply").accesskit_node().is_disabled());
             assert!(h.query_by_label("Tool warning").is_none());
             h.read(|editor| {

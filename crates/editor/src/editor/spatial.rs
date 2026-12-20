@@ -91,7 +91,21 @@ pub(super) struct Regions {
     backend: Option<Arc<dyn SourceProvider>>,
 }
 
+/// A review only needs to observe the current evidence, not request more work.
+#[derive(Clone)]
+pub(super) struct Evidence(Weak<State>);
+
+impl Evidence {
+    pub(super) fn ready(&self) -> Option<Arc<Metadata>> {
+        Some(self.0.upgrade()?.store.borrow().ready())
+    }
+}
+
 impl Regions {
+    pub(super) fn evidence(&self) -> Evidence {
+        Evidence(self.state.clone())
+    }
+
     /// Admission is synchronous. Dropping the returned future abandons only this request.
     pub(super) fn prepare<'scope>(
         &self,

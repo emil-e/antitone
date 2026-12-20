@@ -421,6 +421,7 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
             e.select_roll_photo(3, egui::Modifiers::COMMAND, cx);
             e.adjust_auto_crop_margin(1.25);
             let margin = framing::inward_margin(nominal, active, 1.25).unwrap();
+            assert_ne!(margin, proposed);
             assert_eq!(e.document.accepted().project, expected);
             assert!(e.auto_crop_preview(ids[1]).is_none() && e.auto_crop_preview(ids[3]).is_none());
             apply(e);
@@ -429,11 +430,12 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
             }
             assert_eq!(e.document.accepted().project, expected);
             e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
-            assert!(ids.iter().all(|&id| e.auto_crop_preview(id).is_some()));
+            assert_eq!(e.auto_crop_margin(), framing::DEFAULT_MARGIN_PERCENT);
+            assert!(ids.iter().all(|&id| preview(e, id) == Some(proposed)));
             assert_eq!(e.document.accepted().project, expected);
             apply(e);
             for id in ids {
-                expected.source_mut(id).unwrap().crop = Some(margin);
+                expected.source_mut(id).unwrap().crop = Some(proposed);
             }
             assert_eq!(e.document.accepted().project, expected);
             assert_eq!(e.document.viewer.id(), Some(expected.sources[0].id));
@@ -522,7 +524,7 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
             let viewport = e.document.viewer.viewport();
             for percent in [2., 1.25, 0., 5., 0.] {
                 e.adjust_auto_crop_margin(percent);
-                assert_eq!(e.auto_crop_margin, percent);
+                assert_eq!(e.auto_crop_margin(), percent);
                 assert_eq!(e.document.accepted().project, before);
                 assert_eq!(e.document.viewer.viewport(), viewport);
                 for (&id, &original) in [ids[0], ids[2]].iter().zip(&proposals) {
@@ -550,10 +552,9 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
             assert_eq!(e.document.viewer.id(), Some(ids[1]));
             assert_eq!(e.document.accepted().project, before);
             assert!(!e.document.source);
-            assert_eq!(
-                e.auto_crop_margin, 0.,
-                "transient preference is reused, not persisted crop data"
-            );
+            e.begin_auto_crop_review(ids);
+            assert_eq!(e.auto_crop_margin(), framing::DEFAULT_MARGIN_PERCENT);
+            e.finish_auto_crop(false);
         });
     });
 }
@@ -683,7 +684,7 @@ fn development_change_and_invalid_margins_do_not_mutate_the_draft_or_document() 
     for percent in [f64::NAN, -0.1, 5.01] {
         e.adjust_auto_crop_margin(percent);
         assert_eq!(preview(&e, id), draft);
-        assert_eq!(e.auto_crop_margin, framing::DEFAULT_MARGIN_PERCENT);
+        assert_eq!(e.auto_crop_margin(), framing::DEFAULT_MARGIN_PERCENT);
         assert_eq!(e.document.accepted().project, before);
     }
     e.document.fixture().project.input = crate::processing::InputSettings::Digital {};
@@ -710,7 +711,6 @@ fn a_whole_source_proposal_is_an_explicit_draft_reset_not_an_absent_override() {
         rows[0].picture = Some(Region::from_picture(&geometry, active, [true; 4]).unwrap());
     });
     *e.photo_crop_mut() = Some(small());
-    e.auto_crop_margin = 0.;
     let before = e.document.accepted().project.clone();
     e.select_active_photo_only();
     e.begin_auto_crop_review(
@@ -721,6 +721,7 @@ fn a_whole_source_proposal_is_an_explicit_draft_reset_not_an_absent_override() {
             .filter(|id| e.document.roll_selection.contains(*id))
             .collect(),
     );
+    e.adjust_auto_crop_margin(0.);
     assert_eq!(e.auto_crop_preview(id), Some(None));
     assert_eq!(e.auto_crop_preview(id).unwrap_or(e.photo_crop()), None);
     assert_eq!(e.document.accepted().project, before);
@@ -848,7 +849,12 @@ fn photo_initialization_stays_in_manual_crop_and_keeps_its_cancel_baseline() {
     let viewport = e.document.viewer.viewport();
     let before = e.document.accepted().project.clone();
     let active = e.document.viewer.loaded().unwrap().area();
-    let expected = default_crop(active, prepared_crop(&e, before.sources[0].id));
+    let id = before.sources[0].id;
+    let expected = default_crop(active, prepared_crop(&e, id));
+    e.begin_auto_crop_review(vec![id]);
+    e.adjust_auto_crop_margin(3.);
+    assert_ne!(preview(&e, id).unwrap(), expected);
+
     e.begin_crop();
     e.document.crop_state().unwrap().borrow_mut().draft = Crop::from_region(active);
     with_application(e, |app| {

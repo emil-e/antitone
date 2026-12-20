@@ -1,22 +1,16 @@
 use crate::{
     Error, auto_crop as framing,
     crop::Crop,
-    editor::{document::Document, document_scope::DocumentScope},
+    editor::{document::Document, viewer::SelectedPhoto},
     project::{Project, SourceId},
     raw::Rect,
-    source::{Development, FileKey, SourceKey},
+    source::{Development, FileKey},
     spatial_metadata::Metadata,
 };
 use std::{
     cell::{OnceCell, RefCell},
     sync::Arc,
 };
-
-pub(super) struct SelectedPhoto {
-    pub(super) id: SourceId,
-    pub(super) effective_crop: Option<Crop>,
-    pub(super) loaded: Option<SourceKey>,
-}
 
 pub(super) struct Inputs {
     pub(super) document: Arc<Document>,
@@ -26,11 +20,15 @@ pub(super) struct Inputs {
 }
 
 impl Inputs {
-    pub(super) fn new(scope: &DocumentScope, selected: Option<SelectedPhoto>) -> Self {
+    pub(super) fn new(
+        document: Arc<Document>,
+        spatial: Arc<Metadata>,
+        selected: Option<SelectedPhoto>,
+    ) -> Self {
         Self {
-            document: scope.accepted(),
+            document,
             selected,
-            spatial: scope.spatial.ready(),
+            spatial,
             spatial_current: OnceCell::new(),
         }
     }
@@ -188,6 +186,7 @@ pub(in crate::editor) struct Draft {
     pub(super) entries: Vec<Entry>,
     pub(super) problems: Vec<(SourceId, String)>,
     pub(super) show_outline: bool,
+    pub(super) margin: f64,
 }
 
 impl Draft {
@@ -216,6 +215,7 @@ impl Draft {
             entries,
             problems,
             show_outline: true,
+            margin,
         }
     }
 
@@ -365,13 +365,14 @@ pub(super) fn reason(error: Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::SourceKey;
 
     #[test]
     fn browsing_reuses_the_review_checks_until_supporting_inputs_change() {
         let (mut editor, _directory) = super::super::tests::fixture();
         let document = &mut editor.document;
         let ids: Vec<_> = document.accepted().project.source_ids().collect();
-        let first = Inputs::new(document, None);
+        let first = Inputs::new(document.accepted(), document.spatial.ready(), None);
         let draft = Draft::capture(&first, ids.clone(), 0.);
         assert!(draft.preview_valid(&first));
         assert!(
@@ -381,9 +382,11 @@ mod tests {
 
         for &id in &ids {
             let visit = Inputs::new(
-                document,
+                document.accepted(),
+                document.spatial.ready(),
                 Some(SelectedPhoto {
                     id,
+                    orientation: Default::default(),
                     effective_crop: None,
                     loaded: None,
                 }),
@@ -396,7 +399,7 @@ mod tests {
         }
 
         document.fixture().project.source_mut(ids[1]).unwrap().path = "replaced.ARW".into();
-        let changed = Inputs::new(document, None);
+        let changed = Inputs::new(document.accepted(), document.spatial.ready(), None);
         assert!(!draft.preview_valid(&changed));
         assert!(changed.spatial_current.get().is_some());
         assert!(draft.candidate(&changed).is_err());
@@ -409,14 +412,14 @@ mod tests {
         let mut order = document.accepted().project.source_ids().collect::<Vec<_>>();
         let (target, peer) = (order[0], order[1]);
         let draft = Draft::capture(
-            &Inputs::new(document, None),
+            &Inputs::new(document.accepted(), document.spatial.ready(), None),
             vec![target],
             framing::DEFAULT_MARGIN_PERCENT,
         );
 
         order.swap(0, 1);
         document.fixture().project.reorder_photos(&order).unwrap();
-        let inputs = Inputs::new(document, None);
+        let inputs = Inputs::new(document.accepted(), document.spatial.ready(), None);
         let candidate = draft.candidate(&inputs).unwrap();
         assert!(candidate.source_ids().eq(order));
         assert!(candidate.source(target).unwrap().crop.is_some());
@@ -428,27 +431,37 @@ mod tests {
 
         let selected = SelectedPhoto {
             id: target,
+            orientation: Default::default(),
             effective_crop: Some(Crop::from_region([200, 150, 100, 90].into())),
-
             loaded: None,
         };
-        let inputs = Inputs::new(document, Some(selected));
+        let inputs = Inputs::new(
+            document.accepted(),
+            document.spatial.ready(),
+            Some(selected),
+        );
         assert!(
             draft.candidate(&inputs).is_err(),
             "a changed effective crop invalidates the proposal"
         );
 
         let path = std::path::Path::new("foreign.ARW");
+        let key = SourceKey::for_load(
+            path,
+            FileKey::from_locator(path),
+            &document.accepted().known_development(target).unwrap(),
+        );
         let selected = SelectedPhoto {
             id: target,
+            orientation: Default::default(),
             effective_crop: None,
-            loaded: Some(SourceKey::for_load(
-                path,
-                FileKey::from_locator(path),
-                &document.accepted().known_development(target).unwrap(),
-            )),
+            loaded: Some(key),
         };
-        let inputs = Inputs::new(document, Some(selected));
+        let inputs = Inputs::new(
+            document.accepted(),
+            document.spatial.ready(),
+            Some(selected),
+        );
         assert!(
             draft.valid(&inputs),
             "the captured evidence itself is still current"
@@ -460,7 +473,7 @@ mod tests {
             .project
             .remove_from_filmstrip(peer)
             .unwrap();
-        let inputs = Inputs::new(document, None);
+        let inputs = Inputs::new(document.accepted(), document.spatial.ready(), None);
         assert!(
             draft.candidate(&inputs).is_err(),
             "even an untargeted photo is part of captured roll membership"

@@ -22,7 +22,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                         editor.document.accepted().project.source_ids().collect(),
                         cx,
                     );
-                    assert!(editor.document.auto_crop_tool.is_active());
+                    assert!(editor.document.auto_crop.active());
                     let state = editor.document.auto_crop.current().unwrap();
                     (reply, metadata, Rc::downgrade(&state))
                 });

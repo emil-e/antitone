@@ -3,7 +3,7 @@ use crate::canvas::Canvas;
 
 #[derive(Default)]
 struct Swatch {
-    host: tool::ToolHost<dyn tool::Tool<Self>>,
+    host: tool::ToolHost<dyn tool::WorkspaceTool<Self>>,
     viewport: Viewport,
     paints: usize,
 }

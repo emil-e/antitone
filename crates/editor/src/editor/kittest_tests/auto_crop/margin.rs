@@ -93,7 +93,7 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
             for fraction in [0.35, 0.55, 0.3] {
                 h.hover_at(at(fraction));
                 h.step();
-                let crop = h.read(|editor| expected_crop(&h, source, editor.auto_crop_margin));
+                let crop = expected_crop(&h, source, h.read(Editor::auto_crop_margin));
                 h.read(|editor| {
                     assert_eq!(
                         editor.auto_crop_preview(source),
@@ -116,7 +116,7 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
             h.step();
             workflow::enter_numeric(&mut h, "Margin", "0.123456");
             overlay::wait_context(&mut h);
-            h.read(|editor| assert_eq!(editor.auto_crop_margin, 0.123456));
+            h.read(|editor| assert_eq!(editor.auto_crop_margin(), 0.123456));
             let crop = expected_crop(&h, source, 0.123456);
             h.read(|editor| assert_eq!(editor.auto_crop_preview(source), Some(Some(crop))));
             workflow::enter_numeric(&mut h, "Margin", "0");

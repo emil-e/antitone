@@ -11,7 +11,11 @@ enum Placement {
 }
 
 impl Editor {
-    fn activate_tool(&mut self, placement: Placement, tool: impl Tool) -> Option<Installation> {
+    fn activate_tool(
+        &mut self,
+        placement: Placement,
+        tool: impl WorkspaceTool,
+    ) -> Option<Installation> {
         if !self.prepare_tool() {
             return None;
         }
@@ -48,7 +52,7 @@ impl Drop for Probe {
         self.dropped.set(self.dropped.get() + 1);
     }
 }
-impl Tool for Probe {
+impl WorkspaceTool for Probe {
     fn presentation(&self, _editor: &Editor) -> Presentation {
         if self.first_config.get().is_none() {
             self.first_config.set(Some(self.dropped.get()));
@@ -258,7 +262,7 @@ struct ShortcutProbe {
     intercept_once: Option<egui::Key>,
 }
 
-impl Tool for ShortcutProbe {
+impl WorkspaceTool for ShortcutProbe {
     fn presentation(&self, _editor: &Editor) -> Presentation {
         Presentation {
             identity: ui::ToolIdentity {
@@ -344,7 +348,7 @@ fn standard_tool_keys_follow_declared_actions_unless_the_tool_consumes_the_key()
 }
 
 struct Candidate(Crop);
-impl Tool for Candidate {
+impl WorkspaceTool for Candidate {
     fn presentation(&self, _editor: &Editor) -> Presentation {
         Presentation {
             identity: ui::ToolIdentity {
@@ -656,6 +660,66 @@ fn executing_tool_is_active_and_can_replace_or_end_current_without_resurrection(
             assert!(!editor.has_hosted_tool());
         }
     }
+}
+
+struct FinishingTool {
+    successor: Option<Tools<dyn WorkspaceTool>>,
+}
+
+impl Tool for FinishingTool {
+    fn presentation(&self) -> Presentation {
+        unreachable!("only actions are dispatched")
+    }
+
+    fn drawer(&mut self, _: &mut ui::DrawerBody<'_>, _: &context::Context<'_>) {}
+
+    fn roll_preview(&self) -> RollPreview {
+        RollPreview::default()
+    }
+
+    fn canvas(
+        &mut self,
+        _: &mut Canvas<'_>,
+
+        _: canvas::Target<'_, '_>,
+        _: &context::Context<'_>,
+    ) -> Option<CanvasLayout> {
+        None
+    }
+
+    fn action(&mut self, action: Action, _: &context::Context<'_>) -> Outcome {
+        if action == Action::Primary {
+            return Outcome::Stay;
+        }
+        if let Some(tools) = self.successor.take() {
+            tools.install(FinishingTool { successor: None }).unwrap();
+        }
+        Outcome::Finish
+    }
+}
+
+#[test]
+fn finishing_an_action_cannot_dismiss_its_replacement_or_clear_the_new_canvas() {
+    let mut editor = Editor::state();
+    let first = editor.document.visit.tools.install(FinishingTool {
+        successor: Some(editor.document.tools.handle()),
+    });
+    let receipt = first.clone();
+
+    editor.hosted_action(Action::Primary);
+    assert!(first.is_active());
+    assert!(editor.document.visit.tools.owns_current());
+
+    editor.canvas_frame.preserve_anchor = true;
+    editor.hosted_action(Action::Dismiss);
+    assert!(!first.is_active());
+    assert!(!receipt.dismiss());
+    assert!(editor.document.tools.owns_current());
+    assert!(editor.canvas_frame.preserve_anchor);
+
+    editor.hosted_action(Action::Dismiss);
+    assert!(!editor.has_hosted_tool());
+    assert!(!editor.canvas_frame.preserve_anchor);
 }
 
 #[test]

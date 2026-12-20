@@ -1,7 +1,7 @@
 //! A viewer follows browsing. Replacing the visit retires its acquisition,
 //! display work and photo-specific editing lifetime together.
 use super::{
-    NativePhoto, SourceId,
+    Document, NativePhoto, Source, SourceId,
     canvas::preview::{Drawable, Output, PhotoPreview, Pixels},
     editing::session::Reader,
     source,
@@ -10,7 +10,8 @@ use crate::{
     Error,
     application::Executor,
     canvas::Canvas,
-    geometry::Composition,
+    crop::Crop,
+    geometry::{Composition, Orientation},
     image_recipe::ImageRecipe,
     raw::Rect,
     rendering::preview::{GpuProxy, PhotographRequest},
@@ -44,6 +45,50 @@ struct Visit {
     source: source::State,
     viewport: Viewport,
     preview: PhotoPreview,
+}
+
+/// Effective framing and the native source, if it has arrived, for one selection.
+pub(super) struct SelectedPhoto {
+    pub id: SourceId,
+    pub effective_crop: Option<Crop>,
+    pub orientation: Orientation,
+    pub loaded: Option<SourceKey>,
+}
+
+impl SelectedPhoto {
+    pub(super) fn area(&self, document: &Document) -> Option<Rect> {
+        let area = match &self.loaded {
+            Some(key) => key.development().layout.active_area,
+            None => document.known_development(self.id).ok()?.layout.active_area,
+        }
+        .into();
+        Composition::with_crop(
+            area,
+            document.project.input.scan_orientation(),
+            self.orientation,
+            self.effective_crop,
+        )
+        .ok()?;
+        Some(area)
+    }
+}
+
+pub(super) fn source_composition(
+    document: &Document,
+    selected: Option<&SelectedPhoto>,
+    source: &Source,
+    area: Rect,
+) -> Result<Composition, Error> {
+    let (orientation, crop) = match selected.filter(|photo| photo.id == source.id) {
+        Some(photo) => (photo.orientation, photo.effective_crop),
+        None => (document.photo_orientation_for(source), source.crop),
+    };
+    Composition::with_crop(
+        area,
+        document.project.input.scan_orientation(),
+        orientation,
+        crop,
+    )
 }
 
 impl Viewer {
@@ -249,12 +294,72 @@ impl Viewer {
 }
 
 impl Handle {
+    pub(super) fn composition(&self, provisional: Option<Rect>) -> Option<Composition> {
+        let viewer = Viewer(self.0.upgrade()?);
+        viewer.framing(viewer.native_area().or(provisional)?).ok()
+    }
+
+    pub(super) fn selected(&self) -> Option<SelectedPhoto> {
+        self.0.upgrade()?.selected()
+    }
+
+    pub(super) fn lifetime(&self) -> Option<std::sync::Weak<()>> {
+        Some(Viewer(self.0.upgrade()?).lifetime())
+    }
+
+    pub(super) fn fit(&self) {
+        if let Some(state) = self.0.upgrade() {
+            Viewer(state).fit();
+        }
+    }
+
+    pub(super) fn navigate(
+        &self,
+        canvas: &mut Canvas<'_>,
+        composition: Composition,
+    ) -> Option<CanvasLayout> {
+        Some(Viewer(self.0.upgrade()?).navigate(canvas, composition))
+    }
+
+    pub(super) fn image(
+        &self,
+        context: &egui::Context,
+        view: ImageView,
+        cached: Option<&GpuProxy>,
+        capture: Result<PhotographRequest, Error>,
+        output: Output<'_, '_>,
+    ) -> Result<Option<Drawable>, Error> {
+        let viewer = Viewer(self.0.upgrade().ok_or(Error::Cancelled)?);
+        let capture = capture.inspect_err(|_| viewer.clear())?;
+        viewer.image(context, view, cached, capture, output)
+    }
+
+    pub(super) fn updating(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|state| Viewer(state).updating(false))
+    }
+
     pub(super) fn photograph(&self) -> Result<ImageRecipe, Error> {
         self.0.upgrade().ok_or(Error::Cancelled)?.photograph()
     }
 }
 
 impl State {
+    fn selected(&self) -> Option<SelectedPhoto> {
+        let visit = self.visit.borrow();
+        let id = visit.id?;
+        let document = self.reader.accepted().ok()?;
+        let project = self.reader.effective().ok()?;
+        let source = project.source(id).ok()?;
+        Some(SelectedPhoto {
+            id,
+            effective_crop: source.crop,
+            orientation: document.photo_orientation_for(source),
+            loaded: visit.source.loaded().map(|ready| ready.key.clone()),
+        })
+    }
+
     fn photograph(&self) -> Result<ImageRecipe, Error> {
         let id = self
             .visit

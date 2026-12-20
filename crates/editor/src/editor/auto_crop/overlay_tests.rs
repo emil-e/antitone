@@ -206,7 +206,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         .current()
         .unwrap()
         .borrow_mut()
-        .as_mut()
+        .draft_mut()
         .unwrap()
         .show_outline = false;
     assert!(

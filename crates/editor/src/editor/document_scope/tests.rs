@@ -16,7 +16,7 @@ impl Drop for Dropped {
 struct OwnedInteraction {
     _task: crate::application::Task<()>,
 }
-impl crate::editor::tool::Tool for OwnedInteraction {
+impl crate::editor::tool::WorkspaceTool for OwnedInteraction {
     fn presentation(&self, _editor: &crate::editor::Editor) -> crate::editor::tool::Presentation {
         crate::editor::tool::Presentation {
             identity: crate::editor::ui::ToolIdentity {
@@ -128,7 +128,7 @@ fn unrelated_features_leave_the_tool_alive_until_its_moved_host_drops() {
             assert!(scope.crop_edit().is_none());
             assert!(scope.visit.masks.active().is_none());
             assert!(scope.flat_edit().is_none());
-            assert!(!scope.visit.crop.dismiss());
+            assert!(!scope.visit.crop.installation.dismiss());
             scope.set_flat_edit(None);
             assert!(!scope.analysis.is_active());
             scope.clear_dust();

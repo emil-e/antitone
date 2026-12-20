@@ -1,16 +1,18 @@
 use super::*;
-use std::rc::Weak;
+use crate::{
+    application::UiContext,
+    editor::{DocumentScope, history},
+    geometry::Orientation,
+    raw::Rect,
+};
 
 fn handles(image: egui::Rect) -> [(egui::Pos2, [i8; 2]); 8] {
     outline::handles(outline::corners(image))
 }
 
-#[derive(Default)]
-pub(in crate::editor) struct CropFixture(pub(super) Weak<RefCell<CropTool>>);
-
 impl DocumentScope {
     fn crop_fixture(&self) -> Rc<RefCell<CropTool>> {
-        self.visit.crop_fixture.0.upgrade().expect("active crop")
+        self.visit.crop.fixture.upgrade().expect("active crop")
     }
 
     pub(in crate::editor) fn crop_edit(&self) -> Option<CropEdit> {
@@ -18,11 +20,11 @@ impl DocumentScope {
     }
 
     pub(in crate::editor) fn crop_state(&self) -> Option<Rc<RefCell<CropEdit>>> {
-        Some(self.visit.crop_fixture.0.upgrade()?.borrow().edit.clone())
+        Some(self.visit.crop.fixture.upgrade()?.borrow().edit.clone())
     }
 
     pub(in crate::editor) fn crop_auto_crop_pending(&self) -> bool {
-        self.visit.crop_fixture.0.upgrade().is_some_and(|crop| {
+        self.visit.crop.fixture.upgrade().is_some_and(|crop| {
             crop.borrow()
                 .auto_crop_task
                 .as_ref()
@@ -45,7 +47,8 @@ pub(in crate::editor) fn request_auto_crop(
     cx: &UiContext<'_, Editor>,
 ) {
     let crop = editor.document.crop_fixture();
-    crop.borrow_mut().request_auto_crop(editor, photo, cx);
+    crop.borrow_mut()
+        .request_auto_crop(photo, &editor.context(cx));
 }
 
 mod resizing;
@@ -197,10 +200,32 @@ fn crop_can_accept_its_draft_before_painting() {
             .crop,
         Some(draft)
     );
-    assert_eq!(
-        editor.history_label(crate::editor::history::Direction::Undo),
-        Some("Crop")
-    );
+    assert_eq!(editor.history_label(history::Direction::Undo), Some("Crop"));
+}
+
+#[test]
+fn a_retained_crop_cannot_apply_to_a_later_visit_to_the_same_photo() {
+    let mut h = Harness::new(Default::default(), Orientation::default(), None);
+    let editor = &mut h.editor;
+    let crop = editor.document.crop_fixture();
+    let draft = editor.document.crop_edit().unwrap().draft;
+
+    editor.replace_photo_scope(editor.document.viewer.id());
+    editor.document.viewer.viewport_mut().zoom = Some(2.);
+    editor.begin_crop();
+    editor.document.crop_state().unwrap().borrow_mut().draft = draft;
+
+    let cx = editor.context(&UiContext::render_only());
+    let outcome = tool::Tool::action(&mut *crop.borrow_mut(), tool::Action::Primary, &cx);
+    assert!(matches!(outcome, tool::Outcome::Stay));
+    assert!(editor.status.get().starts_with("Crop rejected:"));
+    assert_eq!(editor.document.viewer.viewport().zoom, Some(2.));
+    assert!(editor.photo_crop().is_none());
+    assert_eq!(editor.history_label(history::Direction::Undo), None);
+
+    editor.hosted_action(tool::Action::Primary);
+    assert_eq!(editor.photo_crop(), Some(draft));
+    assert_eq!(editor.history_label(history::Direction::Undo), Some("Crop"));
 }
 
 #[test]

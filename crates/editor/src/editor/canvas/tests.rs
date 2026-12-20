@@ -362,7 +362,7 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
         let mut editor = super::super::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
         editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
         editor.document.source = inspection;
-        editor.auto_crop_margin = 0.;
+
         // Declared frame measurements isolate the displayed geometry from detector discovery.
         let geometry = PictureGeometry {
             size: [496, 496],
@@ -388,6 +388,7 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
                 editor.document.auto_crop.reviewing()
             });
             app.update(|editor| {
+                editor.adjust_auto_crop_margin(0.);
                 assert!(editor.auto_crop_valid());
                 editor.finish_auto_crop(true);
             });

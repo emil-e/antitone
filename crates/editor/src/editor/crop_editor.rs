@@ -1,27 +1,62 @@
-use super::*;
-use crate::{geometry::FramePoint, viewport::CanvasLayout};
-use canvas::outline;
+use super::{
+    Editor, auto_crop,
+    canvas::{self, outline},
+    context::Context,
+    editing, status, tool, ui, viewer,
+};
+use crate::{
+    Error,
+    application::Task,
+    canvas::Canvas,
+    crop::Crop,
+    geometry::{Composition, FramePoint},
+    project::SourceId,
+    viewport::{CanvasLayout, Viewport},
+};
 use std::{cell::RefCell, rc::Rc};
 use ui::icons::Icon;
 
 #[cfg(test)]
 pub(super) mod tests;
 
-struct CropTool {
-    edit: Rc<RefCell<CropEdit>>,
-    viewport: Viewport,
-    auto_crop_task: Option<crate::application::Task<()>>,
+pub(super) struct ManualCrop<T: ?Sized> {
+    pub installation: tool::Installation<T>,
+    #[cfg(test)]
+    fixture: std::rc::Weak<RefCell<CropTool>>,
 }
 
-impl Editor {
-    pub(super) fn cropping(&self) -> bool {
-        self.document.visit.crop.is_active()
+impl<T: ?Sized> Default for ManualCrop<T> {
+    fn default() -> Self {
+        Self {
+            installation: Default::default(),
+            #[cfg(test)]
+            fixture: Default::default(),
+        }
     }
 }
 
+pub(super) struct CropTool {
+    viewer: viewer::Handle,
+    writer: editing::session::Writer,
+    auto_crop: auto_crop::Suggestions,
+    visit: std::sync::Weak<()>,
+    edit: Rc<RefCell<CropEdit>>,
+    viewport: Viewport,
+    auto_crop_task: Option<Task<()>>,
+}
+
 impl CropTool {
-    fn new(base: Composition) -> Self {
+    pub(super) fn new(
+        base: Composition,
+        viewer: viewer::Handle,
+        writer: editing::session::Writer,
+        auto_crop: auto_crop::Suggestions,
+    ) -> Self {
         Self {
+            visit: viewer.lifetime().unwrap_or_default(),
+            viewer,
+            writer,
+            auto_crop,
             edit: Rc::new(RefCell::new(CropEdit {
                 draft: base.crop(),
                 base,
@@ -37,17 +72,29 @@ impl CropTool {
         }
     }
 
-    fn request_auto_crop(
-        &mut self,
-        editor: &mut Editor,
-        photo: SourceId,
-        cx: &UiContext<'_, Editor>,
-    ) {
-        let Some(proposal) = auto_crop::propose_photo_crop(editor, photo, cx) else {
+    pub(super) fn install<T: ?Sized + tool::Surface>(
+        self,
+        tools: &tool::Tools<T>,
+    ) -> Option<ManualCrop<T>> {
+        let tool = Rc::new(RefCell::new(self));
+        #[cfg(test)]
+        let fixture = Rc::downgrade(&tool);
+        Some(ManualCrop {
+            installation: T::install_tool(tools, tool)?,
+            #[cfg(test)]
+            fixture,
+        })
+    }
+
+    fn request_auto_crop(&mut self, photo: SourceId, cx: &Context<'_>) {
+        if self.visit.strong_count() == 0 {
+            return;
+        }
+        let Some(proposal) = self.auto_crop.propose_photo_crop(photo, cx) else {
             return;
         };
         let edit = self.edit.clone();
-        if let Some(task) = editor.context(cx).spawn(async move |cx| {
+        if let Some(task) = cx.spawn(async move |cx| {
             let Some(result) = proposal.await else {
                 return;
             };
@@ -171,6 +218,10 @@ fn reframe_crop(
 }
 
 impl Editor {
+    pub(super) fn cropping(&self) -> bool {
+        self.document.visit.crop.installation.is_active()
+    }
+
     pub(super) fn begin_crop(&mut self) {
         let Some(base) = self.document.viewer.composition() else {
             return;
@@ -179,36 +230,51 @@ impl Editor {
     }
 
     fn open_crop(&mut self, base: Composition) {
-        if !self.prepare_tool() {
+        if !self.tool_start_available() {
             return;
         }
+        let crop = CropTool::new(
+            base,
+            self.document.viewer.handle(),
+            self.document.editing.writer(),
+            self.document.auto_crop.suggestions(self.regions()),
+        );
         let visit = &mut self.document.visit;
-        let crop = CropTool::new(base);
-        #[cfg(test)]
-        let installation = {
-            let crop = Rc::new(RefCell::new(crop));
-            visit.crop_fixture.0 = Rc::downgrade(&crop);
-            visit.tools.install_fixture(crop)
-        };
-        #[cfg(not(test))]
-        let installation = visit.tools.install(crop);
-        visit.crop = installation;
-        self.status.set("Crop draft; changes are not applied");
+        if let Some(active) = crop.install(&visit.tools.handle()) {
+            visit.crop = active;
+            self.enter_tool_view();
+            self.status.set("Crop draft; changes are not applied");
+        }
     }
 
+    #[cfg(test)]
     pub(super) fn accept_crop(&mut self, draft: Crop) -> Result<(), Error> {
-        let area = self
-            .document
-            .viewer
-            .area()
-            .ok_or(Error::InvalidParameter("Crop source is unavailable"))?;
-        self.edit_photo_geometry("Crop", |_, crop| {
-            *crop = (draft != Crop::from_region(area)).then_some(draft);
-            Ok(())
-        })?;
-        self.document.viewer.fit();
-        Ok(())
+        accept_crop(
+            &self.document.editing.writer(),
+            &self.document.viewer.handle(),
+            self.document.viewer.lifetime(),
+            draft,
+        )
     }
+}
+
+fn accept_crop(
+    writer: &editing::session::Writer,
+    viewer: &viewer::Handle,
+    visit: std::sync::Weak<()>,
+    draft: Crop,
+) -> Result<(), Error> {
+    let document = writer.reader().accepted()?;
+    let area = viewer
+        .selected()
+        .and_then(|photo| photo.area(&document))
+        .ok_or(Error::InvalidParameter("Crop source is unavailable"))?;
+    editing::edit_photo_geometry(writer, viewer, visit, "Crop", |_, crop| {
+        *crop = (draft != Crop::from_region(area)).then_some(draft);
+        Ok(())
+    })?;
+    viewer.fit();
+    Ok(())
 }
 
 impl CropEdit {
@@ -696,7 +762,7 @@ fn interaction_cursor(
 }
 
 impl tool::Tool for CropTool {
-    fn presentation(&self, _editor: &Editor) -> tool::Presentation {
+    fn presentation(&self) -> tool::Presentation {
         tool::Presentation {
             identity: ui::ToolIdentity {
                 icon: ui::icons::Icon::Crop,
@@ -712,22 +778,18 @@ impl tool::Tool for CropTool {
         }
     }
 
-    fn roll_preview(&self, editor: &Editor) -> tool::RollPreview {
+    fn roll_preview(&self) -> tool::RollPreview {
         let mut preview = tool::RollPreview::default();
-        if let Some(id) = editor.document.viewer.id()
-            && let Some(problem) = &self.edit.borrow().auto_problem
+        if let Some(problem) = &self.edit.borrow().auto_problem
+            && self.visit.strong_count() != 0
+            && let Some(photo) = self.viewer.selected()
         {
-            preview.warnings.push((id, problem.clone()));
+            preview.warnings.push((photo.id, problem.clone()));
         }
         preview
     }
 
-    fn drawer(
-        &mut self,
-        body: &mut ui::DrawerBody<'_>,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
-    ) {
+    fn drawer(&mut self, body: &mut ui::DrawerBody<'_>, cx: &Context<'_>) {
         let (propose, reset) = body.with_tool(
             ui::SectionTool {
                 icon: ui::Icon::Reset,
@@ -743,20 +805,21 @@ impl tool::Tool for CropTool {
                 .clicked()
             },
         );
-        body.controls(|ui| self.controls(ui, reset.clicked(), &editor.status.handle()));
-        if propose && let Some(photo) = editor.document.viewer.id() {
-            self.request_auto_crop(editor, photo, cx);
+        body.controls(|ui| self.controls(ui, reset.clicked(), &cx.status_handle()));
+        if propose && let Some(photo) = self.viewer.selected() {
+            self.request_auto_crop(photo.id, cx);
         }
     }
 
     fn canvas(
         &mut self,
-        canvas: &mut crate::canvas::Canvas<'_>,
-        selected: Option<Composition>,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
-    ) -> Option<crate::viewport::CanvasLayout> {
-        let base = selected?;
+        canvas: &mut Canvas<'_>,
+
+        target: canvas::Target<'_, '_>,
+        cx: &Context<'_>,
+    ) -> Option<CanvasLayout> {
+        self.visit.upgrade()?;
+        let base = target.composition(&self.viewer)?;
         let (composition, dragging, refit) = {
             let mut edit = self.edit.borrow_mut();
             edit.base = base;
@@ -781,12 +844,12 @@ impl tool::Tool for CropTool {
         } else {
             canvas.navigate_explicit(&mut self.viewport, layout)
         };
-        let ready = editor.paint_canvas(canvas, layout.uncropped_view(), cx);
+        let ready = target.paint(&self.viewer, canvas, layout.uncropped_view());
         let interactive = ready
             && !panning
             && (dragging || !canvas.ui.input(|input| input.key_down(egui::Key::Space)));
         canvas.ui.add_enabled_ui(interactive, |ui| {
-            let layout = self.interact(ui, canvas.response, layout, &editor.status.handle());
+            let layout = self.interact(ui, canvas.response, layout, &cx.status_handle());
             self.rotation_cursor(ui, canvas.response, layout);
         });
         // Geometry edits stage the next pass; this contour matches the painted image.
@@ -794,22 +857,23 @@ impl tool::Tool for CropTool {
         Some(layout)
     }
 
-    fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
+    fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {
+        let status = cx.status_handle();
         match action {
             tool::Action::Primary => {
-                let draft = self.edit.borrow().draft;
-                match editor.accept_crop(draft) {
-                    Ok(()) => {
-                        editor.status.set("Crop applied");
-                        editor.end_tool();
-                    }
-                    Err(error) => editor.status.set(format!("Crop rejected: {error}")),
+                if let Err(error) = accept_crop(
+                    &self.writer,
+                    &self.viewer,
+                    self.visit.clone(),
+                    self.edit.borrow().draft,
+                ) {
+                    status.set(format!("Crop rejected: {error}"));
+                    return tool::Outcome::Stay;
                 }
+                status.set("Crop applied");
             }
-            tool::Action::Dismiss => {
-                editor.status.set("Crop cancelled; composition unchanged");
-                editor.end_tool();
-            }
+            tool::Action::Dismiss => status.set("Crop cancelled; composition unchanged"),
         }
+        tool::Outcome::Finish
     }
 }

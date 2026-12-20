@@ -42,7 +42,7 @@ impl<T: ?Sized> ToolHost<T> {
         Tools(Rc::downgrade(&self.0))
     }
 
-    pub(super) fn install_shared(&self, tool: Rc<RefCell<T>>) -> Installation<T> {
+    pub(in crate::editor) fn install_shared(&self, tool: Rc<RefCell<T>>) -> Installation<T> {
         self.0.clone().replace(tool)
     }
 
@@ -109,8 +109,18 @@ impl<T: ?Sized> Clone for Tools<T> {
 }
 
 impl<T: ?Sized> Tools<T> {
+    pub(in crate::editor) fn is_live(&self) -> bool {
+        self.0.strong_count() != 0
+    }
+
     pub(super) fn install_shared(&self, tool: Rc<RefCell<T>>) -> Option<Installation<T>> {
         Some(self.0.upgrade()?.replace(tool))
+    }
+
+    pub(super) fn installation(&self) -> Option<Installation<T>> {
+        Some(Installation(Rc::downgrade(
+            self.0.upgrade()?.current.borrow().as_ref()?,
+        )))
     }
 
     fn current(&self) -> Option<Rc<RefCell<T>>> {
@@ -135,6 +145,12 @@ impl<T: ?Sized> Tools<T> {
 impl<T: ?Sized> Default for Installation<T> {
     fn default() -> Self {
         Self(Weak::new())
+    }
+}
+
+impl<T: ?Sized> Clone for Installation<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
     }
 }
 

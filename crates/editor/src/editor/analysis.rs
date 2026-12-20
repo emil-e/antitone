@@ -278,7 +278,7 @@ impl Drop for AnalyzeTool {
     }
 }
 
-impl tool::Tool for AnalyzeTool {
+impl tool::WorkspaceTool for AnalyzeTool {
     fn presentation(&self, editor: &Editor) -> tool::Presentation {
         let phase = self.operation.phase.borrow();
         let reviewing = phase.review().is_some();

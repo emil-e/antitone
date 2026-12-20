@@ -190,8 +190,6 @@ pub struct Editor {
     fixture_activity: Option<Activity>,
     dialogs: dialogs::Dialogs,
 
-    auto_crop_margin: f64,
-
     source_exposure: f64,
     source_white_balance: crate::raw::SourceWhiteBalance,
     inspector_tab: ui::InspectorTab,
@@ -225,6 +223,19 @@ impl Editor {
 
     fn regions(&self) -> spatial::Regions {
         self.document.spatial.handle(self.source_backend.clone())
+    }
+
+    fn start_auto_crop(&mut self, photos: Vec<SourceId>, cx: &UiContext<'_, Self>) {
+        let regions = self.regions();
+        let context = self.context(cx);
+        if self
+            .document
+            .auto_crop
+            .start_review(photos, regions, &context)
+            .is_some()
+        {
+            self.enter_tool_view();
+        }
     }
 
     fn cancel_spatial(&mut self) {
@@ -350,8 +361,6 @@ impl Editor {
             fixture_activity: None,
             dialogs: dialogs::Dialogs::new(workspace_input.clone()),
             workspace_input,
-
-            auto_crop_margin: crate::auto_crop::DEFAULT_MARGIN_PERCENT,
 
             source_exposure: 0.,
             source_white_balance: Default::default(),

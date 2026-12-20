@@ -7,10 +7,8 @@ mod tests;
 pub(super) struct PhotoScope {
     pub adjustment_layers: super::AdjustmentLayerEditor,
     pub control: Option<super::editing::controls::Gesture>,
-    pub tools: super::tool::ToolHost<dyn super::tool::Tool>,
-    pub crop: super::tool::Installation,
-    #[cfg(test)]
-    pub crop_fixture: super::crop_editor::tests::CropFixture,
+    pub tools: super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
+    pub crop: super::crop_editor::ManualCrop<dyn super::tool::WorkspaceTool>,
     pub dust: super::dust::PhotoState,
     pub masks: super::mask_editor::MaskEditor,
 
@@ -21,7 +19,6 @@ pub(super) struct PhotoScope {
     pub return_notice: Option<String>,
     pub picker: super::picking::State,
     pub analysis_view: super::analysis::ReviewView,
-    pub auto_crop_view: super::auto_crop::ReviewView,
 
     #[cfg(test)]
     pub measurement_gate: Option<super::measurement::testing::Gate>,
@@ -29,14 +26,13 @@ pub(super) struct PhotoScope {
 }
 
 impl PhotoScope {
-    pub(super) fn new(host: &super::tool::ToolHost<dyn super::tool::Tool>) -> Self {
+    pub(super) fn new(host: &super::tool::ToolHost<dyn super::tool::WorkspaceTool>) -> Self {
         Self {
             adjustment_layers: Default::default(),
             control: None,
             tools: host.another_scope(),
             crop: Default::default(),
-            #[cfg(test)]
-            crop_fixture: Default::default(),
+
             dust: Default::default(),
             masks: Default::default(),
 
@@ -46,7 +42,6 @@ impl PhotoScope {
             return_notice: None,
             picker: Default::default(),
             analysis_view: Default::default(),
-            auto_crop_view: Default::default(),
 
             #[cfg(test)]
             measurement_gate: None,
