@@ -24,23 +24,31 @@ pub(super) struct Context {
     pub correction: super::correction::Resources,
 }
 
-impl Editor {
-    pub(super) fn capture_source_context(
+/// Resolve the current photograph and correction together at submission.
+/// Only the returned work retains the captured inputs across awaits.
+pub(super) struct Capture {
+    viewer: super::viewer::Handle,
+    reader: super::editing::session::Reader,
+    provider: Option<Arc<dyn source_loading::SourceProvider>>,
+    correction: super::correction::Handle,
+}
+
+impl Capture {
+    pub(super) fn capture(
         &self,
     ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {
-        let correction = self.correction();
-        let photo = match self.document.viewer.loaded() {
+        let project = self.reader.effective().map_err(|error| error.to_string())?;
+        let correction = self.correction.resolve(project.input.flat_field())?;
+        let photo = match self.viewer.loaded() {
             Some(ready) => {
                 futures_util::future::Either::Left(std::future::ready(Ok((ready, None))))
             }
             None => {
-                let id = self.document.viewer.id().ok_or("No selected photo")?;
-                let provider = self
-                    .source_provider()
-                    .ok_or("Source services unavailable")?;
+                let id = self.viewer.id().ok_or("No selected photo")?;
+                let provider = self.provider.clone().ok_or("Source services unavailable")?;
+                let document = self.reader.accepted().map_err(|error| error.to_string())?;
                 futures_util::future::Either::Right(
-                    acquire(&self.document.accepted(), id, provider)
-                        .map_err(|error| error.to_string())?,
+                    acquire(&document, id, provider).map_err(|error| error.to_string())?,
                 )
             }
         };
@@ -53,6 +61,23 @@ impl Editor {
                 correction: correction.acquire().await?.into(),
             })
         }))
+    }
+}
+
+impl Editor {
+    pub(super) fn source_capture(&self) -> Capture {
+        Capture {
+            viewer: self.document.viewer.handle(),
+            reader: self.document.editing.reader(),
+            provider: self.source_provider(),
+            correction: self.document.correction.handle(self.correction_cache()),
+        }
+    }
+
+    pub(super) fn capture_source_context(
+        &self,
+    ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {
+        self.source_capture().capture()
     }
 
     pub(super) fn source_provider(&self) -> Option<Arc<dyn crate::source::SourceProvider>> {

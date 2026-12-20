@@ -1,139 +1,178 @@
-use super::*;
-use crate::canvas::Canvas;
+use super::{Display, Picker};
+use crate::{
+    application::test_support::with_application,
+    canvas::Canvas,
+    editor::{
+        Activities, Document, canvas,
+        context::Context,
+        dialogs::Dialogs,
+        editing::session::Editing,
+        status::Status,
+        tests::fixture_gpu,
+        tool::{Action, Tool, ToolHost},
+        ui::test_support::pointer,
+        viewer::Viewer,
+        workspace_input::WorkspaceInput,
+    },
+    photographic::stages::look::Looks,
+    project_fixtures::ProjectFixture,
+    rendering::{
+        OutputTarget,
+        preview::{PhotographRequest, PreviewRenderer},
+    },
+    source::SourceLoader,
+};
+use egui_kittest::TestRenderer;
+use std::{rc::Rc, sync::Arc, time::Duration};
 
-#[derive(Default)]
-struct Swatch {
-    host: tool::ToolHost<dyn tool::WorkspaceTool<Self>>,
-    viewport: Viewport,
-    paints: usize,
-}
-
-impl View for Swatch {
-    fn blocked(&self) -> bool {
-        false
-    }
-
-    fn viewport(&self) -> Viewport {
-        self.viewport
-    }
-
-    fn set_viewport(&mut self, viewport: Viewport) {
-        self.viewport = viewport;
-    }
-
-    fn paint(&mut self, canvas: &mut Canvas<'_>, layout: CanvasLayout, _: &UiContext<'_, Self>) {
-        canvas
-            .painter()
-            .rect_filled(layout.image, 0., egui::Color32::GRAY);
-        self.paints += 1;
-    }
-
-    fn finish(&mut self) {
-        self.host.end();
-    }
+fn start<F: Future>(future: F) -> std::pin::Pin<Box<F>> {
+    let mut future = Box::pin(future);
+    assert!(pollster::block_on(futures_lite::future::poll_once(&mut future)).is_none());
+    future
 }
 
 #[test]
 fn the_measurement_picker_samples_an_independent_egui_surface() {
-    let mut swatch = Swatch::default();
-    let tools = swatch.host.handle();
-    let mut picker = State::default();
-    let (send, mut sample) = oneshot::channel();
-    let installed = picker
-        .install(
-            &tools,
-            Display::sample("Grey swatch"),
-            Some(Box::new(move |patch, view| {
-                send.send((patch, view.paints)).unwrap();
-            })),
-        )
-        .unwrap();
-    assert_eq!(
-        tools.presentation(&swatch).unwrap().identity.title,
-        "Grey swatch"
-    );
-    let composition = Composition::new(
-        Rect {
-            x: 0,
-            y: 0,
-            width: 400,
-            height: 160,
-        },
-        Default::default(),
-        Default::default(),
-    )
-    .unwrap();
-    let ctx = egui::Context::default();
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640., 480.));
-    for pressed in [None, Some(true), Some(false)] {
-        let mut input = egui::RawInput {
-            screen_rect: Some(screen),
-            ..Default::default()
-        };
-        if let Some(pressed) = pressed {
-            input
-                .events
-                .push(egui::Event::PointerMoved(screen.center()));
-            input.events.push(egui::Event::PointerButton {
-                pos: screen.center(),
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            });
-        }
-        let mut output = ctx.run_ui(input, |ui| {
-            let (_, response) =
-                ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-            let mut canvas = Canvas::new(ui, &response, None);
-            tools
-                .canvas(
-                    &mut canvas,
-                    Some(composition),
-                    &mut swatch,
-                    &UiContext::render_only(),
-                )
-                .unwrap();
+    let file = crate::raw_fixture::bayer_dng_with_as_shot_samples([1; 3], |_, _| [12000; 3]);
+    let mut document = Document::default();
+    document.import(&[file.path().to_owned()]).unwrap();
+    document.project.set_dmin(Some([48000. / 65535.; 3]));
+    let id = document.project.sources[0].id;
+    let editing = Editing::new(document).unwrap();
+    let loader = SourceLoader::new();
+    let (device, queue) = fixture_gpu();
+    let display = canvas::preview::Display::new(PreviewRenderer::new(
+        crate::evaluation::Context::new(device, Default::default()),
+        queue.clone(),
+        Arc::new(Looks::new(device)),
+    ));
+    let mut viewer = Viewer::new(editing.reader(), display.photo_preview());
+    let host = ToolHost::<dyn Tool>::default();
+    let tools = host.handle();
+    let picker = Picker::new(viewer.handle(), tools.clone());
+    let input = WorkspaceInput::default();
+    let activities = Activities::new(input.clone());
+    let dialogs = Dialogs::new(input);
+    let status = Status::default();
+
+    with_application((), |app| {
+        let executor = app.access().executor();
+        let cx = Context::new(executor.clone(), &activities, &dialogs, &status);
+        viewer
+            .select(
+                id,
+                Some(loader.provider(None)),
+                &executor,
+                |photo| {
+                    photo.unwrap();
+                    None
+                },
+                |_, _| {},
+            )
+            .unwrap();
+        app.run_until(Duration::from_secs(30), |_| {
+            !viewer.loading() && !viewer.preview().preparing_proxy()
         });
-        output.textures_delta.clear();
-    }
-    let (patch, paints) = sample.try_recv().unwrap().unwrap();
-    assert_eq!(patch.area(), 1024.);
-    assert_eq!(paints, 3);
-    assert!(swatch.viewport.zoom.is_none());
-    assert!(!installed.is_active());
-    assert!(picker.display().is_none());
+
+        let photograph = viewer.handle();
+        let sample = start(picker.pick(&cx, Display::sample("Grey swatch"), move || {
+            photograph.photograph().unwrap()
+        }));
+        assert_eq!(tools.presentation().unwrap().identity.title, "Grey swatch");
+
+        // Neither the grade at installation nor the one on resumption is the
+        // photograph under the pointer when the user submits.
+        let mut edit = editing
+            .edit_photo("Exposure", id, viewer.lifetime())
+            .unwrap();
+        edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75)
+            .unwrap();
+        let expected = viewer.photograph().unwrap();
+        let ctx = egui::Context::default();
+        let mut renderer = crate::editor::kittest_tests::offscreen_renderer(device, queue);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640., 480.));
+        let mut frame = |events| {
+            let mut layout = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let (_, response) =
+                        ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+                    let mut canvas = Canvas::new(ui, &response, None);
+                    let mut frame = canvas::Frame::default();
+                    let target = canvas::Target::new(
+                        display.output(OutputTarget::Srgb, false, executor.clone()),
+                        &mut frame,
+                    );
+                    layout = tools.canvas(&mut canvas, target, &cx);
+                    let request = PhotographRequest::Recipe(Arc::new(expected.clone()));
+                    assert!(frame.displayed.unwrap().view().matches_photograph(&request));
+                },
+            );
+            renderer.handle_delta(&mut output.textures_delta);
+            renderer.render(&ctx, &output).unwrap();
+            layout.unwrap()
+        };
+        let layout = frame(vec![]);
+        let point = layout.image.center();
+        frame(pointer(point, true));
+        frame(pointer(point, false));
+        assert!(!host.occupied());
+        assert_eq!(picker.display(), None);
+        drop(edit);
+        assert_ne!(viewer.photograph().unwrap(), expected);
+        let (patch, captured) = pollster::block_on(sample).unwrap();
+        assert_eq!(patch, layout.pick_patch(point, 32));
+        assert_eq!(patch.area(), 1024.);
+        assert_eq!(captured, expected);
+        assert!(viewer.viewport().zoom.is_none());
+
+        // The host can outlive a visit in an independent composition.
+        let stale = start(picker.pick(&cx, Display::sample("Old visit"), || {
+            panic!("retired capture")
+        }));
+        picker.set_region(Some(patch));
+        viewer.reset(Some(id));
+        tools.action(Action::Primary, &cx);
+        assert!(pollster::block_on(stale).is_none());
+        assert!(!host.occupied());
+    });
+    loader.close();
 }
 
 #[test]
 fn submitting_a_measurement_can_install_the_next_picker() {
-    let mut swatch = Swatch::default();
-    let tools = swatch.host.handle();
-    let mut picker = State::default();
-    let first = picker
-        .install(
-            &tools,
-            Display::sample("First patch"),
-            Some(Box::new(|_, view| {
-                State::default()
-                    .install(&view.host.handle(), Display::sample("Second patch"), None)
-                    .unwrap();
-            })),
-        )
-        .unwrap();
-    picker.set_region(Some(Coverage::rectangle(Rect {
-        x: 0,
-        y: 0,
-        width: 32,
-        height: 32,
-    })));
-    tools.action(
-        tool::Action::Primary,
-        &mut swatch,
-        &UiContext::render_only(),
-    );
-    assert!(!first.is_active());
-    assert_eq!(
-        tools.presentation(&swatch).unwrap().identity.title,
-        "Second patch"
-    );
+    let editing = Editing::new(Document::default()).unwrap();
+    let viewer = Viewer::new(editing.reader(), Default::default());
+    let host = ToolHost::<dyn Tool>::default();
+    let tools = host.handle();
+    let picker = Rc::new(Picker::new(viewer.handle(), tools.clone()));
+    let next = picker.clone();
+    let input = WorkspaceInput::default();
+    let activities = Activities::new(input.clone());
+    let dialogs = Dialogs::new(input);
+    let status = Status::default();
+    with_application((), |app| {
+        let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
+        let first = start(picker.pick(&cx, Display::sample("First patch"), move || {
+            next.install(Display::sample("Second patch"), |_| {})
+                .unwrap();
+        }));
+        picker.set_region(Some(crate::coverage::Coverage::rectangle(
+            crate::raw::Rect {
+                x: 0,
+                y: 0,
+                width: 32,
+                height: 32,
+            },
+        )));
+        tools.action(Action::Primary, &cx);
+        assert_eq!(picker.display(), Some(Display::sample("Second patch")));
+        assert!(pollster::block_on(first).is_some());
+        assert_eq!(tools.presentation().unwrap().identity.title, "Second patch");
+    });
 }

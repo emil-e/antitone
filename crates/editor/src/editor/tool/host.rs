@@ -113,6 +113,12 @@ impl<T: ?Sized> Tools<T> {
         self.0.strong_count() != 0
     }
 
+    pub(in crate::editor) fn vacant(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|scope| scope.current.borrow().is_none())
+    }
+
     pub(super) fn install_shared(&self, tool: Rc<RefCell<T>>) -> Option<Installation<T>> {
         Some(self.0.upgrade()?.replace(tool))
     }

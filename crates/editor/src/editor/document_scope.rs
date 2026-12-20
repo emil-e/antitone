@@ -176,12 +176,13 @@ impl DocumentScope {
     fn new(state: Document, preview: super::canvas::preview::PhotoPreview) -> Self {
         let cache = Arc::new(crate::source::SourceCache::new(0));
         let tools = super::tool::ToolHost::default();
-        let visit = PhotoScope::new(&tools);
+
         let sampling_inputs = SamplingInputs::for_document(&state);
         let editing = Editing::new(state).expect("opened or newly created document");
         let spatial =
             super::spatial::Service::new(&editing, cache.clone(), sampling_inputs.access());
         let viewer = super::viewer::Viewer::new(editing.reader(), preview);
+        let visit = PhotoScope::new(&tools, viewer.handle());
         let auto_crop =
             super::auto_crop::AutoCrop::new(viewer.handle(), editing.writer(), tools.handle());
         Self {

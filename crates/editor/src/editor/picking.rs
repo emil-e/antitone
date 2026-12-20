@@ -1,11 +1,11 @@
+#[cfg(test)]
 use super::*;
+use super::{canvas, context::Context, tool, ui, viewer};
 use crate::viewport::CanvasLayout;
+use crate::{canvas::Canvas, coverage::Coverage};
 use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
 use futures_channel::oneshot;
-use std::{
-    cell::RefCell,
-    rc::{Rc, Weak},
-};
+use std::{cell::RefCell, rc::Rc};
 
 #[cfg(test)]
 mod operation_tests;
@@ -33,179 +33,168 @@ impl Display {
     }
 }
 
-type Submit<C> = Box<dyn FnOnce(Coverage, &C)>;
-
-struct Interaction {
-    display: Display,
-    region: Option<Coverage>,
-    drag: AreaDrag,
+/// A visit's selection surface. The request belongs to the waiting caller;
+/// the installed tool owns the region and gesture.
+pub(super) struct Picker<T: ?Sized> {
+    viewer: viewer::Handle,
+    tools: tool::Tools<T>,
+    active: RefCell<Option<Active<T>>>,
 }
 
-impl Interaction {
-    fn new(display: Display) -> Self {
+struct Active<T: ?Sized> {
+    installation: tool::Installation<T>,
+    display: Display,
+    #[cfg(test)]
+    fixture: std::rc::Weak<RefCell<PickTool>>,
+}
+
+impl<T: ?Sized + tool::Surface> Picker<T> {
+    pub(super) fn new(viewer: viewer::Handle, tools: tool::Tools<T>) -> Self {
         Self {
-            display,
-            region: None,
-            drag: AreaDrag::default(),
+            viewer,
+            tools,
+            active: Default::default(),
         }
     }
-}
 
-/// Read-only observation of the measurement picker; the tool owns the interaction.
-#[derive(Default)]
-pub(super) struct State {
-    active: Weak<RefCell<Interaction>>,
-}
-
-impl State {
-    pub fn display(&self) -> Option<Display> {
-        self.active.upgrade().map(|state| state.borrow().display)
+    pub(super) fn display(&self) -> Option<Display> {
+        let active = self.active.borrow();
+        let active = active.as_ref()?;
+        active.installation.is_active().then_some(active.display)
     }
 
     #[cfg(test)]
-    pub fn region(&self) -> Option<Coverage> {
+    pub(super) fn region(&self) -> Option<Coverage> {
         self.active
-            .upgrade()
-            .and_then(|state| state.borrow().region)
+            .borrow()
+            .as_ref()?
+            .fixture
+            .upgrade()?
+            .borrow()
+            .region
     }
 
     #[cfg(test)]
-    pub fn set_region(&self, region: Option<Coverage>) {
+    pub(super) fn set_region(&self, region: Option<Coverage>) {
         self.active
-            .upgrade()
+            .borrow()
+            .as_ref()
+            .and_then(|active| active.fixture.upgrade())
             .expect("active picker fixture")
             .borrow_mut()
             .region = region;
     }
 
-    fn install<C: View + 'static>(
-        &mut self,
-        tools: &tool::Tools<dyn tool::WorkspaceTool<C>>,
+    fn install(
+        &self,
         display: Display,
-        submit: Option<Submit<C>>,
-    ) -> Option<tool::Installation<dyn tool::WorkspaceTool<C>>> {
-        let state = Rc::new(RefCell::new(Interaction::new(display)));
-        let observer = Rc::downgrade(&state);
-        let installed = tools.install(PickTool { state, submit })?;
-        self.active = observer;
+        submit: impl FnOnce(Coverage) + 'static,
+    ) -> Option<tool::Installation<T>> {
+        // A delayed request must not displace a newer interaction.
+        if !self.tools.vacant() {
+            return None;
+        }
+        let visit = self.viewer.lifetime()?;
+        let tool = Rc::new(RefCell::new(PickTool {
+            viewer: self.viewer.clone(),
+            visit,
+            display,
+            region: None,
+            drag: AreaDrag::default(),
+            submit: None,
+        }));
+        let installed = T::install_tool(&self.tools, tool.clone())?;
+
+        let current = installed.clone();
+        tool.borrow_mut().submit = Some(Box::new(move |region| {
+            // Capture may immediately install the next picker.
+            if current.dismiss() {
+                submit(region);
+            }
+        }));
+        self.active.replace(Some(Active {
+            installation: installed.clone(),
+            display,
+            #[cfg(test)]
+            fixture: Rc::downgrade(&tool),
+        }));
         Some(installed)
     }
-}
 
-#[cfg(test)]
-pub(super) fn preview(editor: &mut Editor, display: Display) {
-    if editor.prepare_tool() {
-        let visit = &mut editor.document.visit;
-        visit
-            .picker
-            .install(&visit.tools.handle(), display, None)
-            .unwrap();
-    }
-}
-
-impl Editor {
-    pub(super) fn photo_pick_available(&self) -> bool {
-        self.tool_start_available()
-            && self
-                .document
-                .viewer
-                .id()
-                .is_some_and(|id| self.document.accepted().project.source(id).is_ok())
-    }
-
-    #[cfg(test)]
-    pub(super) fn finish_pick(&mut self, cx: &UiContext<'_, Self>) {
-        if self.document.analysis_review().is_some() {
-            self.status
-                .set("Analysis review cancelled; grade unchanged");
-            self.end_analysis_review(cx);
-        } else if self.document.visit.picker.display().is_some() {
-            self.end_tool();
+    /// Freeze the caller's inputs on click or Apply, not on the next executor turn.
+    pub(super) async fn pick<R: 'static>(
+        &self,
+        cx: &Context<'_>,
+        display: Display,
+        capture: impl FnOnce() -> R + 'static,
+    ) -> Option<(Coverage, R)> {
+        if !cx.input_available() {
+            return None;
         }
-    }
+        let (submit, selected) = oneshot::channel();
+        let installation = self.install(display, move |region| {
+            let _ = submit.send((region, capture()));
+        })?;
+        let _lease = InteractionLease {
+            installation,
+            cx: cx.clone(),
+        };
 
-    #[cfg(test)]
-    pub(super) fn apply_pick(&mut self, cx: &UiContext<'_, Self>) {
-        if self.has_hosted_tool() {
-            self.dispatch_tool(tool::Action::Primary, cx);
+        cx.request_repaint();
+        selected.await.ok()
+    }
+}
+
+struct InteractionLease<'s, T: ?Sized> {
+    installation: tool::Installation<T>,
+    cx: Context<'s>,
+}
+
+impl<T: ?Sized> Drop for InteractionLease<'_, T> {
+    fn drop(&mut self) {
+        if self.installation.dismiss() {
+            self.cx.request_repaint();
         }
     }
 }
 
-trait View: Sized {
-    fn blocked(&self) -> bool;
-    fn viewport(&self) -> Viewport;
-    fn set_viewport(&mut self, viewport: Viewport);
-    fn paint(
-        &mut self,
-        canvas: &mut crate::canvas::Canvas<'_>,
-        layout: CanvasLayout,
-        cx: &UiContext<'_, Self>,
-    );
-    fn finish(&mut self);
+struct PickTool {
+    viewer: viewer::Handle,
+    visit: std::sync::Weak<()>,
+    display: Display,
+    region: Option<Coverage>,
+    drag: AreaDrag,
+    submit: Option<Box<dyn FnOnce(Coverage)>>,
 }
 
-impl View for Editor {
-    fn blocked(&self) -> bool {
-        self.interaction_blocked()
-    }
-
-    fn viewport(&self) -> Viewport {
-        self.document.viewer.viewport()
-    }
-
-    fn set_viewport(&mut self, viewport: Viewport) {
-        self.document.viewer.set_viewport(viewport);
-    }
-
-    fn paint(
-        &mut self,
-        canvas: &mut crate::canvas::Canvas<'_>,
-        layout: CanvasLayout,
-        cx: &UiContext<'_, Self>,
-    ) {
-        self.paint_canvas(canvas, layout.view(), cx);
-    }
-
-    fn finish(&mut self) {
-        self.end_tool();
-    }
-}
-
-struct PickTool<C> {
-    state: Rc<RefCell<Interaction>>,
-    submit: Option<Submit<C>>,
-}
-
-impl<C: View> PickTool<C> {
-    fn submit(&mut self, region: Coverage, view: &mut C) {
-        if let Some(submit) = self.submit.take() {
-            // Submission may install another tool on this surface.
-            view.finish();
-            submit(region, view);
+impl PickTool {
+    fn submit(&mut self, region: Coverage) {
+        if self.visit.strong_count() != 0
+            && let Some(submit) = self.submit.take()
+        {
+            submit(region);
         }
     }
 }
 
-impl<C: View + 'static> tool::WorkspaceTool<C> for PickTool<C> {
-    fn presentation(&self, context: &C) -> tool::Presentation {
-        let state = self.state.borrow();
+impl tool::Tool for PickTool {
+    fn presentation(&self) -> tool::Presentation {
         tool::Presentation {
             identity: ui::ToolIdentity {
-                icon: if state.display.area {
+                icon: if self.display.area {
                     ui::icons::Icon::Crop
                 } else {
                     ui::icons::Icon::Pick
                 },
-                title: state.display.label,
+                title: self.display.label,
             },
             actions: tool::Actions::Confirm(tool::Primary {
                 label: "Apply".into(),
-                enabled: state.region.is_some() && !context.blocked(),
+                enabled: self.region.is_some(),
             }),
             warning: None,
-            guidance: state.region.is_none().then_some(state.display.guidance),
-            help: state
+            guidance: self.region.is_none().then_some(self.display.guidance),
+            help: self
                 .display
                 .help
                 .unwrap_or("Click to measure a patch, or drag a rectangle and choose Apply. Drag its edges or corners to resize."),
@@ -215,59 +204,54 @@ impl<C: View + 'static> tool::WorkspaceTool<C> for PickTool<C> {
         }
     }
 
+    fn drawer(&mut self, _: &mut ui::DrawerBody<'_>, _: &Context<'_>) {}
+
+    fn roll_preview(&self) -> tool::RollPreview {
+        Default::default()
+    }
+
     fn canvas(
         &mut self,
-        canvas: &mut crate::canvas::Canvas<'_>,
-        selected: Option<Composition>,
-        context: &mut C,
-        cx: &UiContext<'_, C>,
+        canvas: &mut Canvas<'_>,
+        target: canvas::Target<'_, '_>,
+        cx: &Context<'_>,
     ) -> Option<CanvasLayout> {
-        let mut patch = None;
-
-        let composition = selected?;
-        let blocked = context.blocked();
-        let mut viewport = context.viewport();
-        let view = AreaView::new(canvas, &mut viewport, composition, blocked);
-        context.set_viewport(viewport);
+        if self.visit.strong_count() == 0 {
+            return None;
+        }
+        let composition = target.composition(&self.viewer)?;
+        let mut viewport = self.viewer.viewport()?;
+        let view = AreaView::new(canvas, &mut viewport, composition, cx.has_modal());
+        self.viewer.set_viewport(viewport);
         let layout = view.layout;
-        {
-            let mut state = self.state.borrow_mut();
-            let region = state.region;
-            match view.select(&mut state.drag, region, Selection::ImageSample) {
-                Some(AreaChange::Patch(region)) => patch = Some(region),
-                Some(AreaChange::Area(region)) => state.region = Some(region),
-                None => {}
-            }
-            if patch.is_none() {
-                view.show_cursor(&state.drag, state.region);
-            }
-        }
-
-        context.paint(canvas, layout, cx);
-        if patch.is_none()
-            && let Some(region) = self.state.borrow().region
-        {
-            paint_selection(canvas.ui, layout, region);
-        }
-
-        if let Some(patch) = patch {
-            self.submit(patch, context);
+        let change = view.select(&mut self.drag, self.region, Selection::ImageSample);
+        target.paint(&self.viewer, canvas, layout.view());
+        if let Some(AreaChange::Patch(patch)) = change {
+            self.submit(patch);
             canvas.ui.ctx().request_repaint();
+        } else {
+            if let Some(AreaChange::Area(region)) = change {
+                self.region = Some(region);
+            }
+            view.show_cursor(&self.drag, self.region);
+            if let Some(region) = self.region {
+                paint_selection(canvas.ui, layout, region);
+            }
         }
         Some(layout)
     }
 
-    fn action(&mut self, action: tool::Action, context: &mut C, _cx: &UiContext<'_, C>) {
-        match action {
-            tool::Action::Primary if !context.blocked() => {
-                let region = self.state.borrow().region;
-                if let Some(region) = region {
-                    self.submit(region, context);
-                }
-            }
-            tool::Action::Dismiss => context.finish(),
-            _ => {}
+    fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {
+        if action == tool::Action::Dismiss || self.visit.strong_count() == 0 {
+            return tool::Outcome::Finish;
         }
+        if !cx.has_modal()
+            && let Some(region) = self.region
+        {
+            self.submit(region);
+            return tool::Outcome::Finish;
+        }
+        tool::Outcome::Stay
     }
 }
 
@@ -294,49 +278,44 @@ pub(super) fn paint_selection(ui: &egui::Ui, layout: CanvasLayout, region: Cover
     }
 }
 
-/// The UI host observes this request; its caller owns the future and the lease.
-struct InteractionLease<'a, 'scope> {
-    installation: tool::Installation,
-    cx: &'a UiContext<'scope, Editor>,
+#[cfg(test)]
+pub(super) fn preview(editor: &mut Editor, display: Display) {
+    if editor.prepare_tool() {
+        editor
+            .document
+            .visit
+            .picker
+            .install(display, |_| {})
+            .unwrap();
+    }
 }
 
-impl Drop for InteractionLease<'_, '_> {
-    fn drop(&mut self) {
-        if self.installation.dismiss() {
-            self.cx.request_repaint();
+#[cfg(test)]
+impl Editor {
+    pub(super) fn finish_pick(&mut self, cx: &UiContext<'_, Self>) {
+        if self.document.analysis_review().is_some() {
+            self.status
+                .set("Analysis review cancelled; grade unchanged");
+            self.end_analysis_review(cx);
+        } else if self.document.visit.picker.display().is_some() {
+            self.end_tool();
+        }
+    }
+
+    pub(super) fn apply_pick(&mut self, cx: &UiContext<'_, Self>) {
+        if self.has_hosted_tool() {
+            self.dispatch_tool(tool::Action::Primary, cx);
         }
     }
 }
 
 #[cfg(test)]
 pub(super) async fn pick(cx: &UiContext<'_, Editor>, display: Display) -> Option<Coverage> {
-    pick_with(cx, display, |_| ())
+    let (picker, ui) = cx.read(|editor| (editor.document.visit.picker.clone(), editor.context(cx)));
+    picker
+        .pick(&ui, display, || ())
         .await
         .map(|(region, ())| region)
-}
-
-/// Capture feature inputs on click or Apply; the caller resumes after the tool ends.
-pub(super) async fn pick_with<T: 'static>(
-    cx: &UiContext<'_, Editor>,
-    display: Display,
-    capture: impl FnOnce(&Editor) -> T + 'static,
-) -> Option<(Coverage, T)> {
-    let (submit, selected) = oneshot::channel();
-    let send = Box::new(move |region, editor: &Editor| {
-        let _ = submit.send((region, capture(editor)));
-    });
-
-    let installation = cx.update(|editor| {
-        if !editor.tool_start_available() || editor.has_hosted_tool() {
-            return None;
-        }
-        let visit = &mut editor.document.visit;
-        visit
-            .picker
-            .install(&visit.tools.handle(), display, Some(send))
-    })??;
-    let _lease = InteractionLease { installation, cx };
-    selected.await.ok()
 }
 
 #[cfg(test)]
