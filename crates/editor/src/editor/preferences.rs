@@ -6,6 +6,7 @@ use super::{
     recent_projects::RecentProjects,
     ui,
 };
+use crate::thumbnails::disk;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::{collections::BTreeMap, io::Write, path::PathBuf};
@@ -23,6 +24,7 @@ pub(super) struct Preferences {
     pub(super) filmstrip_height: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) cache_limits: Option<CacheLimits>,
+    disk_cache_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) export_folder: Option<PathBuf>,
     #[serde(skip_serializing_if = "RecentProjects::is_empty")]
@@ -38,6 +40,7 @@ impl Default for Preferences {
             scope_height_ratio: super::scopes::DEFAULT_HEIGHT_RATIO,
             filmstrip_height: 140.,
             cache_limits: None,
+            disk_cache_bytes: disk::DEFAULT_BYTES,
             export_folder: None,
             recent_projects: RecentProjects::default(),
         }
@@ -64,6 +67,8 @@ struct StoredPreferences<'a> {
     filmstrip_height: Option<&'a RawValue>,
     #[serde(borrow)]
     cache_limits: Option<&'a RawValue>,
+    #[serde(borrow)]
+    disk_cache_bytes: Option<&'a RawValue>,
     #[serde(borrow)]
     export_folder: Option<&'a RawValue>,
     #[serde(borrow)]
@@ -130,6 +135,10 @@ impl Preferences {
                     height.clamp(filmstrip::MIN_HEIGHT, filmstrip::MAX_HEIGHT)
                 }),
             cache_limits,
+            disk_cache_bytes: stored
+                .disk_cache_bytes
+                .and_then(decode)
+                .map_or(defaults.disk_cache_bytes, cache_limits::whole_mib),
             export_folder: stored.export_folder.and_then(decode),
             recent_projects: stored
                 .recent_projects
@@ -203,6 +212,13 @@ impl Editor {
         self.scopes.visible = preferences.scopes_visible;
         self.scopes.height_ratio = preferences.scope_height_ratio;
         self.preferences = preferences;
+        self.apply_disk_limit();
+    }
+
+    fn apply_disk_limit(&self) {
+        if let Some(cache) = self.document.thumbnails.disk_cache() {
+            cache.set_budget(self.preferences.disk_cache_bytes);
+        }
     }
 
     pub(super) fn persist_preferences(&mut self) {
@@ -218,7 +234,7 @@ impl Editor {
     pub(super) fn cache_preferences(&mut self, ui: &mut egui::Ui) {
         use cache_limits::{MAX_MIB, MIB};
         let mut limits = self.cache_limits();
-        let mut changed = false;
+        let mut disk_bytes = self.preferences.disk_cache_bytes;
         for (label, bytes, help) in [
             (
                 "CPU cache",
@@ -229,6 +245,11 @@ impl Editor {
                 "GPU cache",
                 &mut limits.gpu_bytes,
                 "Keep intermediate images for reuse during processing.",
+            ),
+            (
+                "Disk cache",
+                &mut disk_bytes,
+                "Keep camera previews across projects and app restarts.",
             ),
         ] {
             let mut mib = *bytes / MIB;
@@ -250,7 +271,6 @@ impl Editor {
             let cancelled = ui::numeric_cancelled(ui, &response);
             if response.changed() && response.enabled() && !cancelled && *bytes != mib * MIB {
                 *bytes = mib * MIB;
-                changed = true;
             }
         }
         if ui::TextAction::new("Reset cache limits").show(ui).clicked() {
@@ -258,13 +278,21 @@ impl Editor {
                 self.gpu.as_ref().map(|gpu| gpu.evaluation.device()),
             )
             .defaults();
-            changed = true;
+            disk_bytes = disk::DEFAULT_BYTES;
         }
         ui.label(
-            "0 disables optional retention in that cache. Thumbnails and colour transforms have separate caches. Active work can exceed these limits.",
+            "Set a limit to 0 to disable that cache. Reducing the disk limit removes older previews.",
         );
-        if changed {
+        let memory_changed = limits != self.cache_limits();
+        let disk_changed = disk_bytes != self.preferences.disk_cache_bytes;
+        if memory_changed {
             self.set_cache_limits(limits);
+        }
+        if disk_changed {
+            self.preferences.disk_cache_bytes = disk_bytes;
+            self.apply_disk_limit();
+        }
+        if memory_changed || disk_changed {
             self.persist_preferences();
         }
     }
@@ -281,10 +309,8 @@ impl ApplicationModal for Settings {
             None,
             |ui| {
                 ui.heading("Settings");
-                ui.strong("Memory");
-                ui.label(
-                    "These limits control optional cached data, not total application memory.",
-                );
+                ui.strong("Caches");
+                ui.label("These limits control reuse, not total application memory.");
                 editor.cache_preferences(ui);
             },
         )
@@ -315,6 +341,7 @@ mod tests {
             super::super::scopes::DEFAULT_HEIGHT_RATIO
         );
         assert_eq!(preferences.filmstrip_height, 140.);
+        assert_eq!(preferences.disk_cache_bytes, 4096 * MIB);
     }
 
     #[test]
@@ -327,6 +354,7 @@ mod tests {
         preferences.scopes_visible = false;
         preferences.scope_height_ratio = 1.2345;
         preferences.filmstrip_height = 193.5;
+        preferences.disk_cache_bytes = 0;
         store.save(&preferences).unwrap();
         let (mut reopened, restored) = Store::open(path.clone(), CACHE_DEFAULTS).unwrap();
         assert_eq!(restored, preferences);
@@ -338,7 +366,8 @@ mod tests {
         );
         let value: serde_json::Value =
             serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        assert_eq!(value.as_object().unwrap().len(), 5);
+        assert_eq!(value.as_object().unwrap().len(), 6);
+        assert_eq!(value["disk_cache_bytes"], 0);
         assert_eq!(
             std::fs::read_dir(directory.path().join("nested"))
                 .unwrap()
@@ -400,6 +429,7 @@ mod tests {
             "scope_height_ratio": 1e400,
             "filmstrip_height": 198.5,
             "cache_limits": {"cpu_bytes": -1, "gpu_bytes": 0, "future": true},
+            "disk_cache_bytes": -1,
             "export_folder": "exports"
         }"#;
         std::fs::write(&path, content).unwrap();
@@ -438,6 +468,7 @@ mod tests {
                 "scope_height_ratio": 0.6,
                 "filmstrip_height": 198.5,
                 "cache_limits": {"cpu_bytes": CACHE_DEFAULTS.cpu_bytes, "gpu_bytes": 0},
+                "disk_cache_bytes": 4096 * MIB,
                 "export_folder": "exports"
             })
         );

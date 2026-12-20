@@ -124,6 +124,8 @@ pub(super) struct State {
     // The visit keeps its requested source even when the acquisition fails.
     demand: Option<Demand>,
     task: Option<crate::application::Task<()>>,
+    // A cached preview may arrive only while the native request is outstanding.
+    preview: Option<crate::application::Task<()>>,
 }
 
 impl State {
@@ -220,20 +222,13 @@ impl Editor {
         );
 
         self.start_source_acquisition(selected, cx);
-
-        match self
-            .document
-            .thumbnails
-            .selected_preview(&document, selected)
-        {
-            Ok(preview) => {
-                log::debug!(source_id = selected.0, cache_hit = preview.is_some(), boundary = "admission", elapsed_ms = started.elapsed().as_secs_f64() * 1000.; "selected_switch");
-                self.document.visit.pending_preview = preview;
-            }
-            Err(error) => {
-                log::debug!(source_id = selected.0, error = error.to_string().as_str(); "selected_preview_unavailable")
-            }
-        }
+        log::debug!(
+            source_id = selected.0,
+            cache_hit = self.document.visit.pending_preview.is_some(),
+            boundary = "admission",
+            elapsed_ms = started.elapsed().as_secs_f64() * 1000.;
+            "selected_switch"
+        );
     }
 
     pub(super) fn start_source_acquisition(
@@ -275,11 +270,13 @@ impl Editor {
             return;
         };
         self.document.visit.source.task = Some(task);
+        self.document.visit.source.preview = self.request_selected_preview(source, cx);
     }
 
     fn source_result(&mut self, result: Result<NativePhoto, String>) {
         let source = self.document.visit.current_source.map(|source| source.0);
         self.document.visit.source.task = None;
+        self.document.visit.source.preview = None;
 
         if result.is_err() {
             self.document.visit.pending_preview = None;

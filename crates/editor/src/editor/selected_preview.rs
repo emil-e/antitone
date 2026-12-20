@@ -91,6 +91,38 @@ impl CallbackTrait for SelectionPaint {
 }
 
 impl Editor {
+    pub(super) fn request_selected_preview(
+        &mut self,
+        id: SourceId,
+        cx: &UiContext<'_, Self>,
+    ) -> Option<crate::application::Task<()>> {
+        use futures_util::{FutureExt, TryFutureExt};
+
+        let mut lookup = self
+            .document
+            .thumbnails
+            .cached_preview(&self.document.accepted(), id)
+            .inspect_err(move |error| {
+                log::debug!(
+                    source_id = id.0,
+                    error = error.to_string().as_str();
+                    "selected_preview_unavailable"
+                );
+            })
+            .boxed_local();
+
+        // Paint an immediate hit in this pass, otherwise resume the same request.
+        if let Some(result) = lookup.as_mut().now_or_never() {
+            self.document.visit.pending_preview = result.ok().flatten();
+            return None;
+        }
+        cx.spawn(move |cx| async move {
+            if let Ok(Some(preview)) = lookup.await {
+                cx.update(|editor| editor.document.visit.pending_preview = Some(preview));
+            }
+        })
+    }
+
     pub(super) fn validate_pending_preview(&mut self) {
         if self
             .document

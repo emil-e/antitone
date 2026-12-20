@@ -5,12 +5,16 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::PathBuf,
-    sync::Arc,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 const MAGIC: &[u8; 8] = b"ANTTHM07";
 const FORMAT_REVISION: u32 = 2;
-const LIMIT: u64 = 128 << 20;
+pub(crate) const DEFAULT_BYTES: u64 = 4 << 30;
+const MAX_BATCH: u64 = 64 << 20;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,23 +57,54 @@ impl From<&Development> for CachedDevelopment {
 #[derive(Clone)]
 pub(crate) struct DiskCache {
     root: PathBuf,
-    budget: u64,
+    space: Arc<Space>,
+}
+
+struct Space {
+    budget: AtomicU64,
+    // Writers spend measured free space between directory scans. Reads and the UI
+    // never wait for the filesystem work protected by this lock.
+    remaining: Mutex<u64>,
 }
 
 impl DiskCache {
-    #[cfg(test)]
     pub(crate) fn at(root: PathBuf) -> Self {
         Self {
             root,
-            budget: LIMIT,
+            space: Arc::new(Space {
+                budget: AtomicU64::new(DEFAULT_BYTES),
+                remaining: Mutex::new(0),
+            }),
         }
     }
 
     pub fn default_location() -> Option<Self> {
-        crate::sys::cache_dir("antitone").map(|root| Self {
-            root: root.join("thumbnails-v5"),
-            budget: LIMIT,
+        crate::sys::cache_dir("antitone").map(|root| Self::at(root.join("thumbnails-v5")))
+    }
+
+    fn budget(&self) -> u64 {
+        self.space.budget.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_budget(&self, bytes: u64) {
+        // Reconcile on preference restore too: a previous session may not have
+        // finished trimming before exit.
+        self.space.budget.store(bytes, Ordering::Relaxed);
+        let cache = self.clone();
+        blocking::unblock(move || {
+            let mut remaining = cache.space.remaining.lock().unwrap();
+            if cache.budget() != bytes {
+                return;
+            }
+            *remaining = 0;
+            match cache.prune(bytes, 0) {
+                Ok(free) => *remaining = free,
+                Err(error) => {
+                    log::warn!(error = error.to_string().as_str(); "thumbnail_disk_cache_prune_failed");
+                }
+            }
         })
+        .detach();
     }
 
     fn path(&self, key: &SourceKey) -> io::Result<PathBuf> {
@@ -92,8 +127,11 @@ impl DiskCache {
     }
 
     pub fn load(&self, key: &SourceKey) -> io::Result<Option<Arc<Proxy>>> {
+        if self.budget() == 0 {
+            return Ok(None);
+        }
         let path = self.path(key)?;
-        let mut file = match fs::File::open(&path) {
+        let mut file = match open_for_reuse(&path) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
@@ -134,19 +172,18 @@ impl DiskCache {
         )
         .map_err(|error| invalid(&error.to_string()))?;
         // Disposable LRU access time; failure here doesn't invalidate verified cached pixels.
-        let _ = file.set_times(fs::FileTimes::new().set_modified(std::time::SystemTime::now()));
+        let _ = file.set_modified(std::time::SystemTime::now());
         Ok(Some(Arc::new(proxy)))
     }
 
     pub fn store_if_missing(&self, key: &SourceKey, proxy: &Proxy) -> io::Result<()> {
-        if !self.path(key)?.exists() {
+        if self.budget() != 0 && !self.path(key)?.exists() {
             self.store(key, proxy)?;
         }
         Ok(())
     }
 
     pub fn store(&self, key: &SourceKey, proxy: &Proxy) -> io::Result<()> {
-        fs::create_dir_all(&self.root)?;
         let bytes = bytemuck::cast_slice(proxy.encoded());
         let [width, height] = proxy.dimensions();
 
@@ -157,34 +194,67 @@ impl DiskCache {
             height,
             checksum: checksum(bytes)?,
         })?;
+        let size = (12 + header.len() + bytes.len()) as u64;
+        if size > self.budget() {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.root)?;
         let mut file = tempfile::NamedTempFile::new_in(&self.root)?;
         file.write_all(MAGIC)?;
         file.write_all(&(header.len() as u32).to_le_bytes())?;
         file.write_all(&header)?;
         file.write_all(bytes)?;
+
+        let mut remaining = self.space.remaining.lock().unwrap();
+        let budget = self.budget();
+        if size > budget {
+            return Ok(());
+        }
         file.persist(self.path(key)?).map_err(|e| e.error)?;
-        self.prune()
+        if *remaining >= size {
+            *remaining -= size;
+        } else {
+            *remaining = 0;
+            *remaining = self.prune(budget, size)?;
+        }
+        Ok(())
     }
 
-    fn prune(&self) -> io::Result<()> {
+    fn prune(&self, budget: u64, written: u64) -> io::Result<u64> {
+        let directory = match fs::read_dir(&self.root) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+            result => result?,
+        };
         let mut entries = Vec::new();
         let mut total = 0;
-        for entry in fs::read_dir(&self.root)? {
+        for entry in directory {
             let entry = entry?;
             // Count older float32 rasters until ordinary pruning retires them.
-            if entry
-                .path()
+            let path = entry.path();
+            if path
                 .extension()
                 .is_some_and(|e| e == "camera16" || e == "camera32")
+                && entry.file_type()?.is_file()
             {
                 let metadata = entry.metadata()?;
                 total += metadata.len();
-                entries.push((metadata.modified()?, metadata.len(), entry.path()));
+                entries.push((metadata.modified()?, metadata.len(), path));
             }
         }
-        entries.sort_by_key(|entry| entry.0);
+        if total <= budget {
+            // Reconcile periodically even with space left: other processes can write here.
+            return Ok((budget - total).min(MAX_BATCH));
+        }
+        // Aim for a batch of free space, scaled down for smaller caches.
+        let batch = (budget / 64).min(MAX_BATCH);
+        let target = if written > 0 && written <= batch {
+            budget - batch
+        } else {
+            budget
+        };
+        entries.sort_unstable_by_key(|entry| entry.0);
         for (_, size, path) in entries {
-            if total <= self.budget {
+            if total <= target || self.budget() != budget {
                 break;
             }
             match fs::remove_file(path) {
@@ -193,8 +263,29 @@ impl DiskCache {
                 Err(error) => return Err(error),
             }
         }
-        Ok(())
+        Ok(budget.saturating_sub(total).min(MAX_BATCH))
     }
+}
+
+fn open_for_reuse(path: &std::path::Path) -> io::Result<fs::File> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::{
+            Foundation::GENERIC_READ, Storage::FileSystem::FILE_WRITE_ATTRIBUTES,
+        };
+
+        // Windows requires attribute access to refresh recency. A read-only cache
+        // can still serve verified previews.
+        match fs::File::options()
+            .access_mode(GENERIC_READ | FILE_WRITE_ATTRIBUTES)
+            .open(path)
+        {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {}
+            result => return result,
+        }
+    }
+    fs::File::open(path)
 }
 
 fn checksum(pixels: &[u8]) -> io::Result<String> {
@@ -264,10 +355,7 @@ mod tests {
     #[test]
     fn equal_pixels_survive_restart_across_source_ids_wb_policies_and_starting_exposures() {
         let directory = tempfile::tempdir().unwrap();
-        let cache = DiskCache {
-            root: directory.path().into(),
-            budget: LIMIT,
-        };
+        let cache = DiskCache::at(directory.path().into());
         let (mut key, proxy) = fixture();
         cache.store(&key, &proxy).unwrap();
         key.id = crate::project::SourceId(999);
@@ -278,10 +366,7 @@ mod tests {
             .reference
             .set(crate::exposure_reference::ReferenceExposure::Recorded(1.75))
             .unwrap();
-        let cache = DiskCache {
-            root: directory.path().into(),
-            budget: LIMIT,
-        };
+        let cache = DiskCache::at(directory.path().into());
         assert_eq!(
             cache.load(&key).unwrap().unwrap().encoded(),
             proxy.encoded()
@@ -374,10 +459,7 @@ mod tests {
     #[test]
     fn corrupt_truncated_and_wrong_identity_entries_are_rejected() {
         let directory = tempfile::tempdir().unwrap();
-        let cache = DiskCache {
-            root: directory.path().into(),
-            budget: LIMIT,
-        };
+        let cache = DiskCache::at(directory.path().into());
         let (key, proxy) = fixture();
         for truncate in [false, true] {
             cache.store(&key, &proxy).unwrap();
@@ -401,25 +483,88 @@ mod tests {
     }
 
     #[test]
+    fn a_verified_hit_outlives_an_older_unused_preview_when_the_cache_fills() {
+        use std::time::{Duration, SystemTime};
 
-    fn disk_pruning_bounds_storage_and_unavailable_cache_is_an_io_error() {
         let directory = tempfile::tempdir().unwrap();
-        let cache = DiskCache {
-            root: directory.path().into(),
-            budget: 1,
-        };
+        let cache = DiskCache::at(directory.path().into());
+        let (key, proxy) = fixture();
+        cache.store(&key, &proxy).unwrap();
+        let path = cache.path(&key).unwrap();
+        let size = path.metadata().unwrap().len();
+        let unused = directory.path().join("unused.camera32");
+        fs::copy(&path, &unused).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        for (path, time) in [(&path, old), (&unused, old + Duration::from_secs(60))] {
+            fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        }
+
+        let reopened = DiskCache::at(directory.path().into());
+        reopened.space.budget.store(2 * size, Ordering::Relaxed);
+        assert!(reopened.load(&key).unwrap().is_some());
+        let mut new = key.clone();
+        Arc::make_mut(&mut new.facts).file =
+            FileKey::from_locator(std::path::Path::new("/another.ARW"));
+        reopened.store(&new, &proxy).unwrap();
+        assert!(!unused.exists());
+        assert!(reopened.load(&key).unwrap().is_some());
+        assert!(reopened.load(&new).unwrap().is_some());
+    }
+
+    #[test]
+    fn writes_share_the_measured_space_and_stay_within_the_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let cache = DiskCache::at(directory.path().into());
+        let (mut key, proxy) = fixture();
+        cache.store(&key, &proxy).unwrap();
+        let size = cache.path(&key).unwrap().metadata().unwrap().len();
+        let budget = 128 * size;
+        let cache = DiskCache::at(directory.path().into());
+        cache.space.budget.store(budget, Ordering::Relaxed);
+        for i in 0..150 {
+            let path = format!("/item{i:03}.ARW");
+            Arc::make_mut(&mut key.facts).file = FileKey::from_locator(std::path::Path::new(&path));
+            cache.clone().store_if_missing(&key, &proxy).unwrap();
+            let total: u64 = fs::read_dir(directory.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().metadata().unwrap().len())
+                .sum();
+            assert!(total <= budget);
+            if i < 120 {
+                assert_eq!(total, (i + 2) * size);
+            }
+        }
+    }
+
+    #[test]
+    fn zero_bypasses_even_existing_files_and_does_not_store_new_pixels() {
+        let directory = tempfile::tempdir().unwrap();
+        let cache = DiskCache::at(directory.path().into());
+        let (key, proxy) = fixture();
+        cache.store(&key, &proxy).unwrap();
+        cache.space.budget.store(0, Ordering::Relaxed);
+        assert!(cache.load(&key).unwrap().is_none());
+        let path = cache.path(&key).unwrap();
+        fs::remove_file(&path).unwrap();
+        cache.store_if_missing(&key, &proxy).unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn oversized_entries_are_skipped_and_unavailable_cache_is_an_io_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let cache = DiskCache::at(directory.path().into());
+        cache.space.budget.store(1, Ordering::Relaxed);
         let (key, proxy) = fixture();
         cache.store(&key, &proxy).unwrap();
         assert!(cache.load(&key).unwrap().is_none());
         let file = directory.path().join("file");
         fs::write(&file, []).unwrap();
-        assert!(
-            DiskCache {
-                root: file,
-                budget: LIMIT
-            }
-            .store(&key, &proxy)
-            .is_err()
-        );
+        assert!(DiskCache::at(file).store(&key, &proxy).is_err());
     }
 }

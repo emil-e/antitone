@@ -1,7 +1,10 @@
 //! Decode and render work with visible-before-eager GPU submission.
 use super::{ImageKey, Product, Proxy, Version, disk};
 use crate::{
-    Error, photo_acquisition::Photos, rendering::preview::PreviewRenderer, source as source_loading,
+    Error,
+    photo_acquisition::{Photos, ProxyRequest},
+    rendering::preview::{GpuProxy, PreviewRenderer},
+    source as source_loading,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -87,6 +90,14 @@ pub(crate) enum Services {
 pub(crate) struct Stopped;
 
 impl Services {
+    pub(crate) fn worker(&self) -> Option<&Arc<Worker>> {
+        match self {
+            Self::Production(worker) => Some(worker),
+            #[cfg(test)]
+            Self::Controlled(_) => None,
+        }
+    }
+
     pub async fn process(
         self,
         job: Job,
@@ -136,6 +147,74 @@ impl Worker {
         !job.ticket.retired() && !job.cancelled.is_cancelled()
     }
 
+    pub(crate) fn disk(&self) -> Option<&disk::DiskCache> {
+        self.disk.as_ref()
+    }
+
+    /// Look up the camera input independently of card demand. A miss leaves
+    /// development to the caller that actually needs native pixels.
+    pub(crate) async fn cached_preview(
+        &self,
+        source: &super::SourceKey,
+        locator: &std::path::Path,
+        photos: &Photos,
+    ) -> Result<Option<(Arc<Proxy>, GpuProxy)>, Error> {
+        let request = photos
+            .proxy(
+                locator,
+                source.facts.clone(),
+                source.mode,
+                source_loading::Priority::Foreground,
+            )
+            .await?;
+        let gpu = self.gpu.clone();
+        let area = source.development()?.layout.active_area;
+        let upload = move |pixels: Arc<Proxy>| {
+            let proxy = gpu.camera_proxy(&pixels, area)?;
+            Ok((pixels, proxy))
+        };
+        self.lookup(source, &request, &mut ThumbnailMetrics::default(), upload)
+            .await
+    }
+
+    // Finish a hit where the pixels are found: a resident preview can paint now,
+    // while a disk hit can upload on the same worker that read it.
+    async fn lookup<T: Send + 'static>(
+        &self,
+        source: &super::SourceKey,
+        request: &ProxyRequest<'_>,
+        metrics: &mut ThumbnailMetrics,
+        finish: impl FnOnce(Arc<Proxy>) -> Result<T, Error> + Send + 'static,
+    ) -> Result<Option<T>, Error> {
+        if let Some(pixels) = request.available() {
+            metrics.source_hit = true;
+            return finish(pixels).map(Some);
+        }
+        let Some(disk) = self.disk.clone() else {
+            return Ok(None);
+        };
+        let key = source.clone();
+        let tick = std::time::Instant::now();
+        let result = crate::background::run(move |stop| {
+            let pixels = match disk.load(&key) {
+                Ok(pixels) => pixels,
+                Err(error) => {
+                    log::debug!(source_id = key.id.0, error = error.to_string().as_str(); "thumbnail_disk_cache_miss");
+                    None
+                }
+            };
+            if stop.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            pixels.map(finish).transpose()
+        })
+        .await
+        .map_err(|_| Error::UnusableSample("thumbnail cache worker panicked"))??;
+        metrics.disk_seconds = tick.elapsed().as_secs_f64();
+        metrics.disk_hit = result.is_some();
+        Ok(result)
+    }
+
     async fn acquire(
         &self,
         job: &mut Job,
@@ -162,27 +241,7 @@ impl Worker {
             Version::Graded(recipe) => Some(recipe),
             Version::Camera => None,
         };
-        let mut cached = request.available();
-        metrics.source_hit = cached.is_some();
-        if cached.is_none()
-            && let Some(disk) = self.disk.clone()
-        {
-            let key = source.clone();
-            let tick = std::time::Instant::now();
-            let result = crate::background::run(move |_| disk.load(&key))
-                .await
-                .map_err(|_| Error::UnusableSample("thumbnail cache worker panicked"))?;
-            metrics.disk_seconds = tick.elapsed().as_secs_f64();
-            match result {
-                Ok(proxy) => {
-                    metrics.disk_hit = proxy.is_some();
-                    cached = proxy;
-                }
-                Err(error) => {
-                    log::debug!(source_id = source.id.0, error = error.to_string().as_str(); "thumbnail_disk_cache_miss")
-                }
-            }
-        }
+        let cached = self.lookup(source, &request, metrics, Ok).await?;
         request.acquire(cached, recipe).await.map(Input::Proxy)
     }
 

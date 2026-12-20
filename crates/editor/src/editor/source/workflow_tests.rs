@@ -285,6 +285,81 @@ fn wait_selected(control: &HeldSources, app: &mut TestApplication<'_, Editor>) -
 }
 
 #[test]
+fn a_cache_miss_does_not_request_more_pixels_and_native_delivery_retires_a_blocked_lookup() {
+    use crate::thumbnails::disk::DiskCache;
+
+    let (provider, control) = held_provider();
+    let mut editor = editor(provider);
+    let directory = tempfile::tempdir().unwrap();
+    let disk = DiskCache::at(directory.path().into());
+    editor.document.thumbnails = editor.test_thumbnails(Some(disk.clone()));
+    let document = editor.document.accepted();
+    let key = crate::thumbnails::SourceKey::for_document(&document.project.sources[0], &document);
+    with_application(editor, |app| {
+        // A fast disk miss can otherwise finish on the first poll without a task.
+        let pause = crate::background::testing::pause();
+        start(app);
+        let first = wait_selected(&control, app);
+        drop(pause);
+        app.run_until(Duration::from_secs(10), |editor| {
+            editor
+                .document
+                .visit
+                .source
+                .preview
+                .as_ref()
+                .is_some_and(|task| task.is_finished())
+        });
+        assert!(control.take().is_none());
+        app.read(|editor| assert!(editor.document.visit.pending_preview.is_none()));
+        app.enter(|editor, cx| editor.activate_photo(None, cx));
+        app.pump();
+        assert!(first.is_retired());
+
+        let native = DevelopedSource::open(&path(), Some([1.; 4])).unwrap();
+        disk.store(&key, &native.camera_proxy().unwrap()).unwrap();
+        assert!(disk.load(&key).unwrap().is_some());
+        let pause = crate::background::testing::pause();
+        start(app);
+        let abandoned = wait_selected(&control, app);
+        app.enter(|editor, cx| editor.activate_photo(None, cx));
+        drop(pause);
+        app.pump();
+        assert!(abandoned.is_retired());
+        app.read(|editor| {
+            assert!(editor.document.visit.pending_preview.is_none());
+            assert_eq!(editor.document.cache.protected_bytes(), 0);
+            assert!(
+                editor
+                    .document
+                    .cache
+                    .get_proxy(&key.store_key().unwrap())
+                    .is_none()
+            );
+        });
+
+        let pause = crate::background::testing::pause();
+        start(app);
+        let second = wait_selected(&control, app);
+        app.read(|editor| {
+            let lookup = editor.document.visit.source.preview.as_ref().unwrap();
+            assert!(!lookup.is_finished());
+        });
+        assert!(second.complete(Ok(native)));
+        app.run_until(Duration::from_secs(10), |editor| {
+            editor.document.visit.source.ready.is_some()
+        });
+        app.read(|editor| assert!(editor.document.visit.source.preview.is_none()));
+        drop(pause);
+        app.run_until(Duration::from_secs(10), |editor| {
+            editor.document.visit.preview.developed_proxy().is_some()
+        });
+        app.read(|editor| assert!(editor.document.visit.pending_preview.is_none()));
+        assert!(control.take().is_none());
+    });
+}
+
+#[test]
 fn retiring_source_ownership_does_not_clear_an_unrelated_document_activity() {
     let editor = super::super::tests::fixture();
     crate::application::test_support::with_application(editor, |app| {

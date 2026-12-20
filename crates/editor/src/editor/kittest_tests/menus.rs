@@ -77,6 +77,54 @@ fn settings_close_discards_private_text_and_preserves_a_confirmed_cache_limit() 
 }
 
 #[test]
+fn disk_limit_trims_the_shared_preview_directory_and_reset_restores_the_default() {
+    use crate::thumbnails::disk::DiskCache;
+    use egui::accesskit::Role;
+
+    editor_harness(|mut harness, _| {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("preferences.json");
+        let defaults = harness.read(Editor::cache_limits);
+        let store = preferences::Store::open(path.clone(), defaults).unwrap().0;
+        let preview = directory.path().join("old.camera16");
+        std::fs::write(&preview, [1; 16]).unwrap();
+        harness.update(|editor| {
+            editor.preference_store = Some(store);
+            let disk = DiskCache::at(directory.path().into());
+            editor.document.thumbnails = editor.test_thumbnails(Some(disk));
+        });
+        harness.try_run_realtime().unwrap();
+        native_action(&mut harness, Action::Settings);
+        let field = harness.get_by_role_and_label(Role::SpinButton, "Disk cache");
+        assert_eq!(field.accesskit_node().numeric_value(), Some(4096.));
+        field.click();
+        harness.step();
+        harness.event(egui::Event::Text("0".into()));
+        harness.step();
+        assert!(preview.exists());
+        harness.key_press(egui::Key::Enter);
+        harness.step();
+        wait_for(&mut harness, |_| !preview.exists());
+        let saved =
+            || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved()["disk_cache_bytes"], 0);
+        assert_eq!(harness.read(Editor::cache_limits), defaults);
+
+        let restored = preferences::Store::open(path.clone(), defaults).unwrap().1;
+        std::fs::write(&preview, [2; 16]).unwrap();
+        harness.update(|editor| {
+            let disk = DiskCache::at(directory.path().into());
+            editor.document.thumbnails = editor.test_thumbnails(Some(disk));
+            editor.apply_preferences(restored);
+        });
+        wait_for(&mut harness, |_| !preview.exists());
+        harness.get_by_label("Reset cache limits").click();
+        harness.try_run_realtime().unwrap();
+        assert_eq!(saved()["disk_cache_bytes"], 4_u64 << 30);
+    });
+}
+
+#[test]
 fn native_paste_reaches_the_field_before_enter_commits_it() {
     editor_harness(|mut harness, _| {
         harness.try_run_realtime().unwrap();
