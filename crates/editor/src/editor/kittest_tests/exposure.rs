@@ -61,7 +61,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
         h.enter(|editor, cx| editor.add_raws(vec![file.path().to_owned()], cx));
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked()
-                && editor.document.visit.preview.working.support_ready()
+                && editor.document.viewer.preview().working.support_ready()
                 && editor
                     .document
                     .thumbnails
@@ -88,16 +88,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
                 0.
             );
             assert_eq!(editor.photo_settings().exposure, 0.);
-            let reference = editor
-                .document
-                .visit
-                .source
-                .ready
-                .as_ref()
-                .unwrap()
-                .reference
-                .as_ref()
-                .unwrap();
+            let reference = editor.document.viewer.loaded().unwrap().reference.unwrap();
             assert!(matches!(
                 reference,
                 crate::exposure_reference::ReferenceExposure::Matched(_)
@@ -158,26 +149,28 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
     editor_harness(|mut h, _| {
         h.enter(|editor, cx| editor.add_raws(vec![first.path().to_owned()], cx));
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.preview.working.support_ready()
+            !editor.interaction_blocked()
+                && editor.document.viewer.preview().working.support_ready()
         });
         let (selected, native, development) = h.read(|editor| {
             assert!(editor.document.accepted().project.input.is_negative());
-            let ready = editor.document.visit.source.ready.as_ref().unwrap();
-            assert!(ready.reference.as_ref().is_none());
+            let ready = editor.document.viewer.loaded().unwrap();
+            assert!(ready.reference.is_none());
             (
-                editor.document.visit.current_source,
-                ready.developed.clone(),
+                editor.document.viewer.id(),
+                ready.developed,
                 ready.key.development().clone(),
             )
         });
         h.enter(|editor, cx| editor.add_raws(vec![second], cx));
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.preview.working.support_ready()
+            !editor.interaction_blocked()
+                && editor.document.viewer.preview().working.support_ready()
         });
         h.read(|editor| {
             assert!(editor.document.accepted().project.input.is_negative());
-            assert_eq!(editor.document.visit.current_source, selected);
-            let ready = editor.document.visit.source.ready.as_ref().unwrap();
+            assert_eq!(editor.document.viewer.id(), selected);
+            let ready = editor.document.viewer.loaded().unwrap();
             assert!(ready.reference.is_none());
             assert!(Arc::ptr_eq(&native, &ready.developed));
         });
@@ -195,8 +188,8 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             .click();
         h.step();
         wait_for(&mut h, |editor| {
-            !editor.document.visit.source.pending()
-                && editor.document.visit.preview.working.support_ready()
+            !editor.document.viewer.loading()
+                && editor.document.viewer.preview().working.support_ready()
         });
         h.render().unwrap();
         h.read(|editor| {
@@ -204,8 +197,8 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 editor.document.accepted().project.input,
                 crate::processing::InputSettings::Digital {}
             );
-            assert_eq!(editor.document.visit.current_source, selected);
-            let ready = editor.document.visit.source.ready.as_ref().unwrap();
+            assert_eq!(editor.document.viewer.id(), selected);
+            let ready = editor.document.viewer.loaded().unwrap();
             use crate::{source::DevelopmentWhiteBalance, source::SourceKey};
             assert_eq!(development.mode, DevelopmentWhiteBalance::Unity);
             assert_eq!(
@@ -291,7 +284,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
             }
             wait_for(&mut h, |editor| {
                 !editor.interaction_blocked()
-                    && editor.document.visit.preview.working.support_ready()
+                    && editor.document.viewer.preview().working.support_ready()
                     && editor
                         .document
                         .thumbnails
@@ -304,16 +297,8 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
             let center = h.read(|editor| {
                 if stage > 0 {
                     assert_eq!(
-                        editor
-                            .document
-                            .visit
-                            .source
-                            .ready
-                            .as_ref()
-                            .unwrap()
-                            .reference
-                            .as_ref(),
-                        Some(&ReferenceExposure::Recorded(0.))
+                        editor.document.viewer.loaded().unwrap().reference,
+                        Some(ReferenceExposure::Recorded(0.))
                     );
                 }
                 editor.canvas_frame.layout.unwrap().0.image.center()
@@ -380,8 +365,8 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
             })
         });
         h.read(|editor| {
-            assert_eq!(editor.document.visit.current_source, Some(bad));
-            let ready = editor.document.visit.source.ready.as_ref().unwrap();
+            assert_eq!(editor.document.viewer.id(), Some(bad));
+            let ready = editor.document.viewer.loaded().unwrap();
             assert_eq!(ready.reference, Some(ReferenceExposure::Recorded(1000.)));
             assert!(!editor.document.dirty());
         });
@@ -398,7 +383,7 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
         h.get_by_label("roll-1.dng").click();
         h.step();
         wait_opened_photo(&mut h);
-        h.read(|editor| assert_eq!(editor.document.visit.current_source, Some(good)));
+        h.read(|editor| assert_eq!(editor.document.viewer.id(), Some(good)));
         if h.read(|editor| editor.document.source) {
             h.get_by_label("View source").click();
             h.step();
@@ -475,9 +460,9 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
         h.render().unwrap();
         h.read(|editor| {
             assert_eq!(editor.document.accepted().project, accepted.project);
-            assert_eq!(editor.document.visit.current_source, Some(id));
+            assert_eq!(editor.document.viewer.id(), Some(id));
             assert!(
-                editor.document.visit.source.ready.is_some(),
+                editor.document.viewer.loaded().is_some(),
                 "{}",
                 editor.status
             );
@@ -489,7 +474,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             .unwrap();
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap();
             assert!(!displayed.view().capture().is_inspection());
-            let recipe = editor.document.photograph().unwrap();
+            let recipe = editor.document.viewer.photograph().unwrap();
             assert_eq!(
                 displayed.view().capture().recipe().map(AsRef::as_ref),
                 Some(&recipe)
@@ -516,7 +501,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
         wait_opened_photo(&mut h);
         h.read(|editor| {
             assert_eq!(
-                editor.document.visit.current_source,
+                editor.document.viewer.id(),
                 Some(other_id),
                 "a valid extreme positive must not veto navigation to another photo"
             );

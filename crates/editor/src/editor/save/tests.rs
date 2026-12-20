@@ -12,7 +12,10 @@ fn editor() -> (Editor, crate::source::SourceLoader) {
     let mut document = Document::default();
     document.import(&[path]).unwrap();
     editor.document.install(document);
-    editor.document.visit.current_source = editor.document.accepted().project.source_ids().next();
+    editor
+        .document
+        .viewer
+        .set_id(editor.document.accepted().project.source_ids().next());
     let scheduler = crate::source::SourceLoader::new();
     editor.source_backend = Some(scheduler.provider(None));
     (editor, scheduler)
@@ -31,7 +34,7 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
                 e.document.cache.clone(),
                 e.document
                     .accepted()
-                    .source_path(e.document.visit.current_source.unwrap())
+                    .source_path(e.document.viewer.id().unwrap())
                     .unwrap(),
             )
         });
@@ -83,7 +86,7 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
             assert_eq!(
                 e.document
                     .accepted()
-                    .source_path(e.document.visit.current_source.unwrap())
+                    .source_path(e.document.viewer.id().unwrap())
                     .unwrap(),
                 locator
             );

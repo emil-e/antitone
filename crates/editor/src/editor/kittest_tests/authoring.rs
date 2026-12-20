@@ -114,7 +114,7 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
             if !missing {
                 wait_for(&mut h, |editor| {
                     matches!(
-                        editor.document.visit.preview.working.error(),
+                        editor.document.viewer.preview().working.error(),
                         Some(Error::InvalidCalibration { .. })
                     )
                 });

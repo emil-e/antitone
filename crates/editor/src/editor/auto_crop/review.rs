@@ -4,8 +4,7 @@ use crate::{
     editor::{document::Document, document_scope::DocumentScope},
     project::{Project, SourceId},
     raw::Rect,
-    source::Development,
-    source::FileKey,
+    source::{Development, FileKey, SourceKey},
     spatial_metadata::Metadata,
 };
 use std::{
@@ -13,27 +12,21 @@ use std::{
     sync::Arc,
 };
 
-pub(super) struct LoadedPhoto<'a> {
-    pub(super) file: &'a FileKey,
-    pub(super) development: &'a Development,
-    pub(super) area: Rect,
-}
-
-pub(super) struct SelectedPhoto<'a> {
+pub(super) struct SelectedPhoto {
     pub(super) id: SourceId,
     pub(super) effective_crop: Option<Crop>,
-    pub(super) loaded: Option<LoadedPhoto<'a>>,
+    pub(super) loaded: Option<SourceKey>,
 }
 
-pub(super) struct Inputs<'a> {
+pub(super) struct Inputs {
     pub(super) document: Arc<Document>,
-    pub(super) selected: Option<SelectedPhoto<'a>>,
+    pub(super) selected: Option<SelectedPhoto>,
     spatial: Arc<Metadata>,
     spatial_current: OnceCell<bool>,
 }
 
-impl<'a> Inputs<'a> {
-    pub(super) fn new(scope: &DocumentScope, selected: Option<SelectedPhoto<'a>>) -> Self {
+impl Inputs {
+    pub(super) fn new(scope: &DocumentScope, selected: Option<SelectedPhoto>) -> Self {
         Self {
             document: scope.accepted(),
             selected,
@@ -59,9 +52,7 @@ impl<'a> Inputs<'a> {
             self.document
                 .known_development(id)
                 .is_ok_and(|development| {
-                    loaded.development == &development
-                        && loaded.area == Rect::from(development.layout.active_area)
-                        && loaded.file == file
+                    loaded.development() == &development && loaded.file() == file
                 })
         })
     }
@@ -86,7 +77,7 @@ pub(super) struct Entry {
 }
 
 impl Entry {
-    pub(super) fn propose(inputs: &Inputs<'_>, id: SourceId, margin: f64) -> Result<Self, Error> {
+    pub(super) fn propose(inputs: &Inputs, id: SourceId, margin: f64) -> Result<Self, Error> {
         let source = inputs.document.project.source(id)?;
         let file = inputs.file(id)?;
         if !inputs.loaded_source_matches(id, &file) {
@@ -119,7 +110,7 @@ impl Entry {
         })
     }
 
-    pub(super) fn current(&self, inputs: &Inputs<'_>) -> bool {
+    pub(super) fn current(&self, inputs: &Inputs) -> bool {
         let project = &inputs.document.project;
         let Ok(source) = project.source(self.source) else {
             return false;
@@ -141,7 +132,7 @@ impl Entry {
             .unwrap_or_else(|| Crop::from_region(self.development.layout.active_area.into()))
     }
 
-    fn crop_current(&self, inputs: &Inputs<'_>) -> bool {
+    fn crop_current(&self, inputs: &Inputs) -> bool {
         inputs
             .document
             .project
@@ -155,7 +146,7 @@ impl Entry {
 
     pub(super) fn preview_problem(
         &self,
-        inputs: &Inputs<'_>,
+        inputs: &Inputs,
         check_loaded: bool,
     ) -> Option<&'static str> {
         if !self.crop_current(inputs) {
@@ -167,16 +158,14 @@ impl Entry {
         }
     }
 
-    fn loaded_matches(&self, inputs: &Inputs<'_>) -> bool {
+    fn loaded_matches(&self, inputs: &Inputs) -> bool {
         inputs
             .selected
             .as_ref()
             .filter(|photo| photo.id == self.source)
             .and_then(|photo| photo.loaded.as_ref())
             .is_none_or(|loaded| {
-                loaded.file == &self.file
-                    && loaded.development == &self.development
-                    && loaded.area == Rect::from(self.development.layout.active_area)
+                loaded.file() == &self.file && loaded.development() == &self.development
             })
     }
 }
@@ -202,7 +191,7 @@ pub(in crate::editor) struct Draft {
 }
 
 impl Draft {
-    pub(super) fn capture(inputs: &Inputs<'_>, photos: Vec<SourceId>, margin: f64) -> Self {
+    pub(super) fn capture(inputs: &Inputs, photos: Vec<SourceId>, margin: f64) -> Self {
         let attempted = photos.len();
         let mut entries = Vec::new();
         let mut problems = Vec::new();
@@ -235,14 +224,14 @@ impl Draft {
         self.validations.get()
     }
 
-    pub(super) fn belongs_to(&self, inputs: &Inputs<'_>) -> bool {
+    pub(super) fn belongs_to(&self, inputs: &Inputs) -> bool {
         #[cfg(test)]
         self.validations.set(self.validations.get() + 1);
         Arc::ptr_eq(&self.spatial, &inputs.spatial) && inputs.spatial_matches()
     }
 
     /// Reuse source validation across paints of the same accepted evidence. Apply checks live inputs.
-    pub(super) fn preview_current(&self, inputs: &Inputs<'_>) -> bool {
+    pub(super) fn preview_current(&self, inputs: &Inputs) -> bool {
         if !Arc::ptr_eq(&self.spatial, &inputs.spatial) {
             return false;
         }
@@ -264,7 +253,7 @@ impl Draft {
         current
     }
 
-    pub(super) fn preview_valid(&self, inputs: &Inputs<'_>) -> bool {
+    pub(super) fn preview_valid(&self, inputs: &Inputs) -> bool {
         self.preview_current(inputs)
             && !self.entries.is_empty()
             && self.entries.iter().all(|entry| {
@@ -273,7 +262,7 @@ impl Draft {
             })
     }
 
-    pub(super) fn valid(&self, inputs: &Inputs<'_>) -> bool {
+    pub(super) fn valid(&self, inputs: &Inputs) -> bool {
         self.belongs_to(inputs)
             && !self.entries.is_empty()
             && self.entries.iter().all(|entry| {
@@ -281,7 +270,7 @@ impl Draft {
             })
     }
 
-    pub(super) fn candidate(&self, inputs: &Inputs<'_>) -> Result<Arc<Project>, Rejection> {
+    pub(super) fn candidate(&self, inputs: &Inputs) -> Result<Arc<Project>, Rejection> {
         if !self.valid(inputs) {
             return Err(Rejection::batch(Error::UnusableSample(
                 "document, crops or measurements changed",
@@ -308,7 +297,7 @@ impl Draft {
 
     pub(super) fn problem(
         &self,
-        inputs: &Inputs<'_>,
+        inputs: &Inputs,
         id: SourceId,
         check_loaded: bool,
     ) -> Option<String> {
@@ -331,7 +320,7 @@ impl Draft {
         }
     }
 
-    pub(super) fn selected_entry(&self, inputs: &Inputs<'_>) -> Option<&Entry> {
+    pub(super) fn selected_entry(&self, inputs: &Inputs) -> Option<&Entry> {
         let id = inputs.selected.as_ref()?.id;
         self.entries
             .iter()
@@ -449,17 +438,15 @@ mod tests {
             "a changed effective crop invalidates the proposal"
         );
 
-        let foreign_file = FileKey::from_locator(std::path::Path::new("foreign.ARW"));
-        let development = &document.accepted().known_development(target).unwrap();
+        let path = std::path::Path::new("foreign.ARW");
         let selected = SelectedPhoto {
             id: target,
             effective_crop: None,
-
-            loaded: Some(LoadedPhoto {
-                file: &foreign_file,
-                development,
-                area: development.layout.active_area.into(),
-            }),
+            loaded: Some(SourceKey::for_load(
+                path,
+                FileKey::from_locator(path),
+                &document.accepted().known_development(target).unwrap(),
+            )),
         };
         let inputs = Inputs::new(document, Some(selected));
         assert!(

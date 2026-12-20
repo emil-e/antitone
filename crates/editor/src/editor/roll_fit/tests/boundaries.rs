@@ -212,11 +212,13 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         let (loader, developments) = observed();
         let mut editor = Editor::new(&device, &queue);
         editor.document = Document::open(&path).unwrap().into();
-        editor.document.visit.current_source =
-            Some(editor.document.accepted().project.sources[0].id);
+        editor
+            .document
+            .viewer
+            .set_id(Some(editor.document.accepted().project.sources[0].id));
 
         editor.source_backend = Some(loader.provider());
-        editor.document.visit.preview.working =
+        editor.document.viewer.preview_mut().working =
             crate::editor::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
         if warm {
             for id in editor

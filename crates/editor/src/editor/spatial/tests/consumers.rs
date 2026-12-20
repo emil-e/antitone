@@ -176,7 +176,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
     editor.document.roll_selection = Default::default();
     editor.document.roll_selection.reconcile(
         &editor.document.accepted().project,
-        editor.document.visit.current_source,
+        editor.document.viewer.id(),
     );
     let undo = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {

@@ -110,7 +110,7 @@ fn supplied_project_renders_and_saves_the_paper_routes_without_reanalysis() {
         harness.step();
         open_project(&mut harness, source);
         wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
-            !e.interaction_blocked() && e.document.visit.source.ready.is_some()
+            !e.interaction_blocked() && e.document.viewer.loaded().is_some()
         });
         harness.read(|e| assert!(!e.dialogs.is_open()));
         settle_view(&mut harness);
@@ -136,7 +136,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
         });
         harness.enter(|e, cx| e.add_raws(vec![source], cx));
         wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
-            !e.interaction_blocked() && e.document.visit.source.ready.is_some()
+            !e.interaction_blocked() && e.document.viewer.loaded().is_some()
         });
         settle_view(&mut harness);
         capture_demo(&mut harness, &output, "digital");

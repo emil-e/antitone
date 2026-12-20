@@ -24,6 +24,7 @@ pub(super) struct AdjustmentLayerEditor {
     rename_focus: bool,
 }
 
+#[cfg(test)]
 impl AdjustmentLayerEditor {
     pub(super) fn selection_only(&self) -> Self {
         Self {
@@ -42,7 +43,7 @@ impl Editor {
         self.document
             .accepted()
             .project
-            .source(self.document.visit.current_source?)
+            .source(self.document.viewer.id()?)
             .ok()?
             .adjustment_layers
             .as_ref()?
@@ -51,7 +52,7 @@ impl Editor {
     }
 
     pub(super) fn adjustment_layer_target(&self) -> Target {
-        let source = self.document.visit.current_source;
+        let source = self.document.viewer.id();
         let accepted = self.document.accepted();
         let layers = source
             .and_then(|id| accepted.project.source(id).ok())
@@ -88,8 +89,8 @@ impl Editor {
             Target::None => None,
             Target::Layer(id) => self
                 .document
-                .visit
-                .current_source
+                .viewer
+                .id()
                 .filter(|source| {
                     self.document
                         .accepted()
@@ -132,8 +133,8 @@ impl Editor {
         let mut draft = self.edit_photo(label)?;
         let id = self
             .document
-            .visit
-            .current_source
+            .viewer
+            .id()
             .ok_or(Error::InvalidParameter("no selected source"))?;
         draft.try_update(|project| {
             edit(
@@ -151,7 +152,7 @@ impl Editor {
         response: ui::ControlResponse,
         write: impl FnOnce(&mut crate::adjustment_layers::AdjustmentLayer),
     ) {
-        let Some(source) = self.document.visit.current_source else {
+        let Some(source) = self.document.viewer.id() else {
             return;
         };
         let Target::Layer(layer) = self.adjustment_layer_target() else {

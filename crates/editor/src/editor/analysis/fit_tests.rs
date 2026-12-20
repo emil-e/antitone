@@ -49,7 +49,7 @@ fn reviewed_fit_accepts_while_the_browsed_photo_is_pending_then_preserves_its_pu
 fn reviewed_fit_with_browsing(hold_source: bool) {
     let (provider, enabled, control) = gated();
     let mut editor = fixture_with_provider(provider);
-    let first = editor.document.visit.current_source.unwrap();
+    let first = editor.document.viewer.id().unwrap();
     let other = editor.document.accepted().project.sources[1].id;
     let next_path = editor.document.accepted().source_path(other).unwrap();
     editor.select_roll_photo(
@@ -60,7 +60,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
     editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
     editor.scopes.visible = true;
     editor.preferences.scopes_visible = true;
-    editor.document.visit.viewport.zoom = Some(0.5);
+    editor.document.viewer.viewport_mut().zoom = Some(0.5);
     let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         review(app);
@@ -76,7 +76,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         });
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| {
-            assert_eq!(e.document.visit.current_source, Some(other));
+            assert_eq!(e.document.viewer.id(), Some(other));
             assert_eq!(e.document.accepted().project, before);
         });
         app.update(|e| e.select_active_photo_only());
@@ -91,23 +91,21 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
                     "{}",
                     e.status
                 );
-                assert!(e.document.visit.source.pending());
-                assert!(e.document.visit.source.ready.is_none());
+                assert!(e.document.viewer.loading());
+                assert!(e.document.viewer.loaded().is_none());
                 assert!(view.upgrade().is_some());
             });
             assert!(held.resume());
         }
         app.run_until(LIMIT, |e| {
-            !e.analysis_fitting() && !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.analysis_fitting() && !e.interaction_blocked() && !e.document.viewer.loading()
         });
         app.read(|e| {
-            assert_eq!(e.document.visit.current_source, Some(other));
+            assert_eq!(e.document.viewer.id(), Some(other));
             let ready = e
                 .document
-                .visit
-                .source
-                .ready
-                .as_ref()
+                .viewer
+                .loaded()
                 .unwrap_or_else(|| panic!("{}", e.status));
             assert_eq!(ready.key, e.document.accepted().source_key(other).unwrap());
             assert!(view.upgrade().is_some());
@@ -141,7 +139,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
     };
     let scheduler = source_loading::SourceLoader::new();
     let mut editor = fixture(scheduler.clone());
-    let first = editor.document.visit.current_source.unwrap();
+    let first = editor.document.viewer.id().unwrap();
     let other = editor.document.accepted().project.sources[1].id;
     let old_layer = editor
         .document
@@ -165,15 +163,15 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
         let selected = app.read(|editor| editor.adjustment_layer_target());
         app.enter(|editor, cx| {
             editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-            editor.document.visit.viewport.zoom = Some(0.75);
+            editor.document.viewer.viewport_mut().zoom = Some(0.75);
             editor.finish_pick(cx);
         });
         app.read(|editor| {
-            assert_eq!(editor.document.visit.current_source, Some(other));
+            assert_eq!(editor.document.viewer.id(), Some(other));
             assert_eq!(editor.document.active_index(), Some(1));
             assert_eq!(editor.adjustment_layer_target(), selected);
             assert_ne!(selected, Target::Layer(old_layer));
-            assert_eq!(editor.document.visit.viewport.zoom, Some(0.75));
+            assert_eq!(editor.document.viewer.viewport().zoom, Some(0.75));
             assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
             assert!(editor.document.analysis_review().is_none() && editor.test_pick().is_none());
         });

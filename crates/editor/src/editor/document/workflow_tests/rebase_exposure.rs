@@ -71,16 +71,10 @@ fn opening_without_saved_exposure_is_independent_of_the_previous_documents_refer
             for path in paths {
                 app.enter(|e, cx| e.open_project(path.clone(), cx));
                 app.run_until(Duration::from_secs(15), |e| {
-                    !e.interaction_blocked() && !e.document.visit.source.pending()
+                    !e.interaction_blocked() && !e.document.viewer.loading()
                 });
                 app.read(|e| {
-                    let ready = e
-                        .document
-                        .visit
-                        .source
-                        .ready
-                        .as_ref()
-                        .expect("opened source");
+                    let ready = e.document.viewer.loaded().expect("opened source");
                     values.push(ready.reference.as_ref().unwrap().clone());
                     leases.push(ready.developed.clone());
                 });
@@ -113,15 +107,13 @@ fn reopening_and_saving_again_keep_the_source_baseline() {
     with_application(editor(loader.clone()), |app| {
         app.enter(|e, cx| e.open_project(project, cx));
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         app.read(|e| {
             assert_eq!(
                 e.document
-                    .visit
-                    .source
-                    .ready
-                    .as_ref()
+                    .viewer
+                    .loaded()
                     .expect("opened photo")
                     .reference
                     .as_ref(),
@@ -222,7 +214,7 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
     target.project = historical;
     assert_eq!(target.project.source(offscreen).unwrap().starting_ev, None);
     assert_eq!(target.exposure_slot(offscreen).get(), Some(&reference(3.)));
-    editor.document.visit.current_source = Some(selected);
+    editor.document.viewer.set_id(Some(selected));
     *editor.document.editing.history_mut() = Default::default();
     editor.record_edit(target.project.clone(), "Remove photo", None);
     with_application(editor, |app| {
@@ -254,9 +246,7 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
             assert!(crate::editor::tests::photograph(&reopened, offscreen, &limits).is_err());
             assert_eq!(e.document.accepted().project, target.project);
         });
-        app.run_until(Duration::from_secs(15), |e| {
-            !e.document.visit.source.pending()
-        });
+        app.run_until(Duration::from_secs(15), |e| !e.document.viewer.loading());
         app.read(|e| assert_eq!(e.document.accepted().project, target.project));
     });
     loader.close();
@@ -274,21 +264,19 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
         for path in [first.path(), removed.path()] {
             app.enter(|e, cx| e.add_raws(vec![path.to_owned()], cx));
             app.run_until(Duration::from_secs(15), |e| {
-                !e.interaction_blocked() && !e.document.visit.source.pending()
+                !e.interaction_blocked() && !e.document.viewer.loading()
             });
         }
         let removed_id = app.read(|e| e.document.accepted().project.sources[1].id);
         app.enter(|e, cx| e.browse_photo(removed_id, cx));
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         app.read(|e| {
             assert!(
                 (e.document
-                    .visit
-                    .source
-                    .ready
-                    .as_ref()
+                    .viewer
+                    .loaded()
                     .unwrap()
                     .reference
                     .as_ref()
@@ -301,27 +289,25 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
         });
         app.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         app.read(|e| assert_eq!(e.document.accepted().project.sources.len(), 1));
         app.enter(|e, cx| e.add_raws(vec![replacement.path().to_owned()], cx));
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         app.read(|e| {
             assert!(e.document.accepted().project.sources[1].id.0 > removed_id.0);
         });
         app.enter(|e, cx| e.browse_photo(e.document.accepted().project.sources[1].id, cx));
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         app.read(|e| {
             assert!(
                 (e.document
-                    .visit
-                    .source
-                    .ready
-                    .as_ref()
+                    .viewer
+                    .loaded()
                     .unwrap()
                     .reference
                     .as_ref()

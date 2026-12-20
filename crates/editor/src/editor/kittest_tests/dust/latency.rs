@@ -3,9 +3,10 @@
 use super::*;
 
 fn done(editor: &Editor, count: usize) -> bool {
-    let Some(source) = editor.document.visit.current_source else {
+    let Some(source) = editor.document.viewer.id() else {
         return false;
     };
+    let working = &editor.document.viewer.preview().working;
     !editor.dust_search_pending()
         && editor
             .document
@@ -13,18 +14,11 @@ fn done(editor: &Editor, count: usize) -> bool {
             .dust_repairs(source)
             .map_or(0, |set| set.repairs().len())
             == count
-        && editor.document.visit.preview.working.idle()
-        && editor
-            .document
-            .visit
-            .preview
-            .working
-            .displayed
-            .as_ref()
-            .is_some_and(|view| {
-                let expected = editor.document.dust_preview().unwrap();
-                view.capture().recipe().map(Arc::as_ref) == Some(&expected) && !view.in_flight()
-            })
+        && working.idle()
+        && working.displayed.as_ref().is_some_and(|view| {
+            let expected = editor.document.dust_preview().unwrap();
+            view.capture().recipe().map(Arc::as_ref) == Some(&expected) && !view.in_flight()
+        })
 }
 fn paint_until(h: &mut Harness<'_, Editor>, count: usize) {
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -39,7 +33,7 @@ fn paint_until(h: &mut Harness<'_, Editor>, count: usize) {
                 Instant::now() < deadline,
                 "latency diagnostic did not settle: {} {:?}",
                 e.status,
-                e.document.visit.preview.working.error()
+                e.document.viewer.preview().working.error()
             )
         });
         std::thread::sleep(Duration::from_millis(2));
@@ -89,9 +83,9 @@ fn profile_dust_pointer_to_gpu_display() {
         e.set_dmin(Some(DVec3::splat(0.8)));
         e.document.source = false;
         if large {
-            let area = e.selected_area().unwrap();
+            let area = e.document.viewer.area().unwrap();
             let height = (f64::from(area.width.min(area.height)) * 0.96) as u32 / 2 * 2;
-            let id = e.document.visit.current_source.unwrap();
+            let id = e.document.viewer.id().unwrap();
             e.document.fixture().project.source_mut(id).unwrap().crop = Some(crate::crop::Crop {
                 center: [
                     f64::from(area.x) + f64::from(area.width) / 2.,
@@ -100,7 +94,7 @@ fn profile_dust_pointer_to_gpu_display() {
                 size: [height * 1018 / 1024 / 2 * 2, height],
                 angle: 0.,
             });
-            e.document.visit.viewport.zoom = Some(1.);
+            e.document.viewer.viewport_mut().zoom = Some(1.);
         }
     });
     paint_until(&mut h, 0);
@@ -109,8 +103,8 @@ fn profile_dust_pointer_to_gpu_display() {
         "APP detail_grid={:?}",
         h.read(|e| e
             .document
-            .visit
-            .preview
+            .viewer
+            .preview()
             .working
             .regional()
             .map(|view| view.frame().output))
@@ -121,26 +115,28 @@ fn profile_dust_pointer_to_gpu_display() {
     h.step();
     h.render().unwrap();
     eprintln!("APP brush={}", h.read(|e| e.document.visit.dust.brush_size));
-    let area = h.read(|e| e.selected_area().unwrap());
+    let area = h.read(|e| e.document.viewer.area().unwrap());
     for i in 0..12 {
         if large && i == 6 {
             let pixels_per_point = h.ctx.pixels_per_point();
             h.update(|e| {
                 let layout = e.canvas_frame.layout.unwrap().0;
-                e.document
-                    .visit
-                    .viewport
-                    .pan(layout, pixels_per_point, egui::vec2(-128., 96.));
+                e.document.viewer.viewport_mut().pan(
+                    layout,
+                    pixels_per_point,
+                    egui::vec2(-128., 96.),
+                );
             });
             h.step();
             h.render().unwrap();
-            let acquisition_pending = h.read(|e| e.document.visit.preview.working.preparing());
+            let acquisition_pending = h.read(|e| e.document.viewer.preview().working.preparing());
             h.update(|e| {
                 let layout = e.canvas_frame.layout.unwrap().0;
-                e.document
-                    .visit
-                    .viewport
-                    .pan(layout, pixels_per_point, egui::vec2(-16., 8.));
+                e.document.viewer.viewport_mut().pan(
+                    layout,
+                    pixels_per_point,
+                    egui::vec2(-16., 8.),
+                );
             });
             h.step();
             h.render().unwrap();
@@ -180,7 +176,7 @@ fn profile_dust_pointer_to_gpu_display() {
             let count = h.read(|e| {
                 e.document
                     .accepted()
-                    .dust_repairs(e.document.visit.current_source.unwrap())
+                    .dust_repairs(e.document.viewer.id().unwrap())
                     .map_or(0, |set| set.repairs().len())
             });
             if count == i + 1 && accepted.is_none() {

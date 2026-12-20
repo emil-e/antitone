@@ -80,17 +80,17 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         h.step();
         h.key_press(egui::Key::ArrowDown);
         h.run_steps(3);
-        h.read(|e| assert_eq!(e.document.visit.current_source, Some(order[3])));
+        h.read(|e| assert_eq!(e.document.viewer.id(), Some(order[3])));
         h.key_press(egui::Key::ArrowRight);
         h.run_steps(3);
-        h.read(|e| assert_eq!(e.document.visit.current_source, Some(order[4])));
+        h.read(|e| assert_eq!(e.document.viewer.id(), Some(order[4])));
         h.key_press(egui::Key::ArrowUp);
         h.run_steps(3);
-        h.read(|e| assert_eq!(e.document.visit.current_source, Some(order[1])));
+        h.read(|e| assert_eq!(e.document.viewer.id(), Some(order[1])));
         for index in [4, 7, 10, 13] {
             h.key_press(egui::Key::ArrowDown);
             h.run_steps(3);
-            h.read(|e| assert_eq!(e.document.visit.current_source, Some(order[index])));
+            h.read(|e| assert_eq!(e.document.viewer.id(), Some(order[index])));
         }
         let strip_top = filmstrip_top(&h);
         assert!(
@@ -162,9 +162,9 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
             .click();
         h.step();
         wait_for(&mut h, |e| {
-            e.document.visit.current_source == Some(order[13])
-                && e.document.visit.source.ready.is_some()
-                && !e.document.visit.source.pending()
+            e.document.viewer.id() == Some(order[13])
+                && e.document.viewer.loaded().is_some()
+                && !e.document.viewer.loading()
         });
         let active = tile_rect(&h, "Frame 14.dng").center();
         let neighbor = tile_rect(&h, "Frame 15.dng").center();
@@ -235,7 +235,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
                     !e.showing_lightbox(),
                     "double click did not open Single Photo: filmstrip={filmstrip}"
                 );
-                assert_eq!(e.document.visit.current_source, Some(order[13]));
+                assert_eq!(e.document.viewer.id(), Some(order[13]));
             });
         }
     });
@@ -251,7 +251,7 @@ fn photo_cards_focus_on_click_and_open_only_on_unmodified_double_click() {
                 let document = e.document.accepted();
                 let mut ids = document.project.source_ids();
                 let first = ids.next().unwrap();
-                assert_eq!(e.document.visit.current_source, Some(first));
+                assert_eq!(e.document.viewer.id(), Some(first));
                 (first, ids.next().unwrap())
             });
 
@@ -270,7 +270,7 @@ fn photo_cards_focus_on_click_and_open_only_on_unmodified_double_click() {
                 );
                 h.read(|e| {
                     assert!(e.showing_lightbox());
-                    assert_eq!(e.document.visit.current_source, Some(first));
+                    assert_eq!(e.document.viewer.id(), Some(first));
                     assert_eq!(e.document.roll_selection.contains(second), selected);
                 });
             }
@@ -284,10 +284,10 @@ fn photo_cards_focus_on_click_and_open_only_on_unmodified_double_click() {
                     .accesskit_node()
                     .is_focused()
             );
-            h.read(|e| assert_eq!(e.document.visit.current_source, Some(second)));
+            h.read(|e| assert_eq!(e.document.viewer.id(), Some(second)));
             h.key_press(egui::Key::ArrowLeft);
             h.run_steps(3);
-            h.read(|e| assert_eq!(e.document.visit.current_source, Some(first)));
+            h.read(|e| assert_eq!(e.document.viewer.id(), Some(first)));
 
             h.run_steps(40);
             roll_card(&h, "roll-1.dng", filmstrip).click();
@@ -297,7 +297,7 @@ fn photo_cards_focus_on_click_and_open_only_on_unmodified_double_click() {
             h.run_steps(2);
             h.read(|e| {
                 assert!(!e.showing_lightbox());
-                assert_eq!(e.document.visit.current_source, Some(second));
+                assert_eq!(e.document.viewer.id(), Some(second));
             });
         });
     }
@@ -350,7 +350,7 @@ fn switching_views_uses_the_selected_toolbar_and_only_photo_handles_zoom() {
             h.key_press(egui::Key::Z);
             h.step();
             let zoomed = h.read(|editor| {
-                let viewport = editor.document.visit.viewport;
+                let viewport = editor.document.viewer.viewport();
                 assert_eq!(viewport.zoom, Some(1.));
                 viewport
             });
@@ -367,7 +367,7 @@ fn switching_views_uses_the_selected_toolbar_and_only_photo_handles_zoom() {
             h.read(|editor| {
                 assert!(editor.showing_lightbox());
                 assert!(editor.canvas_frame.layout.is_none());
-                assert_eq!(editor.document.visit.viewport, zoomed);
+                assert_eq!(editor.document.viewer.viewport(), zoomed);
             });
 
             h.get_by_role_and_label(Role::RadioButton, "Single photo")
@@ -379,7 +379,7 @@ fn switching_views_uses_the_selected_toolbar_and_only_photo_handles_zoom() {
             h.step();
             h.read(|editor| {
                 assert!(!editor.showing_lightbox());
-                assert!(editor.document.visit.viewport.zoom.is_none());
+                assert!(editor.document.viewer.viewport().zoom.is_none());
                 assert_eq!(editor.fullscreen.is_some(), fullscreen);
             });
         }

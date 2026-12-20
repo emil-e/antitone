@@ -72,10 +72,8 @@ impl Editor {
         &self,
     ) -> Result<crate::photographic::stages::interpretation::InputTransform, Error> {
         self.document
-            .visit
-            .source
-            .ready
-            .as_ref()
+            .viewer
+            .loaded()
             .ok_or(Error::InvalidParameter("positive source unavailable"))?;
         let recipe = self.document.photograph()?;
         let (input, matrix) = recipe.neutral.processing_transform()?;
@@ -89,8 +87,8 @@ impl Editor {
         let recipe = Arc::new(self.document.photograph()?);
         let limits = self
             .document
-            .visit
-            .preview
+            .viewer
+            .preview()
             .working
             .device()
             .map(wgpu::Device::limits)

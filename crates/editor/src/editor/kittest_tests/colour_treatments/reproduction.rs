@@ -94,14 +94,8 @@ fn rapid_process_and_parameter_edits_are_individually_undoable_before_preview() 
         drop(hold);
         paint_until(&mut h, positive_ready);
         h.read(|editor| {
-            let frame = editor
-                .document
-                .visit
-                .preview
-                .working
-                .displayed
-                .as_ref()
-                .unwrap();
+            let working = &editor.document.viewer.preview().working;
+            let frame = working.displayed.as_ref().unwrap();
             assert!(frame.look_resources().is_empty());
         });
     });
@@ -182,7 +176,8 @@ fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_me
                     .expect("displayed fallback must be explained");
                 assert_eq!(status.level, ui::StatusLevel::Warning);
                 assert!(error.to_string().contains("catalogue"));
-                let view = e.document.visit.preview.working.displayed.as_ref().unwrap();
+                let working = &e.document.viewer.preview().working;
+                let view = working.displayed.as_ref().unwrap();
                 assert!(view.look_resources().is_empty());
             });
             assert!(
@@ -314,7 +309,7 @@ fn colour_print_starts_paper_only_and_bypasses_as_a_whole() {
         h.get_by_label("Discard changes").click();
         h.step();
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && e.document.visit.source.ready.is_some()
+            !e.interaction_blocked() && e.document.viewer.loaded().is_some()
         });
         paint_until(&mut h, positive_ready);
         h.read(|e| {

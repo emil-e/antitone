@@ -268,7 +268,7 @@ fn numeric_save(route: SaveInput) {
         .accepted()
         .save(&path, crate::project::Save::New)
         .unwrap();
-    let id = editor.document.visit.current_source.unwrap();
+    let id = editor.document.viewer.id().unwrap();
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
         editor.preferences.sections.insert(section.into(), false);
@@ -576,7 +576,7 @@ fn save_decision_queues_the_snapshot_with_its_original_continuation() {
         .accepted()
         .save(&path, crate::project::Save::New)
         .unwrap();
-    let id = editor.document.visit.current_source.unwrap();
+    let id = editor.document.viewer.id().unwrap();
     editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
     let context = egui::Context::default();
     with_application(editor, |app| {
@@ -623,7 +623,7 @@ fn project_replace_decision_preserves_destination_snapshot_and_continuation() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("existing.antitone");
     std::fs::write(&path, b"existing destination").unwrap();
-    let id = editor.document.visit.current_source.unwrap();
+    let id = editor.document.viewer.id().unwrap();
     editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
     let context = egui::Context::default();
     with_application(editor, |app| {
@@ -717,14 +717,7 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
             .unwrap();
         assert!(Arc::ptr_eq(
             &expected.source,
-            &editor
-                .document
-                .visit
-                .source
-                .ready
-                .as_ref()
-                .unwrap()
-                .developed
+            &editor.document.viewer.loaded().unwrap().developed
         ));
         assert_eq!(
             expected.recipe.neutral.input.calibration().unwrap(),
@@ -851,7 +844,10 @@ fn fixture() -> Editor {
             [1.; 4],
         )
         .unwrap();
-    editor.document.visit.current_source = Some(editor.document.accepted().project.sources[0].id);
+    editor
+        .document
+        .viewer
+        .set_id(Some(editor.document.accepted().project.sources[0].id));
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
     editor
 }
@@ -861,7 +857,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
     let editor = fixture();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let id = editor.document.visit.current_source.unwrap();
+            let id = editor.document.viewer.id().unwrap();
             editor.set_test_photo_settings(|photo| {
                 *photo = GradeSettings {
                     tone: crate::grade::ToneSettings {
@@ -950,10 +946,10 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                 .grade;
             let other_id = editor.document.fixture().register(other).unwrap();
             editor.browse_photo(other_id, cx);
-            assert_eq!(editor.document.visit.current_source, Some(other_id));
+            assert_eq!(editor.document.viewer.id(), Some(other_id));
             assert_eq!(editor.photo_settings(), other_photo);
             editor.browse_photo(id, cx);
-            assert_eq!(editor.document.visit.current_source, Some(id));
+            assert_eq!(editor.document.viewer.id(), Some(id));
             assert_eq!(
                 (
                     editor.document.accepted().project.input.film_baseline(),
@@ -982,7 +978,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                 ),
                 grade
             );
-            assert!(editor.document.visit.source.pending());
+            assert!(editor.document.viewer.loading());
         });
     });
 }
@@ -1048,7 +1044,7 @@ fn save_failure_preserves_dirty_state_and_does_not_continue_transition() {
 #[test]
 fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
     let mut editor = fixture();
-    let one = editor.document.visit.current_source.unwrap();
+    let one = editor.document.viewer.id().unwrap();
     let mut other = editor
         .document
         .accepted()
@@ -1130,7 +1126,7 @@ fn new_resets_development_and_replaces_the_previous_document() {
                 e.document.accepted().project,
                 crate::project::Project::default()
             );
-            assert!(e.document.visit.current_source.is_none());
+            assert!(e.document.viewer.id().is_none());
             assert!(!e.document.dirty());
             assert!(e.dmin().is_none());
             assert!(previous.upgrade().is_none());
@@ -1157,20 +1153,20 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
                 .unwrap();
             let before = editor.document.accepted().project.clone();
             editor.document.source = false;
-            editor.document.visit.viewport.zoom = Some(2.);
+            editor.document.viewer.viewport_mut().zoom = Some(2.);
             editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
                 x: 12,
                 y: 12,
                 width: 32,
                 height: 32,
             })));
-            let current = editor.document.visit.current_source.unwrap();
+            let current = editor.document.viewer.id().unwrap();
             let document = editor.document.accepted();
             let facts = document.photo_facts(document.project.source(current).unwrap());
             editor.browse_photo(second, cx);
-            assert_eq!(editor.document.visit.current_source, Some(second));
+            assert_eq!(editor.document.viewer.id(), Some(second));
             editor.browse_photo(current, cx);
-            let selected = editor.document.visit.current_source.unwrap();
+            let selected = editor.document.viewer.id().unwrap();
             assert_eq!(selected, current);
             let document = editor.document.accepted();
             assert!(Arc::ptr_eq(
@@ -1218,7 +1214,7 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
         .accepted()
         .save(&path, crate::project::Save::New)
         .unwrap();
-    let id = editor.document.visit.current_source.unwrap();
+    let id = editor.document.viewer.id().unwrap();
     let context = egui::Context::default();
     with_application(editor, |app| {
         ui_frame(app, &context, vec![]);

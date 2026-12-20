@@ -38,7 +38,7 @@ A feature can keep a weak `Tools` handle. A successful installation returns an `
 
 The host uses the tool’s declared actions for both buttons and shortcuts. Enter invokes an enabled confirmation or Done; Escape invokes Cancel or the sole Done action. A tool can consume a key first for a specific interaction.
 
-The [viewer](../crates/editor/src/editor/canvas.rs) handles bar commands before dispatching to the active tool. The tool chooses source or photograph controls, lays out and paints its canvas, and can supply filmstrip framing and warnings. Ordinary grading, layer and Rendering controls remain available alongside tools; working modals reserve input. Starting an input-stage or orientation command waits until the tool ends. Apply commits geometry; Cancel discards the draft without undoing previously accepted grading. Rendering follows effective image demand.
+The [editor](../crates/editor/src/editor/canvas.rs) handles bar commands and gives the active tool a Canvas. The tool chooses source or photograph controls, lays out and paints the surface, and can supply filmstrip framing and warnings. Ordinary grading, layer and Rendering controls remain available alongside tools; working modals reserve input. Starting an input-stage or orientation command waits until the tool ends. Apply commits geometry; Cancel discards the draft without undoing previously accepted grading. Rendering follows effective image demand.
 
 [Canvas](../crates/editor/src/canvas.rs) pairs an egui surface with its input response for one pass. The caller supplies a composition and a [viewport](../crates/editor/src/viewport.rs) that remembers zoom and position. Layout applies pending zoom commands. `navigate` combines explicit navigation (scroll, pinch, Space-drag and middle-button drag) with ordinary primary clicks and drags. Call `navigate_explicit` alone to handle primary input yourself, or delegate unhandled clicks and drags to `navigate_primary`. Each returns the updated layout and whether a pan owns the drag, leaving egui’s response intact. Dust resizes its brush before navigation and handles strokes afterward. Crop supplies its own layout calculation and skips navigation during a drag. Fit targets the chosen viewport: Crop and batch Auto-crop keep private viewports, while Dust and measurement picks share normal photo navigation.
 
@@ -174,7 +174,9 @@ Rows drag to reorder with an insertion line. A drop moves the dragged layer rela
 
 ## A stable working view while grading
 
-Keep one [PhotoPreview](../crates/editor/src/editor/canvas/preview.rs) per independently displayed photograph across UI passes. Each paint supplies camera inputs, a photographic snapshot, Canvas geometry and the output target. The preview reuses or starts work for that request and returns the best available image. Edits and Undo change the inputs; starting work from those commands could render the previous paint’s snapshot.
+[Viewer](../crates/editor/src/editor/viewer.rs) remembers which photograph the user chose and how they navigated it. It reads effective framing and photographic intent from Editing. Two [independent viewers](../crates/editor/src/editor/viewer/tests.rs) can follow the same live edit while keeping separate selections, viewports and images.
+
+Each visit owns its [source acquisition](../crates/editor/src/editor/source.rs) and a [PhotoPreview](../crates/editor/src/editor/canvas/preview.rs) that persists across UI passes. Each paint supplies camera inputs, a photographic snapshot, Canvas geometry and the output target. The preview reuses or starts work for that request and returns the best available image. Edits and Undo change the inputs; starting work from those commands could render the previous paint’s snapshot.
 
 Previews share a `Display` for rendering and presentation, but each owns its [fallback](../crates/editor/src/editor/canvas/fallback.rs) and [working view](../crates/editor/src/editor/canvas/interactive.rs). Moving a preview carries its pending work; dropping it retires only its own requests.
 
@@ -186,7 +188,7 @@ Fit samples the whole composition on the canvas’s physical pixel grid. For a p
 
 A failed preview keeps usable previous pixels and reports the failure in the existing status bar, with diagnostics on hover. Editing remains available; a changed preview request starts a new attempt, and changing photos retires the failure. The Single Photo viewer bar shows a spinner during photo loading and preview updates.
 
-The [photo visit](../crates/editor/src/editor/photo_scope.rs) owns ordinary navigation and the preview. [Source acquisition](../crates/editor/src/editor/source.rs) holds the loaded photograph. Flat can paint its own reference and navigate independently even before a photo is imported. Ordinary viewing and tools share one [canvas pass](../crates/editor/src/editor/canvas.rs). Navigation readouts use its layout; scopes use the frame, mapping and size actually submitted for painting. Crop uses the same Fit and detail rendering as Photo. Its [viewport](../crates/editor/src/viewport.rs) shows the uncropped photograph beneath the draft. When straightening, it requests the rectangle enclosing the visible area and maps that image back under the handles. Fit covers only its own composition, so a cropped rendering cannot supply newly exposed margins.
+Ordinary viewing and tools share one [canvas pass](../crates/editor/src/editor/canvas.rs). Flat can ignore Viewer and paint its own reference even before a photo is imported. Navigation readouts use its layout; scopes use the frame, mapping and size actually submitted for painting. Crop uses the same Fit and detail rendering as Photo. Its [viewport](../crates/editor/src/viewport.rs) shows the uncropped photograph beneath the draft. When straightening, it requests the rectangle enclosing the visible area and maps that image back under the handles. Fit covers only its own composition, so a cropped rendering cannot supply newly exposed margins.
 
 Analyze shows the uncropped photograph through ordinary source inspection. The rectangle selects [which original samples to measure](roll-analysis.md#1-choose-what-to-sample), independently of the displayed pixels. Measurement pickers also use the working view. Flat owns a separate [original-sample reconstruction](../crates/editor/src/editor/canvas/original.rs) for its reference.
 
@@ -216,7 +218,7 @@ The editor uses several image representations for different jobs:
 | Original-sample regional result | Precision-tool refinement |
 | Embedded camera preview | Roll navigation placeholder and Digital brightness reference |
 
-While the RAW loads, the [photo visit](../crates/editor/src/editor/selected_preview.rs) requests cached camera pixels independently of card scheduling. [Thumbnail lookup](../crates/editor/src/editor/thumbnails.rs) can supply an immediate hit or finish asynchronously after header inspection and a disk read. Digital needs the registration’s starting exposure before using a cached preview. Native delivery retires any outstanding lookup and reuses a compatible upload. A miss never starts a second development.
+While the RAW loads, the [editor](../crates/editor/src/editor/selected_preview.rs) requests cached camera pixels independently of card scheduling. [Thumbnail lookup](../crates/editor/src/editor/thumbnails.rs) can supply an immediate hit or finish asynchronously after header inspection and a disk read. Digital needs the registration’s starting exposure before using a cached preview. Native delivery retires any outstanding lookup and reuses a compatible upload. A miss never starts a second development.
 
 Cards and the viewer upload independently but share [camera samples](../crates/source/src/pixels.rs): RGB16F at up to 512 pixels on the long edge. On a miss both can sample the same development, sharing concurrent sampling. The photo and Flat canvases use the same [render request](../crates/core/src/rendering/preview/view/rendering.rs) as the working view: record when possible, otherwise produce on a worker. Measurement and export consume original data regardless of the displayed preview.
 
@@ -224,7 +226,7 @@ An embedded preview is already camera-rendered and carries a **Camera** badge. T
 
 ## Select and remove roll photos
 
-Selection is temporary workspace state, separate from each source's accepted Photo settings. The visit owns the active photograph; its position follows the filmstrip order. The active photo always belongs to the selected set and has a lighter neutral card background plus the selection outline.
+[Roll selection](../crates/editor/src/editor/roll_selection.rs) tracks the selected set and range anchor. Viewer owns the active photograph; its position follows the filmstrip order. The active photo always belongs to the selected set and has a lighter neutral card background plus the selection outline.
 
 - Plain click makes that photo active, retaining or replacing the selection; arrow navigation uses the same rule.
 - Cmd-click toggles membership without changing the active photo; Shift-click selects the contiguous range from the last plain-click anchor; Shift–Cmd–A reduces the selection to the active photo.

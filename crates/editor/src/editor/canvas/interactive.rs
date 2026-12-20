@@ -731,7 +731,7 @@ async fn prepare_images(
 #[cfg(test)]
 impl Editor {
     fn request_working(&mut self, demand: Demand, cx: &UiContext<'_, Self>) {
-        let working = &mut self.document.visit.preview.working;
+        let working = &mut self.document.viewer.preview_mut().working;
         working.request(demand);
         if !self.allow_close {
             working.start(&cx.executor());

@@ -532,7 +532,7 @@ fn filmstrip_resize_and_selection_preserve_project_state_and_loading_placeholder
                 ]);
             }
             drop(run);
-            assert!(editor.document.visit.source.pending());
+            assert!(editor.document.viewer.loading());
             assert!((editor.preferences.filmstrip_height - resized.height()).abs() < 1.);
             assert_eq!(editor.document.accepted().project, before);
         });
@@ -679,7 +679,7 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     );
     let id = editor.document.accepted().project.sources[0].id;
     let other = editor.document.accepted().project.sources[1].id;
-    editor.document.visit.current_source = Some(id);
+    editor.document.viewer.set_id(Some(id));
     editor.source_exposure = 3.;
     let source = editor
         .document
@@ -812,7 +812,7 @@ fn uncalibrated_thumbnails_share_inspection_ev_without_changing_grade_or_cache_i
     editor.set_dmin(None);
     let id = editor.document.accepted().project.sources[0].id;
     let other = editor.document.accepted().project.sources[1].id;
-    editor.document.visit.current_source = Some(id);
+    editor.document.viewer.set_id(Some(id));
     let before = editor.document.accepted().project.clone();
     let original_key = key(&editor.document.accepted(), id);
     for ev in [-16.0_f64, 0., 2., 16.] {
@@ -886,7 +886,7 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
     let red = request(&editor, ids[1]);
     assert!(neutral != red);
     for id in &ids {
-        editor.document.visit.current_source = Some(*id);
+        editor.document.viewer.set_id(Some(*id));
         let selected = PhotographRequest::inspection(
             editor.source_parameters(editor.source_exposure).unwrap(),
         )
@@ -922,7 +922,7 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         );
         editor.source_exposure = ev;
         editor.source_white_balance = SourceWhiteBalance::AsShot;
-        let ready = editor.document.visit.source.ready.as_ref().unwrap();
+        let ready = editor.document.viewer.loaded().unwrap();
         assert!(editor.input().is_negative() && !editor.input().ready());
         assert_eq!(ready.developed.metadata().uses_sdk(), uses_sdk);
         assert_eq!(ready.developed.white_balance(), crate::source::UNITY_WB);
@@ -936,7 +936,7 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         let document = editor.document.accepted();
         let source = document
             .project
-            .source(editor.document.visit.current_source.unwrap())
+            .source(editor.document.viewer.id().unwrap())
             .unwrap();
         let view = ready
             .developed
@@ -1106,8 +1106,8 @@ fn visible_then_eager_rendering_does_not_wait_for_working_view_preparation() {
     let budgets = memory::CacheBudgets::for_memory(48 << 30, memory::Pressure::Normal);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| {
-            e.document.visit.preview.working.task = cx.spawn(|_| std::future::pending());
-            assert!(e.document.visit.preview.working.preparing());
+            e.document.viewer.preview_mut().working.task = cx.spawn(|_| std::future::pending());
+            assert!(e.document.viewer.preview().working.preparing());
             filmstrip_frame(e, &context, budgets, cx);
         });
         let visible = take_submission(app, &requests);
@@ -2214,24 +2214,26 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
 fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_data() {
     pollster::block_on(async {
         let (mut editor, _, _) = crate::editor::processing::tests::fixture().await;
-        let id = editor.document.visit.current_source.unwrap();
-        let ready = editor.document.visit.source.ready.as_ref().unwrap();
-        let pixels = Proxy::from_source(&ready.developed).unwrap();
+        let id = editor.document.viewer.id().unwrap();
         let renderer = editor
             .document
-            .visit
-            .preview
+            .viewer
+            .preview()
             .working
             .renderer
             .clone()
             .unwrap();
-        let image = renderer
-            .resident_proxy(
-                &pixels,
-                ready.key.development().layout.active_area,
-                editor.document.target(),
-            )
-            .unwrap();
+        let image = {
+            let ready = editor.document.viewer.loaded().unwrap();
+            let pixels = Proxy::from_source(&ready.developed).unwrap();
+            renderer
+                .resident_proxy(
+                    &pixels,
+                    ready.key.development().layout.active_area,
+                    editor.document.target(),
+                )
+                .unwrap()
+        };
         let pixels = Arc::downgrade(&image);
         let product = Product::camera(image);
         let retained = Arc::downgrade(&product);
@@ -2276,8 +2278,8 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
             &renderer,
             editor
                 .document
-                .visit
-                .preview
+                .viewer
+                .preview()
                 .working
                 .renderer
                 .as_ref()

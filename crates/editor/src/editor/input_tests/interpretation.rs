@@ -27,30 +27,28 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
     with_application(editor_with_loader(loader.clone(), document), |app| {
         app.enter(|editor, cx| editor.browse_photo(selected, cx));
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.visit.source.pending()
+            !editor.document.viewer.loading()
         });
         let before = app.update(|editor| {
-            editor.document.visit.viewport.zoom = Some(1.75);
+            editor.document.viewer.viewport_mut().zoom = Some(1.75);
             editor.document.visit.adjustment_layers.show_coverage = true;
             editor.document.capture()
         });
         app.enter(|editor, cx| editor.add_raws(vec![b.path().into()], cx));
         app.run_until(Duration::from_secs(15), |editor| {
-            editor.document.importing.is_none() && !editor.document.visit.source.pending()
+            editor.document.importing.is_none() && !editor.document.viewer.loading()
         });
         app.read(|editor| {
             assert!(editor.document.accepted().project.input.is_negative());
             assert_eq!(editor.document.accepted().project.sources.len(), 2);
-            assert_eq!(editor.document.visit.current_source, Some(selected));
-            assert_eq!(editor.document.visit.viewport.zoom, Some(1.75));
+            assert_eq!(editor.document.viewer.id(), Some(selected));
+            assert_eq!(editor.document.viewer.viewport().zoom, Some(1.75));
             assert!(editor.document.visit.adjustment_layers.show_coverage);
             assert_eq!(
                 editor
                     .document
-                    .visit
-                    .source
-                    .ready
-                    .as_ref()
+                    .viewer
+                    .loaded()
                     .unwrap()
                     .developed
                     .white_balance(),
@@ -63,19 +61,17 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
         });
         app.enter(|editor, cx| editor.restore_history(history::Direction::Undo, cx));
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.visit.source.pending()
+            !editor.document.viewer.loading()
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before.project);
-            assert_eq!(editor.document.visit.current_source, Some(selected));
+            assert_eq!(editor.document.viewer.id(), Some(selected));
             assert!(editor.document.visit.adjustment_layers.show_coverage);
             assert_eq!(
                 editor
                     .document
-                    .visit
-                    .source
-                    .ready
-                    .as_ref()
+                    .viewer
+                    .loaded()
                     .unwrap()
                     .developed
                     .white_balance(),
@@ -164,10 +160,10 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
         app.run_until(Duration::from_secs(5), |editor| {
             editor.document.input_change.is_none()
         });
-        app.update(|editor| editor.document.visit.current_source = Some(ids[1]));
+        app.update(|editor| editor.document.viewer.set_id(Some(ids[1])));
         app.enter(|editor, cx| editor.restore_history(history::Direction::Undo, cx));
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.visit.source.pending()
+            !editor.document.viewer.loading()
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, calibrated);
@@ -201,11 +197,11 @@ fn correction_reference_is_independent_of_imported_camera() {
             editor.browse_photo(editor.document.accepted().project.sources[0].id, cx)
         });
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.visit.source.pending()
+            !editor.document.viewer.loading()
         });
         app.enter(|editor, cx| editor.request_input(InputSettings::default(), cx));
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.visit.source.pending()
+            !editor.document.viewer.loading()
         });
         let before = app.read(|editor| editor.document.capture());
         assert!(before.project.input.flat_field().is_none());
@@ -311,8 +307,8 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
             "the fixture must distinguish missing viewing metadata"
         );
         app.read(|editor| {
-            assert!(editor.document.visit.current_source.is_none());
-            assert!(editor.document.visit.source.ready.is_none());
+            assert!(editor.document.viewer.id().is_none());
+            assert!(editor.document.viewer.loaded().is_none());
             let document = editor.document.accepted();
             let record = document.project.source(id).unwrap();
             assert_eq!(

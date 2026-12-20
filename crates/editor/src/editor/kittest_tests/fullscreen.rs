@@ -80,7 +80,7 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 harness.step();
                 let preferences = harness.read(|editor| editor.preferences.clone());
                 let project = harness.read(|editor| editor.document.accepted().project.clone());
-                let viewport = harness.read(|editor| editor.document.visit.viewport);
+                let viewport = harness.read(|editor| editor.document.viewer.viewport());
                 let workspace = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
                 harness.get_by_label("Fullscreen viewing").click();
                 harness.step();
@@ -149,7 +149,7 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 harness.read(|editor| assert!(editor.fullscreen.is_none()));
                 assert!(harness.query_by_label("Scopes").is_some());
                 assert!(harness.query_by_label("patches.dng").is_some());
-                harness.read(|editor| assert_eq!(editor.document.visit.viewport, viewport));
+                harness.read(|editor| assert_eq!(editor.document.viewer.viewport(), viewport));
                 harness.read(|editor| assert_eq!(editor.preferences, preferences));
                 harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
                 harness.read(|editor| {

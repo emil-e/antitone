@@ -135,6 +135,14 @@ impl<T> Task<T> {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn get_mut(&mut self) -> Option<&mut T> {
+        match &mut self.state {
+            TaskState::Completed(output) => Some(output),
+            TaskState::Spawned { output, .. } => Rc::get_mut(output)?.get_mut(),
+        }
+    }
+
     pub fn is_finished(&self) -> bool {
         match &self.state {
             TaskState::Completed(_) => true,

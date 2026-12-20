@@ -51,7 +51,7 @@ fn setup() -> (crate::fixture_path::FixturePath, Editor) {
 #[test]
 fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_open() {
     let (_file, mut editor) = setup();
-    let id = editor.document.visit.current_source.unwrap();
+    let id = editor.document.viewer.id().unwrap();
     let [x, y, width, height] = editor.document.accepted().fixture_area(id);
     let [dx, dy] = [width / 20, height / 20];
     let fallback = Coverage::rectangle([x + dx, y + dy, width - 2 * dx, height - 2 * dy].into());
@@ -147,7 +147,7 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
         .save(&path, crate::project::Save::New)
         .unwrap();
     editor.document = editor.document.replacement(Document::open(&path).unwrap());
-    editor.document.visit.current_source = Some(id);
+    editor.document.viewer.set_id(Some(id));
     assert_eq!(automatic_reference(&editor).unwrap(), None);
     assert!(editor.document.spatial_preparing.is_none());
 }
@@ -180,7 +180,7 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
                 })
                 .unwrap()
         };
-        let start_source = app.read(|editor| editor.document.visit.current_source.unwrap());
+        let start_source = app.read(|editor| editor.document.viewer.id().unwrap());
         let expected_first = expected(app, 0.9);
         let gate = measurement::testing::Gate::default();
         app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
@@ -197,8 +197,8 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
             editor.select_roll_photo(other, egui::Modifiers::NONE, cx);
         });
         app.run_until(Duration::from_secs(10), |editor| {
-            editor.document.visit.current_source != Some(start_source)
-                && editor.document.visit.source.ready.is_some()
+            editor.document.viewer.id() != Some(start_source)
+                && editor.document.viewer.loaded().is_some()
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project.input.gamma(), 0.75);

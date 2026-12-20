@@ -61,8 +61,8 @@ fn unavailable_output_services_report_failure_and_keep_accepted_state() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     let before = editor.document.accepted().project.clone();
-    let source = editor.document.visit.current_source;
-    let view = (editor.document.visit.viewport, editor.document.source);
+    let source = editor.document.viewer.id();
+    let view = (editor.document.viewer.viewport(), editor.document.source);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| {
             e.export(
@@ -88,9 +88,9 @@ fn unavailable_output_services_report_failure_and_keep_accepted_state() {
             assert!(!editor.interaction_blocked() && !editor.document.write.pending());
             assert!(editor.document.flat_edit().is_none());
             assert_eq!(editor.document.accepted().project, before);
-            assert_eq!(editor.document.visit.current_source, source);
+            assert_eq!(editor.document.viewer.id(), source);
             assert_eq!(editor.document.source, view.1);
-            assert_eq!(editor.document.visit.viewport.zoom, view.0.zoom);
+            assert_eq!(editor.document.viewer.viewport().zoom, view.0.zoom);
         });
     });
 }
@@ -104,10 +104,8 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
     let visit = editor.visit_lifetime();
     let path = editor
         .document
-        .visit
-        .source
-        .ready
-        .as_ref()
+        .viewer
+        .loaded()
         .unwrap()
         .key
         .path()
@@ -124,18 +122,7 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
     assert!(!editor.interaction_blocked() && !editor.document.write.pending());
     assert!(editor.document.flat_edit().is_none() && editor.test_pick().is_none());
     assert!(visit.upgrade().is_some());
-    assert_eq!(
-        editor
-            .document
-            .visit
-            .source
-            .ready
-            .as_ref()
-            .unwrap()
-            .key
-            .path(),
-        path
-    );
+    assert_eq!(editor.document.viewer.loaded().unwrap().key.path(), path);
     assert!(!editor.document.source);
     assert_eq!(editor.document.accepted().project, before);
     assert_eq!(
@@ -251,7 +238,7 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
 #[test]
 fn rejected_support_and_accepted_state_remain_visible_until_acknowledgement() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let reference = editor.document.visit.source.ready.as_ref().unwrap().clone();
+    let reference = editor.document.viewer.loaded().unwrap();
     crate::editor::tests::paused_reference_fixture(&mut editor, reference, None);
     editor.set_test_pick_region(Some(
         Coverage::new(

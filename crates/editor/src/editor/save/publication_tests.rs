@@ -181,18 +181,18 @@ fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_t
     with_application(editor, |app| {
         let view = app.enter(|editor, cx| {
             editor.browse_photo(id, cx);
-            assert!(editor.document.visit.source.pending());
+            assert!(editor.document.viewer.loading());
             let view = editor.visit_lifetime();
             editor.save_project(path.clone(), Save::New, None, cx);
             view
         });
         wait_for(app, &starts);
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.visit.source.pending()
+            !editor.document.viewer.loading()
         });
         app.read(|editor| {
             assert!(
-                editor.document.visit.source.ready.is_some(),
+                editor.document.viewer.loaded().is_some(),
                 "actual native acquisition must complete before releasing the write"
             );
             assert!(editor.document.write.pending() && editor.interaction_blocked());

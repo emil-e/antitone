@@ -150,8 +150,8 @@ impl Editor {
             .filter(|id| project.contains_source(*id))
             .or(self
                 .document
-                .visit
-                .current_source
+                .viewer
+                .id()
                 .filter(|id| project.contains_source(*id)))
             .or_else(|| {
                 let last = project.sources.len().saturating_sub(1);

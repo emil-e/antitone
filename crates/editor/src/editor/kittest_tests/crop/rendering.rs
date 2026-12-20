@@ -27,11 +27,11 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
                     angle: 0.,
                 })
                 .unwrap();
-            editor.document.visit.viewport.zoom = Some(12.);
+            editor.document.viewer.viewport_mut().zoom = Some(12.);
         });
         h.step();
         wait_for(&mut h, |editor| {
-            editor.document.visit.preview.working.idle()
+            editor.document.viewer.preview().working.idle()
         });
         let cropped = h.read(|editor| {
             let frame = editor
@@ -54,23 +54,21 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
                 h.update(|editor| {
                     editor
                         .document
-                        .visit
-                        .preview
+                        .viewer
+                        .preview_mut()
                         .working
                         .preparation_failed(Error::Gpu("fixture".into()))
                 });
             }
             let input = painted_scope(&mut h);
             h.read(|editor| {
+                let preview = editor.document.viewer.preview();
                 assert!(editor.cropping());
-                assert!(!editor.document.visit.preview.working.support_ready());
+                assert!(!preview.working.support_ready());
                 assert_eq!(input.view().frame().composition, cropped.uncropped());
                 assert_full_scope(editor, &input);
                 assert!(
-                    editor
-                        .document
-                        .visit
-                        .preview
+                    preview
                         .fallback
                         .rendered()
                         .is_some_and(|proxy| Arc::ptr_eq(proxy, input.view()))
@@ -86,7 +84,7 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
         });
         h.step();
         wait_for(&mut h, |editor| {
-            editor.document.visit.preview.working.idle()
+            editor.document.viewer.preview().working.idle()
         });
         let zoomed = painted_scope(&mut h);
         h.read(|editor| {
@@ -109,7 +107,7 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
         });
         let panned = painted_scope(&mut h);
         h.read(|editor| {
-            assert!(!editor.document.visit.preview.working.support_ready());
+            assert!(!editor.document.viewer.preview().working.support_ready());
             assert!(panned.view().is_composite());
             assert!(panned.view().frame().min.0[0] > zoomed.view().frame().min.0[0]);
             assert_full_scope(editor, &panned);
@@ -123,7 +121,7 @@ fn proxy_then_rendering(repaired: bool) {
         h.update(|editor| editor.document.fixture().project.input = InputSettings::Digital {});
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.preview.working.idle()
+            !editor.interaction_blocked() && editor.document.viewer.preview().working.idle()
         });
         stage(&mut h, "Photo");
         let button = h.get_by_role_and_label(egui::accesskit::Role::Button, "Crop & straighten");
@@ -132,7 +130,7 @@ fn proxy_then_rendering(repaired: bool) {
         let acquisition = crate::background::testing::pause();
         h.update(|editor| {
             if repaired {
-                let id = editor.document.visit.current_source.unwrap();
+                let id = editor.document.viewer.id().unwrap();
                 editor
                     .document
                     .fixture()
@@ -148,7 +146,7 @@ fn proxy_then_rendering(repaired: bool) {
                     )
                     .unwrap();
             }
-            editor.document.visit.preview.working.clear();
+            editor.document.viewer.preview_mut().working.clear();
         });
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Crop & straighten")
             .click();
@@ -165,11 +163,12 @@ fn proxy_then_rendering(repaired: bool) {
                 editor.canvas_frame.displayed.is_some(),
                 "paint temporary feedback"
             );
+            let preview = editor.document.viewer.preview();
             assert!(
-                editor.document.visit.preview.fallback.rendered().is_some(),
+                preview.fallback.rendered().is_some(),
                 "use the available camera proxy even with repairs"
             );
-            let working = &editor.document.visit.preview.working;
+            let working = &preview.working;
             assert!(working.displayed.is_none());
             assert!(
                 working.preparing(),
@@ -187,17 +186,15 @@ fn proxy_then_rendering(repaired: bool) {
         );
         drop(acquisition);
         wait_for(&mut h, |editor| {
-            editor.document.visit.preview.working.idle()
-                && editor.document.visit.preview.fallback.demand().is_none()
+            let preview = editor.document.viewer.preview();
+            preview.working.idle()
+                && preview.fallback.demand().is_none()
                 && editor
                     .canvas_frame
                     .displayed
                     .as_ref()
                     .is_some_and(|painted| {
-                        editor
-                            .document
-                            .visit
-                            .preview
+                        preview
                             .working
                             .displayed
                             .as_ref()
@@ -218,7 +215,7 @@ fn proxy_then_rendering(repaired: bool) {
                 view.capture().recipe().unwrap().repairs.len(),
                 usize::from(repaired)
             );
-            let ready = editor.document.visit.source.ready.as_ref().unwrap();
+            let ready = editor.document.viewer.loaded().unwrap();
             assert_eq!(
                 view.frame().composition,
                 Composition::new(ready.area(), Default::default(), Default::default()).unwrap(),
@@ -228,8 +225,8 @@ fn proxy_then_rendering(repaired: bool) {
         h.update(|editor| {
             editor
                 .document
-                .visit
-                .preview
+                .viewer
+                .preview_mut()
                 .working
                 .preparation_failed(Error::Gpu("Fixture rendering failure".into()))
         });
@@ -239,7 +236,7 @@ fn proxy_then_rendering(repaired: bool) {
         h.read(|editor| {
             assert!(error.rect().top() >= editor.canvas_frame.layout.unwrap().0.canvas.bottom());
             assert_eq!(
-                editor.document.visit.preview.working.error(),
+                editor.document.viewer.preview().working.error(),
                 Some(&Error::Gpu("Fixture rendering failure".into()))
             );
         });

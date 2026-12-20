@@ -15,7 +15,7 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
         editor
             .document
             .roll_selection
-            .reconcile(&accepted, editor.document.visit.current_source);
+            .reconcile(&accepted, editor.document.viewer.id());
 
         with_application(editor, |app| {
             app.enter(|editor, cx| {
@@ -128,7 +128,7 @@ fn analysis_verification_checks_offscreen_supporting_geometry_before_review() {
     let mut request = analysis::testing::reviewed(editor.analysis_request().unwrap(), |_| {
         crate::scan_regions::Areas::default()
     });
-    assert_ne!(editor.document.visit.current_source, Some(peer));
+    assert_ne!(editor.document.viewer.id(), Some(peer));
     assert!(analysis::verify(&request).is_ok());
     request.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
     assert!(matches!(

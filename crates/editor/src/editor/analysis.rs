@@ -173,7 +173,7 @@ impl Editor {
     fn can_request_analysis(&self) -> bool {
         !self.interaction_blocked()
             && !self.document.accepted().project.sources.is_empty()
-            && self.document.visit.current_source.is_some()
+            && self.document.viewer.id().is_some()
     }
 
     pub(super) fn accept_analysis(
@@ -293,7 +293,7 @@ impl tool::Tool for AnalyzeTool {
                 enabled: !editor.interaction_blocked()
                     && !phase.fitting()
                     && selected
-                    && editor.document.visit.current_source.is_some(),
+                    && editor.document.viewer.id().is_some(),
             }),
             warning: (reviewing && editor.analysis_replaces_photos()).then(|| {
                 "Analyze replaces your Photo edits and removes local layers and masks.".into()
@@ -325,7 +325,7 @@ impl tool::Tool for AnalyzeTool {
         let viewport = &mut editor.document.visit.analysis_view.viewport;
         let view = AreaView::new(canvas, viewport, composition, blocked);
         let layout = view.layout;
-        let source = editor.document.visit.current_source;
+        let source = editor.document.viewer.id();
         let drag = &mut editor.document.visit.analysis_view.drag;
         let region = source.and_then(|id| self.operation.selected_region(id));
         if let Some(AreaChange::Area(region)) = view.select(drag, region, Selection::CanvasArea)

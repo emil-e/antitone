@@ -130,24 +130,21 @@ impl Editor {
             .pending_preview
             .as_ref()
             .is_some_and(|preview| {
-                !preview.current_source(
-                    &self.document.accepted(),
-                    self.document.visit.current_source,
-                )
+                !preview.current_source(&self.document.accepted(), self.document.viewer.id())
             })
         {
             self.document.visit.pending_preview = None;
-            self.document.visit.preview.clear();
+            self.document.viewer.clear();
         }
     }
 
     pub(super) fn selected_canvas_area(&self) -> Option<Rect> {
-        let visit = &self.document.visit;
-        visit
-            .source
-            .ready
-            .as_ref()
-            .map(|ready| ready.area())
-            .or_else(|| visit.pending_preview.as_ref().map(|preview| preview.area()))
+        self.document.viewer.native_area().or_else(|| {
+            self.document
+                .visit
+                .pending_preview
+                .as_ref()
+                .map(|preview| preview.area())
+        })
     }
 }

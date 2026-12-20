@@ -165,7 +165,10 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         .fixture()
         .import(&[first.path().to_owned(), second.path().to_owned()])
         .unwrap();
-    editor.document.visit.current_source = Some(editor.document.accepted().project.sources[0].id);
+    editor
+        .document
+        .viewer
+        .set_id(Some(editor.document.accepted().project.sources[0].id));
     let id = editor.document.accepted().project.sources[1].id;
     let loader = source_loading::SourceLoader::new();
     let native = crate::editor::prepare_source(
@@ -267,7 +270,7 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
 
     crate::editor::tests::photograph(&candidate, id, &device.limits()).unwrap();
     assert_eq!(editor.document.accepted().project, before);
-    assert!(editor.document.visit.source.ready.is_none());
+    assert!(editor.document.viewer.loaded().is_none());
 }
 
 #[test]

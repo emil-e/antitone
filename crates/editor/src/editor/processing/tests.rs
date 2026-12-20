@@ -44,7 +44,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .register_resolved(registration, development)
         .unwrap();
     let key = editor.document.accepted().source_key(id).unwrap();
-    editor.document.visit.current_source = Some(id);
+    editor.document.viewer.set_id(Some(id));
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     let display = crate::editor::display::DisplayFixture::for_device(&device);
     let pixels = Arc::new(
@@ -58,16 +58,16 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     let renderer = display.renderer(&queue);
     editor.initialize_viewer(renderer.clone());
     // The local-layer samples below exist only on the synthetic proxy grid.
-    editor.document.visit.preview.working.proxy_only = true;
+    editor.document.viewer.preview_mut().working.proxy_only = true;
     let proxy = renderer
         .camera_proxy(&pixels, key.development().layout.active_area)
         .unwrap();
-    editor.document.visit.source.ready = Some(NativePhoto {
+    editor.document.viewer.set_loaded(Some(NativePhoto {
         reference: None,
         developed: crate::editor::tests::developed_fixture(),
         key,
-    });
-    editor.document.visit.preview.set_proxy(proxy);
+    }));
+    editor.document.viewer.preview_mut().set_proxy(proxy);
     editor.document.source = false;
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let mut layers = AdjustmentLayers::default();
@@ -107,10 +107,11 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .unwrap()
         .adjustment_layers = Some(layers);
     editor.document.accepted().seed_fixture_ids(id);
+    let area = editor.document.viewer.loaded().unwrap().area();
     editor.canvas_frame.layout = Some((
-        editor.document.visit.viewport.layout(
+        editor.document.viewer.viewport_mut().layout(
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
-            editor.document.visit.source.ready.as_ref().unwrap().area(),
+            area,
             1.,
         ),
         1.,
@@ -171,11 +172,11 @@ fn frame(editor: &mut impl crate::editor::tests::UiFixture, context: &egui::Cont
 fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
     pollster::block_on(async {
         let (mut editor, _, _) = fixture().await;
-        let id = editor.document.visit.current_source.unwrap();
+        let id = editor.document.viewer.id().unwrap();
         let proxy = editor
             .document
-            .visit
-            .preview
+            .viewer
+            .preview()
             .developed_proxy()
             .cloned()
             .unwrap();
@@ -188,7 +189,7 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
                 .unwrap();
         });
         editor.source_exposure = 2.;
-        editor.document.visit.viewport.zoom = Some(3.);
+        editor.document.viewer.viewport_mut().zoom = Some(3.);
         editor.document.set_target(OutputTarget::Srgb);
         let renamed = positive(&editor);
         assert_eq!(first.clone(), renamed.clone());
@@ -244,7 +245,7 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
         assert_ne!(graded.clone(), roll_graded.clone());
         assert_eq!(graded.grade, roll_graded.grade);
         assert_eq!(first.grade, old_snapshot);
-        assert!(proxy.same_source(editor.document.visit.preview.developed_proxy().unwrap()));
+        assert!(proxy.same_source(editor.document.viewer.preview().developed_proxy().unwrap()));
     });
 }
 
@@ -252,7 +253,7 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
 fn measured_film_base_is_captured_by_editor_and_document_recipes() {
     pollster::block_on(async {
         let (mut editor, device, _) = fixture().await;
-        let first = editor.document.visit.current_source.unwrap();
+        let first = editor.document.viewer.id().unwrap();
         let mut source = editor
             .document
             .accepted()
@@ -265,10 +266,8 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
         source.adjustment_layers = None;
         let development = editor
             .document
-            .visit
-            .source
-            .ready
-            .as_ref()
+            .viewer
+            .loaded()
             .unwrap()
             .key
             .development()
@@ -312,7 +311,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
             .flat_field_mut()
             .unwrap() = Some(field);
         pollster::block_on(editor.correction().wait_until_ready()).unwrap();
-        editor.document.visit.current_source = Some(second);
+        editor.document.viewer.set_id(Some(second));
         let recipe = editor.document.accepted().image_recipe(second).unwrap();
         assert_eq!(recipe.neutral.input.calibration(), Some(calibration));
     });
@@ -323,7 +322,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
     pollster::block_on(async {
         let (mut editor, _, _) = fixture().await;
         let first = positive(&editor);
-        let id = editor.document.visit.current_source.unwrap();
+        let id = editor.document.viewer.id().unwrap();
         let document = editor.document.accepted();
         let source = document.project.source(id).unwrap();
         let field = Arc::new(
@@ -398,7 +397,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
 fn offscreen_extreme_mask_does_not_veto_reference_edits() {
     pollster::block_on(async {
         let (mut editor, _, _) = fixture().await;
-        let id = editor.document.visit.current_source.unwrap();
+        let id = editor.document.viewer.id().unwrap();
         let mut other = editor
             .document
             .accepted()
@@ -449,7 +448,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
     editor.set_dmin(Some(DVec3::splat(0.9)));
     editor.document.source = false;
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-    let id = editor.document.visit.current_source.unwrap();
+    let id = editor.document.viewer.id().unwrap();
     let layers = AdjustmentLayers::with_global(GradeSettings {
         exposure: 0.6,
         ..Default::default()
@@ -556,8 +555,8 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
             assert!(
                 editor
                     .document
-                    .visit
-                    .preview
+                    .viewer
+                    .preview()
                     .working
                     .capture()
                     .unwrap()
@@ -665,7 +664,7 @@ fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
         let document = editor.document.accepted();
         let record = document
             .project
-            .source(editor.document.visit.current_source.unwrap())
+            .source(editor.document.viewer.id().unwrap())
             .unwrap();
         let development = document
             .source_key(record.id)
@@ -715,9 +714,9 @@ fn document_replacement_leaves_a_held_painted_frame_usable() {
         assert!(pixels.iter().any(|pixel| pixel[3] == 1.));
 
         let captured = editor.document.capture();
-        let id = editor.document.visit.current_source;
+        let id = editor.document.viewer.id();
         editor.install_project(captured);
-        assert!(editor.document.visit.preview.working.device().is_some());
+        assert!(editor.document.viewer.preview().working.device().is_some());
         assert!(editor.scope_request().is_none());
         assert!(
             recipe.upgrade().is_some(),
@@ -733,7 +732,7 @@ fn document_replacement_leaves_a_held_painted_frame_usable() {
             "the successor document does not retain a departed painted photograph"
         );
 
-        editor.document.visit.current_source = id;
+        editor.document.viewer.set_id(id);
         assert!(editor.document.photograph().is_ok());
     });
 }

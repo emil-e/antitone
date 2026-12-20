@@ -122,8 +122,11 @@ impl Editing {
         &self,
         label: &'static str,
         photo: SourceId,
-        visit: &Arc<()>,
+        visit: std::sync::Weak<()>,
     ) -> Result<ProjectEdit, Error> {
+        if visit.strong_count() == 0 {
+            return Err(RETIRED_EDIT);
+        }
         self.0.borrow_mut().begin(label, Some((photo, visit)))
     }
 
@@ -211,17 +214,17 @@ impl State {
     fn begin(
         &mut self,
         label: &'static str,
-        photo: Option<(SourceId, &Arc<()>)>,
+        photo: Option<(SourceId, std::sync::Weak<()>)>,
     ) -> Result<ProjectEdit, Error> {
         self.available()?;
         let draft = ProjectEdit::from_snapshot(
             self.accepted.project.snapshot(),
             label,
-            photo.map(|(id, _)| id),
+            photo.as_ref().map(|(id, _)| *id),
         );
         self.working = Working::Project {
             preview: draft.preview(),
-            visit: photo.map(|(_, visit)| Arc::downgrade(visit)),
+            visit: photo.map(|(_, visit)| visit),
         };
         Ok(draft)
     }

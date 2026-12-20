@@ -95,7 +95,7 @@ fn named_bw_paper_persists_exports_and_only_admits_supported_material_choices() 
         h.get_by_label("Discard changes").click();
         h.step();
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && e.document.visit.source.ready.is_some()
+            !e.interaction_blocked() && e.document.viewer.loaded().is_some()
         });
         paint_until(&mut h, positive_ready);
         h.read(|e| {

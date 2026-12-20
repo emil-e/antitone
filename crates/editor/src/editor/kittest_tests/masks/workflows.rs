@@ -8,7 +8,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
         wait_for(&mut harness, |e| !e.document.gamma_pivot.calculating());
         harness.read(|editor| assert_eq!(editor.gamma(), 0.6, "{}", editor.status));
         stage(&mut harness, "Photo");
-        let selected = harness.read(|editor| editor.document.visit.current_source.unwrap());
+        let selected = harness.read(|editor| editor.document.viewer.id().unwrap());
         for (radial, exposure) in [(false, "0.35"), (true, "-0.125")] {
             arm(&mut harness, radial);
             let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
@@ -29,7 +29,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
         click(&mut harness, "Add global");
         workflow::enter_numeric(&mut harness, "Contrast", "0.75");
         harness.update(|editor| {
-            let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+            let area = editor.document.viewer.loaded().unwrap().area();
             *editor.photo_crop_mut() =
                 Some(Crop::from_region(area).straightened(area, 0.11).unwrap());
             editor.photo_orientation_mut().turn_clockwise();
@@ -83,7 +83,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
         harness.get_by_label("working-photo.dng").click();
         harness.step();
         wait_for(&mut harness, |editor| !editor.interaction_blocked());
-        harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(selected)));
+        harness.read(|editor| assert_eq!(editor.document.viewer.id(), Some(selected)));
         harness.read(|editor| {
             assert_eq!(
                 editor
@@ -114,7 +114,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
         workflow::wait_settled(&mut harness);
         let size = harness.read(|editor| {
             Composition::with_crop(
-                editor.document.visit.source.ready.as_ref().unwrap().area(),
+                editor.document.viewer.loaded().unwrap().area(),
                 editor.document.accepted().project.input.scan_orientation(),
                 editor.photo_orientation(),
                 editor.photo_crop(),

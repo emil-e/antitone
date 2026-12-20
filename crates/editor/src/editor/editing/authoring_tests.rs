@@ -58,7 +58,7 @@ fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
         })
         .unwrap();
     let target = (
-        editor.document.visit.current_source.unwrap(),
+        editor.document.viewer.id().unwrap(),
         editor.adjustment_layer_target(),
     );
     white_balance::set_layer(editor, balance, target).unwrap();
@@ -104,7 +104,7 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
     pollster::block_on(async {
         for offscreen in [true, false] {
             let (mut editor, device, _) = processing::tests::fixture().await;
-            let current = editor.document.visit.current_source.unwrap();
+            let current = editor.document.viewer.id().unwrap();
             let source = if offscreen {
                 let mut document = editor.document.fixture();
                 let mut other = document.project.source(current).unwrap().clone();

@@ -392,7 +392,7 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
                     2
                 );
                 assert!(
-                    editor.document.visit.source.ready.is_none()
+                    editor.document.viewer.loaded().is_none()
                         && editor.document.visit.pending_preview.is_none()
                 );
             });
@@ -420,7 +420,7 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
             frame(app, next());
             app.read(|editor| {
                 assert!(editor.interaction_blocked() && editor.workspace_input.is_blocked());
-                assert!(editor.document.visit.current_source.is_none());
+                assert!(editor.document.viewer.id().is_none());
                 assert_eq!(editor.document.active_index(), None);
             });
             drop(modal);

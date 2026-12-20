@@ -31,10 +31,8 @@ impl Tool for AroundCanvas {
         editor: &mut Editor,
         _cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        let viewport = self
-            .viewport
-            .as_mut()
-            .unwrap_or(&mut editor.document.visit.viewport);
+        let mut shared = editor.document.viewer.viewport_mut();
+        let viewport = self.viewport.as_mut().unwrap_or(&mut shared);
         let mut layout = canvas.layout(viewport, selected?);
         self.trace.borrow_mut().push(("before", layout.scale));
         if self.call_shared {
@@ -57,7 +55,7 @@ fn tool_composes_layout_and_wraps_or_omits_navigation_with_its_chosen_viewport()
                 let trace = Rc::new(RefCell::new(Vec::new()));
                 let mut editor = Editor::state();
                 crate::editor::tests::add_ready_fixture(&mut editor);
-                editor.document.visit.viewport.zoom = Some(1.);
+                editor.document.viewer.viewport_mut().zoom = Some(1.);
                 let mut viewport = Viewport::default();
                 viewport.zoom = Some(1.);
                 assert!(
@@ -119,7 +117,7 @@ fn tool_composes_layout_and_wraps_or_omits_navigation_with_its_chosen_viewport()
                     );
                     app.read(|editor| {
                         assert_eq!(
-                            editor.document.visit.viewport.zoom,
+                            editor.document.viewer.viewport().zoom,
                             Some(if private_viewport { 1. } else { expected })
                         );
                     });

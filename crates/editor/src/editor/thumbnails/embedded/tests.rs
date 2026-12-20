@@ -540,7 +540,7 @@ fn camera_images_and_badges_fit_polished_wells_and_clip_without_squeezing_or_hid
                 assert_eq!(editor.preferences.filmstrip_height, height);
                 assert_eq!(editor.document.accepted().project, before);
                 assert!(
-                    editor.document.visit.source.ready.is_none()
+                    editor.document.viewer.loaded().is_none()
                         && editor.document.visit.pending_preview.is_none()
                 );
             }
@@ -865,7 +865,8 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
 fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_ready() {
     let mut editor = Editor::state();
     editor.document.install(fixture());
-    editor.document.visit.current_source = Some(editor.document.accepted().project.sources[0].id);
+    let selected = editor.document.accepted().project.sources[0].id;
+    editor.document.viewer.set_id(Some(selected));
     let original = editor.document.accepted().project.clone();
     let context = egui::Context::default();
     context.enable_accesskit();
@@ -894,7 +895,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         let document = editor.document.accepted();
         let name = document
             .project
-            .source(editor.document.visit.current_source.unwrap())
+            .source(editor.document.viewer.id().unwrap())
             .unwrap()
             .path
             .file_name()
@@ -953,7 +954,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
             .any(|label| label == "Camera preview")
     );
     assert!(
-        editor.document.visit.source.ready.is_none()
+        editor.document.viewer.loaded().is_none()
             && editor.document.visit.pending_preview.is_none()
     );
     let native_key = image_key.source.store_key().unwrap();
@@ -1020,7 +1021,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         [8, 4]
     );
     assert!(
-        editor.document.visit.source.ready.is_none()
+        editor.document.viewer.loaded().is_none()
             && editor.document.visit.pending_preview.is_none()
     );
     editor
@@ -1085,7 +1086,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
             .is_some()
     );
     assert!(
-        editor.document.visit.source.ready.is_none()
+        editor.document.viewer.loaded().is_none()
             && editor.document.visit.pending_preview.is_none()
     );
     editor

@@ -761,10 +761,10 @@ impl ThumbnailProvider {
         let thumbnails = &mut editor.document.thumbnails;
         thumbnails.preview = preview;
         thumbnails.repaint.get_or_init(|| context.clone());
-        if editor.document.visit.source.ready.is_none()
-            && editor.document.visit.pending_preview.is_none()
+        if editor.document.visit.pending_preview.is_none()
+            && editor.document.viewer.loaded().is_none()
         {
-            editor.document.thumbnails.release_selected();
+            thumbnails.release_selected();
         }
         Self::default()
     }

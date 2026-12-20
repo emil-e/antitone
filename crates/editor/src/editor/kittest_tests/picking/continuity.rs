@@ -41,7 +41,7 @@ fn metadata_replay(completed: bool) {
         if !completed {
             h.update(|editor| {
                 let (layout, density) = editor.canvas_frame.layout.unwrap();
-                editor.document.visit.viewport.zoom_at(
+                editor.document.viewer.viewport_mut().zoom_at(
                     layout,
                     density,
                     layout.scale * density * 2.,
@@ -50,37 +50,29 @@ fn metadata_replay(completed: bool) {
             });
             h.step();
             wait_for(&mut h, |editor| {
-                editor.document.visit.preview.working.updating
+                editor.document.viewer.preview().working.updating
             });
         } else {
             workflow::wait_settled(&mut h);
         }
         let (revision, image) = h.read(|editor| {
-            (
-                editor.document.visit.preview.working.revision(),
-                editor.document.visit.preview.working.displayed.clone(),
-            )
+            let working = &editor.document.viewer.preview().working;
+            (working.revision(), working.displayed.clone())
         });
         for (direction, expected) in [(Direction::Undo, &before), (Direction::Redo, &after)] {
             h.enter(|editor, cx| editor.restore_history(direction, cx));
             h.step();
             h.read(|editor| {
+                let working = &editor.document.viewer.preview().working;
                 assert_eq!(&editor.document.accepted().project, expected);
-                assert_eq!(editor.document.visit.preview.working.revision(), revision);
+                assert_eq!(working.revision(), revision);
                 if completed {
                     assert!(Arc::ptr_eq(
-                        editor
-                            .document
-                            .visit
-                            .preview
-                            .working
-                            .displayed
-                            .as_ref()
-                            .unwrap(),
+                        working.displayed.as_ref().unwrap(),
                         image.as_ref().unwrap()
                     ));
                 } else {
-                    assert!(editor.document.visit.preview.working.updating);
+                    assert!(working.updating);
                 }
                 assert_eq!(editor.test_pick(), Some(PickerCase::Wb.display()));
             });
@@ -93,8 +85,8 @@ fn metadata_replay(completed: bool) {
                 editor.canvas_frame.displayed.as_ref().unwrap().view(),
                 editor
                     .document
-                    .visit
-                    .preview
+                    .viewer
+                    .preview()
                     .working
                     .displayed
                     .as_ref()
@@ -175,7 +167,7 @@ fn layer_grading_replaces_the_working_image_while_picking() {
 #[test]
 fn cropping_replaces_the_working_image_while_picking() {
     changed_inputs(|editor| {
-        let area = editor.selected_area().unwrap();
+        let area = editor.document.viewer.area().unwrap();
         editor
             .accept_crop(Crop::from_region(Rect {
                 x: area.x + 8,
@@ -204,7 +196,7 @@ fn changed_inputs(edit: impl FnOnce(&mut Editor)) {
         h.render().unwrap();
         let (revision, image) = h.read(|editor| {
             (
-                editor.document.visit.preview.working.revision(),
+                editor.document.viewer.revision(),
                 editor
                     .canvas_frame
                     .displayed
@@ -217,25 +209,17 @@ fn changed_inputs(edit: impl FnOnce(&mut Editor)) {
         let hold = crate::background::testing::pause();
         h.update(edit);
         h.step();
-        h.read(|editor| assert_ne!(editor.document.visit.preview.working.revision(), revision));
+        h.read(|editor| assert_ne!(editor.document.viewer.revision(), revision));
         drop(hold);
         workflow::wait_settled(&mut h);
         h.render().unwrap();
         h.read(|editor| {
+            let working = &editor.document.viewer.preview().working;
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap().view();
             assert!(!Arc::ptr_eq(displayed, &image));
-            assert!(
-                displayed.capture()
-                    == editor
-                        .document
-                        .visit
-                        .preview
-                        .working
-                        .completed_capture()
-                        .unwrap()
-            );
+            assert!(displayed.capture() == working.completed_capture().unwrap());
             assert_eq!(editor.test_pick(), Some(PickerCase::Wb.display()));
-            assert!(editor.document.visit.preview.working.error().is_none());
+            assert!(working.error().is_none());
         });
     });
 }
@@ -316,8 +300,8 @@ fn photographic_history_replaces_the_working_image_without_ending_the_picker() {
         let previous = h.read(|editor| {
             editor
                 .document
-                .visit
-                .preview
+                .viewer
+                .preview()
                 .working
                 .displayed
                 .clone()

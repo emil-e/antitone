@@ -14,7 +14,7 @@ fn removal_cancel_keeps_the_crop_and_confirmation_retires_it_without_applying() 
     });
     editor.document.crop_state().unwrap().borrow_mut().draft = draft;
     let view = editor.visit_lifetime();
-    let removed = editor.document.visit.current_source.unwrap();
+    let removed = editor.document.viewer.id().unwrap();
     let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_removal(cx));

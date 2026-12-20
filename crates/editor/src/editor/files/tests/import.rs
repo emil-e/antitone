@@ -32,15 +32,13 @@ fn metadata_import_needs_no_services_and_display_failure_stays_with_the_accepted
     with_application(Editor::state(), |app| {
         app.enter(|e, cx| e.add_raws(vec![photo.clone()], cx));
         wait(app);
-        app.run_until(Duration::from_secs(15), |e| {
-            !e.document.visit.source.pending()
-        });
+        app.run_until(Duration::from_secs(15), |e| !e.document.viewer.loading());
         app.read(|e| {
             let id = e.document.accepted().project.sources[0].id;
             assert_eq!(e.document.accepted().project.sources.len(), 1);
             assert_eq!(e.document.accepted().source_path(id).unwrap(), photo);
-            assert_eq!(e.document.visit.current_source, Some(id));
-            assert!(e.document.visit.source.ready.is_none());
+            assert_eq!(e.document.viewer.id(), Some(id));
+            assert!(e.document.viewer.loaded().is_none());
             assert!(e.document.dirty());
             assert_eq!(
                 e.history_label(history::Direction::Undo),
@@ -125,15 +123,7 @@ fn duplicate_paths_are_no_ops_even_when_the_original_file_is_now_missing() {
     let before = e.document.accepted().project.clone();
     let key = e.document.accepted().file_key(&photo);
     let view = e.visit_lifetime();
-    let pixels = e
-        .document
-        .visit
-        .source
-        .ready
-        .as_ref()
-        .unwrap()
-        .developed
-        .clone();
+    let pixels = e.document.viewer.loaded().unwrap().developed.clone();
     std::fs::remove_file(&photo).unwrap();
     with_application(e, |app| {
         app.enter(|e, cx| {
@@ -146,7 +136,7 @@ fn duplicate_paths_are_no_ops_even_when_the_original_file_is_now_missing() {
             assert_eq!(e.document.accepted().file_key(&photo), key);
             assert!(view.upgrade().is_some());
             assert!(Arc::ptr_eq(
-                &e.document.visit.source.ready.as_ref().unwrap().developed,
+                &e.document.viewer.loaded().unwrap().developed,
                 &pixels
             ));
             assert_eq!(e.status.get(), "Existing status");
@@ -176,11 +166,11 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
     );
     let bad = directory.path().join("bad.dng");
     std::fs::write(&bad, b"not a RAW file").unwrap();
-    let mut editor = authored_fixture(&[first.to_str().unwrap()]);
-    editor.document.visit.viewport.zoom = Some(1.375);
+    let editor = authored_fixture(&[first.to_str().unwrap()]);
+    editor.document.viewer.viewport_mut().zoom = Some(1.375);
     let view = editor.visit_lifetime();
-    let viewport = editor.document.visit.viewport;
-    let selected = editor.document.visit.current_source;
+    let viewport = editor.document.viewer.viewport();
+    let selected = editor.document.viewer.id();
     with_application(editor, |app| {
         app.enter(|e, cx| {
             e.add_raws(
@@ -193,8 +183,8 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
             let document = e.document.accepted();
             assert_eq!(document.project.sources.len(), 3);
             assert!(view.upgrade().is_some());
-            assert_eq!(e.document.visit.current_source, selected);
-            assert_eq!(e.document.visit.viewport, viewport);
+            assert_eq!(e.document.viewer.id(), selected);
+            assert_eq!(e.document.viewer.viewport(), viewport);
             let id = document.project.sources[1].id;
             let source = document.project.source(id).unwrap();
             assert!(source.orientation.is_none());
@@ -213,11 +203,9 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
             id
         });
         app.enter(|e, cx| e.browse_photo(id, cx));
-        app.run_until(Duration::from_secs(15), |e| {
-            !e.document.visit.source.pending()
-        });
+        app.run_until(Duration::from_secs(15), |e| !e.document.viewer.loading());
         let initial = app.read(|e| {
-            assert!(e.document.visit.source.ready.is_some(), "{}", e.status);
+            assert!(e.document.viewer.loaded().is_some(), "{}", e.status);
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Import photos")
@@ -241,9 +229,7 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
         });
 
         app.enter(|e, cx| e.browse_photo(id, cx));
-        app.run_until(Duration::from_secs(15), |e| {
-            !e.document.visit.source.pending()
-        });
+        app.run_until(Duration::from_secs(15), |e| !e.document.viewer.loading());
         app.update(|e| {
             e.edit_photo_geometry("Photo orientation", |orientation, _| {
                 *orientation = Default::default();
@@ -262,11 +248,9 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
         });
 
         app.enter(|e, cx| e.browse_photo(e.document.accepted().project.sources[2].id, cx));
-        app.run_until(Duration::from_secs(15), |e| {
-            !e.document.visit.source.pending()
-        });
+        app.run_until(Duration::from_secs(15), |e| !e.document.viewer.loading());
         app.read(|e| {
-            assert!(e.document.visit.source.ready.is_none());
+            assert!(e.document.viewer.loaded().is_none());
             assert!(e.status.get().contains("bad.dng"), "{}", e.status);
             assert_eq!(e.document.accepted().project.sources.len(), 3);
         });
@@ -284,16 +268,16 @@ fn an_unavailable_existing_photo_does_not_veto_a_valid_addition() {
     std::fs::remove_file(first).unwrap();
     let mut e = Editor::state();
     e.document = document.into();
-    e.document.visit.current_source = Some(id);
+    e.document.viewer.set_id(Some(id));
     let view = e.visit_lifetime();
     with_application(e, |app| {
         app.enter(|e, cx| e.add_raws(vec![second], cx));
         wait(app);
         app.read(|e| {
             assert_eq!(e.document.accepted().project.sources.len(), 2);
-            assert_eq!(e.document.visit.current_source, Some(id));
+            assert_eq!(e.document.viewer.id(), Some(id));
             assert!(view.upgrade().is_some());
-            assert!(!e.document.visit.source.pending());
+            assert!(!e.document.viewer.loading());
         });
     });
 }
@@ -320,28 +304,26 @@ fn adding_photos_does_not_retire_a_selected_source_request() {
         app.enter(|e, cx| e.browse_photo(id, cx));
         let request = held.wait_in(app, Duration::from_secs(10));
         held.allow_future();
-        let (view, selected) = app.read(|e| (e.visit_lifetime(), e.document.visit.current_source));
+        let (view, selected) = app.read(|e| (e.visit_lifetime(), e.document.viewer.id()));
         app.enter(|e, cx| e.add_raws(vec![second], cx));
         wait(app);
         app.read(|e| {
             assert_eq!(e.document.accepted().project.sources.len(), 2);
             assert!(view.upgrade().is_some());
-            assert_eq!(e.document.visit.current_source, selected);
-            assert!(e.document.visit.source.pending());
-            assert!(e.document.visit.source.ready.is_none());
+            assert_eq!(e.document.viewer.id(), selected);
+            assert!(e.document.viewer.loading());
+            assert!(e.document.viewer.loaded().is_none());
             assert!(!e.interaction_blocked());
         });
         assert!(
             request.resume(),
             "import must keep the original demand live"
         );
-        app.run_until(Duration::from_secs(15), |e| {
-            !e.document.visit.source.pending()
-        });
+        app.run_until(Duration::from_secs(15), |e| !e.document.viewer.loading());
         app.read(|e| {
-            assert!(e.document.visit.source.ready.is_some(), "{}", e.status);
+            assert!(e.document.viewer.loaded().is_some(), "{}", e.status);
             assert!(view.upgrade().is_some());
-            assert_eq!(e.document.visit.current_source, selected);
+            assert_eq!(e.document.viewer.id(), selected);
         });
     });
 }
@@ -394,8 +376,8 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
     std::fs::write(&first, crate::editor::tests::dng_with_red_as_shot(&raw)).unwrap();
     let added = copy_photo(directory.path(), "added.dng");
     let mut e = authored_fixture(&[first.to_str().unwrap()]);
-    let ready = e.document.visit.source.ready.take().unwrap();
-    let id = e.document.visit.current_source.unwrap();
+    let ready = e.document.viewer.take_loaded().unwrap();
+    let id = e.document.viewer.id().unwrap();
     let white = crate::raw::SourceWhiteBalance::AsShot;
     let expected = ready
         .developed
@@ -419,7 +401,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
     e.document = e
         .document
         .replacement(Document::open(saved.path.as_deref().unwrap()).unwrap());
-    e.document.visit.current_source = Some(id);
+    e.document.viewer.set_id(Some(id));
     e.source_white_balance = white;
     assert_eq!(
         e.document
@@ -433,9 +415,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
         app.pump();
         // Acquire against the reopened registration after Import captured its edit.
         app.enter(|e, cx| e.start_source_acquisition(id, cx));
-        app.run_until(Duration::from_secs(10), |e| {
-            !e.document.visit.source.pending()
-        });
+        app.run_until(Duration::from_secs(10), |e| !e.document.viewer.loading());
         app.read(|e| {
             assert_eq!(
                 e.document
@@ -541,7 +521,7 @@ fn import_and_duplicates_preserve_the_active_visit_and_private_tool_or_mask() {
         };
         with_application(editor, |app| {
             let (view, source, accepted, crop, region) = app.enter(|editor, cx| {
-                let area = editor.selected_area().unwrap();
+                let area = editor.document.viewer.area().unwrap();
                 let crop = Crop::from_region(crate::raw::Rect {
                     x: area.x + 2,
                     y: area.y + 2,
@@ -567,7 +547,7 @@ fn import_and_duplicates_preserve_the_active_visit_and_private_tool_or_mask() {
                 }
                 (
                     editor.visit_lifetime(),
-                    editor.document.visit.current_source.unwrap(),
+                    editor.document.viewer.id().unwrap(),
                     editor.document.accepted().project.clone(),
                     crop,
                     region,
@@ -596,7 +576,7 @@ fn import_and_duplicates_preserve_the_active_visit_and_private_tool_or_mask() {
                 app.read(|editor| {
                     assert_eq!(editor.document.accepted().project.sources.len(), count);
                     assert!(view.upgrade().is_some());
-                    assert_eq!(editor.document.visit.current_source, Some(source));
+                    assert_eq!(editor.document.viewer.id(), Some(source));
                     assert_eq!(
                         editor.document.accepted().project.source(source).unwrap(),
                         accepted.source(source).unwrap()
@@ -636,12 +616,12 @@ fn mixed_camera_import_preserves_the_input_stage_visit_and_crop_draft() {
     }
     std::fs::write(&second, bytes).unwrap();
     let mut editor = authored_fixture(&[first.to_str().unwrap()]);
-    let selected = editor.document.visit.current_source;
+    let selected = editor.document.viewer.id();
     let view = editor.visit_lifetime();
     let input = editor.document.accepted().project.input.clone();
     assert!(input.is_negative());
     editor.begin_crop();
-    let area = editor.selected_area().unwrap();
+    let area = editor.document.viewer.area().unwrap();
     let crop = Crop::from_region(crate::raw::Rect {
         x: area.x + 2,
         y: area.y + 2,
@@ -655,7 +635,7 @@ fn mixed_camera_import_preserves_the_input_stage_visit_and_crop_draft() {
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project.sources.len(), 2);
             assert_eq!(editor.document.accepted().project.input, input);
-            assert_eq!(editor.document.visit.current_source, selected);
+            assert_eq!(editor.document.viewer.id(), selected);
             assert!(view.upgrade().is_some());
             assert!(editor.cropping());
             assert_eq!(editor.document.crop_edit().unwrap().draft, crop);

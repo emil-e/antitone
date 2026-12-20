@@ -85,6 +85,7 @@ mod white_balance;
 use canvas::interactive::{self as working_view, WorkingView};
 use canvas::{controls as viewer_ui, original as original_view};
 mod selected_preview;
+mod viewer;
 use selected_preview::{SelectionPaint, SelectionTiming};
 mod scopes;
 use scopes::Scopes;
@@ -299,7 +300,9 @@ impl Editor {
 
     fn initialize_viewer(&mut self, renderer: Arc<crate::rendering::preview::PreviewRenderer>) {
         self.display = canvas::preview::Display::new(renderer);
-        self.document.visit.preview = self.display.photo_preview();
+        self.document
+            .viewer
+            .set_preview(self.display.photo_preview());
     }
 
     pub fn open_initial(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
@@ -560,16 +563,15 @@ impl host::App for Editor {
     }
 
     fn processing_revision(&self) -> Option<(u64, u64)> {
-        let source = self.document.visit.current_source?;
+        let source = self.document.viewer.id()?;
         self.document
-            .visit
-            .preview
+            .viewer
             .revision()
             .map(|revision| (source.0, revision))
     }
 
     fn on_exit(&mut self) {
-        self.document.visit.preview.clear();
+        self.document.viewer.clear();
         if let Some(loader) = &self.source_loader {
             loader.close();
         }

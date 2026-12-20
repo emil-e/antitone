@@ -61,21 +61,21 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
         h.step();
         h.key_press(egui::Key::Enter);
         wait_for(&mut h, |editor| {
-            editor.document.visit.viewport.zoom == Some(1.)
+            editor.document.viewer.viewport().zoom == Some(1.)
         });
         assert_eq!(
             h.get_by_label("#1").accesskit_node().toggled(),
             Some(egui::accesskit::Toggled::True),
             "inspection must not uncheck the repair"
         );
-        let inspected = h.read(|editor| editor.document.visit.viewport);
+        let inspected = h.read(|editor| editor.document.viewer.viewport());
         h.get_by_label("#1").click();
         h.step();
         assert_eq!(
             h.get_by_label("#1").accesskit_node().toggled(),
             Some(egui::accesskit::Toggled::False)
         );
-        h.read(|editor| assert_eq!(editor.document.visit.viewport, inspected));
+        h.read(|editor| assert_eq!(editor.document.viewer.viewport(), inspected));
 
         h.get_by_role_and_label(Role::Button, "Cancel").click();
         h.step();
@@ -95,7 +95,7 @@ fn find_dust_opens_only_after_the_film_base_is_measured() {
         wait_opened_photo(&mut h);
         let before = h.read(|editor| {
             assert!(!editor.input().ready());
-            assert!(editor.selected_area().is_some());
+            assert!(editor.document.viewer.area().is_some());
             editor.document.accepted().project.clone()
         });
         let launch = h.get_by_role_and_label(Role::Button, "Find dust");
@@ -159,7 +159,7 @@ fn private_find_dust_review_and_repaired_canvas() {
         h.enter(|e, cx| e.add_raws(vec![raw], cx));
         wait_opened_photo(&mut h);
         h.update(|e| {
-            let source = &e.document.visit.source.ready.as_ref().unwrap().developed;
+            let source = e.document.viewer.loaded().unwrap().developed;
             let camera = source.camera_image().unwrap();
             let area = source.area();
             let mut channels: [Vec<f64>; 3] = Default::default();
@@ -275,7 +275,7 @@ fn private_find_dust_review_and_repaired_canvas() {
                 serde_json::from_str(&std::env::var("ANTITONE_TRIAL_SITES").unwrap()).unwrap();
             let [x, y] = sites[0];
             let point = egui::pos2(x as f32 + 0.5, y as f32 + 0.5);
-            let fit = h.read(|e| e.document.visit.viewport);
+            let fit = h.read(|e| e.document.viewer.viewport());
             let checkbox = format!("#{rank}");
             let on_canvas = |h: &Harness<'_, Editor>| {
                 h.read(|e| e.canvas_frame.layout.unwrap().0.screen_point(point))
@@ -288,7 +288,7 @@ fn private_find_dust_review_and_repaired_canvas() {
             );
             click(&mut h, point, egui::Modifiers::NONE);
             wait_patch(&mut h, rank);
-            h.read(|e| assert_eq!(fit, e.document.visit.viewport));
+            h.read(|e| assert_eq!(fit, e.document.viewer.viewport()));
             h.get_by_label(&format!("Create {count} repairs"));
 
             h.event(egui::Event::ModifiersChanged(egui::Modifiers::ALT));
@@ -300,24 +300,24 @@ fn private_find_dust_review_and_repaired_canvas() {
                 Some(egui::accesskit::Toggled::False)
             );
             h.get_by_label(&format!("Create {} repairs", count - 1));
-            h.read(|e| assert_eq!(fit, e.document.visit.viewport));
+            h.read(|e| assert_eq!(fit, e.document.viewer.viewport()));
             save_capture(&h.render().unwrap(), "canvas-unchecked");
 
             // The omitted outline no longer intercepts the photograph's click-to-zoom.
             click(&mut h, point, egui::Modifiers::NONE);
-            h.read(|e| assert_eq!(e.document.visit.viewport.zoom, Some(1.)));
+            h.read(|e| assert_eq!(e.document.viewer.viewport().zoom, Some(1.)));
             press(&mut h, &checkbox);
             let start = on_canvas(&h);
-            let zoomed = h.read(|e| e.document.visit.viewport);
+            let zoomed = h.read(|e| e.document.viewer.viewport());
             drag(&mut h, start, start + egui::vec2(28., 12.));
             h.read(|e| {
-                assert_ne!(zoomed, e.document.visit.viewport);
-                assert_eq!(e.document.visit.viewport.zoom, Some(1.));
+                assert_ne!(zoomed, e.document.viewer.viewport());
+                assert_eq!(e.document.viewer.viewport().zoom, Some(1.));
             });
             h.get_by_label(&format!("Create {count} repairs"));
             press(&mut h, "Show location outlines");
             click(&mut h, point, egui::Modifiers::NONE);
-            h.read(|e| assert_eq!(e.document.visit.viewport.zoom, None));
+            h.read(|e| assert_eq!(e.document.viewer.viewport().zoom, None));
             press(&mut h, "Show location outlines");
         }
         press(&mut h, "Uncheck all");
@@ -375,7 +375,8 @@ fn private_find_dust_review_and_repaired_canvas() {
         press(&mut h, &format!("Inspect candidate {rank}"));
         h.step();
         wait_for(&mut h, |e| {
-            e.document.visit.viewport.zoom == Some(1.) && e.document.visit.preview.working.idle()
+            e.document.viewer.viewport().zoom == Some(1.)
+                && e.document.viewer.preview().working.idle()
         });
         h.read(|e| assert_eq!(before, e.document.accepted().project));
         save_capture(&h.render().unwrap(), "find-inspection");
@@ -391,7 +392,7 @@ fn private_find_dust_review_and_repaired_canvas() {
             h.read(|e| {
                 let document = e.document.accepted();
                 let mask = &document
-                    .dust_repairs(e.document.visit.current_source.unwrap())
+                    .dust_repairs(e.document.viewer.id().unwrap())
                     .unwrap()
                     .repairs()[0]
                     .mask;

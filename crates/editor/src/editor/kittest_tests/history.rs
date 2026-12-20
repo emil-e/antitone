@@ -34,12 +34,9 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
                     );
                 });
                 wait_for(&mut h, |editor| {
-                    editor.document.visit.preview.working.support_ready()
-                        && editor
-                            .document
-                            .visit
-                            .preview
-                            .working
+                    let working = &editor.document.viewer.preview().working;
+                    working.support_ready()
+                        && working
                             .displayed
                             .as_ref()
                             .is_some_and(|view| view.capture().is_inspection() == source)
@@ -66,29 +63,31 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
 #[test]
 fn undo_waits_for_the_next_paint_instead_of_preparing_the_obsolete_grade() {
     setup(|mut h| {
-        let original = h.read(|editor| editor.document.photograph().unwrap());
+        let original = h.read(|editor| editor.document.viewer.photograph().unwrap());
         enter_numeric(&mut h, "Exposure", "1.25");
         h.update(|editor| {
-            let preview = &mut editor.document.visit.preview;
+            let mut preview = editor.document.viewer.preview_mut();
             preview.clear();
             preview.working.proxy_only = true;
         });
         h.step();
         h.enter(|editor, cx| {
-            let edited = editor.document.photograph().unwrap();
+            let edited = editor.document.viewer.photograph().unwrap();
             assert_ne!(edited, original);
-            let working = &mut editor.document.visit.preview.working;
-            assert_eq!(
-                working.capture().unwrap().recipe().unwrap().as_ref(),
-                &edited
-            );
-            assert!(!working.preparing() && !working.support_ready());
-            working.proxy_only = false;
+            {
+                let working = &mut editor.document.viewer.preview_mut().working;
+                assert_eq!(
+                    working.capture().unwrap().recipe().unwrap().as_ref(),
+                    &edited
+                );
+                assert!(!working.preparing() && !working.support_ready());
+                working.proxy_only = false;
+            }
 
             editor.restore_history(crate::editor::history::Direction::Undo, cx);
-            assert_eq!(editor.document.photograph().unwrap(), original);
+            assert_eq!(editor.document.viewer.photograph().unwrap(), original);
             assert!(
-                !editor.document.visit.preview.working.preparing(),
+                !editor.document.viewer.preview().working.preparing(),
                 "Undo must not dispatch the obsolete exposure before the next paint"
             );
         });
@@ -106,7 +105,7 @@ fn numeric_text_is_private_and_tool_start_preserves_other_accepted_values() {
     for complete in [false, true] {
         setup(|mut h| {
             let original = h.read(|editor| editor.document.accepted().project.clone());
-            let source = h.read(|editor| editor.document.visit.current_source.unwrap());
+            let source = h.read(|editor| editor.document.viewer.id().unwrap());
             let number = egui::accesskit::Role::SpinButton;
             h.get_by_role_and_label(number, "Exposure").scroll_to_me();
             h.try_run_realtime().unwrap();
@@ -612,7 +611,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>) -> R) -> R {
         wait_opened_photo(&mut h);
         h.read(|editor| {
             assert!(
-                editor.document.visit.source.ready.is_some(),
+                editor.document.viewer.loaded().is_some(),
                 "{}",
                 editor.status
             )
@@ -637,7 +636,7 @@ fn shortcut(h: &mut Harness<'_, Editor>, redo: bool) {
     );
     h.step();
     wait_for(h, |e| {
-        !e.interaction_blocked() && !e.document.visit.source.pending() && !e.correction().pending()
+        !e.interaction_blocked() && !e.document.viewer.loading() && !e.correction().pending()
     });
 }
 
@@ -880,7 +879,7 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
 fn history_idle_navigation_and_cancelled_input_preserve_repair_bearing_versions() {
     setup(|mut h| {
         h.update(|e| {
-            let source = e.document.visit.current_source.unwrap();
+            let source = e.document.viewer.id().unwrap();
             let support = crate::dust_repair::RepairMask::new(
                 [128, 128],
                 [64, 64],
@@ -1105,10 +1104,10 @@ fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_i
         let removed = h.read(|editor| editor.document.accepted().project.clone());
         shortcut(&mut h, false);
         h.read(|editor| assert_eq!(editor.document.accepted().project, before));
-        h.read(|editor| assert!(editor.document.visit.source.ready.is_some()));
+        h.read(|editor| assert!(editor.document.viewer.loaded().is_some()));
         shortcut(&mut h, true);
         h.read(|editor| assert_eq!(editor.document.accepted().project, removed));
-        h.read(|editor| assert!(editor.document.visit.source.ready.is_none()));
+        h.read(|editor| assert!(editor.document.viewer.loaded().is_none()));
         h.render().unwrap();
     });
 }
@@ -1116,14 +1115,14 @@ fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_i
 #[test]
 fn history_numeric_commit_navigation_menu_and_crop_draft_respect_input_ownership() {
     setup(|mut h| {
-        let edited_photo = h.read(|editor| editor.document.visit.current_source);
+        let edited_photo = h.read(|editor| editor.document.viewer.id());
         enter_numeric(&mut h, "Exposure", "7.123456789012345");
         h.read(|editor| assert_eq!(editor.photo_settings().exposure, 7.123456789012345));
         let accepted = h.read(|editor| editor.document.accepted().project.clone());
         h.get_by_label("roll-1.dng").click();
         h.step();
         wait_for(&mut h, |e| !e.interaction_blocked());
-        h.read(|editor| assert_ne!(editor.document.visit.current_source, edited_photo));
+        h.read(|editor| assert_ne!(editor.document.viewer.id(), edited_photo));
         h.read(|editor| {
             assert_eq!(
                 editor
@@ -1134,7 +1133,7 @@ fn history_numeric_commit_navigation_menu_and_crop_draft_respect_input_ownership
             )
         });
         native_action(&mut h, crate::platform::menu::Action::Undo);
-        h.read(|editor| assert_eq!(editor.document.visit.current_source, edited_photo));
+        h.read(|editor| assert_eq!(editor.document.viewer.id(), edited_photo));
         h.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.));
         shortcut(&mut h, true);
         h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));

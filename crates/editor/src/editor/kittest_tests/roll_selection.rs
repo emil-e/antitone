@@ -25,16 +25,16 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
     editor_harness_with_thumbnails(true, |mut harness, _| {
         harness.enter(|editor, cx| editor.add_raws(paths.clone(), cx));
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         harness.enter(|editor, cx| editor.begin_flat_edit(fixture("bare-light.dng"), None, cx));
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         harness.get_by_label("Apply").click();
         harness.step();
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         harness.read(|editor| {
             assert!(
@@ -82,20 +82,20 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.get_by_label("photo-2.dng").click();
         harness.step();
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         harness
             .get_by_label("photo-0.dng")
             .click_modifiers(egui::Modifiers::COMMAND);
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[2])));
+        harness.read(|editor| assert_eq!(editor.document.viewer.id(), Some(ids[2])));
         for (name, active) in [("photo-0.dng", ids[0]), ("photo-2.dng", ids[2])] {
             harness.get_by_label(name).click();
             harness.step();
             wait_for(&mut harness, |e| {
-                !e.interaction_blocked() && !e.document.visit.source.pending()
+                !e.interaction_blocked() && !e.document.viewer.loading()
             });
-            harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(active)));
+            harness.read(|editor| assert_eq!(editor.document.viewer.id(), Some(active)));
             for selected in ["photo-0.dng", "photo-2.dng"] {
                 assert_eq!(
                     harness.get_by_label(selected).accesskit_node().toggled(),
@@ -115,18 +115,18 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 });
             }
             let request = harness.read(|editor| editor.visit_lifetime());
-            let viewport = harness.read(|editor| editor.document.visit.viewport);
+            let viewport = harness.read(|editor| editor.document.viewer.viewport());
             harness.key_press_modifiers(
                 egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
                 egui::Key::A,
             );
             harness.step();
-            harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[2])));
+            harness.read(|editor| assert_eq!(editor.document.viewer.id(), Some(ids[2])));
             assert!(
                 request.upgrade().is_some(),
                 "shortcut does not dispatch a reload"
             );
-            harness.read(|editor| assert_eq!(editor.document.visit.viewport, viewport));
+            harness.read(|editor| assert_eq!(editor.document.viewer.viewport(), viewport));
             assert_eq!(
                 harness
                     .get_by_label("photo-0.dng")
@@ -187,14 +187,14 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.get_by_label("Remove photos").click();
         harness.step();
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         let mut expected = before.clone();
         expected
             .sources
             .retain(|source| source.id != ids[0] && source.id != ids[2]);
         harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
-        harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[4])));
+        harness.read(|editor| assert_eq!(editor.document.viewer.id(), Some(ids[4])));
         harness.read(|editor| assert_eq!(editor.document.active_index(), Some(2)));
         harness.read(|editor| assert!(editor.document.dirty()));
         assert_eq!(std::fs::read(&project_path).unwrap(), saved_bytes);
@@ -202,13 +202,13 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.get_by_label("photo-1.dng").click();
         harness.step();
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         harness
             .get_by_label("photo-4.dng")
             .click_modifiers(egui::Modifiers::SHIFT);
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[1])));
+        harness.read(|editor| assert_eq!(editor.document.viewer.id(), Some(ids[1])));
         for name in ["photo-1.dng", "photo-3.dng", "photo-4.dng"] {
             assert_eq!(
                 harness.get_by_label(name).accesskit_node().toggled(),
@@ -232,8 +232,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         harness.read(|editor| {
             assert!(
-                editor.document.visit.source.ready.is_none()
-                    && editor.document.visit.current_source.is_none()
+                editor.document.viewer.loaded().is_none() && editor.document.viewer.id().is_none()
             )
         });
         harness.read(|editor| assert!(editor.correction().prepared().is_some()));
@@ -246,7 +245,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         save_existing_project(&mut harness);
         native_file_action(&mut harness, crate::platform::menu::Action::New);
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         open_project(&mut harness, project_path);
         wait_for(&mut harness, |e| !e.correction().pending());
@@ -254,15 +253,14 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.read(|editor| assert!(editor.correction().prepared().is_some()));
         harness.read(|editor| {
             assert!(
-                editor.document.visit.source.ready.is_none()
-                    && editor.document.visit.current_source.is_none()
+                editor.document.viewer.loaded().is_none() && editor.document.viewer.id().is_none()
             )
         });
         harness.enter(|editor, cx| editor.add_raws(vec![paths[0].clone()], cx));
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
-        let new_id = harness.read(|editor| editor.document.visit.current_source.unwrap());
+        let new_id = harness.read(|editor| editor.document.viewer.id().unwrap());
         harness.read(|editor| {
             assert_eq!(
                 editor
@@ -291,7 +289,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             );
             assert_eq!(editor.photo_settings().exposure, 0.);
         });
-        harness.read(|editor| assert!(editor.document.visit.source.ready.is_some()));
+        harness.read(|editor| assert!(editor.document.viewer.loaded().is_some()));
         for (path, bytes) in paths.iter().zip(originals) {
             assert_eq!(
                 std::fs::read(path).unwrap(),
@@ -310,7 +308,7 @@ fn removal_keyboard_and_context_menu_respect_text_popups_and_drafts() {
     editor_harness(|mut harness, _| {
         harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng"), other], cx));
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         harness
             .get_by_label("other.dng")
@@ -496,9 +494,9 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
     editor_harness_with_thumbnails(true, |mut h, _| {
         h.enter(|editor, cx| editor.add_raws(paths, cx));
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
-        let first = h.read(|e| e.document.visit.current_source.unwrap());
+        let first = h.read(|e| e.document.viewer.id().unwrap());
         let crop = crate::crop::Crop::from_region(crate::raw::Rect {
             x: 88,
             y: 148,
@@ -523,7 +521,7 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
         h.get_by_label("roll-1.dng").click();
         h.step();
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked() && !e.document.viewer.loading()
         });
         wait_for(&mut h, |editor| {
             editor
@@ -540,7 +538,7 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
         held.wait_entered(&mut h);
         h.step();
         h.read(|e| {
-            assert!(e.document.visit.source.pending());
+            assert!(e.document.viewer.loading());
             assert_eq!(e.photo_crop(), Some(crop));
             assert_eq!(
                 e.document.accepted().project.source(first).unwrap().crop,
@@ -551,8 +549,7 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
         });
         held.release();
         wait_for(&mut h, |e| {
-            !e.document.visit.source.pending()
-                && e.document.visit.preview.working.displayed.is_some()
+            !e.document.viewer.loading() && e.document.viewer.preview().working.displayed.is_some()
         });
         h.read(|e| {
             assert_eq!(

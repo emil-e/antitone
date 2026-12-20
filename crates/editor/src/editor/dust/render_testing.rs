@@ -140,10 +140,8 @@ impl Image {
 impl Editor {
     pub(in crate::editor) fn dust_images(&self) -> Vec<Arc<Image>> {
         let capture = self.document.dust_preview().unwrap();
-        let Some(completed) = self
-            .document
-            .visit
-            .preview
+        let preview = self.document.viewer.preview();
+        let Some(completed) = preview
             .working
             .completed_capture()
             .and_then(|capture| capture.recipe())

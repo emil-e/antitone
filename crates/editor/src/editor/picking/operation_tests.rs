@@ -21,7 +21,7 @@ use std::{
 const LIMIT: Duration = Duration::from_secs(5);
 
 fn region(editor: &Editor) -> Coverage {
-    let area = editor.selected_area().unwrap();
+    let area = editor.document.viewer.area().unwrap();
     Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -172,7 +172,7 @@ fn one_caller_can_await_two_pickers_in_sequence_without_an_intervening_yield() {
 fn apply_returns_coverage_and_keeps_the_view_without_starting_an_activity() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     with_application(editor, |app| {
-        let before = app.read(|editor| (editor.document.source, editor.document.visit.viewport));
+        let before = app.read(|editor| (editor.document.source, editor.document.viewer.viewport()));
         let cx = app.access();
         let mut selection = Box::pin(pick(&cx, Display::sample("Region only")));
         assert!(
@@ -186,7 +186,7 @@ fn apply_returns_coverage_and_keeps_the_view_without_starting_an_activity() {
             assert!(!editor.has_hosted_tool());
             assert!(!editor.interaction_blocked() && editor.activities.view().is_none());
             assert_eq!(
-                (editor.document.source, editor.document.visit.viewport),
+                (editor.document.source, editor.document.viewer.viewport()),
                 before
             );
         });
@@ -384,7 +384,7 @@ fn retirement_withdraws_running_work_without_releasing_its_physical_inputs() {
             assert!(source.upgrade().is_some());
             assert_eq!(resumed.get(), !drop_caller);
             app.update(|editor| {
-                editor.document.visit.source.ready = None;
+                editor.document.viewer.set_loaded(None);
                 editor.begin_crop();
             });
             let completed = call.completed.clone();
@@ -445,7 +445,7 @@ fn photo_retirement_cancels_the_picker_but_not_an_independently_owned_caller() {
     with_application(editor, |app| {
         let task = launch(app, Display::sample("Visit reading"), |_, _| Ok(42));
         app.pump();
-        app.update(|editor| editor.replace_photo_scope(editor.document.visit.current_source));
+        app.update(|editor| editor.replace_photo_scope(editor.document.viewer.id()));
         app.run_until(LIMIT, |_| task.is_finished());
         assert_eq!(task.get(), Some(&None));
         app.read(|editor| assert!(!editor.picking() && !editor.interaction_blocked()));

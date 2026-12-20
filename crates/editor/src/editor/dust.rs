@@ -31,7 +31,7 @@ impl Editor {
         self.tool_start_available()
             && self.find_dust_supported()
             && self.document.accepted().project.input.ready()
-            && self.selected_area().is_some()
+            && self.document.viewer.area().is_some()
     }
 
     pub(super) fn begin_find_dust(&mut self, cx: &UiContext<'_, Editor>) {
@@ -549,7 +549,7 @@ impl Editor {
             return;
         }
         self.document.dust.clear_repairs(source);
-        if self.document.visit.current_source == Some(source)
+        if self.document.viewer.id() == Some(source)
             && let Some(session) = self.dust_session()
         {
             *session.searches.borrow_mut() = Default::default();
@@ -563,9 +563,9 @@ impl Editor {
         if !self.document.accepted().project.input.ready() || !self.tool_start_available() {
             return;
         }
-        if self.document.visit.dust.brush_source != self.document.visit.current_source
+        if self.document.visit.dust.brush_source != self.document.viewer.id()
             && let (Some(source), Some(active)) =
-                (self.document.visit.current_source, self.selected_area())
+                (self.document.viewer.id(), self.document.viewer.area())
         {
             self.document.visit.dust.brush_size = initial_brush_size(active);
             self.document.visit.dust.brush_source = Some(source);
@@ -580,7 +580,7 @@ impl Editor {
     }
 
     pub(super) fn selected_dust_repair(&self) -> Option<RepairId> {
-        let source = self.document.visit.current_source?;
+        let source = self.document.viewer.id()?;
         self.document
             .dust
             .selected
@@ -607,7 +607,7 @@ impl Editor {
             return Vec::new();
         };
         let mut repairs = source.repairs.repairs().to_vec();
-        if self.document.visit.current_source == Some(source.id)
+        if self.document.viewer.id() == Some(source.id)
             && let Some(session) = self.dust_session()
         {
             session.edit.borrow().apply_repairs(&mut repairs);
@@ -666,7 +666,7 @@ impl tool::Tool for DustTool {
     fn roll_preview(&self, editor: &Editor) -> tool::RollPreview {
         let mut preview = tool::RollPreview::default();
         if self.interaction.edit.borrow().has_draft()
-            && let Some(id) = editor.document.visit.current_source
+            && let Some(id) = editor.document.viewer.id()
             && let Ok(recipe) = self.interaction.photograph(&editor.document)
         {
             preview.images.photograph = Some((id, Arc::new(recipe)));
@@ -701,7 +701,7 @@ impl tool::Tool for DustTool {
         _cx: &UiContext<'_, Editor>,
     ) {
         self.interaction.searches.borrow_mut().prune();
-        let Some(source) = editor.document.visit.current_source else {
+        let Some(source) = editor.document.viewer.id() else {
             return;
         };
         let repair_count = editor
@@ -714,7 +714,7 @@ impl tool::Tool for DustTool {
             body.progress("Finding a clean patch…");
         }
         let reset_enabled = !editor.interaction_blocked()
-            && editor.selected_area().is_some()
+            && editor.document.viewer.area().is_some()
             && self.interaction.donor().is_none()
             && (repair_count > 0 || searching);
         let (_, reset) = body.with_tool(
@@ -772,12 +772,13 @@ impl tool::Tool for DustTool {
         self.update_feedback(editor, cx);
         let interaction = &self.interaction;
 
-        let layout = canvas.layout(&mut editor.document.visit.viewport, selected?);
+        let mut viewport = editor.document.viewer.viewport();
+        let layout = canvas.layout(&mut viewport, selected?);
         if canvas.ui.is_enabled() {
             interaction.adjust_dust_brush_from_scroll(editor, canvas.ui, layout);
         }
-        let (layout, panning) =
-            canvas.navigate_explicit(&mut editor.document.visit.viewport, layout);
+        let (layout, panning) = canvas.navigate_explicit(&mut viewport, layout);
+        editor.document.viewer.set_viewport(viewport);
         let canvas_pointer =
             canvas.response.hovered() || canvas.response.is_pointer_button_down_on();
         canvas.ui.add_enabled_ui(!panning, |ui| {
@@ -949,7 +950,7 @@ impl Interaction {
     }
 
     fn begin_dust_mask(&self, editor: &mut Editor, target: Option<RepairId>) {
-        if let (Some(source), Some(repair)) = (editor.document.visit.current_source, target)
+        if let (Some(source), Some(repair)) = (editor.document.viewer.id(), target)
             && self.searches.borrow().has_target(source, repair)
         {
             editor
@@ -960,7 +961,7 @@ impl Interaction {
         self.edit.borrow_mut().show_masks = true;
         self.set_donor(None);
         let previous = target.and_then(|id| {
-            let source = editor.document.visit.current_source?;
+            let source = editor.document.viewer.id()?;
             editor
                 .document
                 .accepted()
@@ -991,8 +992,8 @@ impl Interaction {
         if previous.as_ref().is_some_and(|previous| {
             editor
                 .document
-                .visit
-                .current_source
+                .viewer
+                .id()
                 .is_none_or(|source| !editor.dust_repair_current(source, previous))
         }) {
             self.cancel_dust_mask();
@@ -1068,7 +1069,7 @@ impl Interaction {
     }
 
     fn apply_dust_mask(&self, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
-        let Some(source) = editor.document.visit.current_source else {
+        let Some(source) = editor.document.viewer.id() else {
             self.cancel_dust_mask();
             return;
         };
@@ -1117,7 +1118,7 @@ impl Interaction {
             .composition
             .frame_to_source(geometry.frame_point(point))
             .0;
-        let active = editor.selected_area()?;
+        let active = editor.document.viewer.area()?;
         (source[0] >= f64::from(active.x)
             && source[1] >= f64::from(active.y)
             && source[0] < f64::from(active.x + active.width)
@@ -1148,7 +1149,11 @@ impl Interaction {
         if draft.rejected {
             return;
         }
-        let active = editor.selected_area().expect("selected photo geometry");
+        let active = editor
+            .document
+            .viewer
+            .area()
+            .expect("selected photo geometry");
         let erase = temporary_erase;
         let brush_size = editor.document.visit.dust.brush_size;
         if brush_stroke(&mut draft, position, brush_size, erase, active).is_err() {
@@ -1203,7 +1208,7 @@ impl Interaction {
             source_point[0].floor() as u32,
             source_point[1].floor() as u32,
         ];
-        let source = editor.document.visit.current_source?;
+        let source = editor.document.viewer.id()?;
         let document = editor.document.accepted();
         let set = document.dust_repairs(source)?;
         let selected = editor.selected_dust_repair();
@@ -1223,7 +1228,7 @@ impl Interaction {
     }
 
     fn select_dust_repair(&self, editor: &mut Editor, id: RepairId) {
-        if let Some(source) = editor.document.visit.current_source
+        if let Some(source) = editor.document.viewer.id()
             && editor
                 .document
                 .accepted()
@@ -1242,7 +1247,7 @@ impl Interaction {
     }
 
     fn delete_dust_repair(&self, editor: &mut Editor, id: RepairId) {
-        let Some(source) = editor.document.visit.current_source else {
+        let Some(source) = editor.document.viewer.id() else {
             return;
         };
         self.cancel_dust_mask();
@@ -1263,7 +1268,7 @@ impl Interaction {
     }
 
     fn dust_donor_regions_inner(&self, editor: &Editor) -> Option<Vec<DonorRegion>> {
-        let source = editor.document.visit.current_source?;
+        let source = editor.document.viewer.id()?;
         let repair_id = self
             .donor()
             .map(|draft| draft.previous.id)
@@ -1278,7 +1283,7 @@ impl Interaction {
             return None;
         }
         let effective = editor.effective_dust_repair(source, repair_id)?;
-        let active = editor.selected_area()?;
+        let active = editor.document.viewer.area()?;
         let target = donor_target(&effective.mask, active).ok()?;
         let donor = SourceRegion {
             x: u32::try_from(i64::from(target.x) + i64::from(effective.offset[0])).ok()?,
@@ -1344,7 +1349,7 @@ impl Interaction {
             return;
         };
         if self.donor().is_none() {
-            let Some(previous) = editor.document.visit.current_source.and_then(|source| {
+            let Some(previous) = editor.document.viewer.id().and_then(|source| {
                 let id = editor.selected_dust_repair()?;
                 editor
                     .document
@@ -1388,7 +1393,7 @@ impl Interaction {
         let Some(position) = self.dust_source_position(editor, geometry, point) else {
             return;
         };
-        let Some(active) = editor.selected_area() else {
+        let Some(active) = editor.document.viewer.area() else {
             return;
         };
         let Some(draft) = self.donor() else {
@@ -1396,8 +1401,8 @@ impl Interaction {
         };
         if editor
             .document
-            .visit
-            .current_source
+            .viewer
+            .id()
             .is_none_or(|source| !editor.dust_repair_current(source, &draft.previous))
         {
             return;
@@ -1443,7 +1448,7 @@ impl Interaction {
         if draft.drag.is_none() {
             return;
         }
-        let Some(source) = editor.document.visit.current_source else {
+        let Some(source) = editor.document.viewer.id() else {
             return;
         };
         if !editor.dust_repair_current(source, &draft.previous) {
@@ -1464,7 +1469,9 @@ impl Interaction {
             }
         };
         let result = editor
-            .selected_area()
+            .document
+            .viewer
+            .area()
             .ok_or(Error::InvalidParameter("manual donor unavailable"))
             .and_then(|active| validate_dust_offset(draft.offset, mask, active))
             .and_then(|()| {
@@ -1496,7 +1503,7 @@ impl Interaction {
         geometry: crate::viewport::CanvasLayout,
         canvas_pointer: bool,
     ) {
-        let Some(source) = editor.document.visit.current_source else {
+        let Some(source) = editor.document.viewer.id() else {
             return;
         };
         if editor.document.source {
@@ -1859,7 +1866,9 @@ impl Interaction {
         #[cfg(test)]
         let worker = editor.document.dust.search_worker.clone();
         let active = editor
-            .selected_area()
+            .document
+            .viewer
+            .area()
             .expect("released stroke has source geometry");
         if previous.is_none() {
             editor.document.dust.selected.remove(&source);
@@ -2031,7 +2040,7 @@ mod tests {
     fn committed_repair_sets_are_independent_per_source() {
         let mut editor = super::super::tests::fixture();
         super::super::tests::add_ready_fixture(&mut editor);
-        let first_source = editor.document.visit.current_source.unwrap();
+        let first_source = editor.document.viewer.id().unwrap();
         let mut second_record = editor
             .document
             .accepted()

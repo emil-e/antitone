@@ -29,10 +29,17 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
             if warm {
                 app.enter(|editor, cx| editor.request_working(base.clone(), cx));
                 app.run_until(Duration::from_secs(15), |e| {
-                    e.document.visit.preview.working.support_ready()
+                    e.document.viewer.preview().working.support_ready()
                 });
-                let base_frame =
-                    app.read(|e| e.document.visit.preview.working.prepared().unwrap().clone());
+                let base_frame = app.read(|e| {
+                    e.document
+                        .viewer
+                        .preview()
+                        .working
+                        .prepared()
+                        .unwrap()
+                        .clone()
+                });
                 complete_frame(&base_frame, &preview);
                 assert!(preview.evaluation().retained_bytes() > 0);
             }
@@ -46,13 +53,13 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
                 Some(release)
             } else {
                 app.run_until(Duration::from_secs(15), |e| {
-                    e.document.visit.preview.working.support_ready()
+                    e.document.viewer.preview().working.support_ready()
                 });
                 None
             };
             app.read(|editor| {
                 assert_eq!(
-                    editor.document.visit.preview.working.current_frame(),
+                    editor.document.viewer.preview().working.current_frame(),
                     Some(first.frame)
                 )
             });
@@ -61,7 +68,7 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
                 release.send(()).unwrap();
             }
             app.run_until(Duration::from_secs(15), |editor| {
-                let working = &editor.document.visit.preview.working;
+                let working = &editor.document.viewer.preview().working;
                 if !warm {
                     assert!(
                         working

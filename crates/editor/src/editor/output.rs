@@ -675,8 +675,8 @@ impl Editor {
         let registered = project.source(id)?;
         let facts = document.photo_facts(registered);
         let locator = document.source_path(id)?;
-        let ready = self.document.visit.source.ready.as_ref().filter(|ready| {
-            self.document.visit.current_source == Some(id)
+        let ready = self.document.viewer.loaded().filter(|ready| {
+            self.document.viewer.id() == Some(id)
                 && ready.key.path() == locator
                 && ready.key.file() == &facts.file
                 && facts
@@ -684,7 +684,7 @@ impl Editor {
                     .is_ok_and(|expected| expected == ready.key.development())
         });
         let input = match ready {
-            Some(ready) => Input::Ready(ready.developed.clone()),
+            Some(ready) => Input::Ready(ready.developed),
             None => Input::Acquire(locator),
         };
         Ok(Photo {

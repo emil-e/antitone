@@ -10,17 +10,17 @@ pub(super) fn depart(harness: &mut Harness<'_, Editor>, keyboard: bool) {
     harness.step();
     harness.read(|editor| {
         assert_eq!(
-            editor.document.visit.current_source,
+            editor.document.viewer.id(),
             Some(editor.document.accepted().project.sources[1].id)
         );
     });
-    wait_for(harness, |editor| !editor.document.visit.source.pending());
+    wait_for(harness, |editor| !editor.document.viewer.loading());
 }
 
 pub(super) fn return_to_photo(harness: &mut Harness<'_, Editor>) {
     harness.get_by_label("working-photo.dng").click();
     harness.step();
-    wait_for(harness, |editor| !editor.document.visit.source.pending());
+    wait_for(harness, |editor| !editor.document.viewer.loading());
 }
 
 #[test]
@@ -158,10 +158,8 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                 assert_eq!(
                     editor
                         .document
-                        .visit
-                        .source
-                        .ready
-                        .as_ref()
+                        .viewer
+                        .loaded()
                         .unwrap()
                         .key
                         .path()
@@ -177,7 +175,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
             return_to_photo(&mut harness);
         }
         depart(&mut harness, false);
-        let active = harness.read(|editor| editor.document.visit.current_source);
+        let active = harness.read(|editor| editor.document.viewer.id());
         harness.get_by_label("Apply").click();
         harness.step();
         wait_for(&mut harness, |editor| !editor.workspace_input.is_blocked());
@@ -199,7 +197,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                     .reference_name,
                 "bare-light.dng"
             );
-            assert_eq!(editor.document.visit.current_source, active);
+            assert_eq!(editor.document.viewer.id(), active);
             assert_eq!(
                 editor
                     .document

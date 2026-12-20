@@ -309,7 +309,7 @@ impl Editor {
         self.document
             .accepted()
             .project
-            .source(self.document.visit.current_source?)
+            .source(self.document.viewer.id()?)
             .ok()?
             .adjustment_layers
             .as_ref()?
@@ -328,7 +328,7 @@ impl Editor {
 
     pub(super) fn mask_tool_available(&self) -> bool {
         self.tool_start_available()
-            && self.selected_area().is_some()
+            && self.document.viewer.area().is_some()
             && self.document.accepted().project.input.ready()
     }
 
@@ -340,8 +340,8 @@ impl Editor {
             let project = self.document.project_snapshot();
             let source = project.source(
                 self.document
-                    .visit
-                    .current_source
+                    .viewer
+                    .id()
                     .ok_or(Error::InvalidParameter("no selected source"))?,
             )?;
             let mask = id
@@ -425,8 +425,8 @@ impl Editor {
         };
         let source = self
             .document
-            .visit
-            .current_source
+            .viewer
+            .id()
             .ok_or(Error::InvalidParameter("no selected photo"))?;
         let document = self.document.accepted();
         let mut accepted = None;
@@ -445,7 +445,7 @@ impl Editor {
             return None;
         }
         let project = self.document.project_snapshot();
-        let source = project.source(self.document.visit.current_source?).ok()?;
+        let source = project.source(self.document.viewer.id()?).ok()?;
         self.mask_edit()?.borrow().preview_source(source)
     }
 
@@ -453,7 +453,7 @@ impl Editor {
     pub(super) fn test_mask_preview(&mut self, mask: AdjustmentLayerCoverage) {
         let active = self.mask_edit().expect("active mask tool");
         let composition = Composition::with_crop(
-            self.selected_area().expect("source area"),
+            self.document.viewer.area().expect("source area"),
             self.document.accepted().project.input.scan_orientation(),
             self.photo_orientation(),
             self.photo_crop(),

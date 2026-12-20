@@ -36,7 +36,7 @@ fn documented_states_render() {
             );
         });
         wait_for_with_timeout(&mut harness, WAIT, |e| {
-            !e.document.visit.preview.working.updating
+            !e.document.viewer.preview().working.updating
                 && e.canvas_frame.displayed.as_ref().is_some_and(|painted| {
                     painted.view().capture().is_inspection()
                         && e.canvas_frame.layout.is_some_and(|(layout, _)| {
@@ -176,8 +176,8 @@ fn wait_for_photo(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, WAIT, |e| {
         assert!(!e.dialogs.is_open(), "{}", e.status);
         !e.interaction_blocked()
-            && !e.document.visit.source.pending()
-            && e.document.visit.source.ready.is_some()
+            && !e.document.viewer.loading()
+            && e.document.viewer.loaded().is_some()
     });
 }
 
@@ -258,7 +258,7 @@ fn analyze(harness: &mut Harness<'_, Editor>, authored_fixture: bool) {
 
 fn settle_inspection(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, WAIT, |editor| {
-        let working = &editor.document.visit.preview.working;
+        let working = &editor.document.viewer.preview().working;
         !working.updating
             && working.displayed.as_ref().is_some_and(|image| {
                 editor
@@ -384,28 +384,19 @@ fn frames(harness: &mut Harness<'_, Editor>) {
 /// earlier records the provisional preview instead of the graded view.
 fn settle_view(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
-        assert!(
-            e.document.visit.preview.working.error().is_none(),
-            "{:?}",
-            e.document.visit.preview.working.error()
-        );
-        if e.document.visit.preview.working.revision().is_none() {
+        let working = &e.document.viewer.preview().working;
+        assert!(working.error().is_none(), "{:?}", working.error());
+        if working.revision().is_none() {
             return false;
         }
         let expected = e.expected_preview().unwrap();
-        !e.document.visit.preview.working.updating
-            && e.document
-                .visit
-                .preview
-                .working
-                .displayed
-                .as_ref()
-                .is_some_and(|view| {
-                    view.capture()
-                        .recipe()
-                        .is_some_and(|recipe| recipe.as_ref() == &expected)
-                        && view.target() == e.preview_target()
-                })
+        !working.updating
+            && working.displayed.as_ref().is_some_and(|view| {
+                view.capture()
+                    .recipe()
+                    .is_some_and(|recipe| recipe.as_ref() == &expected)
+                    && view.target() == e.preview_target()
+            })
     });
     frames(harness);
 }

@@ -108,8 +108,8 @@ impl Editor {
         self.tool_start_available()
             && self
                 .document
-                .visit
-                .current_source
+                .viewer
+                .id()
                 .is_some_and(|id| self.document.accepted().project.source(id).is_ok())
     }
 
@@ -134,7 +134,8 @@ impl Editor {
 
 trait View: Sized {
     fn blocked(&self) -> bool;
-    fn navigation(&mut self) -> &mut Viewport;
+    fn viewport(&self) -> Viewport;
+    fn set_viewport(&mut self, viewport: Viewport);
     fn paint(
         &mut self,
         canvas: &mut crate::canvas::Canvas<'_>,
@@ -149,8 +150,12 @@ impl View for Editor {
         self.interaction_blocked()
     }
 
-    fn navigation(&mut self) -> &mut Viewport {
-        &mut self.document.visit.viewport
+    fn viewport(&self) -> Viewport {
+        self.document.viewer.viewport()
+    }
+
+    fn set_viewport(&mut self, viewport: Viewport) {
+        self.document.viewer.set_viewport(viewport);
     }
 
     fn paint(
@@ -221,7 +226,9 @@ impl<C: View + 'static> tool::Tool<C> for PickTool<C> {
 
         let composition = selected?;
         let blocked = context.blocked();
-        let view = AreaView::new(canvas, context.navigation(), composition, blocked);
+        let mut viewport = context.viewport();
+        let view = AreaView::new(canvas, &mut viewport, composition, blocked);
+        context.set_viewport(viewport);
         let layout = view.layout;
         {
             let mut state = self.state.borrow_mut();
@@ -341,7 +348,7 @@ mod tests {
         for source in [false, true] {
             let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
             editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
-            let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+            let area = editor.document.viewer.loaded().unwrap().area();
             editor.photo_orientation_mut().turn_clockwise();
             editor.photo_orientation_mut().flip_horizontal = true;
             *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
@@ -353,12 +360,12 @@ mod tests {
             editor.document.source = source;
             let project = editor.document.accepted().project.clone();
             let canvas = egui::Rect::from_min_size(egui::pos2(20., 30.), egui::vec2(800., 600.));
-            let normal = editor.normal_canvas_composition(area).unwrap();
-            let viewport = &mut editor.document.visit.viewport;
+            let normal = editor.document.viewer.framing(area).unwrap();
+            let mut viewport = editor.document.viewer.viewport();
             let fit = viewport.layout_composition(canvas, normal, 2.);
             viewport.zoom_at(fit, 2., 2., canvas.center());
             let previous = viewport.layout_composition(canvas, normal, 2.);
-            let viewport = *viewport;
+            editor.document.viewer.set_viewport(viewport);
             editor.canvas_frame.layout = Some((previous, 2.));
             let anchor = previous.source_point(canvas.center());
             crate::application::test_support::with_application(editor, |app| {
@@ -366,26 +373,26 @@ mod tests {
                     super::preview(editor, Display::sample("Current view"));
                     assert!(editor.picking());
                     assert_eq!(editor.document.source, source);
-                    assert_eq!(editor.document.visit.viewport, viewport);
+                    assert_eq!(editor.document.viewer.viewport(), viewport);
                     let layout = crate::editor::tests::paint_picker(editor, canvas, cx);
                     assert_eq!(layout.composition, normal);
                     assert_eq!(layout.scale, previous.scale);
                     assert!((layout.source_point(canvas.center()) - anchor).length() < 0.002);
 
-                    editor.document.visit.viewport.zoom = Some(2.25);
+                    editor.document.viewer.viewport_mut().zoom = Some(2.25);
                     editor.document.source = !source;
                     let layout = crate::editor::tests::paint_picker(editor, canvas, cx);
                     assert_eq!(layout.scale, 2.25 / 2.);
                     assert_eq!(layout.composition, normal);
-                    let navigated = editor.document.visit.viewport;
+                    let navigated = editor.document.viewer.viewport();
                     super::preview(editor, Display::sample("Replacement interaction"));
                     assert!(editor.picking());
-                    assert_eq!(editor.document.visit.viewport, navigated);
+                    assert_eq!(editor.document.viewer.viewport(), navigated);
                     assert_eq!(editor.document.source, !source);
                     editor.end_tool();
                     assert!(!editor.picking());
                     assert_eq!(editor.document.source, !source);
-                    assert_eq!(editor.document.visit.viewport, navigated);
+                    assert_eq!(editor.document.viewer.viewport(), navigated);
                     assert_eq!(editor.document.accepted().project, project);
                 })
             });

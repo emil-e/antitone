@@ -321,7 +321,7 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
         .unwrap();
         app.enter(|editor, cx| editor.add_raws(vec![path], cx));
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.interaction_blocked() && !editor.document.visit.source.pending()
+            !editor.interaction_blocked() && !editor.document.viewer.loading()
         });
         app.read(|editor| {
             assert_eq!(
@@ -339,7 +339,10 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     let path = directory.path().join("ui-preferences.json");
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.accepted().project.source_ids().next();
+    editor
+        .document
+        .viewer
+        .set_id(editor.document.accepted().project.source_ids().next());
     editor
         .document
         .fixture()
@@ -381,13 +384,15 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     assert!(!restored.sections["photo-white-balance"]);
     let mut reopened = fixture();
     with_registered_photo(&mut reopened);
-    reopened.document.visit.current_source = reopened
-        .document
-        .accepted()
-        .project
-        .sources
-        .first()
-        .map(|source| source.id);
+    reopened.document.viewer.set_id(
+        reopened
+            .document
+            .accepted()
+            .project
+            .sources
+            .first()
+            .map(|source| source.id),
+    );
     reopened.apply_preferences(restored);
     reopened.preference_store = Some(store);
     let fresh = egui::Context::default();

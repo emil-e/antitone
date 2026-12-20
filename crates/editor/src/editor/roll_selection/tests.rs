@@ -26,17 +26,19 @@ fn fixture(index: usize) -> Editor {
             )
             .unwrap();
     }
-    editor.document.visit.current_source =
-        Some(editor.document.accepted().project.sources[index].id);
+    editor
+        .document
+        .viewer
+        .set_id(Some(editor.document.accepted().project.sources[index].id));
     editor
         .document
         .roll_selection
-        .only(editor.document.visit.current_source.unwrap());
+        .only(editor.document.viewer.id().unwrap());
     editor
 }
 
 fn settle(editor: &mut Editor) {
-    if editor.document.visit.source.pending() {
+    if editor.document.viewer.loading() {
         crate::editor::source::testing::complete(editor, Err("fixture RAW unavailable".into()));
     }
 }
@@ -92,30 +94,30 @@ fn plain_command_and_shift_keep_active_selected_and_last_plain_anchor() {
             let ids = before.source_ids().collect::<Vec<_>>();
             editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);
             assert_eq!(editor.document.roll_selection.ids, vec![ids[2], ids[4]]);
-            assert_eq!(editor.document.visit.current_source, Some(ids[2]));
-            assert!(!editor.document.visit.source.pending());
+            assert_eq!(editor.document.viewer.id(), Some(ids[2]));
+            assert!(!editor.document.viewer.loading());
             editor.select_roll_photo(2, egui::Modifiers::COMMAND, cx);
             settle(editor);
-            assert_eq!(editor.document.visit.current_source, Some(ids[4]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[4]));
             assert_eq!(editor.document.roll_selection.anchor, Some(ids[2]));
             editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);
-            assert_eq!(editor.document.visit.current_source, Some(ids[4]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[4]));
             assert_eq!(editor.document.roll_selection.ids, vec![ids[4]]);
             assert!(
-                !editor.document.visit.source.pending(),
+                !editor.document.viewer.loading(),
                 "sole selection cannot be deselected"
             );
             editor.select_roll_photo(0, egui::Modifiers::SHIFT, cx);
             settle(editor);
             assert_eq!(editor.document.roll_selection.ids, ids[..=2]);
             assert_eq!(
-                editor.document.visit.current_source,
+                editor.document.viewer.id(),
                 Some(ids[2]),
                 "range restores the last plain anchor as active"
             );
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
             settle(editor);
-            assert_eq!(editor.document.visit.current_source, Some(ids[1]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[1]));
             assert_eq!(
                 editor.document.roll_selection.ids,
                 ids[..=2],
@@ -124,20 +126,20 @@ fn plain_command_and_shift_keep_active_selected_and_last_plain_anchor() {
             assert_eq!(editor.document.roll_selection.anchor, Some(ids[1]));
             editor.select_roll_photo(4, egui::Modifiers::SHIFT, cx);
             assert_eq!(editor.document.roll_selection.ids, ids[1..]);
-            assert_eq!(editor.document.visit.current_source, Some(ids[1]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[1]));
             let request = editor.visit_lifetime();
             editor.select_active_photo_only();
             assert_eq!(editor.document.roll_selection.ids, vec![ids[1]]);
             assert_eq!(editor.document.roll_selection.anchor, Some(ids[1]));
-            assert_eq!(editor.document.visit.current_source, Some(ids[1]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[1]));
             assert!(request.upgrade().is_some());
             assert!(
-                !editor.document.visit.source.pending(),
+                !editor.document.viewer.loading(),
                 "reducing selection does not reload the photo"
             );
             editor.select_roll_photo(0, egui::Modifiers::NONE, cx);
             settle(editor);
-            assert_eq!(editor.document.visit.current_source, Some(ids[0]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[0]));
             assert_eq!(
                 editor.document.roll_selection.ids,
                 vec![ids[0]],
@@ -166,27 +168,24 @@ fn pending_photo_navigation_and_removal_use_metadata_without_waiting_for_pixels(
             editor.select_roll_photo(0, egui::Modifiers::NONE, cx);
             let first = editor.visit_lifetime();
             let obsolete = crate::editor::source::testing::pending(editor, cx);
-            assert!(editor.document.visit.source.pending());
+            assert!(editor.document.viewer.loading());
             assert!(
                 !editor.interaction_blocked() && editor.document.visit.selection_timing.is_some()
             );
             editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);
             assert_eq!(editor.document.roll_selection.ids, vec![ids[0], ids[4]]);
-            assert_eq!(editor.document.visit.current_source, Some(ids[0]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[0]));
             editor.request_removal(cx);
             assert!(editor.dialogs.is_open());
             assert_eq!(editor.document.roll_selection.ids, vec![ids[0], ids[4]]);
             editor.dialogs.answer_for_test("Cancel");
             editor.select_roll_photo(4, egui::Modifiers::NONE, cx);
-            assert!(editor.document.visit.source.pending());
+            assert!(editor.document.viewer.loading());
             assert!(first.upgrade().is_none());
             assert_eq!(editor.document.roll_selection.ids, vec![ids[0], ids[4]]);
-            assert_eq!(editor.document.visit.current_source, Some(ids[4]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[4]));
             let _ = obsolete.send(Err("obsolete source".into()));
-            assert!(
-                !editor.interaction_blocked()
-                    && editor.document.visit.current_source == Some(ids[4])
-            );
+            assert!(!editor.interaction_blocked() && editor.document.viewer.id() == Some(ids[4]));
             crate::editor::source::testing::complete(editor, Err("fixture unavailable".into()));
             editor.request_removal(cx);
             assert!(editor.dialogs.is_open());
@@ -212,10 +211,10 @@ fn deselecting_active_prefers_selected_successor_then_predecessor() {
             editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);
             editor.select_roll_photo(2, egui::Modifiers::COMMAND, cx);
             settle(editor);
-            assert_eq!(editor.document.visit.current_source, Some(ids[4]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[4]));
             editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);
             settle(editor);
-            assert_eq!(editor.document.visit.current_source, Some(ids[0]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[0]));
             assert_eq!(editor.document.roll_selection.ids, vec![ids[0]]);
         });
     });
@@ -240,7 +239,7 @@ fn removal_is_staged_cancellable_and_uses_old_index_in_the_updated_order() {
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.document.roll_selection.ids, selection);
-                assert!(!editor.document.visit.source.pending() && !editor.dialogs.is_open());
+                assert!(!editor.document.viewer.loading() && !editor.dialogs.is_open());
             });
             let previous = app.enter(|editor, cx| {
                 editor.request_removal(cx);
@@ -250,7 +249,7 @@ fn removal_is_staged_cancellable_and_uses_old_index_in_the_updated_order() {
             });
             app.pump();
             app.read(|editor| {
-                assert_eq!(editor.document.visit.current_source, Some(ids[expected]));
+                assert_eq!(editor.document.viewer.id(), Some(ids[expected]));
                 assert_eq!(
                     editor.document.active_index(),
                     Some(index.min(editor.document.accepted().project.sources.len() - 1))
@@ -286,33 +285,38 @@ fn removing_every_photo_clears_working_images_and_stale_replies_but_keeps_roll_b
             let mut expected = editor.document.accepted().project.clone();
             editor.document.roll_selection.ids = expected.source_ids().collect();
             expected.sources.clear();
+            let ready = editor.document.viewer.take_loaded().unwrap();
             let obsolete = crate::editor::source::testing::pending(editor, cx);
-            let ready = editor.document.visit.source.ready.take().unwrap();
             let source = Arc::downgrade(&ready.developed);
             editor.remove_selected_photos(editor.document.roll_selection.ids.clone(), cx);
             assert_eq!(editor.document.accepted().project, expected);
-            assert!(editor.document.visit.current_source.is_none());
+            assert!(editor.document.viewer.id().is_none());
             assert!(
-                editor.document.visit.source.ready.is_none()
+                editor.document.viewer.loaded().is_none()
                     && editor.document.visit.pending_preview.is_none()
             );
             assert!(
                 editor
                     .document
-                    .visit
-                    .preview
+                    .viewer
+                    .preview()
                     .working
                     .current_frame()
                     .is_none()
-                    && !editor.document.visit.preview.working.preparing()
-                    && editor.document.visit.preview.fallback.rendered().is_none()
+                    && !editor.document.viewer.preview().working.preparing()
+                    && editor
+                        .document
+                        .viewer
+                        .preview()
+                        .fallback
+                        .rendered()
+                        .is_none()
             );
             assert!(editor.document.roll_selection.ids.is_empty());
-            assert!(!editor.document.visit.source.pending());
+            assert!(!editor.document.viewer.loading());
             let _ = obsolete.send(Ok(ready));
             assert!(
-                editor.document.visit.source.ready.is_none()
-                    && editor.document.visit.current_source.is_none()
+                editor.document.viewer.loaded().is_none() && editor.document.viewer.id().is_none()
             );
             let document = editor.document.accepted();
             assert_eq!(document.project, expected);
@@ -334,8 +338,8 @@ fn removing_every_photo_clears_working_images_and_stale_replies_but_keeps_roll_b
             "the retired source must be released after stale delivery"
         );
         app.read(|editor| {
-            assert!(editor.document.visit.source.ready.is_none());
-            assert!(editor.document.visit.current_source.is_none());
+            assert!(editor.document.viewer.loaded().is_none());
+            assert!(editor.document.viewer.id().is_none());
             assert_eq!(editor.document.accepted().project, expected);
         });
     });
@@ -347,7 +351,7 @@ fn an_ordinary_picker_preserves_multiselection_and_anchor() {
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             crate::editor::tests::add_ready_fixture(editor);
-            let active = editor.document.visit.current_source.unwrap();
+            let active = editor.document.viewer.id().unwrap();
             editor.document.roll_selection.only(active);
             editor.select_roll_photo(0, egui::Modifiers::COMMAND, cx);
             let selection = editor.document.roll_selection.ids.clone();
@@ -361,7 +365,7 @@ fn an_ordinary_picker_preserves_multiselection_and_anchor() {
             editor.dialogs.answer_for_test("Cancel");
             editor.finish_pick(cx);
             settle(editor);
-            assert_eq!(editor.document.visit.current_source, Some(active));
+            assert_eq!(editor.document.viewer.id(), Some(active));
             assert_eq!(editor.document.roll_selection.ids, selection);
             assert_eq!(editor.document.roll_selection.anchor, anchor);
         });
@@ -378,7 +382,7 @@ fn selecting_the_active_photo_preserves_pending_and_failed_acquisition_and_its_c
             let history = editor.history_label(history::Direction::Undo);
             editor.select_roll_photo(0, egui::Modifiers::NONE, cx);
             editor.begin_crop();
-            assert!(editor.cropping() && editor.document.visit.source.pending());
+            assert!(editor.cropping() && editor.document.viewer.loading());
             let visit = editor.visit_lifetime();
             editor
                 .document
@@ -396,31 +400,31 @@ fn selecting_the_active_photo_preserves_pending_and_failed_acquisition_and_its_c
             editor.select_active_photo_only();
             assert_eq!(editor.document.roll_selection.ids, vec![ids[0]]);
             assert!(visit.upgrade().is_some());
-            assert!(editor.document.visit.source.pending());
+            assert!(editor.document.viewer.loading());
             assert_eq!(editor.document.crop_edit().unwrap().draft.size, [240, 160]);
 
             crate::editor::source::testing::complete(editor, Err("fixture source failure".into()));
-            assert!(!editor.document.visit.source.pending());
+            assert!(!editor.document.viewer.loading());
             editor.select_roll_photo(0, egui::Modifiers::NONE, cx);
             assert!(visit.upgrade().is_some());
             assert!(
-                !editor.document.visit.source.pending(),
+                !editor.document.viewer.loading(),
                 "same-photo selection does not retry"
             );
             assert!(editor.cropping());
             assert_eq!(editor.document.crop_edit().unwrap().draft.size, [240, 160]);
 
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
-            assert_eq!(editor.document.visit.current_source, Some(ids[1]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[1]));
             assert!(visit.upgrade().is_none());
             assert!(!editor.cropping());
-            assert!(editor.document.visit.source.pending());
+            assert!(editor.document.viewer.loading());
             let other_visit = editor.visit_lifetime();
             editor.select_roll_photo(0, egui::Modifiers::NONE, cx);
-            assert_eq!(editor.document.visit.current_source, Some(ids[0]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[0]));
             assert!(other_visit.upgrade().is_none());
             assert!(
-                editor.document.visit.source.pending(),
+                editor.document.viewer.loading(),
                 "returning starts a fresh acquisition"
             );
             assert!(
@@ -445,14 +449,14 @@ fn picker_departure_uses_normal_selection_and_source_acquisition() {
                 assert!(editor.picking());
                 editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);
                 assert!(editor.picking());
-                assert_eq!(editor.document.visit.current_source, Some(ids[0]));
+                assert_eq!(editor.document.viewer.id(), Some(ids[0]));
                 assert_eq!(editor.document.roll_selection.ids, vec![ids[0], ids[4]]);
                 editor.select_roll_photo(4, egui::Modifiers::NONE, cx);
                 assert!(!editor.picking());
-                assert_eq!(editor.document.visit.current_source, Some(ids[4]));
+                assert_eq!(editor.document.viewer.id(), Some(ids[4]));
                 assert!(editor.document.roll_selection.contains(ids[4]));
                 assert!(editor.document.visit.selection_timing.is_some());
-                assert!(editor.document.visit.source.pending());
+                assert!(editor.document.viewer.loading());
                 assert_eq!(editor.document.accepted().project, before);
             });
         });
@@ -482,7 +486,7 @@ fn modal_work_and_decisions_reject_selection_and_removal() {
                 (
                     editor.document.accepted().project.clone(),
                     editor.document.roll_selection.ids.clone(),
-                    editor.document.visit.current_source,
+                    editor.document.viewer.id(),
                     editor.dialogs.is_open(),
                 )
             });
@@ -510,9 +514,9 @@ fn modal_work_and_decisions_reject_selection_and_removal() {
                 app.read(|editor| {
                     assert_eq!(editor.document.accepted().project, before);
                     assert_eq!(editor.document.roll_selection.ids, selection);
-                    assert_eq!(editor.document.visit.current_source, active);
+                    assert_eq!(editor.document.viewer.id(), active);
                     assert_eq!(editor.dialogs.is_open(), pending);
-                    assert!(!editor.document.visit.source.pending());
+                    assert!(!editor.document.viewer.loading());
                 });
             }
         });

@@ -55,6 +55,7 @@ pub(super) struct DocumentScope {
         >,
     >,
 
+    pub viewer: super::viewer::Viewer,
     pub visit: PhotoScope,
     pub write: super::save::State,
     pub files: super::files::State,
@@ -73,7 +74,7 @@ pub(super) struct DocumentScope {
 
 impl DocumentScope {
     pub(super) fn active_index(&self) -> Option<usize> {
-        let active = self.visit.current_source?;
+        let active = self.viewer.id()?;
         self.accepted()
             .project
             .source_ids()
@@ -81,9 +82,8 @@ impl DocumentScope {
     }
 
     pub fn replacement(&self, state: Document) -> Self {
-        let mut next: Self = state.into();
+        let mut next = Self::new(state, self.viewer.fresh_preview());
         next.thumbnails = self.thumbnails.for_document(next.cache.clone());
-        next.visit.preview = self.visit.preview.for_visit();
         next
     }
 
@@ -106,13 +106,7 @@ impl DocumentScope {
 
     /// Capture the effective project version before a tool applies its private draft.
     pub(super) fn photograph(&self) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
-        let id = self
-            .visit
-            .current_source
-            .ok_or(crate::Error::UnusableSample(
-                "no photographic source selected",
-            ))?;
-        self.photograph_for(id)
+        self.viewer.photograph()
     }
 
     pub(super) fn photograph_for(
@@ -184,9 +178,19 @@ impl DocumentScope {
 
 impl From<Document> for DocumentScope {
     fn from(state: Document) -> Self {
+        Self::new(state, Default::default())
+    }
+}
+
+impl DocumentScope {
+    fn new(state: Document, preview: super::canvas::preview::PhotoPreview) -> Self {
         let cache = Arc::new(crate::source::SourceCache::new(0));
         let tools = super::tool::ToolHost::default();
         let visit = PhotoScope::new(&tools);
+        let spatial = crate::spatial_metadata::Store::restored((*state.spatial_metadata).clone());
+        let sampling_inputs = SamplingInputs::for_document(&state);
+        let editing = Editing::new(state).expect("opened or newly created document");
+        let viewer = super::viewer::Viewer::new(editing.reader(), preview);
         Self {
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
             control: None,
@@ -215,14 +219,15 @@ impl From<Document> for DocumentScope {
             source: true,
             #[cfg(test)]
             auto_crop: Default::default(),
-            spatial: crate::spatial_metadata::Store::restored((*state.spatial_metadata).clone()),
+            spatial,
             spatial_preparing: None,
-            sampling_inputs: SamplingInputs::for_document(&state),
+            sampling_inputs,
             photo_analysis: Default::default(),
 
             #[cfg(test)]
             spatial_reply: None,
-            editing: Editing::new(state).expect("opened or newly created document"),
+            editing,
+            viewer,
             cache,
             visit,
             write: super::save::State::default(),

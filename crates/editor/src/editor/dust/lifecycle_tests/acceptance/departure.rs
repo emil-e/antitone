@@ -99,7 +99,7 @@ fn cancelled_departure_or_failed_open_preserves_the_search_and_it_can_still_acce
         let count = editor
             .document
             .accepted()
-            .dust_repairs(editor.document.visit.current_source.unwrap())
+            .dust_repairs(editor.document.viewer.id().unwrap())
             .unwrap()
             .repairs()
             .len();

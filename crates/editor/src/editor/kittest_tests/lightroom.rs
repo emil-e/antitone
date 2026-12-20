@@ -326,7 +326,7 @@ fn lightroom_send_failure_leaves_the_project_unsaved_and_publishes_no_receipt() 
         h.enter(|editor, cx| editor.open_external(input, cx));
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.update(|editor| {
-            let current = editor.document.visit.current_source.unwrap_or_else(|| {
+            let current = editor.document.viewer.id().unwrap_or_else(|| {
                 panic!(
                     "long-name RAW must open before testing return failure: {}",
                     editor.status

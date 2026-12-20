@@ -26,12 +26,12 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             },
         );
         assert!(
-            editor.document.visit.source.ready.is_some(),
+            editor.document.viewer.loaded().is_some(),
             "{}",
             editor.status
         );
         assert_eq!(editor.document.accepted().project.sources.len(), 2);
-        let selected = editor.document.visit.current_source;
+        let selected = editor.document.viewer.id();
         editor.set_dmin(Some(DVec3::splat(0.8)));
         editor.set_gamma(0.7);
         editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
@@ -59,7 +59,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             "{}",
             editor.status
         );
-        assert_eq!(editor.document.visit.current_source, selected);
+        assert_eq!(editor.document.viewer.id(), selected);
         assert_eq!(editor.gamma(), 0.7);
         assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
         assert_eq!(
@@ -173,7 +173,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         assert!(!editor.interaction_blocked());
         assert_eq!(editor.status.get(), "Analysis cancelled");
         assert_eq!(editor.document.accepted().project, before_cancel);
-        assert!(editor.document.visit.source.ready.is_some());
+        assert!(editor.document.viewer.loaded().is_some());
     });
 }
 
@@ -198,7 +198,7 @@ fn state() -> Editor {
             [1.; 4],
         )
         .unwrap();
-    editor.document.visit.current_source = Some(id);
+    editor.document.viewer.set_id(Some(id));
     editor.set_gamma(0.9);
     editor
         .document
@@ -395,7 +395,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .register_with_development(second, [12, 12, 800, 600], [1.; 4])
         .unwrap();
     let before = editor.document.accepted().project.clone();
-    editor.document.visit.viewport.zoom = Some(1.7);
+    editor.document.viewer.viewport_mut().zoom = Some(1.7);
     let area = rect([12, 12, 800, 600]);
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
     let frame = crate::frame_raster::FrameRaster::full(composition).unwrap();
@@ -405,11 +405,11 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     let target = editor.document.target();
     editor
         .document
-        .visit
-        .preview
+        .viewer
+        .preview_mut()
         .working
         .observe(frame, inspection, target);
-    let revision = editor.document.visit.preview.revision().unwrap();
+    let revision = editor.document.viewer.revision().unwrap();
 
     let request = capture_request(&editor);
     let result = outcome(&request.document);
@@ -496,14 +496,14 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         assert_eq!(&after, prior);
     }
 
-    assert_eq!(editor.document.visit.viewport.zoom, Some(1.7));
+    assert_eq!(editor.document.viewer.viewport().zoom, Some(1.7));
     assert!(!editor.document.source);
     assert_eq!(
-        editor.document.visit.preview.revision(),
+        editor.document.viewer.revision(),
         Some(revision),
         "accepting a grade leaves the last paint request alone"
     );
-    assert!(editor.document.visit.preview.working.displayed.is_none());
+    assert!(editor.document.viewer.preview().working.displayed.is_none());
 
     assert!(editor.document.dirty());
     editor
@@ -599,7 +599,7 @@ fn failed_or_cancelled_analysis_preserves_grading_and_the_prepared_view() {
                 }
             });
             app.run_until(Duration::from_secs(15), |editor| {
-                editor.document.visit.preview.working.support_ready()
+                editor.document.viewer.preview().working.support_ready()
             });
             let (reply, before) = app.enter(|editor, cx| {
                 let before = editor.document.accepted().project.clone();
@@ -625,7 +625,7 @@ fn failed_or_cancelled_analysis_preserves_grading_and_the_prepared_view() {
             });
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().project, before);
-                assert!(editor.document.visit.preview.working.support_ready());
+                assert!(editor.document.viewer.preview().working.support_ready());
             });
         });
     }
@@ -759,7 +759,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             |editor, cx| editor.add_raws(paths, cx),
         );
         assert!(
-            editor.document.visit.source.ready.is_some(),
+            editor.document.viewer.loaded().is_some(),
             "{}",
             editor.status
         );
@@ -929,7 +929,7 @@ pub(super) fn click_analyze(
         click_label(&mut app, &ctx, "Analyze roll");
         assert!(app.read(|e| e.analysis_fitting()));
         app.run_until(limit, |e| {
-            !e.analysis_fitting() && !e.document.visit.source.pending() && !e.interaction_blocked()
+            !e.analysis_fitting() && !e.document.viewer.loading() && !e.interaction_blocked()
         });
         app.close_execution();
     }
@@ -1022,7 +1022,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
             assert_eq!(
                 snapshot
                     .project
-                    .source(e.document.visit.current_source.unwrap())
+                    .source(e.document.viewer.id().unwrap())
                     .unwrap()
                     .adjustment_layers
                     .as_ref()

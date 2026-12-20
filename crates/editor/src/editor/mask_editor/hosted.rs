@@ -21,7 +21,7 @@ impl MaskTool {
     ) -> Result<crate::image_recipe::ImageRecipe, Error> {
         let mut recipe = document.photograph()?;
         let project = document.project_snapshot();
-        if let Some(id) = document.visit.current_source
+        if let Some(id) = document.viewer.id()
             && let Some(source) = self.edit.borrow().preview_source(project.source(id)?)
         {
             recipe.grade = source.grade_snapshot().with_project_grade(project.grade)?;
@@ -184,7 +184,8 @@ impl tool::Tool for MaskTool {
             editor.status.set("Mask gesture cancelled");
         }
         let captured = self.edit.borrow().dragging();
-        let layout = canvas.layout(&mut editor.document.visit.viewport, composition);
+        let mut viewport = editor.document.viewer.viewport();
+        let layout = canvas.layout(&mut viewport, composition);
         let interested = allowed && {
             let edit = self.edit.borrow();
             captured
@@ -195,12 +196,12 @@ impl tool::Tool for MaskTool {
                         .is_some_and(|layer| hits(layer.mask, layout, point))
                 })
         };
-        let viewport = &mut editor.document.visit.viewport;
         let (layout, panning) = if interested {
-            canvas.navigate_explicit(viewport, layout)
+            canvas.navigate_explicit(&mut viewport, layout)
         } else {
-            canvas.navigate(viewport, layout)
+            canvas.navigate(&mut viewport, layout)
         };
+        editor.document.viewer.set_viewport(viewport);
         if allowed && !panning {
             if pressed
                 && !space

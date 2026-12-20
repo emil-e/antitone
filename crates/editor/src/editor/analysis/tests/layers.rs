@@ -58,7 +58,7 @@ fn proposal(document: &Document) -> roll_analysis::Proposal {
 #[test]
 fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
     let mut editor = state();
-    let first = editor.document.visit.current_source.unwrap();
+    let first = editor.document.viewer.id().unwrap();
     {
         let mut document = editor.document.fixture();
         document
@@ -155,7 +155,7 @@ fn history_updates_the_retained_reviews_photo_reset_consequence() {
     let editor = ready_state();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let source = editor.document.visit.current_source.unwrap();
+            let source = editor.document.viewer.id().unwrap();
             let mut edit = editor.edit_photo("Photo grade").unwrap();
             edit.update(|project| {
                 let layers = project
@@ -194,7 +194,7 @@ fn any_local_record_adds_an_explicit_reset_warning_to_the_area_review() {
                 layers
                     .insert_above(None, local_records().records()[index].clone())
                     .unwrap();
-                let id = editor.document.visit.current_source.unwrap();
+                let id = editor.document.viewer.id().unwrap();
                 editor
                     .document
                     .fixture()
@@ -262,7 +262,7 @@ fn retired_local_records_do_not_trigger_reset_but_removing_the_last_layer_does()
 fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate() {
     for mode in 0..3 {
         let mut editor = state();
-        let id = editor.document.visit.current_source.unwrap();
+        let id = editor.document.viewer.id().unwrap();
         editor
             .document
             .fixture()
@@ -291,7 +291,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
             let document = editor.document.accepted();
             let source = document
                 .project
-                .source(editor.document.visit.current_source.unwrap())
+                .source(editor.document.viewer.id().unwrap())
                 .unwrap();
             let layers = source.adjustment_layers.as_ref().unwrap();
             assert_eq!(layers.records().len(), 1);

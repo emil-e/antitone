@@ -53,7 +53,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
     let context = egui::Context::default();
     frame(&mut editor, &context, Some(false), vec![]);
     frame(&mut editor, &context, Some(false), vec![]);
-    let viewport = editor.document.visit.viewport;
+    let viewport = editor.document.viewer.viewport();
     let preferences = editor.preferences.clone();
     let project = editor.document.accepted().project.clone();
     let before = (
@@ -84,7 +84,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
     assert!(labels.iter().any(|(label, _)| label == "Exit fullscreen"));
     let fullscreen_size = egui::vec2(1920., 1080.);
     frame_with_size(&mut editor, &context, Some(false), fullscreen_size, vec![]);
-    editor.document.visit.viewport.fit();
+    editor.document.viewer.fit();
     editor.document.source = !editor.document.source;
     editor.source_exposure = 2.;
     editor.source_white_balance = crate::raw::SourceWhiteBalance::AsShot;
@@ -103,7 +103,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
     editor.fullscreen_changed(false);
     frame(&mut editor, &context, Some(false), vec![]);
     assert!(editor.fullscreen.is_none());
-    assert_eq!(editor.document.visit.viewport, viewport);
+    assert_eq!(editor.document.viewer.viewport(), viewport);
     assert_eq!(
         (
             editor.document.source,
@@ -127,7 +127,7 @@ fn requested_exit_waits_for_host_acknowledgement_and_accepts_os_adjusted_bounds(
     let mut editor = ready();
     let context = egui::Context::default();
     frame(&mut editor, &context, Some(false), vec![]);
-    let viewport = editor.document.visit.viewport;
+    let viewport = editor.document.viewer.viewport();
     frame(&mut editor, &context, Some(false), key(egui::Key::F));
     let fullscreen_size = egui::vec2(1920., 1080.);
     frame_with_size(&mut editor, &context, Some(true), fullscreen_size, vec![]);
@@ -159,7 +159,7 @@ fn requested_exit_waits_for_host_acknowledgement_and_accepts_os_adjusted_bounds(
         vec![],
     );
     assert!(editor.fullscreen.is_none());
-    assert_eq!(editor.document.visit.viewport, viewport);
+    assert_eq!(editor.document.viewer.viewport(), viewport);
     assert_eq!(editor.source_exposure, 3.);
 }
 
@@ -175,7 +175,7 @@ fn fullscreen_entry_and_escape_keep_crop_and_picker_drafts() {
             editor.preview_picker(PickerCase::Dmin);
         }
         frame(&mut editor, &context, Some(false), vec![]);
-        let viewport = editor.document.visit.viewport;
+        let viewport = editor.document.viewer.viewport();
         let project = editor.document.accepted().project.clone();
         let draft = editor.document.crop_edit().map(|edit| edit.draft);
         let pick = editor.test_pick();
@@ -187,7 +187,7 @@ fn fullscreen_entry_and_escape_keep_crop_and_picker_drafts() {
         editor.fullscreen_changed(false);
         frame(&mut editor, &context, Some(false), vec![]);
         assert!(editor.fullscreen.is_none());
-        assert_eq!(editor.document.visit.viewport, viewport);
+        assert_eq!(editor.document.viewer.viewport(), viewport);
         assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
         assert_eq!(editor.test_pick(), pick);
         assert_eq!(editor.document.accepted().project, project);
@@ -205,13 +205,13 @@ fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_intera
             assert!(editor.dusting());
         }
         frame(&mut editor, &context, Some(false), vec![]);
-        editor.document.visit.viewport.zoom = Some(2.);
+        editor.document.viewer.viewport_mut().zoom = Some(2.);
         frame(&mut editor, &context, Some(false), vec![]);
         let layout = editor.canvas_frame.layout.unwrap().0;
         editor
             .document
-            .visit
-            .viewport
+            .viewer
+            .viewport_mut()
             .pan(layout, 1., egui::vec2(80., -20.));
         frame(&mut editor, &context, Some(false), vec![]);
         let before = editor.canvas_frame.layout.unwrap().0;
@@ -257,9 +257,9 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
     let mut editor = ready();
     let context = egui::Context::default();
     frame(&mut editor, &context, Some(false), vec![]);
-    editor.document.visit.viewport.zoom = Some(2.);
+    editor.document.viewer.viewport_mut().zoom = Some(2.);
     frame(&mut editor, &context, Some(false), vec![]);
-    let normal = editor.document.visit.viewport;
+    let normal = editor.document.viewer.viewport();
     editor.begin_crop();
     editor
         .document
@@ -392,7 +392,7 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
     editor.fullscreen_changed(false);
     frame(&mut editor, &context, Some(false), vec![]);
     assert!(editor.fullscreen.is_none());
-    assert_eq!(editor.document.visit.viewport, normal);
+    assert_eq!(editor.document.viewer.viewport(), normal);
     assert_eq!(editor.document.crop_viewport(), fitted);
     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
     assert_eq!(editor.document.accepted().project, project);
@@ -434,7 +434,7 @@ fn preexisting_native_fullscreen_is_not_changed_by_photo_only_viewing() {
         let mut editor = ready();
         let context = egui::Context::default();
         frame(&mut editor, &context, Some(native_before), vec![]);
-        let viewport = editor.document.visit.viewport;
+        let viewport = editor.document.viewer.viewport();
         frame(
             &mut editor,
             &context,
@@ -457,7 +457,7 @@ fn preexisting_native_fullscreen_is_not_changed_by_photo_only_viewing() {
         editor.fullscreen_changed(false);
         frame(&mut editor, &context, Some(native_before), vec![]);
         assert!(editor.fullscreen.is_none());
-        assert_eq!(editor.document.visit.viewport, viewport);
+        assert_eq!(editor.document.viewer.viewport(), viewport);
     }
 }
 
@@ -467,8 +467,8 @@ fn ending_reference_fullscreen_does_not_restore_its_view_over_the_working_photo(
     let context = egui::Context::default();
     frame(&mut editor, &context, Some(false), vec![]);
     frame(&mut editor, &context, Some(false), vec![]);
-    let working = editor.document.visit.viewport;
-    let reference = editor.document.visit.source.ready.as_ref().unwrap().clone();
+    let working = editor.document.viewer.viewport();
+    let reference = editor.document.viewer.loaded().unwrap();
     super::super::tests::paused_reference_fixture(&mut editor, reference, None);
     editor.document.set_flat_zoom(3.);
     frame(&mut editor, &context, Some(false), key(egui::Key::F));
@@ -476,7 +476,7 @@ fn ending_reference_fullscreen_does_not_restore_its_view_over_the_working_photo(
     editor.finish_flat_edit();
     frame(&mut editor, &context, Some(false), vec![]);
     assert!(editor.fullscreen.is_some());
-    assert_eq!(editor.document.visit.viewport, working);
+    assert_eq!(editor.document.viewer.viewport(), working);
 }
 
 #[test]
@@ -486,26 +486,26 @@ fn fullscreen_source_replacement_retires_the_departed_image_not_window_presentat
         let hold = crate::background::testing::pause();
         let context = egui::Context::default();
         frame(app, &context, Some(false), vec![]);
-        let before = app.read(|editor| editor.document.visit.current_source);
+        let before = app.read(|editor| editor.document.viewer.id());
         app.update(|editor| editor.preview_picker(PickerCase::Dmin));
         frame(app, &context, Some(false), vec![]);
         frame(app, &context, Some(false), key(egui::Key::F));
         app.enter(|editor, cx| editor.select_roll_photo(1, egui::Modifiers::NONE, cx));
         app.read(|editor| {
             assert!(editor.fullscreen_requested());
-            assert_ne!(editor.document.visit.current_source, before);
+            assert_ne!(editor.document.viewer.id(), before);
             assert!(!editor.has_hosted_tool());
             assert!(
                 editor.canvas_frame.layout.is_none() && editor.canvas_frame.displayed.is_none()
             );
-            assert!(editor.document.visit.source.ready.is_none());
+            assert!(editor.document.viewer.loaded().is_none());
             assert!(editor.selected_canvas_area().is_none());
-            assert!(editor.document.visit.preview.working.displayed.is_none());
+            assert!(editor.document.viewer.preview().working.displayed.is_none());
             assert!(
                 editor
                     .document
-                    .visit
-                    .preview
+                    .viewer
+                    .preview()
                     .working
                     .current_frame()
                     .is_none()
@@ -513,10 +513,10 @@ fn fullscreen_source_replacement_retires_the_departed_image_not_window_presentat
         });
         drop(hold);
         app.run_until(Duration::from_secs(20), |editor| {
-            editor.document.visit.source.ready.is_some()
+            editor.document.viewer.loaded().is_some()
         });
         app.update(|editor| {
-            editor.document.visit.viewport.zoom = Some(3.);
+            editor.document.viewer.viewport_mut().zoom = Some(3.);
             editor.source_exposure = 5.;
         });
         frame(app, &context, Some(true), vec![]);
@@ -525,8 +525,8 @@ fn fullscreen_source_replacement_retires_the_departed_image_not_window_presentat
         frame(app, &context, Some(false), vec![]);
         app.read(|editor| {
             assert!(editor.fullscreen.is_none());
-            assert_ne!(editor.document.visit.current_source, before);
-            assert_eq!(editor.document.visit.viewport.zoom, Some(3.));
+            assert_ne!(editor.document.viewer.id(), before);
+            assert_eq!(editor.document.viewer.viewport().zoom, Some(3.));
             assert_eq!(editor.source_exposure, 5.);
         });
     });
@@ -569,12 +569,12 @@ fn cold_photo_switch_cannot_reuse_the_previous_photos_fullscreen_evidence_before
         let before = app.read(|editor| {
             assert!(editor.canvas_frame.layout.is_some());
             assert!(editor.fullscreen_available());
-            editor.document.visit.current_source
+            editor.document.viewer.id()
         });
         app.enter(|editor, cx| editor.select_roll_photo(1, egui::Modifiers::NONE, cx));
         app.update(|editor| {
-            assert_ne!(editor.document.visit.current_source, before);
-            assert!(editor.document.visit.source.ready.is_none());
+            assert_ne!(editor.document.viewer.id(), before);
+            assert!(editor.document.viewer.loaded().is_none());
             assert!(
                 editor.selected_canvas_area().is_none(),
                 "fixture must exercise a cold switch without a usable placeholder"
@@ -585,7 +585,7 @@ fn cold_photo_switch_cannot_reuse_the_previous_photos_fullscreen_evidence_before
         });
         drop(hold);
         app.run_until(Duration::from_secs(20), |editor| {
-            editor.document.visit.source.ready.is_some()
+            editor.document.viewer.loaded().is_some()
         });
         app.read(|editor| {
             assert!(

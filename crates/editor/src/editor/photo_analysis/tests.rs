@@ -286,7 +286,7 @@ fn undoing_an_import_releases_its_camera_grids_and_the_old_roll_estimate() {
     let (mut editor, loader, _, _directory) = cacheless_editor();
     let mut before = editor.document.accepted().project.clone();
     let removed = before.sources[1].id;
-    editor.document.visit.current_source = Some(before.sources[0].id);
+    editor.document.viewer.set_id(Some(before.sources[0].id));
     before.remove_from_filmstrip(removed).unwrap();
     editor.record_edit(before, "Add scan", None);
 

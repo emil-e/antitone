@@ -777,7 +777,7 @@ fn retiring_a_photo_visit_does_not_retire_document_region_preparation() {
                 .clone()
         });
         app.update(|editor| {
-            editor.replace_photo_scope(editor.document.visit.current_source);
+            editor.replace_photo_scope(editor.document.viewer.id());
             assert_eq!(
                 editor.document.spatial_preparing.as_ref().unwrap().activity,
                 request
@@ -956,14 +956,14 @@ fn retiring_a_photo_discards_its_crop_consumer_but_keeps_shared_regions_for_the_
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.begin_crop();
-            request_auto_crop(editor.document.visit.current_source.unwrap(), editor, cx);
+            request_auto_crop(editor.document.viewer.id().unwrap(), editor, cx);
         });
         app.pump();
         app.update(|editor| {
-            let ready = editor.document.visit.source.ready.clone().unwrap();
-            editor.replace_photo_scope(editor.document.visit.current_source);
+            let ready = editor.document.viewer.loaded().unwrap();
+            editor.replace_photo_scope(editor.document.viewer.id());
             assert!(editor.document.spatial_preparing.is_some());
-            editor.document.visit.source.ready = Some(ready);
+            editor.document.viewer.set_loaded(Some(ready));
             editor.begin_crop();
             assert!(
                 !editor.cropping(),
@@ -987,9 +987,7 @@ fn retiring_a_photo_discards_its_crop_consumer_but_keeps_shared_regions_for_the_
                 replacement_draft
             );
         });
-        app.enter(|editor, cx| {
-            request_auto_crop(editor.document.visit.current_source.unwrap(), editor, cx)
-        });
+        app.enter(|editor, cx| request_auto_crop(editor.document.viewer.id().unwrap(), editor, cx));
         app.run_until(LIMIT, |editor| !editor.document.crop_auto_crop_pending());
         app.read(|editor| {
             assert_ne!(
@@ -1012,7 +1010,7 @@ fn failed_or_rejected_photo_region_preparation_can_retry_in_the_same_crop_visit(
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 editor.begin_crop();
-                request_auto_crop(editor.document.visit.current_source.unwrap(), editor, cx);
+                request_auto_crop(editor.document.viewer.id().unwrap(), editor, cx);
             });
             let before = app.read(|editor| editor.document.crop_edit().unwrap().draft);
             if rejected_publication {
@@ -1030,7 +1028,7 @@ fn failed_or_rejected_photo_region_preparation_can_retry_in_the_same_crop_visit(
             let retry = app.enter(|editor, cx| {
                 assert_eq!(editor.document.crop_edit().unwrap().draft, before);
                 let retry = programmed(editor);
-                request_auto_crop(editor.document.visit.current_source.unwrap(), editor, cx);
+                request_auto_crop(editor.document.viewer.id().unwrap(), editor, cx);
                 assert!(
                     editor.document.spatial_preparing.is_some(),
                     "failure stranded retry admission"

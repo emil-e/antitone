@@ -170,7 +170,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
     let (mut editor, _directory) = super::tests::fixture();
     let accepted = Crop::from_region([200, 150, 100, 90].into());
     *editor.photo_crop_mut() = Some(accepted);
-    editor.document.visit.viewport.zoom = Some(1.5);
+    editor.document.viewer.viewport_mut().zoom = Some(1.5);
 
     let ctx = egui::Context::default();
     let paint = |editor: &mut Editor| {
@@ -179,10 +179,10 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
     };
     assert_eq!(paint(&mut editor).composition.crop(), accepted);
     let project = editor.document.accepted().project.clone();
-    let viewport = editor.document.visit.viewport;
+    let viewport = editor.document.viewer.viewport();
     editor.begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());
     assert!(editor.auto_crop_context());
-    let area = editor.document.visit.source.ready.as_ref().unwrap().area();
+    let area = editor.document.viewer.loaded().unwrap().area();
     let layout = paint(&mut editor);
     let composition = layout.composition;
     assert_eq!(
@@ -198,7 +198,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         composition,
         "moving the outline does not reframe the displayed source"
     );
-    assert_eq!(editor.document.visit.viewport, viewport);
+    assert_eq!(editor.document.viewer.viewport(), viewport);
     assert_eq!(editor.document.accepted().project, project);
     editor
         .document
@@ -221,7 +221,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         accepted,
         "normal viewing uses accepted framing after retirement"
     );
-    assert_eq!(editor.document.visit.viewport, viewport);
+    assert_eq!(editor.document.viewer.viewport(), viewport);
     assert_eq!(editor.document.accepted().project, project);
 
     editor.begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());

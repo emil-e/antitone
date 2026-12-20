@@ -65,7 +65,7 @@ fn recovery_uses_ordinary_selection_without_retargeting_the_roll_area() {
                 .click_modifiers(egui::Modifiers::COMMAND);
             harness.step();
             harness.read(|editor| {
-                assert_eq!(editor.document.visit.current_source, Some(ids[0]));
+                assert_eq!(editor.document.viewer.id(), Some(ids[0]));
                 assert!(
                     ids.iter()
                         .all(|id| editor.document.roll_selection.contains(*id))
@@ -86,7 +86,7 @@ fn recovery_uses_ordinary_selection_without_retargeting_the_roll_area() {
             harness.step();
             wait_for(&mut harness, |editor| !editor.interaction_blocked());
             harness.read(|editor| {
-                assert_eq!(editor.document.visit.current_source, Some(ids[1]));
+                assert_eq!(editor.document.viewer.id(), Some(ids[1]));
                 assert!(!editor.document.roll_selection.contains(ids[0]));
                 assert!(editor.document.roll_selection.contains(ids[1]));
             });
@@ -94,7 +94,7 @@ fn recovery_uses_ordinary_selection_without_retargeting_the_roll_area() {
             harness.step();
             wait_for(&mut harness, |editor| !editor.interaction_blocked());
             harness.read(|editor| {
-                assert_eq!(editor.document.visit.current_source, Some(ids[0]));
+                assert_eq!(editor.document.viewer.id(), Some(ids[0]));
                 assert!(editor.document.roll_selection.contains(ids[0]));
                 assert!(!editor.document.roll_selection.contains(ids[1]));
                 assert_eq!(editor.test_pick_region(), Some(draft));
@@ -116,7 +116,7 @@ fn starting_analysis_with_enter_blocks_roll_navigation_in_the_same_pass() {
         let ids = calibrated_roll(&mut h);
         open_recovery(&mut h);
         draw_region(&mut h, ROLL_PICTURE);
-        h.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[0])));
+        h.read(|editor| assert_eq!(editor.document.viewer.id(), Some(ids[0])));
         ui::surrender_keyboard_focus(&h.ctx);
 
         h.key_press(egui::Key::Enter);
@@ -124,7 +124,7 @@ fn starting_analysis_with_enter_blocks_roll_navigation_in_the_same_pass() {
         h.step();
         h.read(|editor| {
             assert!(editor.analysis_fitting() && editor.workspace_input.is_blocked());
-            assert_eq!(editor.document.visit.current_source, Some(ids[0]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[0]));
         });
     });
 }
@@ -149,7 +149,7 @@ fn reordering_during_recovery_preserves_the_area_and_accepts_in_the_new_order() 
                     .collect::<Vec<_>>(),
                 [ids[1], ids[0]]
             );
-            assert_eq!(editor.document.visit.current_source, Some(ids[0]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[0]));
             assert_eq!(editor.test_pick_region(), Some(draft));
         });
         h.update(|editor| AuthoredRebate::Roll.install(editor));
@@ -170,7 +170,7 @@ fn reordering_during_recovery_preserves_the_area_and_accepts_in_the_new_order() 
                     .collect::<Vec<_>>(),
                 [ids[1], ids[0]]
             );
-            assert_eq!(editor.document.visit.current_source, Some(ids[0]));
+            assert_eq!(editor.document.viewer.id(), Some(ids[0]));
             assert_eq!(editor.history_label(Direction::Undo), Some("Analyze roll"));
         });
     });
@@ -197,7 +197,7 @@ fn fullscreen_keeps_recovery_editing_and_its_navigation() {
             let (draft, normal, project, preferences) = harness.read(|editor| {
                 (
                     editor.test_pick_region().unwrap(),
-                    editor.document.visit.viewport,
+                    editor.document.viewer.viewport(),
                     editor.document.accepted().project.clone(),
                     editor.preferences.clone(),
                 )
@@ -259,7 +259,7 @@ fn fullscreen_keeps_recovery_editing_and_its_navigation() {
                 assert!(editor.fullscreen.is_none());
                 assert_eq!(editor.test_pick_region(), Some(edited));
                 assert!(editor.document.visit.analysis_view.viewport.zoom.is_none());
-                assert_eq!(editor.document.visit.viewport, normal);
+                assert_eq!(editor.document.viewer.viewport(), normal);
                 assert_eq!(editor.document.accepted().project, project);
                 assert_eq!(editor.preferences, preferences);
             });
@@ -308,8 +308,8 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
             harness.step();
             let photo = held.wait_in(&mut harness.application, Duration::from_secs(60));
             let (request, stopped) = harness.read(|editor| {
-                assert!(!editor.interaction_blocked() && editor.document.visit.source.pending());
-                assert_eq!(editor.document.visit.current_source, Some(ids[1]));
+                assert!(!editor.interaction_blocked() && editor.document.viewer.loading());
+                assert_eq!(editor.document.viewer.id(), Some(ids[1]));
                 assert_eq!(editor.document.source, ordinary_source);
                 (
                     editor.visit_lifetime(),
@@ -353,7 +353,7 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
                 harness.update(|editor| editor.activities.elapse(Duration::from_secs(1)));
                 harness.run_steps(3);
                 harness.read(|editor| {
-                    assert!(editor.analysis_fitting() && editor.document.visit.source.pending());
+                    assert!(editor.analysis_fitting() && editor.document.viewer.loading());
                     assert!(editor.interaction_blocked());
                 });
 
@@ -373,7 +373,7 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
             harness.read(|editor| {
                 assert!(stopped.is_cancelled());
                 assert!(!editor.has_hosted_tool());
-                assert!(!editor.interaction_blocked() && editor.document.visit.source.pending());
+                assert!(!editor.interaction_blocked() && editor.document.viewer.loading());
                 assert!(request.upgrade().is_some());
                 assert_eq!(editor.activities.view().unwrap().title, "Loading photo…");
                 assert_eq!(editor.document.accepted().project, before);
@@ -388,10 +388,10 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
                 wait_for(&mut harness, |_| other.is_retired());
             }
             wait_for(&mut harness, |editor| {
-                !editor.interaction_blocked() && editor.document.visit.source.ready.is_some()
+                !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
             });
             harness.read(|editor| {
-                assert_eq!(editor.document.visit.current_source, Some(ids[1]));
+                assert_eq!(editor.document.viewer.id(), Some(ids[1]));
                 assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.history_label(Direction::Undo), history.as_deref());
                 assert_eq!(editor.document.source, ordinary_source);

@@ -23,7 +23,7 @@ fn capture(base: &Demand, gamma_delta: f64, warmth: f64) -> Demand {
 }
 
 fn assert_coherent(editor: &mut Editor, wanted: &Demand) -> Arc<DisplayFrame> {
-    let working = &mut editor.document.visit.preview.working;
+    let working = &mut editor.document.viewer.preview_mut().working;
     working.render(&egui::Context::default()).unwrap();
     let frame = working.prepared().unwrap();
     assert!(frame.satisfies(wanted));
@@ -95,14 +95,14 @@ fn superseding_controls_retire_a_waiting_graph_before_image_production() {
         app.run_until(Duration::from_secs(15), |_| started.is_finished());
         app.enter(|editor, cx| editor.request_working(latest.clone(), cx));
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.preview.working.support_ready()
+            e.document.viewer.preview().working.support_ready()
         });
         assert!(
             release.send(()).is_err(),
             "the old wait must have been dropped"
         );
         app.update(|editor| {
-            assert!(editor.document.visit.preview.working.error().is_none());
+            assert!(editor.document.viewer.preview().working.error().is_none());
             assert_coherent(editor, &latest);
         });
     });
@@ -137,16 +137,21 @@ fn the_first_coherent_pair_can_paint_while_the_latest_grade_is_waiting_for_input
         app.run_until(Duration::from_secs(15), |_| pending.is_finished());
         app.enter(|editor, cx| {
             editor.request_working(repaint, cx);
-            let work = &editor.document.visit.preview.working;
-            assert!(work.preparing() && !work.support_ready());
+            {
+                let work = &editor.document.viewer.preview().working;
+                assert!(work.preparing() && !work.support_ready());
+            }
             assert_coherent(editor, &first);
         });
         fail.send(Error::Gpu("latest grade failed".into())).unwrap();
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.preview.working.error().is_some()
+            e.document.viewer.preview().working.error().is_some()
         });
         app.read(|e| {
-            assert_display_capture(e.document.visit.preview.working.regional().unwrap(), &first)
+            assert_display_capture(
+                e.document.viewer.preview().working.regional().unwrap(),
+                &first,
+            )
         });
     });
 }
@@ -169,7 +174,7 @@ fn suspended_support_refresh_resumes_without_another_paint_and_keeps_previous_pi
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(first.clone(), cx));
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.preview.working.support_ready()
+            e.document.viewer.preview().working.support_ready()
         });
         let before = app.update(|editor| assert_coherent(editor, &first));
         app.enter(|editor, cx| editor.request_working(changed, cx));
@@ -180,11 +185,11 @@ fn suspended_support_refresh_resumes_without_another_paint_and_keeps_previous_pi
         );
         release.send(()).unwrap();
         app.run_until(Duration::from_secs(15), |e| {
-            let working = &e.document.visit.preview.working;
+            let working = &e.document.viewer.preview().working;
             !working.preparing() && working.error() == Some(&error)
         });
         app.read(|editor| {
-            let working = &editor.document.visit.preview.working;
+            let working = &editor.document.viewer.preview().working;
             assert!(Arc::ptr_eq(working.regional().unwrap(), &before));
             assert!(!working.needs_preparation());
         });
@@ -202,7 +207,7 @@ fn resident_inputs_preserve_coherent_gamma_and_wb_snapshots() {
             let wanted = capture(&base, gamma, wb);
             app.enter(|editor, cx| editor.request_working(wanted.clone(), cx));
             app.run_until(Duration::from_secs(15), |e| {
-                e.document.visit.preview.working.support_ready()
+                e.document.viewer.preview().working.support_ready()
             });
             let rendered = app.update(|editor| assert_coherent(editor, &wanted));
             let pixels = crate::preview_readback::frame_pixels(
@@ -221,7 +226,15 @@ fn resident_inputs_preserve_coherent_gamma_and_wb_snapshots() {
             }
             previous = pixels;
             complete_frame(
-                &app.read(|e| e.document.visit.preview.working.prepared().unwrap().clone()),
+                &app.read(|e| {
+                    e.document
+                        .viewer
+                        .preview()
+                        .working
+                        .prepared()
+                        .unwrap()
+                        .clone()
+                }),
                 &preview,
             );
         }
@@ -258,7 +271,7 @@ fn running_capture_coalesces_superseded_controls_and_finishes_with_the_latest_co
         app.enter(|editor, cx| editor.request_working(last.clone(), cx));
         app.pump();
         app.read(|editor| {
-            let working = &editor.document.visit.preview.working;
+            let working = &editor.document.viewer.preview().working;
             assert!(working.preparing() && working.prepared().is_none());
             assert!(
                 working.mailbox.0.lock().unwrap().progress.is_none(),
@@ -270,8 +283,14 @@ fn running_capture_coalesces_superseded_controls_and_finishes_with_the_latest_co
         loop {
             app.pump();
             app.update(|editor| {
-                if let Some(frame) = editor.document.visit.preview.working.prepared() {
-                    let active = frame.request.clone();
+                let active = editor
+                    .document
+                    .viewer
+                    .preview()
+                    .working
+                    .prepared()
+                    .map(|frame| frame.request.clone());
+                if let Some(active) = active {
                     assert!(
                         active.same_calculation(&first) || active.same_calculation(&last),
                         "superseded controls cannot become completed captures"
@@ -279,7 +298,7 @@ fn running_capture_coalesces_superseded_controls_and_finishes_with_the_latest_co
                     assert_coherent(editor, &active);
                 }
             });
-            if app.read(|e| e.document.visit.preview.working.support_ready()) {
+            if app.read(|e| e.document.viewer.preview().working.support_ready()) {
                 break;
             }
             assert!(std::time::Instant::now() < deadline);
