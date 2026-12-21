@@ -293,7 +293,7 @@ fn removing_every_photo_clears_working_images_and_stale_replies_but_keeps_roll_b
             assert!(editor.document.viewer.id().is_none());
             assert!(
                 editor.document.viewer.loaded().is_none()
-                    && editor.document.visit.pending_preview.is_none()
+                    && editor.document.viewer.pending_proxy().is_none()
             );
             assert!(
                 editor

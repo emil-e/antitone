@@ -309,7 +309,7 @@ fn retiring_the_document_cancels_its_search_without_publishing_into_the_replacem
             queue(e, [80, 80], cx);
         });
         let call = gate.next(app);
-        app.update(|e| e.document = e.document.replacement(Document::default()));
+        app.update(|e| e.document = e.replacement(Document::default()));
         app.run_until(Duration::from_secs(5), |_| call.cancelled.is_cancelled());
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         app.pump();
@@ -927,7 +927,7 @@ fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfa
             );
             assert!(!e.dust_donor_regions().is_empty());
         });
-        app.update(|e| e.source_backend = Some(sources));
+        app.update(|e| e.set_source_backend(Some(sources), None));
         paint(app);
         app.run_until(Duration::from_secs(10), |e| {
             e.dust_render_state() == "Repair failed"

@@ -294,7 +294,7 @@ fn adding_photos_does_not_retire_a_selected_source_request() {
         ProviderFixture::holding(e.source_backend.clone().unwrap(), move |key, priority| {
             key.path() == target && priority == source_loading::Priority::Foreground
         });
-    e.source_backend = Some(provider);
+    e.set_source_backend(Some(provider), None);
     e.document
         .fixture()
         .import(std::slice::from_ref(&first))
@@ -398,9 +398,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
         )
         .unwrap();
     // Metadata Open has no runtime viewing transforms until source completion.
-    e.document = e
-        .document
-        .replacement(Document::open(saved.path.as_deref().unwrap()).unwrap());
+    e.document = e.replacement(Document::open(saved.path.as_deref().unwrap()).unwrap());
     e.document.viewer.set_id(Some(id));
     e.source_white_balance = white;
     assert_eq!(
@@ -461,9 +459,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
                 expected,
                 "runtime viewing facts survive metadata publications independently of snapshots"
             );
-            e.document = e
-                .document
-                .replacement(Document::open(saved.path.as_deref().unwrap()).unwrap());
+            e.document = e.replacement(Document::open(saved.path.as_deref().unwrap()).unwrap());
             assert_eq!(
                 e.document
                     .source_preview(e.document.accepted().project.source(id).unwrap())

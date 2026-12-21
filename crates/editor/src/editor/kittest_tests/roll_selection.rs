@@ -544,7 +544,7 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
                 e.document.accepted().project.source(first).unwrap().crop,
                 Some(crop)
             );
-            assert!(e.document.visit.pending_preview.is_some());
+            assert!(e.document.viewer.pending_proxy().is_some());
             assert_eq!(e.canvas_frame.layout.unwrap().0.composition.crop(), crop);
         });
         held.release();

@@ -17,7 +17,7 @@ fn cacheless_editor() -> (
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
     editor.document.cache.set_budget(0);
-    editor.source_backend = Some(loader.provider());
+    editor.set_source_backend(Some(loader.provider()), None);
     AuthoredRebate::Roll.install(&mut editor);
     (editor, loader, loads, directory)
 }

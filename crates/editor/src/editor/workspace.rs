@@ -85,7 +85,6 @@ impl Editor {
             )
         });
         self.begin_control_pass(interrupted);
-        self.validate_pending_preview();
         self.update_fullscreen(&context);
         let command = self.take_menu_command(ui);
         if self.interaction_blocked() {

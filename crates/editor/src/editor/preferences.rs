@@ -6,7 +6,7 @@ use super::{
     recent_projects::RecentProjects,
     ui,
 };
-use crate::thumbnails::disk;
+use crate::source::camera_previews::disk;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::{collections::BTreeMap, io::Write, path::PathBuf};
@@ -216,7 +216,12 @@ impl Editor {
     }
 
     fn apply_disk_limit(&self) {
-        if let Some(cache) = self.document.thumbnails.disk_cache() {
+        if let Some(cache) = self
+            .document
+            .acquisition
+            .as_ref()
+            .and_then(|p| p.previews.disk())
+        {
             cache.set_budget(self.preferences.disk_cache_bytes);
         }
     }

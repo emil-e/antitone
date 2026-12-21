@@ -31,7 +31,7 @@ use crate::{
         OutputTarget,
         preview::{PhotographRequest, PreviewRenderer},
     },
-    source::{SourceCache, SourceLoader, SourceProvider},
+    source::{PixelCache, SourceLoader},
     viewport::CanvasLayout,
 };
 use egui_kittest::TestRenderer;
@@ -111,12 +111,7 @@ fn surface() -> impl FnMut(&TestApplication<'_, Album>, Vec<egui::Event>) -> Can
 }
 
 fn with_album(
-    test: impl FnOnce(
-        &mut TestApplication<'_, Album>,
-        AutoCrop<dyn Tool>,
-        &spatial::Service,
-        Arc<dyn SourceProvider>,
-    ),
+    test: impl FnOnce(&mut TestApplication<'_, Album>, AutoCrop<dyn Tool>, &spatial::Service),
 ) {
     let files = [12000, 18000].map(|level| {
         crate::raw_fixture::bayer_dng_with_as_shot_samples([1; 3], |x, y| {
@@ -136,8 +131,8 @@ fn with_album(
     let selected = document.project.sources[0].id;
     let loader = SourceLoader::new();
     let backend = loader.provider(None);
-    let cache = Arc::new(SourceCache::new(0));
-    let photos = cache.provider(backend.clone());
+    let cache = Arc::new(PixelCache::new(0));
+    let previews = crate::acquisition::Acquisition::new(backend.clone(), cache.clone(), None);
     let samples = SamplingInputs::for_document(&document);
     let editing = Editing::new(document).unwrap();
     let regions = spatial::Service::new(&editing, cache, samples.access());
@@ -145,7 +140,7 @@ fn with_album(
     let input = WorkspaceInput::default();
     let display = display();
     let album = Album {
-        viewer: Viewer::new(editing.reader(), display.photo_preview()),
+        viewer: Viewer::new(editing.reader(), display.photo_preview(), Some(previews)),
         editing,
         display,
         host: Default::default(),
@@ -161,8 +156,8 @@ fn with_album(
         album.host.handle(),
     );
     with_application(album, |app| {
-        browse(app, photos.clone(), selected);
-        test(app, crop, &regions, photos);
+        browse(app, selected);
+        test(app, crop, &regions);
     });
     loader.close();
 }
@@ -176,20 +171,13 @@ fn display() -> Display {
     ))
 }
 
-fn browse(app: &mut TestApplication<'_, Album>, photos: Arc<dyn SourceProvider>, id: SourceId) {
+fn browse(app: &mut TestApplication<'_, Album>, id: SourceId) {
     app.enter(|album, cx| {
         album
             .viewer
-            .select(
-                id,
-                Some(photos),
-                &cx.executor(),
-                |result| {
-                    result.unwrap();
-                    None
-                },
-                |_, _| {},
-            )
+            .select(id, &cx.executor(), |result| {
+                result.unwrap();
+            })
             .unwrap();
     });
     app.run_until(Duration::from_secs(30), |album| {
@@ -203,7 +191,7 @@ fn browse(app: &mut TestApplication<'_, Album>, photos: Arc<dyn SourceProvider>,
 
 #[test]
 fn a_retired_host_cannot_start_a_modal_review_on_a_live_document() {
-    with_album(|app, mut crop, regions, _| {
+    with_album(|app, mut crop, regions| {
         app.enter(|album, cx| {
             let ids = album.editing.accepted().project.source_ids().collect();
             assert!(crop.review_available());
@@ -222,7 +210,7 @@ fn a_retired_host_cannot_start_a_modal_review_on_a_live_document() {
 
 #[test]
 fn dropping_a_photo_suggestion_leaves_preparation_available_for_the_next_request() {
-    with_album(|app, crop, regions, _| {
+    with_album(|app, crop, regions| {
         let (id, before) = app.read(|album| {
             (
                 album.viewer.id().unwrap(),
@@ -259,7 +247,7 @@ fn dropping_a_photo_suggestion_leaves_preparation_available_for_the_next_request
 
 #[test]
 fn preparation_can_finish_without_access_to_the_album_and_only_the_batch_survives_browsing() {
-    with_album(|app, mut crop, regions, _| {
+    with_album(|app, mut crop, regions| {
         let ids = app.read(|album| {
             album
                 .editing
@@ -315,7 +303,7 @@ fn preparation_can_finish_without_access_to_the_album_and_only_the_batch_survive
 
 #[test]
 fn a_live_host_and_identical_photos_do_not_retarget_a_retired_review_or_waiter() {
-    with_album(|app, mut crop, regions, _| {
+    with_album(|app, mut crop, regions| {
         let before = app.read(|album| album.editing.accepted());
         app.enter(|album, cx| {
             crop.start_review(
@@ -371,7 +359,7 @@ fn a_live_host_and_identical_photos_do_not_retarget_a_retired_review_or_waiter()
 
 #[test]
 fn manual_crop_can_resize_cancel_and_apply_through_the_same_host() {
-    with_album(|app, crop, _, _| {
+    with_album(|app, crop, _| {
         let before = app.read(|album| album.editing.accepted());
         let id = before.project.sources[0].id;
         let tools = app.read(|album| album.host.handle());
@@ -420,7 +408,7 @@ fn manual_crop_can_resize_cancel_and_apply_through_the_same_host() {
 
 #[test]
 fn detect_browse_drag_and_apply_with_an_intervening_grade() {
-    with_album(|app, mut crop, regions, photos| {
+    with_album(|app, mut crop, regions| {
         let before = app.read(|album| album.editing.accepted().project.clone());
         let tools = app.read(|album| album.host.handle());
         app.enter(|album, cx| {
@@ -491,7 +479,7 @@ fn detect_browse_drag_and_apply_with_an_intervening_grade() {
                 .unwrap();
             writer.commit(grade).unwrap();
         });
-        browse(app, photos, second);
+        browse(app, second);
         let graded = app.read(|album| album.editing.accepted().project.clone());
         let proposals = || tools.roll_preview().images.compositions;
         let initial = proposals();

@@ -138,7 +138,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     let load = |scope: &DocumentScope| {
         pollster::block_on(acquire(&scope.accepted(), id, loader.provider(None)).unwrap()).unwrap()
     };
-    let (first, _) = load(&scope);
+    let first = load(&scope);
     assert_eq!(first.developed.white_balance(), [2., 1., 3., 1.]);
     assert_eq!(
         first.key.development().mode,
@@ -154,10 +154,9 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
 
     std::fs::copy(updated.path(), &raw).unwrap();
     let reopened: DocumentScope = Document::open(&path).unwrap().into();
-    let (second, proxy) = load(&reopened);
+    let second = load(&reopened);
     assert_eq!(second.developed.white_balance(), [4., 1., 2., 1.]);
     assert_eq!(second.reference, Some(ReferenceExposure::Recorded(ev)));
-    assert!(proxy.is_none());
     let recipe = reopened.accepted().image_recipe(id).unwrap();
     let (_, matrix) = recipe.neutral.processing_transform().unwrap();
     assert_eq!(matrix, second.developed.camera_to_ap1() * ev.exp2());

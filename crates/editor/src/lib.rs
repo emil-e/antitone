@@ -3,6 +3,7 @@
 
 use antitone::*;
 
+mod acquisition;
 pub mod application;
 mod canvas;
 pub mod editor;

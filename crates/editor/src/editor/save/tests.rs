@@ -17,7 +17,7 @@ fn editor() -> (Editor, crate::source::SourceLoader) {
         .viewer
         .set_id(editor.document.accepted().project.source_ids().next());
     let scheduler = crate::source::SourceLoader::new();
-    editor.source_backend = Some(scheduler.provider(None));
+    editor.set_source_backend(Some(scheduler.provider(None)), None);
     (editor, scheduler)
 }
 
@@ -352,7 +352,7 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
                 .join("tests/fixtures/raw/patches.dng")],
         )
         .unwrap();
-    let parent = Arc::new(crate::source::SourceCache::new(0));
+    let parent = Arc::new(crate::source::PixelCache::new(0));
     let accepted = document.project.clone();
     let source = document.project.sources[0].id;
     let path = document.source_path(source).unwrap();
@@ -370,7 +370,7 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
     parent.publish_source(key.clone(), scan.clone()).unwrap();
     let loader = crate::source::SourceLoader::new();
     let provider = loader.provider(Some(parent.clone()));
-    let (acquired, _) = pollster::block_on(
+    let acquired = pollster::block_on(
         crate::editor::source::acquire(&document, source, provider.clone()).unwrap(),
     )
     .unwrap();

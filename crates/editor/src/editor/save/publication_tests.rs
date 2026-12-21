@@ -172,7 +172,7 @@ fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_t
     let mut editor = crate::editor::tests::authored_fixture(&["bare-light.dng", "patches.dng"]);
     let id = editor.document.accepted().project.sources[1].id;
     let loader = crate::source::SourceLoader::new();
-    editor.source_backend = Some(loader.provider(None));
+    editor.set_source_backend(Some(loader.provider(None)), None);
     editor.source_loader = Some(loader.clone());
     let (starts, published, mut release) =
         observe(&mut editor.document.fixture(), WritePhase::BeforeWrite);
@@ -241,7 +241,7 @@ fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
     editor.document.fixture().project.rendering.lut = Some(asset);
     let loader = crate::source::SourceLoader::new();
     loader.close();
-    editor.source_backend = Some(loader.provider(None));
+    editor.set_source_backend(Some(loader.provider(None)), None);
     editor.display.renderer =
         Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
     let expected = editor.document.accepted().project.clone();

@@ -34,7 +34,7 @@ fn editor(
             .unwrap();
         let mut editor = crate::editor::tests::fixture();
         editor.display.presentation = Ok(Presentation::new(&device).await.unwrap());
-        editor.document = editor.document.replacement(document);
+        editor.document = editor.replacement(document);
         editor.set_dmin(
             editor
                 .document
@@ -58,7 +58,7 @@ fn editor(
             gpu_bytes: 0,
         });
 
-        editor.source_backend = Some(scheduler.provider(None));
+        editor.set_source_backend(Some(scheduler.provider(None)), None);
         editor
     })
 }
@@ -77,7 +77,7 @@ fn editor_with_held_delivery(document: Document, disk: &std::path::Path) -> (Edi
     let (backend, control) =
         ProviderFixture::holding_after_acquisition(scheduler.provider(None), |_, _| true);
     let mut editor = editor(document, disk, scheduler);
-    editor.document.thumbnails.backend = Some(backend);
+    editor.document.thumbnails.set_backend(backend);
     (editor, control)
 }
 
@@ -112,7 +112,7 @@ fn visible_then_eager_demand_finishes_without_paint_at_zero_optional_limits() {
                 let key = tests::key(&editor.document.accepted(), id);
                 assert!(
                     disk::DiskCache::at(disk.path().to_owned())
-                        .load(&key.source)
+                        .load(&key.source.store_key().unwrap())
                         .unwrap()
                         .is_some()
                 );
@@ -205,20 +205,18 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     document.import(&[raw.path().to_owned()]).unwrap();
     let source = document.project.sources[0].clone();
     let mut editor = Editor::state();
-    editor.document = editor.document.replacement(document);
+    editor.document = editor.replacement(document);
     let accepted = editor.thumbnail_key(&source);
     let loader = source_loading::SourceLoader::for_tests();
-    let cache = Arc::new(crate::source::SourceCache::new(1 << 20));
-    let photos = crate::photo_acquisition::Photos {
-        sources: loader.provider(Some(cache.clone())),
-    };
+    let cache = Arc::new(crate::source::PixelCache::new(1 << 20));
+    let acquisition =
+        crate::acquisition::Acquisition::new(loader.provider(None), cache.clone(), None);
     let priority = source_loading::Priority::Visible;
     let unity = pollster::block_on(crate::thumbnails::prepare_proxy(
         &accepted.source,
         raw.path(),
-        &photos,
+        &acquisition,
         priority,
-        None,
         None,
     ))
     .unwrap();
@@ -236,9 +234,8 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let acquired = pollster::block_on(crate::thumbnails::prepare_proxy(
         &cold.source,
         raw.path(),
-        &photos,
+        &acquisition,
         priority,
-        None,
         None,
     ))
     .unwrap();
@@ -259,12 +256,12 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let proxy = pollster::block_on(crate::thumbnails::prepare_proxy(
         &key.source,
         raw.path(),
-        &photos,
+        &acquisition,
         priority,
-        Some(acquired),
         Some(recipe),
     ))
     .unwrap();
+    assert!(Arc::ptr_eq(&proxy, &acquired));
     let memo = &key.source.facts.reference;
     assert!(memo.get().is_some(), "graded Digital must resolve exposure");
     assert_eq!(recipe.neutral.starting_exposure(), memo.get());
@@ -397,7 +394,7 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
                 );
                 assert!(
                     editor.document.viewer.loaded().is_none()
-                        && editor.document.visit.pending_preview.is_none()
+                        && editor.document.viewer.pending_proxy().is_none()
                 );
             });
             let output = frame(app, vec![]);
@@ -538,7 +535,7 @@ fn zero_retention_prepares_offscreen_cpu_disk_work_without_gpu_residency_or_pain
                 let key = tests::key(&editor.document.accepted(), id);
                 assert!(
                     disk::DiskCache::at(disk.path().to_owned())
-                        .load(&key.source)
+                        .load(&key.source.store_key().unwrap())
                         .unwrap()
                         .is_some()
                 );
@@ -599,7 +596,7 @@ fn retiring_visible_gpu_demand_keeps_document_cpu_completion_and_disk_publicatio
             );
             assert!(
                 disk::DiskCache::at(disk.path().to_owned())
-                    .load(&key.source)
+                    .load(&key.source.store_key().unwrap())
                     .unwrap()
                     .is_some()
             );
@@ -625,7 +622,7 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
         assert_eq!(old.key.path(), old_path);
         assert_eq!(old.priority, Priority::Eager);
         app.enter(|editor, access| {
-            editor.document = editor.document.replacement(second);
+            editor.document = editor.replacement(second);
             begin(editor, access, Vec::new());
         });
         let next = control.wait_in(app, Duration::from_secs(10));
@@ -650,7 +647,7 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
             );
             assert!(
                 disk::DiskCache::at(disk.path().to_owned())
-                    .load(&current.source)
+                    .load(&current.source.store_key().unwrap())
                     .unwrap()
                     .is_some()
             );
@@ -666,7 +663,7 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
         });
         assert!(
             disk::DiskCache::at(disk.path().to_owned())
-                .load(&old_key.source)
+                .load(&old_key.source.store_key().unwrap())
                 .unwrap()
                 .is_none()
         );
@@ -684,12 +681,12 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
     let disk = tempfile::tempdir().unwrap();
     let load = crate::editor::source::acquire(&document, id, backend.clone()).unwrap();
     let mut editor = editor(document, disk.path(), scheduler);
-    editor.document.thumbnails.backend = Some(backend);
+    editor.document.thumbnails.set_backend(backend);
 
     with_application(editor, |app| {
         let foreground = app
             .access()
-            .spawn(move |_| async move { load.await.map(|(photo, _)| photo.key.file().clone()) })
+            .spawn(move |_| async move { load.await.map(|photo| photo.key.file().clone()) })
             .unwrap();
         let other_request = control.wait_in(app, Duration::from_secs(10));
         assert_eq!(other_request.priority, Priority::Foreground);
@@ -699,7 +696,7 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
         assert_eq!(thumbnail.priority, Priority::Visible);
         assert_eq!(thumbnail.key, other_request.key);
         app.update(|editor| {
-            editor.document = editor.document.replacement(Document::default());
+            editor.document = editor.replacement(Document::default());
         });
         app.run_until(Duration::from_secs(5), |_| thumbnail.is_retired());
         assert!(!thumbnail.resume());
@@ -756,7 +753,7 @@ fn application_shutdown_retires_acquired_thumbnail_before_disk_publication() {
     assert!(store.upgrade().is_none());
     assert!(
         disk::DiskCache::at(disk.path().to_owned())
-            .load(&key.source)
+            .load(&key.source.store_key().unwrap())
             .unwrap()
             .is_none()
     );

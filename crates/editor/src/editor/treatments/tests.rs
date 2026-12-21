@@ -38,7 +38,7 @@ pub(super) fn editor_with_limits(limits: wgpu::Limits) -> (Editor, source_loadin
     });
     let scheduler = source_loading::SourceLoader::new();
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
-    e.source_backend = Some(scheduler.provider(None));
+    e.set_source_backend(Some(scheduler.provider(None)), None);
     e.gpu = Some(crate::editor::GpuHandles {
         evaluation: renderers.evaluation().clone(),
         queue: queue.clone(),

@@ -42,7 +42,7 @@ impl CacheBudgets {
 /// Compose the concrete stores' optional allowances; active consumers keep their leases.
 pub(super) fn apply_budgets(
     budgets: CacheBudgets,
-    sources: &crate::source::SourceCache,
+    sources: &crate::source::PixelCache,
     thumbnails: &mut super::Thumbnails,
     evaluation: Option<&crate::evaluation::Context>,
 ) {

@@ -120,7 +120,7 @@ fn acquisition_preserves_source_identity_and_pixels_without_editor_or_gpu() {
         scheduler.provider(Some(document.cache.clone())),
     )
     .unwrap();
-    let (photo, _) = pollster::block_on(load).unwrap();
+    let photo = pollster::block_on(load).unwrap();
     assert_eq!(document.cache.charges().retained, 0);
     assert_eq!(photo.key, document.accepted().source_key(id).unwrap());
     assert_eq!(

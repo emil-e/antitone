@@ -70,7 +70,15 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         queue.clone(),
         Arc::new(Looks::new(device)),
     ));
-    let mut viewer = Viewer::new(editing.reader(), display.photo_preview());
+    let mut viewer = Viewer::new(
+        editing.reader(),
+        display.photo_preview(),
+        Some(crate::acquisition::Acquisition::new(
+            loader.provider(None),
+            Arc::new(crate::source::PixelCache::new(0)),
+            None,
+        )),
+    );
     let host = ToolHost::<dyn Tool>::default();
     let tools = host.handle();
     let input = WorkspaceInput::default();
@@ -82,16 +90,9 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         let executor = app.access().executor();
         let cx = Context::new(executor.clone(), &activities, &dialogs, &status);
         viewer
-            .select(
-                photo,
-                Some(loader.provider(None)),
-                &executor,
-                |result| {
-                    result.unwrap();
-                    None
-                },
-                |_, _| {},
-            )
+            .select(photo, &executor, |result| {
+                result.unwrap();
+            })
             .unwrap();
         app.run_until(Duration::from_secs(30), |_| {
             !viewer.loading() && !viewer.preview().preparing_proxy()

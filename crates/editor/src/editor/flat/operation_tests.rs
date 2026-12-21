@@ -30,7 +30,7 @@ fn editor_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
             .unwrap()
     });
 
-    e.source_backend = Some(provider);
+    e.set_source_backend(Some(provider), None);
     e.display.renderer =
         Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
     e.document.viewer.preview_mut().working =
@@ -1265,7 +1265,7 @@ fn correction_after_reference_selection_does_not_require_a_source_provider() {
         import(app);
         begin(app, "bare-light.dng");
         wait(app);
-        app.update(|e| e.source_backend = None);
+        app.update(|e| e.set_source_backend(None, None));
         apply(app);
         wait(app);
         app.read(|e| {

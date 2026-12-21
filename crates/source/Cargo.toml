@@ -12,6 +12,7 @@ test-fixtures = ["antitone-raw/test-fixtures"]
 native = [
     "metadata", "antitone-raw/native", "dep:blocking", "dep:event-listener",
     "dep:futures-channel", "dep:futures-lite", "dep:futures-util", "dep:image", "dep:lcms2", "dep:log",
+    "dep:blake3", "dep:bytemuck", "dep:serde_json", "dep:tempfile", "dep:windows-sys",
 ]
 gpu = ["antitone-raw/gpu", "dep:antitone-gpu", "dep:wgpu"]
 dng-sdk = ["native", "antitone-raw/dng-sdk"]
@@ -19,6 +20,8 @@ dng-sdk = ["native", "antitone-raw/dng-sdk"]
 [dependencies]
 antitone-raw = { path = "../raw", default-features = false }
 antitone-gpu = { path = "../gpu", optional = true }
+blake3 = { workspace = true, optional = true }
+bytemuck = { version = "=1.25.2", optional = true }
 blocking = { version = "=1.6.1", optional = true }
 event-listener = { version = "=5.4.0", optional = true }
 futures-channel = { version = "=0.3.32", optional = true, default-features = false, features = ["std"] }
@@ -30,7 +33,12 @@ image = { version = "=0.25.10", optional = true, default-features = false, featu
 lcms2 = { version = "=6.2.0", optional = true, default-features = false, features = ["static"] }
 log = { workspace = true, optional = true }
 serde = { version = "=1.0.229", optional = true, features = ["derive"] }
+serde_json = { version = "=1.0.151", features = ["float_roundtrip"], optional = true }
+tempfile = { workspace = true, optional = true }
 wgpu = { version = "=30.0.1", optional = true, default-features = false, features = ["std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem"], optional = true }
 
 [dev-dependencies]
 antitone-raw = { path = "../raw", default-features = false, features = ["test-fixtures"] }

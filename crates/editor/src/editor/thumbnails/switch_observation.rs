@@ -174,13 +174,13 @@ fn workload(
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(device));
     let mut editor = Editor::state();
     let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let disk =
+        crate::source::camera_previews::disk::DiskCache::at(directory.path().join("thumbnails"));
     editor.document.thumbnails = (thumbnails::Thumbnails::with_provider(
         device,
         queue,
         &renderers,
-        Some(thumbnails::disk::DiskCache::at(
-            directory.path().join("thumbnails"),
-        )),
+        Some(disk.clone()),
         backend.clone(),
     ))
     .with_sources(editor.document.cache.clone());
@@ -195,7 +195,7 @@ fn workload(
     editor.set_dmin(Some(DVec3::new(0.28, 0.20, 0.14)));
 
     editor.initialize_viewer(renderers.renderer(queue));
-    editor.source_backend = Some(backend);
+    editor.set_source_backend(Some(backend), Some(disk));
     editor.gpu = Some(crate::editor::GpuHandles {
         evaluation: renderers.evaluation().clone(),
         queue: queue.clone(),

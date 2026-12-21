@@ -388,7 +388,7 @@ mod tests {
         let session = Session::new(&scope.accepted(), vec![id], target).unwrap();
         scope.external_edit.session = Some(Arc::new(session));
         let snapshot = scope.capture();
-        let replacement = scope.replacement(snapshot.clone());
+        let replacement = scope.replacement(snapshot.clone(), None);
         assert!(replacement.external_edit.session.is_none());
         assert!(
             weak.upgrade().is_some(),

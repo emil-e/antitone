@@ -258,7 +258,7 @@ fn editor(provider: Arc<dyn SourceProvider>) -> Editor {
         evaluation: renderers.evaluation().clone(),
         queue: queue.clone(),
     });
-    editor.source_backend = Some(provider);
+    editor.set_source_backend(Some(provider), None);
     editor.display.renderer = Some(renderers.renderer(&queue));
     editor
 }
@@ -285,31 +285,24 @@ fn wait_selected(control: &HeldSources, app: &mut TestApplication<'_, Editor>) -
 
 #[test]
 fn a_cache_miss_does_not_request_more_pixels_and_native_delivery_retires_a_blocked_lookup() {
-    use crate::thumbnails::disk::DiskCache;
+    use crate::source::camera_previews::disk::DiskCache;
 
     let (provider, control) = held_provider();
     let mut editor = editor(provider);
     let directory = tempfile::tempdir().unwrap();
     let disk = DiskCache::at(directory.path().into());
-    editor.document.thumbnails = editor.test_thumbnails(Some(disk.clone()));
+    editor.set_source_backend(editor.source_backend.clone(), Some(disk.clone()));
+
     let document = editor.document.accepted();
-    let key = crate::thumbnails::SourceKey::for_document(&document.project.sources[0], &document);
+    let key = document.source_key(document.project.sources[0].id).unwrap();
     with_application(editor, |app| {
-        // A fast disk miss can otherwise finish on the first poll without a task.
-        let pause = crate::background::testing::pause();
         start(app);
         let first = wait_selected(&control, app);
-        drop(pause);
         app.run_until(Duration::from_secs(10), |editor| {
-            editor
-                .document
-                .visit
-                .preview_lookup
-                .as_ref()
-                .is_some_and(|task| task.is_finished())
+            editor.document.viewer.lookup_finished() == Some(true)
         });
         assert!(control.take().is_none());
-        app.read(|editor| assert!(editor.document.visit.pending_preview.is_none()));
+        app.read(|editor| assert!(editor.document.viewer.pending_proxy().is_none()));
         app.enter(|editor, cx| editor.activate_photo(None, cx));
         app.pump();
         assert!(first.is_retired());
@@ -325,34 +318,27 @@ fn a_cache_miss_does_not_request_more_pixels_and_native_delivery_retires_a_block
         app.pump();
         assert!(abandoned.is_retired());
         app.read(|editor| {
-            assert!(editor.document.visit.pending_preview.is_none());
+            assert!(editor.document.viewer.pending_proxy().is_none());
             assert_eq!(editor.document.cache.protected_bytes(), 0);
-            assert!(
-                editor
-                    .document
-                    .cache
-                    .get_proxy(&key.store_key().unwrap())
-                    .is_none()
-            );
+            assert!(editor.document.cache.get_proxy(&key).is_none());
         });
 
         let pause = crate::background::testing::pause();
         start(app);
         let second = wait_selected(&control, app);
         app.read(|editor| {
-            let lookup = editor.document.visit.preview_lookup.as_ref().unwrap();
-            assert!(!lookup.is_finished());
+            assert_eq!(editor.document.viewer.lookup_finished(), Some(false));
         });
         assert!(second.complete(Ok(native)));
         app.run_until(Duration::from_secs(10), |editor| {
             editor.document.viewer.loaded().is_some()
         });
-        app.read(|editor| assert!(editor.document.visit.preview_lookup.is_none()));
+        app.read(|editor| assert!(editor.document.viewer.lookup_finished().is_none()));
         drop(pause);
         app.run_until(Duration::from_secs(10), |editor| {
             editor.document.viewer.preview().developed_proxy().is_some()
         });
-        app.read(|editor| assert!(editor.document.visit.pending_preview.is_none()));
+        app.read(|editor| assert!(editor.document.viewer.pending_proxy().is_none()));
         assert!(control.take().is_none());
     });
 }
@@ -383,7 +369,10 @@ fn retiring_source_ownership_does_not_clear_an_unrelated_document_activity() {
 #[test]
 fn selected_native_pixels_need_only_the_source_loader() {
     let mut editor = Editor::state();
-    editor.source_backend = Some(source_loading::SourceLoader::new().provider(None));
+    editor.set_source_backend(
+        Some(source_loading::SourceLoader::new().provider(None)),
+        None,
+    );
     let id = editor
         .document
         .fixture()

@@ -204,6 +204,7 @@ pub(super) fn fixture_gpu() -> &'static (wgpu::Device, crate::gpu::submission::Q
 pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
     let (device, queue) = fixture_gpu();
     let mut editor = Editor::new(device, queue);
+    editor.set_source_backend(editor.source_backend.clone(), None);
     editor.document.thumbnails =
         (Thumbnails::default()).with_sources(editor.document.cache.clone());
     if !paths.is_empty() {
@@ -261,21 +262,28 @@ pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {
 }
 
 pub(super) fn with_document_services(mut editor: Editor) -> Editor {
-    let renderer = editor.display.renderer.get_or_insert_with(|| {
-        let (device, queue) = fixture_gpu();
-        display::DisplayFixture::for_device(device).renderer(queue)
-    });
+    let renderer = editor
+        .display
+        .renderer
+        .get_or_insert_with(|| {
+            let (device, queue) = fixture_gpu();
+            display::DisplayFixture::for_device(device).renderer(queue)
+        })
+        .clone();
     editor.gpu = Some(GpuHandles {
         evaluation: renderer.evaluation().clone(),
         queue: renderer.queue().clone(),
     });
-    editor.source_backend = Some(
-        crate::source::SourceLoader::with_gpu(
-            renderer.evaluation().device(),
-            renderer.queue(),
-            3 << 30,
-        )
-        .provider(None),
+    editor.set_source_backend(
+        Some(
+            crate::source::SourceLoader::with_gpu(
+                renderer.evaluation().device(),
+                renderer.queue(),
+                3 << 30,
+            )
+            .provider(None),
+        ),
+        None,
     );
     editor
 }

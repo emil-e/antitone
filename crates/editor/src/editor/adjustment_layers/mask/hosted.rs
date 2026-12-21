@@ -136,7 +136,7 @@ impl<T: ?Sized + 'static> tool::Tool for MaskTool<T> {
             return None;
         }
         let viewer = &self.stack.viewer;
-        let composition = target.composition(viewer)?;
+        let composition = viewer.drawable_composition()?;
         if !current {
             let layout = viewer.navigate(canvas, composition)?;
             target.paint(viewer, canvas, layout.view());

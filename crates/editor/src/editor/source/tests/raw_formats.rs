@@ -163,7 +163,6 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                     acquire(&document.accepted(), id, document.cache.provider(backend)).unwrap(),
                 )
                 .unwrap()
-                .0
             };
             let developed = load(&document, loader.provider(None));
             let scan = developed.developed.clone();

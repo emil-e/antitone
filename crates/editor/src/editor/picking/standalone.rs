@@ -46,7 +46,15 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
         queue.clone(),
         Arc::new(Looks::new(device)),
     ));
-    let mut viewer = Viewer::new(editing.reader(), display.photo_preview());
+    let mut viewer = Viewer::new(
+        editing.reader(),
+        display.photo_preview(),
+        Some(crate::acquisition::Acquisition::new(
+            loader.provider(None),
+            Arc::new(crate::source::PixelCache::new(0)),
+            None,
+        )),
+    );
     let host = ToolHost::<dyn Tool>::default();
     let tools = host.handle();
     let picker = Picker::new(viewer.handle(), tools.clone());
@@ -59,16 +67,9 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
         let executor = app.access().executor();
         let cx = Context::new(executor.clone(), &activities, &dialogs, &status);
         viewer
-            .select(
-                id,
-                Some(loader.provider(None)),
-                &executor,
-                |photo| {
-                    photo.unwrap();
-                    None
-                },
-                |_, _| {},
-            )
+            .select(id, &executor, |photo| {
+                photo.unwrap();
+            })
             .unwrap();
         app.run_until(Duration::from_secs(30), |_| {
             !viewer.loading() && !viewer.preview().preparing_proxy()
@@ -147,7 +148,7 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
 #[test]
 fn submitting_a_measurement_can_install_the_next_picker() {
     let editing = Editing::new(Document::default()).unwrap();
-    let viewer = Viewer::new(editing.reader(), Default::default());
+    let viewer = Viewer::new(editing.reader(), Default::default(), None);
     let host = ToolHost::<dyn Tool>::default();
     let tools = host.handle();
     let picker = Rc::new(Picker::new(viewer.handle(), tools.clone()));

@@ -13,6 +13,16 @@ use std::{
     sync::Arc,
 };
 
+impl crate::thumbnails::ThumbnailSourceKey {
+    pub(in crate::editor) fn for_document(source: &Source, document: &Document) -> Self {
+        Self {
+            id: source.id,
+            facts: document.photo_facts(source),
+            mode: crate::photo_acquisition::development_request(&document.project.input).mode,
+        }
+    }
+}
+
 mod ids;
 type Result<T, E = Error> = std::result::Result<T, E>;
 

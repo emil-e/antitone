@@ -3,12 +3,14 @@ use super::{PhotoFacts, Photos};
 use crate::{
     Error,
     image_recipe::ImageRecipe,
-    source::{CameraPixels, DevelopmentWhiteBalance, Priority, SourceKey},
+    source::{
+        CameraPixels, CameraPreviews, DevelopmentWhiteBalance, Priority, ProxyLoad, SourceKey,
+        camera_previews::Lookup,
+    },
 };
 use std::{path::Path, sync::Arc};
 
-/// The inspected development and the registration that requested it stay together
-/// while the caller looks for compatible pixels in its own storage.
+/// A shared camera raster still needs this registration's binding and starting exposure.
 pub struct ProxyRequest<'a> {
     photos: &'a Photos,
     facts: Arc<PhotoFacts>,
@@ -35,29 +37,19 @@ impl Photos {
 }
 
 impl ProxyRequest<'_> {
-    pub fn available(&self) -> Option<Arc<CameraPixels>> {
-        self.photos.sources.available_proxy(&self.key)
-    }
-
     pub async fn acquire(
         &self,
-        cached: Option<Arc<CameraPixels>>,
+        previews: &CameraPreviews,
         recipe: Option<&mut Arc<ImageRecipe>>,
-    ) -> Result<Arc<CameraPixels>, Error> {
+    ) -> Result<(Arc<CameraPixels>, Lookup), Error> {
         if let Some(recipe) = &recipe {
             self.check_binding(recipe)?;
         }
-        let (pixels, developed) = match cached {
-            Some(pixels) => (pixels, None),
-            None => {
-                let loaded = self
-                    .photos
-                    .sources
-                    .load_proxy(self.key.clone(), self.priority)
-                    .await?;
-                (loaded.pixels, loaded.developed)
-            }
-        };
+        let ProxyLoad {
+            pixels,
+            developed,
+            lookup,
+        } = previews.acquire(self.key.clone(), self.priority).await?;
         if let Some(recipe) = recipe {
             if !self.key.matches_proxy(&pixels)
                 || !pixels.matches_provenance(self.key.file(), self.key.development())
@@ -70,7 +62,7 @@ impl ProxyRequest<'_> {
                 .inspect(self.key.path(), &self.facts, self.key.development().mode)
                 .await?;
         }
-        Ok(pixels)
+        Ok((pixels, lookup))
     }
 
     /// A retained camera raster can supply pixels, never a registration's grade.

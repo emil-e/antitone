@@ -319,7 +319,7 @@ fn snapshot_failures_leave_search_publication_and_existing_destinations_intact()
         std::fs::write(&path, b"existing destination").unwrap();
         let mut editor = authored_editor();
         if exporting {
-            editor.source_backend = None;
+            editor.set_source_backend(None, None);
         }
         with_search(editor, |app, gate| {
             let stroke = app.enter(|editor, cx| {

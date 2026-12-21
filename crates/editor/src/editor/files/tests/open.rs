@@ -32,7 +32,7 @@ fn editor(loader: source_loading::SourceLoader, limits: wgpu::Limits) -> Editor 
         .unwrap()
     });
     let mut editor = Editor::new(&device, &queue);
-    editor.source_backend = Some(loader.provider(None));
+    editor.set_source_backend(Some(loader.provider(None)), None);
     editor.source_loader = Some(loader);
     editor
 }
@@ -259,7 +259,7 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                     key.path() == selected && priority == source_loading::Priority::Foreground
                 },
             );
-            workspace.source_backend = Some(provider);
+            workspace.set_source_backend(Some(provider), None);
             with_application(workspace, |app| {
                 app.enter(|editor, cx| {
                     let path = saved.path.clone().unwrap();

@@ -1,17 +1,18 @@
 use super::*;
+use crate::acquisition::Acquisition;
 #[cfg(test)]
 use crate::gpu::submission::Queue;
 use crate::rendering::preview::PhotographRequest;
 use crate::rendering::preview::{CameraCalculation, DisplayTexture, PreviewRenderer};
 #[cfg(test)]
 pub(super) use crate::source::FileKey;
-use crate::source::SourceKey as NativeKey;
+#[cfg(test)]
+use crate::source::{SourceKey as NativeKey, camera_previews::disk};
 use crate::thumbnails::{
-    ImageKey, Outcome, Processed, Product, Services, SourceKey, Version, Worker, disk,
+    ImageKey, Outcome, Processed, Product, Services, ThumbnailSourceKey, Version, Worker,
 };
 #[cfg(test)]
 use crate::thumbnails::{Job, Stopped, Submission, lru::Cache};
-use std::{cell::RefCell, rc::Rc};
 
 const REFRESH_QUIET_PERIOD: Duration = Duration::from_millis(150);
 
@@ -21,17 +22,8 @@ mod work;
 mod worker_tests;
 #[cfg(test)]
 mod workflow_tests;
+#[cfg(test)]
 pub(super) use crate::scan::CameraPixels as Proxy;
-
-impl SourceKey {
-    pub(in crate::editor) fn for_document(source: &Source, document: &Document) -> Self {
-        Self {
-            id: source.id,
-            facts: document.photo_facts(source),
-            mode: crate::photo_acquisition::development_request(&document.project.input).mode,
-        }
-    }
-}
 
 impl ImageKey {
     fn current_recipe(&self, document: &Document) -> bool {
@@ -44,27 +36,6 @@ impl ImageKey {
                 .image_recipe(self.source.id)
                 .is_err_and(|error| error.to_string() == *reason),
         }
-    }
-}
-
-pub(super) struct SelectedPreview {
-    key: SourceKey,
-    area: Rect,
-    pub(super) proxy: crate::rendering::preview::GpuProxy,
-}
-
-impl SelectedPreview {
-    pub(super) fn area(&self) -> Rect {
-        self.area
-    }
-
-    pub(super) fn current_source(&self, document: &Document, source: Option<SourceId>) -> bool {
-        source == Some(self.key.id)
-            && document
-                .project
-                .source(self.key.id)
-                .ok()
-                .is_some_and(|source| SourceKey::for_document(source, document) == self.key)
     }
 }
 
@@ -93,31 +64,14 @@ fn thumbnail_renderer(
     resources.renderer(queue)
 }
 
-/// The visible cards can change while a selected preview is loading.
-#[derive(Default)]
-struct ProtectedProxies {
-    selected: Option<NativeKey>,
-    visible: Vec<NativeKey>,
-}
-
-impl ProtectedProxies {
-    fn apply(&self, cache: &crate::source::SourceCache) {
-        let keys = self.visible.iter().chain(&self.selected).cloned().collect();
-        cache.protect_proxies(keys);
-    }
-
-    fn select(&mut self, cache: &crate::source::SourceCache, key: Option<NativeKey>) {
-        self.selected = key;
-        self.apply(cache);
-    }
-}
-
 pub(super) struct Thumbnails {
     pub(super) processed: Processed,
     work: work::ThumbnailWork,
     composing: Vec<ResidentCalculation>,
-    pub(super) sources: Arc<crate::source::SourceCache>,
-    protected: Rc<RefCell<ProtectedProxies>>,
+    sources: Arc<crate::source::PixelCache>,
+    #[cfg(test)]
+    seed_guard: Option<crate::source::ProxyProtection>,
+    visible_proxies: Option<crate::source::ProxyProtection>,
     card_limit: usize,
     pressure: memory::Pressure,
     #[cfg(test)]
@@ -125,7 +79,9 @@ pub(super) struct Thumbnails {
     refresh: Option<(ImageKey, std::time::Instant)>,
     repaint: Arc<std::sync::OnceLock<egui::Context>>,
     embedded: embedded::EmbeddedPreviews,
-    backend: Option<Arc<dyn crate::source::SourceProvider>>,
+    acquisition: Option<Acquisition>,
+    #[cfg(test)]
+    test_backend: Option<Arc<dyn source_loading::SourceProvider>>,
     visible: Vec<SourceId>,
     preview: Preview,
 }
@@ -140,10 +96,12 @@ impl Default for Thumbnails {
             work: Default::default(),
             composing: Vec::new(),
             #[cfg(test)]
-            sources: Arc::new(crate::source::SourceCache::new(test_source_limit)),
+            sources: Arc::new(crate::source::PixelCache::new(test_source_limit)),
             #[cfg(not(test))]
-            sources: Arc::new(crate::source::SourceCache::new(0)),
-            protected: Default::default(),
+            sources: Arc::new(crate::source::PixelCache::new(0)),
+            #[cfg(test)]
+            seed_guard: None,
+            visible_proxies: None,
             card_limit,
             pressure: memory::Pressure::Normal,
             #[cfg(test)]
@@ -151,7 +109,9 @@ impl Default for Thumbnails {
             refresh: None,
             repaint: Arc::default(),
             embedded: Default::default(),
-            backend: None,
+            acquisition: None,
+            #[cfg(test)]
+            test_backend: None,
             visible: Vec::new(),
             preview: Preview::default(),
         }
@@ -169,53 +129,6 @@ impl Thumbnails {
         &self.preview
     }
 
-    /// Return a usable preview for this registration without developing or metering it.
-    pub(super) fn cached_preview(
-        &self,
-        document: &Document,
-        id: SourceId,
-    ) -> impl Future<Output = Result<Option<SelectedPreview>, Error>> + use<> {
-        let source = document
-            .project
-            .source(id)
-            .map(|source| (SourceKey::for_document(source, document), source.crop));
-        let negative = document.project.input.is_negative();
-        let locator = document.source_path(id);
-        let worker = self
-            .processed
-            .services
-            .as_ref()
-            .and_then(Services::worker)
-            .cloned();
-        let sources = self.source_provider();
-        let cache = self.sources.clone();
-        let protected = self.protected.clone();
-
-        async move {
-            let (key, crop) = source?;
-            if !negative && key.facts.reference.get().is_none() {
-                return Ok(None);
-            }
-            let (Some(worker), Some(sources)) = (worker, sources) else {
-                return Ok(None);
-            };
-            let locator = locator?;
-            let photos = crate::photo_acquisition::Photos { sources };
-            let Some((pixels, proxy)) = worker.cached_preview(&key, &locator, &photos).await?
-            else {
-                return Ok(None);
-            };
-            let native = key.facts.known_key(&locator, key.mode)?;
-            let area = native.development().layout.active_area.into();
-            if let Some(crop) = crop {
-                crop.region(area)?;
-            }
-            protected.borrow_mut().select(&cache, Some(native.clone()));
-            cache.publish_proxy(native, pixels)?;
-            Ok(Some(SelectedPreview { key, area, proxy }))
-        }
-    }
-
     #[cfg(test)]
     pub fn seed(
         &mut self,
@@ -228,19 +141,15 @@ impl Thumbnails {
         self.seed_proxy(key, proxy);
     }
 
-    pub(super) fn seed_proxy(&mut self, key: NativeKey, proxy: Arc<Proxy>) {
-        self.protected
-            .borrow_mut()
-            .select(&self.sources, Some(key.clone()));
-        // Readmit the selected development after the document budget is bound.
-        let _ = self.sources.get(&key);
-        if let Err(error) = self.sources.publish_proxy(key, proxy) {
-            log::warn!(error = error.to_string().as_str(); "selected_proxy_admission_rejected");
-        }
+    #[cfg(test)]
+    fn seed_proxy(&mut self, key: NativeKey, proxy: Arc<Proxy>) {
+        self.seed_guard = Some(self.sources.protect_proxies(vec![key.clone()]));
+        self.sources.publish_proxy(key, proxy).unwrap();
     }
 
-    pub(super) fn release_selected(&mut self) {
-        self.protected.borrow_mut().select(&self.sources, None);
+    #[cfg(test)]
+    fn release_seed(&mut self) {
+        self.seed_guard = None;
     }
 
     pub(super) fn clear_visible(&mut self) {
@@ -251,16 +160,18 @@ impl Thumbnails {
     }
 
     fn protect_visible(&mut self, wanted: &[ImageKey]) {
-        let mut protected = self.protected.borrow_mut();
-        protected.visible = wanted
-            .iter()
-            .filter_map(|key| key.source.store_key())
-            .collect();
-        protected.apply(&self.sources);
+        self.visible_proxies = (!wanted.is_empty()).then(|| {
+            self.sources.protect_proxies(
+                wanted
+                    .iter()
+                    .filter_map(|key| key.source.store_key())
+                    .collect(),
+            )
+        });
         self.processed.protect_images(wanted.to_vec());
     }
 
-    pub(super) fn for_sources(sources: Arc<crate::source::SourceCache>) -> Self {
+    pub(super) fn for_sources(sources: Arc<crate::source::PixelCache>) -> Self {
         Self {
             sources,
             ..Self::default()
@@ -268,14 +179,42 @@ impl Thumbnails {
     }
 
     #[cfg(test)]
-    pub(super) fn with_sources(mut self, sources: Arc<crate::source::SourceCache>) -> Self {
+    pub(super) fn with_sources(mut self, sources: Arc<crate::source::PixelCache>) -> Self {
         sources.set_budget(self.test_source_limit);
-        self.sources = sources;
+        self.set_sources(sources);
         self
     }
 
-    pub(super) fn for_document(&self, sources: Arc<crate::source::SourceCache>) -> Self {
+    #[cfg(test)]
+    pub(super) fn set_sources(&mut self, sources: Arc<crate::source::PixelCache>) {
+        self.visible_proxies = None;
+        self.sources = sources;
+        if let Some(backend) = self.test_backend.clone() {
+            self.set_backend(backend);
+        }
+    }
+
+    pub(super) fn for_document(
+        &self,
+        sources: Arc<crate::source::PixelCache>,
+        acquisition: Option<Acquisition>,
+    ) -> Self {
+        #[cfg(test)]
+        let acquisition = match self.test_backend.clone() {
+            Some(backend) => {
+                let disk = self
+                    .acquisition
+                    .as_ref()
+                    .and_then(|a| a.previews.disk())
+                    .cloned();
+                Some(Acquisition::new(backend, sources.clone(), disk))
+            }
+            None => acquisition,
+        };
         Self {
+            acquisition,
+            #[cfg(test)]
+            test_backend: self.test_backend.clone(),
             sources,
             card_limit: self.card_limit,
             pressure: self.pressure,
@@ -284,21 +223,21 @@ impl Thumbnails {
             processed: self
                 .processed
                 .for_document(memory::allowance(self.card_limit, self.pressure)),
-            backend: self.backend.clone(),
             repaint: self.repaint.clone(),
             embedded: self.embedded.for_document(),
             ..Self::default()
         }
     }
 
-    pub(super) fn disk_cache(&self) -> Option<&disk::DiskCache> {
-        self.processed.services.as_ref()?.worker()?.disk()
-    }
-
-    pub(super) fn source_provider(&self) -> Option<Arc<dyn crate::source::SourceProvider>> {
-        self.backend
+    #[cfg(test)]
+    fn set_backend(&mut self, backend: Arc<dyn source_loading::SourceProvider>) {
+        self.test_backend = Some(backend.clone());
+        let disk = self
+            .acquisition
             .as_ref()
-            .map(|backend| self.sources.provider(backend.clone()))
+            .and_then(|a| a.previews.disk())
+            .cloned();
+        self.acquisition = Some(Acquisition::new(backend, self.sources.clone(), disk));
     }
 
     #[cfg(test)]
@@ -341,17 +280,23 @@ impl Thumbnails {
             .set_budget(memory::allowance(self.card_limit, pressure));
     }
 
-    pub fn new(
-        renderer: Arc<PreviewRenderer>,
-        sources: Arc<dyn crate::source::SourceProvider>,
+    pub(super) fn new(
+        gpu: Arc<PreviewRenderer>,
+        sources: Arc<crate::source::PixelCache>,
+        acquisition: Acquisition,
         card_limit: usize,
     ) -> Self {
-        Self::with_gpu(
-            renderer,
-            disk::DiskCache::default_location(),
-            sources,
+        let mut processed = Processed::new(card_limit);
+        processed.gpu = Some(gpu.clone());
+        processed.services = Some(Services::Production(Worker::new(gpu)));
+        Self {
             card_limit,
-        )
+            sources,
+            acquisition: Some(acquisition),
+            processed,
+            embedded: embedded::EmbeddedPreviews::new(),
+            ..Self::default()
+        }
     }
 
     #[cfg(test)]
@@ -405,21 +350,17 @@ impl Thumbnails {
         state
     }
 
+    #[cfg(test)]
     fn with_gpu(
         gpu: Arc<PreviewRenderer>,
         disk: Option<disk::DiskCache>,
         backend: Arc<dyn source_loading::SourceProvider>,
         card_limit: usize,
     ) -> Self {
-        let mut state = Self {
-            card_limit,
-            processed: Processed::new(card_limit),
-            ..Self::default()
-        };
-        state.processed.gpu = Some(gpu.clone());
-        state.embedded = embedded::EmbeddedPreviews::new();
-        state.backend = Some(backend);
-        state.processed.services = Some(Services::Production(Worker::new(gpu, disk)));
+        let cache = Arc::new(crate::source::PixelCache::new(0));
+        let acquisition = Acquisition::new(backend.clone(), cache.clone(), disk);
+        let mut state = Self::new(gpu, cache, acquisition, card_limit);
+        state.test_backend = Some(backend);
         state
     }
 
@@ -440,7 +381,7 @@ impl Thumbnails {
                         .source(key.source.id)
                         .ok()
                         .is_some_and(|source| {
-                            SourceKey::for_document(source, document) == key.source
+                            ThumbnailSourceKey::for_document(source, document) == key.source
                         })
             })
             .count()
@@ -451,7 +392,9 @@ impl Thumbnails {
             .project
             .source(outcome.key.source.id)
             .ok()
-            .is_some_and(|source| SourceKey::for_document(source, document) == outcome.key.source);
+            .is_some_and(|source| {
+                ThumbnailSourceKey::for_document(source, document) == outcome.key.source
+            });
         let preview = &self.preview;
         self.processed.complete(outcome, source_current, |key| {
             if key.target != target {
@@ -486,7 +429,7 @@ impl Editor {
     }
 
     fn thumbnail_key(&self, source: &Source) -> ImageKey {
-        let key = SourceKey {
+        let key = ThumbnailSourceKey {
             id: source.id,
             facts: self.document.accepted().photo_facts(source),
             mode: crate::photo_acquisition::development_request(self.input().interpretation()).mode,
@@ -737,11 +680,6 @@ impl ThumbnailProvider {
         let thumbnails = &mut editor.document.thumbnails;
         thumbnails.preview = preview;
         thumbnails.repaint.get_or_init(|| context.clone());
-        if editor.document.visit.pending_preview.is_none()
-            && editor.document.viewer.loaded().is_none()
-        {
-            thumbnails.release_selected();
-        }
         Self::default()
     }
 
@@ -921,7 +859,11 @@ fn start_next_embedded_preview(
         return;
     }
 
-    let sources = document.thumbnails.source_provider();
+    let sources = document
+        .thumbnails
+        .acquisition
+        .as_ref()
+        .map(|p| p.photos.sources.clone());
     let presentation = context.clone();
     let accepted = document.accepted();
     document
@@ -955,9 +897,9 @@ impl Editor {
             .accepted()
             .source_path(key.source.id)
             .expect("thumbnail locator");
-        let sources = self.document.thumbnails.source_provider();
+        let acquisition = self.document.thumbnails.acquisition.clone();
         let processed = &mut self.document.thumbnails.processed;
-        let Some((request, task)) = processed.request(key, locator, render, priority, sources)
+        let Some((request, task)) = processed.request(key, locator, render, priority, acquisition)
         else {
             return;
         };
@@ -970,20 +912,28 @@ impl Editor {
                     return;
                 };
 
+                // A cold card's physical key may only have become known during acquisition.
+                // Keep its lease through the next visible-set update, even at zero budget.
+                let mut result = result;
+                let _pixels = result
+                    .as_mut()
+                    .ok()
+                    .and_then(|outcome| outcome.proxy.take());
                 let rendered = match result {
-                    Ok(mut outcome) => {
-                        if let Some(proxy) = outcome.proxy.take()
-                            && let Some(key) = outcome.key.source.store_key()
-                            && let Err(error) = editor.document.cache.publish_proxy(key, proxy)
-                        {
-                            log::warn!(error = error.to_string().as_str(); "thumbnail_proxy_publication_failed");
-                        }
+                    Ok(outcome) => {
                         let current = editor.document.effective_document();
                         let target = editor.preview_target();
-                        editor.document.thumbnails.complete(outcome, &current, target)
+                        editor
+                            .document
+                            .thumbnails
+                            .complete(outcome, &current, target)
                     }
                     Err(_) => {
-                        editor.document.thumbnails.processed.stopped(completion, fallback);
+                        editor
+                            .document
+                            .thumbnails
+                            .processed
+                            .stopped(completion, fallback);
                         false
                     }
                 };

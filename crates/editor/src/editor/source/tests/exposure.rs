@@ -61,9 +61,10 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         )
         .unwrap()
     };
-    let (developed, _) = load(&document);
-    let source = developed.developed;
-    let reference = developed
+    let photo = load(&document);
+    assert!(document.cache.get_preview(photo.key.file()).is_some());
+    let source = photo.developed;
+    let reference = photo
         .reference
         .as_ref()
         .expect("acquisition must resolve before publication")
@@ -80,7 +81,7 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         .source_key(before.sources[1].id)
         .unwrap();
     assert!(document.cache.get(&key).is_none());
-    let (again, _) = load(&document);
+    let again = load(&document);
     assert!(Arc::ptr_eq(&source, &again.developed));
     assert_eq!(requests.load(Ordering::SeqCst), 1);
     document
@@ -95,7 +96,7 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         })
         .unwrap(),
     );
-    let (edited, _) = load(&document);
+    let edited = load(&document);
     assert_eq!(edited.reference.as_ref(), Some(&reference));
     assert_eq!(
         document
@@ -143,14 +144,15 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
             .iter()
             .all(|source| source.starting_ev.is_none())
     );
-    let (reacquired, proxy) = load(&reopened);
+    reopened.cache.set_budget(64 << 20);
+    let reacquired = load(&reopened);
     assert_eq!(
         reacquired.reference,
         Some(ReferenceExposure::Recorded(reference.ev()))
     );
     assert!(
-        proxy.is_none(),
-        "saved exposure should not re-sample the RAW"
+        reopened.cache.get_preview(reacquired.key.file()).is_none(),
+        "saved exposure should not require the embedded metering preview"
     );
 }
 

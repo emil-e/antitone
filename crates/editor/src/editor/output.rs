@@ -169,7 +169,7 @@ impl Services {
                         Some(cache) => cache.provider_without_pixel_retention(backend),
                         None => backend,
                     };
-                    let (native, _) = Photos { sources }
+                    let native = Photos { sources }
                         .acquire(
                             locator,
                             photo.facts.clone(),
@@ -390,7 +390,7 @@ pub(super) enum Input {
 
 pub(super) struct Photo {
     pub input: Input,
-    source_cache: std::sync::Weak<crate::source::SourceCache>,
+    source_cache: std::sync::Weak<crate::source::PixelCache>,
     #[cfg(test)]
     pub hold_authoring: Option<super::correction::testing::Hold>,
     pub path: PathBuf,

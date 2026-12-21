@@ -254,7 +254,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
                 key.target = target;
                 let source_key = key.source.store_key().unwrap();
                 let image = complete(&mut thumbnails, &document, key).unwrap();
-                thumbnails.release_selected();
+                thumbnails.release_seed();
                 thumbnails.set_limits(cache_limits::CacheLimits {
                     cpu_bytes: 0,
                     ..thumbnails.default_limits()

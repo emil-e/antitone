@@ -47,16 +47,9 @@ pub(super) fn start_service_request<'a>(
         .services
         .clone()
         .expect("thumbnail service");
-    let cache = thumbnails.sources.clone();
-    let sources = thumbnails.source_provider();
+    let acquisition = thumbnails.acquisition.clone();
     cx.spawn(move |cx| async move {
-        let mut outcome = services.process(job, sources).await;
-        if let Ok(outcome) = &mut outcome
-            && let Some(proxy) = outcome.proxy.take()
-            && let Some(key) = outcome.key.source.store_key()
-        {
-            cache.publish_proxy(key, proxy).unwrap();
-        }
+        let outcome = services.process(job, acquisition).await;
         cx.update(|results| results.push(outcome));
     })
     .unwrap()
@@ -133,7 +126,7 @@ pub(super) fn key(document: &Document, id: SourceId) -> ImageKey {
         } else {
             Version::Camera
         },
-        source: SourceKey::for_document(document.project.source(id).unwrap(), document),
+        source: ThumbnailSourceKey::for_document(document.project.source(id).unwrap(), document),
         target: OutputTarget::DisplayP3,
     }
 }
@@ -195,7 +188,7 @@ fn cache_is_bounded_lru_and_replacement_does_not_grow_it() {
 }
 
 #[test]
-fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
+fn thumbnail_source_key_excludes_grading_but_includes_locator_development_and_id() {
     let mut document = fixture();
     let id = document.project.sources[0].id;
     let original = key(&document, id);
@@ -858,8 +851,11 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
         .project
         .source_ids()
         .collect::<Vec<_>>();
-    let sources =
-        crate::source::SourceLoader::for_tests().provider(Some(editor.document.cache.clone()));
+    editor.set_source_backend(
+        Some(crate::source::SourceLoader::for_tests().provider(None)),
+        None,
+    );
+    let sources = editor.source_provider().unwrap();
     for &id in &ids {
         editor
             .document
@@ -1835,7 +1831,7 @@ fn fullscreen_and_photo_switches_keep_document_owned_thumbnail_work() {
 #[test]
 fn modal_input_preserves_the_existing_current_visible_ticket() {
     let mut editor = super::super::tests::fixture();
-    editor.document = editor.document.replacement(fixture());
+    editor.document = editor.replacement(fixture());
     let id = editor.document.accepted().project.sources[0].id;
     let (thumbnails, requests) = controlled();
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
@@ -2079,7 +2075,7 @@ fn critical_pressure_releases_the_seed_when_the_working_source_is_gone() {
     );
     let key = key(&document, source.id).source.store_key().unwrap();
     assert!(thumbnails.sources.get_proxy(&key).is_some());
-    thumbnails.release_selected();
+    thumbnails.release_seed();
     assert!(thumbnails.sources.get_proxy(&key).is_none());
 }
 
@@ -2089,7 +2085,7 @@ fn obsolete_scroll_work_is_replaced_once_without_dropping_valid_source_seeds() {
     let id = document.project.sources[0].id;
     let next = document.project.sources[1].id;
     let mut editor = super::super::tests::fixture();
-    editor.document = editor.document.replacement(document);
+    editor.document = editor.replacement(document);
     let (thumbnails, requests) = controlled();
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     editor.document.thumbnails.seed(
@@ -2168,10 +2164,9 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
             baseline: Default::default(),
             scan_orientation: Default::default(),
         };
-        let source = document.project.source(id).unwrap().clone();
         let disk = disk::DiskCache::at(directory.path().join("cache"));
         disk.store(
-            &SourceKey::for_document(&source, &document),
+            &document.source_key(id).unwrap(),
             &Proxy::from_cached([2, 1], vec![[1., 2., 3., 0.]; 2], glam::DMat3::IDENTITY).unwrap(),
         )
         .unwrap();
@@ -2249,7 +2244,7 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
 
         let captured = editor.document.capture();
         let accepted = captured.project.clone();
-        editor.document = editor.document.replacement(captured);
+        editor.document = editor.replacement(captured);
         assert_eq!(editor.document.accepted().project, accepted);
         assert!(
             retained.upgrade().is_none(),

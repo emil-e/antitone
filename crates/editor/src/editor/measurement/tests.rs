@@ -284,7 +284,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
             ProviderFixture::holding(editor.source_backend.clone().unwrap(), move |key, _| {
                 key.path() == replacement_path
             });
-        editor.source_backend = Some(provider);
+        editor.set_source_backend(Some(provider), None);
         let replacement = editor
             .document
             .fixture()
@@ -526,7 +526,7 @@ fn pending_source_acquisition_does_not_block_independent_work() {
         editor.source_backend.clone().unwrap(),
         move |requested, _| *requested == key,
     );
-    editor.source_backend = Some(provider);
+    editor.set_source_backend(Some(provider), None);
     let source = editor.capture_source_context().unwrap();
     let gpu = editor.gpu.clone().unwrap();
     crate::application::test_support::with_application(editor, |app| {

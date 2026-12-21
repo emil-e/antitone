@@ -545,7 +545,7 @@ impl tool::Tool for AnalyzeTool {
         cx: &Context<'_>,
     ) -> Option<CanvasLayout> {
         let viewer = &self.operation.viewer;
-        let selected = target.composition(viewer)?;
+        let selected = viewer.drawable_composition()?;
         if self.operation.phase.borrow().review().is_none() {
             let layout = viewer.navigate(canvas, selected)?;
             target.paint(viewer, canvas, layout.view());

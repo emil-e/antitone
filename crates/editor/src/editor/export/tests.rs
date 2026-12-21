@@ -583,7 +583,7 @@ fn document_retirement_releases_queued_export_inputs_before_dispatch() {
                     .cancelled
                     .clone()
             });
-            app.update(|editor| editor.document = editor.document.replacement(Document::default()));
+            app.update(|editor| editor.document = editor.replacement(Document::default()));
             assert!(cancelled.is_cancelled());
             app.pump();
             assert!(
@@ -664,7 +664,7 @@ fn document_retirement_cancels_export_while_the_physical_call_keeps_its_inputs()
                 .cancelled
                 .clone()
         });
-        app.update(|editor| editor.document = editor.document.replacement(Document::default()));
+        app.update(|editor| editor.document = editor.replacement(Document::default()));
         assert!(stopped.is_cancelled());
         assert!(
             source.upgrade().is_some(),

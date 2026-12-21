@@ -8,7 +8,7 @@ mod tests;
 mod workflow_tests;
 
 struct Request {
-    key: SourceKey,
+    key: ThumbnailSourceKey,
     locator: PathBuf,
     sources: Option<Arc<dyn crate::source::SourceProvider>>,
 }
@@ -20,7 +20,7 @@ enum Completion {
 
 pub(super) struct Finished {
     identity: Arc<AtomicBool>,
-    key: SourceKey,
+    key: ThumbnailSourceKey,
     image: Completion,
 }
 
@@ -122,12 +122,12 @@ impl CameraImage {
 }
 
 pub(super) struct EmbeddedPreviews {
-    entries: Vec<(SourceKey, CameraImage)>,
+    entries: Vec<(ThumbnailSourceKey, CameraImage)>,
     enabled: bool,
     #[cfg(test)]
     controlled_load: Option<mpsc::Sender<Work>>,
     pending: Option<Pending>,
-    visible: Vec<SourceKey>,
+    visible: Vec<ThumbnailSourceKey>,
     budget: usize,
 }
 
@@ -173,12 +173,12 @@ impl EmbeddedPreviews {
         }
     }
 
-    fn entry_bytes(key: &SourceKey, image: &CameraImage) -> usize {
+    fn entry_bytes(key: &ThumbnailSourceKey, image: &CameraImage) -> usize {
         let Some(texture) = image.texture() else {
             return 0;
         };
         let [width, height] = texture.size();
-        std::mem::size_of::<SourceKey>()
+        std::mem::size_of::<ThumbnailSourceKey>()
             + key.facts.file.retained_path_bytes()
             + 1024
             + width * height * 4
@@ -281,7 +281,7 @@ impl EmbeddedPreviews {
         let retained = self.byte_len();
         let id = candidates.into_iter().find_map(|id| {
             let source = document.project.source(id).ok()?;
-            let key = SourceKey::for_document(source, document);
+            let key = ThumbnailSourceKey::for_document(source, document);
             match self.entries.iter().find(|(candidate, _)| candidate == &key) {
                 None => Some(id),
                 Some((_, CameraImage::Evicted { bytes }))
@@ -294,7 +294,7 @@ impl EmbeddedPreviews {
             }
         })?;
 
-        let key = SourceKey::for_document(document.project.source(id).ok()?, document);
+        let key = ThumbnailSourceKey::for_document(document.project.source(id).ok()?, document);
         let locator = document.source_path(id).ok()?;
         let cancelled = Arc::new(AtomicBool::new(false));
         self.pending = Some(Pending {
@@ -362,7 +362,7 @@ impl EmbeddedPreviews {
         true
     }
 
-    pub(super) fn get(&self, key: &SourceKey) -> Option<&egui::TextureHandle> {
+    pub(super) fn get(&self, key: &ThumbnailSourceKey) -> Option<&egui::TextureHandle> {
         self.entries
             .iter()
             .find(|(candidate, _)| candidate == key)
@@ -393,12 +393,12 @@ impl EmbeddedPreviews {
     }
 }
 
-fn current(key: &SourceKey, document: &Document) -> bool {
+fn current(key: &ThumbnailSourceKey, document: &Document) -> bool {
     document
         .project
         .source(key.id)
         .ok()
-        .is_some_and(|source| SourceKey::for_document(source, document) == *key)
+        .is_some_and(|source| ThumbnailSourceKey::for_document(source, document) == *key)
 }
 
 fn colour_image(preview: &crate::embedded_preview::Preview) -> Result<egui::ColorImage, String> {

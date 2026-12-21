@@ -123,7 +123,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
         gpu_bytes: 0,
     });
     thumbnails.processed.set_budget(0);
-    thumbnails.release_selected();
+    thumbnails.release_seed();
     let source_key = plain_key.source.store_key().unwrap();
     assert!(thumbnails.sources.get_proxy(&source_key).is_none());
     let mut layers = crate::project::AdjustmentLayers::default();
@@ -589,7 +589,8 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                 std::thread::sleep(delay.min(Duration::from_millis(10)));
                 output = frame(app);
             };
-            let provider = app.read(|editor| editor.document.thumbnails.source_provider().unwrap());
+            let provider =
+                app.read(|editor| editor.document.thumbnails.acquisition.clone().unwrap());
             let outcome =
                 pollster::block_on(worker.clone().process(submission.job, provider)).unwrap();
             assert!(submission.reply.send(outcome).is_ok());
@@ -787,7 +788,7 @@ fn assert_document_cards_finish(show_selected: bool) {
     document.project.set_dmin(Some([0.8; 3]));
     let selected = document.project.sources[0].id;
     let mut editor = Editor::state();
-    editor.document = editor.document.replacement(document);
+    editor.document = editor.replacement(document);
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     editor.set_cache_limits(cache_limits::CacheLimits {
         cpu_bytes: 0,

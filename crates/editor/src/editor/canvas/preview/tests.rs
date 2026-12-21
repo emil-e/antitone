@@ -12,6 +12,15 @@ use crate::{
 use egui_kittest::TestRenderer;
 use std::time::Duration;
 
+fn prepare(preview: &mut PhotoPreview, source: Arc<DevelopedSource>, executor: &Executor<'_>) {
+    let area = source.area();
+    preview.prepare_proxy(
+        [area.x, area.y, area.width, area.height],
+        async move { Ok(source.camera_proxy()?) },
+        executor,
+    );
+}
+
 fn display() -> Display {
     let (device, queue) = fixture_gpu();
     Display::new(PreviewRenderer::new(
@@ -49,7 +58,7 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
     with_application((), |app| {
         let executor = app.access().executor();
         for (preview, (source, _, _)) in previews.iter_mut().zip(&photos) {
-            preview.prepare_proxy(source.clone(), None, &executor, |_| {});
+            prepare(preview, source.clone(), &executor);
         }
         app.run_until(Duration::from_secs(15), |_| {
             previews.iter().all(|p| !p.preparing_proxy())
@@ -152,9 +161,9 @@ fn replacing_a_preview_with_a_queued_proxy_failure_leaves_its_sibling_running() 
     first.proxy_gate = Some(gate);
     with_application((), |app| {
         let executor = app.access().executor();
-        first.prepare_proxy(source.clone(), None, &executor, |_| panic!("retired"));
+        prepare(&mut first, source.clone(), &executor);
         app.pump();
-        sibling.prepare_proxy(source, None, &executor, |_| {});
+        prepare(&mut sibling, source, &executor);
         release
             .send(Err(Error::Gpu("retired proxy".into())))
             .unwrap();

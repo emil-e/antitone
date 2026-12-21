@@ -34,6 +34,8 @@ pub use development::{
 
 #[cfg(feature = "native")]
 mod cache;
+#[cfg(feature = "native")]
+pub mod camera_previews;
 #[cfg(all(test, feature = "dng-sdk"))]
 #[path = "../../../tests/support/dng_fixture.rs"]
 mod dng_fixture;
@@ -69,7 +71,9 @@ mod source_preview;
 mod transmission;
 
 #[cfg(feature = "native")]
-pub use cache::{Charges, SourceCache};
+pub use cache::{Charges, PixelCache, ProxyProtection};
+#[cfg(feature = "native")]
+pub use camera_previews::CameraPreviews;
 #[cfg(feature = "native")]
 pub use header::{InspectedHeader, InspectionRequest};
 #[cfg(feature = "native")]
@@ -96,12 +100,14 @@ pub type PreviewResult = Result<Option<std::sync::Arc<embedded_preview::Preview>
 /// another decode when optional retention is disabled. A cache hit needs no lease.
 #[cfg(feature = "native")]
 pub struct ProxyLoad {
+    pub lookup: camera_previews::Lookup,
     pub pixels: std::sync::Arc<CameraPixels>,
     pub developed: Option<std::sync::Arc<DevelopedSource>>,
 }
 
-/// Acquires an owning source lease. Dropping the future retires that request;
-/// a native call already in progress keeps its inputs until it finishes.
+/// Acquire RAW headers, native pixels and embedded camera previews. Dropping a future
+/// retires that request; a native call in progress keeps its inputs until it finishes.
+/// [CameraPreviews] acquires sampled camera RGB separately from these source leases.
 #[cfg(feature = "native")]
 pub trait SourceProvider: Send + Sync {
     fn inspect(
@@ -115,18 +121,6 @@ pub trait SourceProvider: Send + Sync {
 
     fn known_viewing(&self, _key: &SourceKey) -> Option<SourcePreview> {
         None
-    }
-
-    fn available_proxy(&self, _key: &SourceKey) -> Option<std::sync::Arc<crate::CameraPixels>> {
-        None
-    }
-
-    fn load_proxy(
-        &self,
-        key: SourceKey,
-        priority: Priority,
-    ) -> BoxFuture<'_, Result<ProxyLoad, crate::Error>> {
-        Box::pin(provider::proxy(self, None, key, priority))
     }
 
     fn load_preview(&self, key: SourceKey) -> PreviewFuture<'_> {

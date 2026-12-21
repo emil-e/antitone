@@ -3,7 +3,8 @@ use super::*;
 use crate::{
     embedded_preview,
     processing::InputInterpretation,
-    source::{Development, SourceCache},
+    scan::CameraPixels,
+    source::{Development, PixelCache},
 };
 use crate::{ocio::CpuRenderer, rendering::OutputTarget};
 use std::time::Instant;
@@ -27,7 +28,7 @@ fn photographic_reference_initialization() {
         let file = raw.file_key().clone();
         let wb = development.white_balance;
         let header_ms = start.elapsed().as_secs_f64() * 1000.;
-        let store = Arc::new(SourceCache::new(128 << 20));
+        let store = Arc::new(PixelCache::new(128 << 20));
         let tick = Instant::now();
         let preview = embedded_preview::read(&path, &development).unwrap();
         if let Some(preview) = &preview {

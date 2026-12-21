@@ -499,7 +499,7 @@ fn fullscreen_source_replacement_retires_the_departed_image_not_window_presentat
                 editor.canvas_frame.layout.is_none() && editor.canvas_frame.displayed.is_none()
             );
             assert!(editor.document.viewer.loaded().is_none());
-            assert!(editor.selected_canvas_area().is_none());
+            assert!(editor.document.viewer.drawable_area().is_none());
             assert!(editor.document.viewer.preview().working.displayed.is_none());
             assert!(
                 editor
@@ -551,7 +551,7 @@ fn completed_new_cannot_reuse_the_departed_photos_fullscreen_evidence_before_a_p
                 !editor.interaction_blocked()
                     && editor.document.accepted().project.sources.is_empty()
             );
-            assert!(editor.selected_canvas_area().is_none());
+            assert!(editor.document.viewer.drawable_area().is_none());
             assert!(!editor.fullscreen_available());
             editor.toggle_fullscreen(&context);
             assert!(editor.fullscreen.is_none());
@@ -576,7 +576,7 @@ fn cold_photo_switch_cannot_reuse_the_previous_photos_fullscreen_evidence_before
             assert_ne!(editor.document.viewer.id(), before);
             assert!(editor.document.viewer.loaded().is_none());
             assert!(
-                editor.selected_canvas_area().is_none(),
+                editor.document.viewer.drawable_area().is_none(),
                 "fixture must exercise a cold switch without a usable placeholder"
             );
             assert!(!editor.fullscreen_available());

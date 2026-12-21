@@ -1,8 +1,4 @@
 //! Digital starting exposure from the embedded preview and matching camera samples.
-#[cfg(all(test, any(feature = "gpu", feature = "ocio-reference")))]
-use crate::scan::CameraPixels;
-#[cfg(all(test, feature = "ocio-reference"))]
-use crate::source::FileKey;
 use crate::{
     Error,
     embedded_preview::Preview,

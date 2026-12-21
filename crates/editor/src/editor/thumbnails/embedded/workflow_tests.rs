@@ -33,12 +33,15 @@ fn wanted(document: &Document) -> Vec<(usize, ImageKey, PathBuf)> {
 
 fn editor(document: Document, controlled_load: Option<mpsc::Sender<Work>>) -> Editor {
     let mut editor = crate::editor::tests::fixture();
-    editor.document = editor.document.replacement(document);
+    editor.document = editor.replacement(document);
     editor.document.thumbnails.embedded = EmbeddedPreviews::new();
     editor.document.thumbnails.embedded.controlled_load = controlled_load;
     editor.memory_pressure = memory::Pressure::Normal;
     editor.apply_cache_budgets();
-    editor.document.thumbnails.backend = Some(crate::source::SourceLoader::new().provider(None));
+    editor
+        .document
+        .thumbnails
+        .set_backend(crate::source::SourceLoader::new().provider(None));
     editor
 }
 
@@ -343,7 +346,7 @@ fn composed_modal_keeps_camera_demand_and_textures_at_normal_and_narrow_sizes() 
                 assert_eq!(editor.document.active_index(), None);
                 assert!(
                     editor.document.viewer.loaded().is_none()
-                        && editor.document.visit.pending_preview.is_none()
+                        && editor.document.viewer.pending_proxy().is_none()
                 );
             });
             drop(modal);
@@ -433,7 +436,7 @@ fn document_retirement_discards_old_results_and_queues_current_demand() {
         app.pump();
         let first = requests.recv_timeout(Duration::from_secs(5)).unwrap();
         app.enter(|editor, access| {
-            editor.document = editor.document.replacement(second);
+            editor.document = editor.replacement(second);
             request_visible(editor, &next, &context, access);
         });
         app.pump();
@@ -489,8 +492,10 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
         let (commands, requests) = controlled();
         editor.document.thumbnails.embedded.enabled = true;
         editor.document.thumbnails.embedded.controlled_load = Some(commands);
-        editor.document.thumbnails.backend =
-            Some(crate::source::SourceLoader::new().provider(None));
+        editor
+            .document
+            .thumbnails
+            .set_backend(crate::source::SourceLoader::new().provider(None));
         editor.set_cache_limits(cache_limits::CacheLimits {
             cpu_bytes: 0,
             gpu_bytes: 0,

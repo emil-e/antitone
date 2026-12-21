@@ -54,7 +54,7 @@ fn render_roll(
     let mut frames = Vec::new();
     for record in &project.sources {
         let path = document.source_path(record.id)?;
-        let (photo, _) = pollster::block_on(crate::editor::source::acquire(
+        let photo = pollster::block_on(crate::editor::source::acquire(
             &document,
             record.id,
             loader.provider(None),

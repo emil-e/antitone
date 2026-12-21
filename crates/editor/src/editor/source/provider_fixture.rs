@@ -1,5 +1,5 @@
 use crate::{
-    scan::{CameraPixels, DevelopedSource},
+    scan::DevelopedSource,
     source::{Error, PreviewFuture, Priority, SourceFuture, SourceKey, SourceProvider},
 };
 use futures_channel::oneshot;
@@ -109,10 +109,6 @@ impl SourceProvider for ProviderFixture {
                 None => self.backend.load_source(key, priority).await,
             }
         })
-    }
-
-    fn available_proxy(&self, key: &SourceKey) -> Option<Arc<CameraPixels>> {
-        self.backend.available_proxy(key)
     }
 
     fn load_preview(&self, key: SourceKey) -> PreviewFuture<'_> {

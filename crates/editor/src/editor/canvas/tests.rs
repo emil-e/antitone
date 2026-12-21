@@ -7,7 +7,6 @@ use crate::{
     rendering::preview::PhotographRequest,
     scan_regions::PictureGeometry,
 };
-use futures_util::FutureExt;
 
 #[test]
 fn z_fits_without_text_focus_but_does_not_intercept_numeric_text() {
@@ -186,30 +185,25 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
     let expected = PhotographRequest::inspection(editor.source_parameters(0.75).unwrap()).unwrap();
     let ready = editor.document.viewer.take_loaded().unwrap();
     let area = ready.area();
-    let id = editor.document.viewer.id().unwrap();
     editor.document.thumbnails = editor.thumbnails_without_disk();
     editor.document.thumbnails.seed(
         ready.key.development(),
         ready.key.file().clone(),
         Arc::new(crate::scan::CameraPixels::from_source(&ready.developed).unwrap()),
     );
-    editor.document.visit.pending_preview = Some(
-        editor
-            .document
-            .thumbnails
-            .cached_preview(&editor.document.accepted(), id)
-            .now_or_never()
-            .expect("a resident preview is immediately usable")
-            .unwrap()
-            .expect("compatible cached proxy"),
-    );
+    editor.document.viewer.restore_cached();
     let context = egui::Context::default();
     let source = ready.developed.clone();
     with_application(editor, |app| {
         let paint_sample = || {
             let mut output = context.run_ui(Default::default(), |ui| {
                 app.enter(|editor, cx| {
-                    let composition = editor.selected_composition().unwrap().unwrap();
+                    let composition = editor
+                        .document
+                        .viewer
+                        .drawable_composition()
+                        .unwrap()
+                        .unwrap();
                     assert_eq!(composition.area(), area);
                     let canvas =
                         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.));
@@ -246,7 +240,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
         app.update(|editor| editor.document.viewer.set_loaded(Some(ready)));
         paint_sample();
         app.read(|editor| {
-            assert!(editor.document.visit.pending_preview.is_some());
+            assert!(editor.document.viewer.pending_proxy().is_some());
             let working = &editor.document.viewer.preview().working;
             assert!(Arc::ptr_eq(working.requested_source().unwrap(), &source));
             assert!(working.capture().unwrap() == &expected);

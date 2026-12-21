@@ -13,9 +13,7 @@ pub(super) struct PhotoScope {
     pub dust: super::dust::PhotoState,
 
     pub selection_timing: Option<std::sync::Arc<super::SelectionTiming>>,
-    // A cached preview may arrive only while the native request is outstanding.
-    pub preview_lookup: Option<crate::application::Task<()>>,
-    pub pending_preview: Option<super::thumbnails::SelectedPreview>,
+
     pub return_notice: Option<String>,
     pub picker: Rc<super::picking::Picker<dyn super::tool::WorkspaceTool>>,
 
@@ -45,8 +43,6 @@ impl PhotoScope {
             dust: Default::default(),
 
             selection_timing: None,
-            preview_lookup: None,
-            pending_preview: None,
             return_notice: None,
 
             #[cfg(test)]
