@@ -31,7 +31,6 @@ HEDGE_PATTERNS = [
 ]
 LONG_PARAGRAPH_WORDS = 200
 STRUCTURAL_LINE = re.compile(r"^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s\S|\||>|```)")
-SKIPPED_FILES = {"WORK_PLAN.md"}
 
 
 def md_files(root):
@@ -39,9 +38,7 @@ def md_files(root):
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS]
         files.extend(
-            os.path.normpath(os.path.join(dirpath, f))
-            for f in filenames
-            if f.endswith(".md") and os.path.normpath(os.path.join(dirpath, f)) not in SKIPPED_FILES
+            os.path.normpath(os.path.join(dirpath, f)) for f in filenames if f.endswith(".md")
         )
     return sorted(set(files) | AUTHORED_IN_VENDOR)
 
@@ -119,8 +116,6 @@ def report_word_growth(files):
     print("\nWord growth vs HEAD (guides grow by accretion; justify any +):")
     found = False
     for path in files:
-        if path in SKIPPED_FILES:
-            continue
         new = len(read(path).split())
         old = tracked_word_count(path)
         if old is None:
@@ -142,8 +137,6 @@ def report_long_paragraphs(files):
     print("\nParagraphs over %d words:" % LONG_PARAGRAPH_WORDS)
     found = False
     for path in files:
-        if path in SKIPPED_FILES:
-            continue
         start = None
         words = 0
         for lineno, line in enumerate(read(path).splitlines(), 1):
