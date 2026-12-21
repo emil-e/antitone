@@ -971,7 +971,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     );
     assert_eq!(editor.document.accepted().project, original);
     editor.set_dmin(Some(glam::DVec3::splat(0.5)));
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     editor
         .document
         .fixture()

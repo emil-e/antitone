@@ -21,7 +21,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
             e.set_dmin(Some(DVec3::splat(3000. / 4031.)));
             e.set_gamma(0.75);
             e.set_test_photo_settings(|photo| photo.exposure = 0.5);
-            e.document.source = false;
+            e.document.viewer.set_source(false);
             e.document
                 .fixture()
                 .project
@@ -136,7 +136,7 @@ fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
             Instant::now(),
         ))
     });
-    h.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
+    h.update(|editor| editor.set_selection_timing(Some(timing.clone())));
     h.step();
     h.render().unwrap();
     assert!(timing.ready_was_painted());

@@ -7,7 +7,7 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
         wait_opened_photo(&mut h);
         h.read(|editor| {
             assert!(editor.calibration().is_none());
-            assert!(editor.document.source);
+            assert!(editor.document.viewer.showing_source());
         });
         use egui::accesskit::Role;
         scroll_to_control(&mut h, Role::Button, "Calibration");
@@ -71,7 +71,7 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
             let measured = editor.dmin().unwrap();
             assert!((measured - DVec3::splat(3000. / 4031.)).abs().max_element() <= 2. / 65535.);
             assert!(editor.test_pick().is_none());
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
             assert!(
                 !editor
                     .canvas_frame
@@ -142,7 +142,7 @@ fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
         h.step();
         h.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);
-            assert!(editor.document.source);
+            assert!(editor.document.viewer.showing_source());
             assert!(!editor.document.gamma_pivot.calculating());
             assert_eq!(editor.history_label(Direction::Undo), Some(reset));
         });
@@ -242,7 +242,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
                         },
                     );
                     h.update(|editor| {
-                        editor.document.source = source;
+                        editor.document.viewer.set_source(source);
                         editor.document.viewer.set_viewport(Default::default());
                     });
                     h.step();
@@ -280,8 +280,8 @@ fn picker_preserves_display_and_manual_source_navigation() {
                     h.render().unwrap();
                     h.read(|editor| {
                         assert_eq!(editor.test_pick(), Some(kind.display()));
-                        assert_eq!(editor.document.source, source);
-                        assert_eq!(editor.document.source, source);
+                        assert_eq!(editor.document.viewer.showing_source(), source);
+                        assert_eq!(editor.document.viewer.showing_source(), source);
                         assert_eq!(editor.document.viewer.viewport(), viewport);
                         assert_eq!(
                             editor.canvas_frame.layout.unwrap().0.composition,
@@ -302,8 +302,8 @@ fn picker_preserves_display_and_manual_source_navigation() {
                     h.render().unwrap();
                     h.read(|editor| {
                         assert_eq!(editor.test_pick(), Some(kind.display()));
-                        assert_eq!(editor.document.source, !source);
-                        assert_eq!(editor.document.source, !source);
+                        assert_eq!(editor.document.viewer.showing_source(), !source);
+                        assert_eq!(editor.document.viewer.showing_source(), !source);
                         assert!(
                             editor
                                 .canvas_frame
@@ -333,7 +333,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
                     h.read(|editor| {
                         assert!(editor.test_pick().is_none());
                         assert_eq!(editor.document.viewer.viewport(), navigated);
-                        assert_eq!(editor.document.source, !source);
+                        assert_eq!(editor.document.viewer.showing_source(), !source);
                         assert_eq!(editor.document.accepted().project, project);
                     });
                 }

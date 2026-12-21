@@ -17,7 +17,7 @@ fn shared_exposure_control_keeps_film_photo_and_source_edits_separate() {
         h.read(|editor| {
             assert_eq!(editor.photo_settings().exposure, 5.125);
             assert_eq!(editor.input().film_baseline().exposure, -4.25);
-            assert_eq!(editor.source_exposure, 0.);
+            assert_eq!(editor.document.viewer.viewing().exposure, 0.);
         });
         let accepted = h.read(|editor| editor.document.accepted().project.clone());
 
@@ -32,7 +32,7 @@ fn shared_exposure_control_keeps_film_photo_and_source_edits_separate() {
         h.step();
         workflow::enter_numeric(&mut h, "Exposure", "6.5");
         h.read(|editor| {
-            assert_eq!(editor.source_exposure, 6.5);
+            assert_eq!(editor.document.viewer.viewing().exposure, 6.5);
             assert_eq!(editor.document.accepted().project, accepted);
         });
     });
@@ -72,7 +72,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
         h.step();
         h.render().unwrap();
         let image = h.read(|editor| {
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
             let painted = editor.canvas_frame.displayed.as_ref().unwrap();
             let recipe = painted.view().capture().recipe().unwrap();
             assert_eq!(recipe.grain.enabled, film_enabled);
@@ -219,7 +219,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 .as_ref()
                 .expect("Digital readiness must include preparation");
             assert!((reference.ev() - 1.3).abs() < 0.03, "{reference:?}");
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
             assert_eq!(
                 editor
                     .document
@@ -384,7 +384,7 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
         h.step();
         wait_opened_photo(&mut h);
         h.read(|editor| assert_eq!(editor.document.viewer.id(), Some(good)));
-        if h.read(|editor| editor.document.source) {
+        if h.read(|editor| editor.document.viewer.showing_source()) {
             h.get_by_label("View source").click();
             h.step();
         }

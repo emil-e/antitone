@@ -736,7 +736,7 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
                 e.history_snapshot(),
                 e.document.viewer.loaded().unwrap().developed.clone(),
                 e.document.viewer.viewport(),
-                e.document.source,
+                e.document.viewer.showing_source(),
             )
         });
         begin(app, "bare-light.dng");
@@ -774,7 +774,7 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
             );
             assert_eq!(e.document.accepted().project.dmin(), before.dmin());
             assert_eq!(e.document.viewer.viewport(), viewport);
-            assert_eq!(e.document.source, source);
+            assert_eq!(e.document.viewer.showing_source(), source);
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),
                 Some("Correction")
@@ -792,7 +792,7 @@ fn reference_failure_after_a_visit_change_finishes_its_own_preparation_activity(
                 e.document.accepted().project.clone(),
                 e.document.viewer.loaded().unwrap().developed.clone(),
                 e.document.viewer.viewport(),
-                e.document.source,
+                e.document.viewer.showing_source(),
             )
         });
         begin(app, "missing-reference.dng");
@@ -814,7 +814,7 @@ fn reference_failure_after_a_visit_change_finishes_its_own_preparation_activity(
             );
             assert_eq!(e.document.accepted().project, before);
             assert_eq!(e.document.viewer.viewport(), viewport);
-            assert_eq!(e.document.source, source);
+            assert_eq!(e.document.viewer.showing_source(), source);
             assert!(e.document.viewer.loaded().is_none());
         });
     });
@@ -993,7 +993,7 @@ fn ending_setup_while_waiting_for_support_leaves_the_working_view_and_allows_a_n
                 e.history_snapshot(),
                 e.document.viewer.loaded().unwrap().developed.clone(),
                 e.document.viewer.viewport(),
-                e.document.source,
+                e.document.viewer.showing_source(),
             )
         });
         begin(app, "bare-light.dng");
@@ -1020,7 +1020,7 @@ fn ending_setup_while_waiting_for_support_leaves_the_working_view_and_allows_a_n
             );
             assert_eq!(e.document.accepted().project, before);
             assert_eq!(e.document.viewer.viewport(), viewport);
-            assert_eq!(e.document.source, source);
+            assert_eq!(e.document.viewer.showing_source(), source);
             assert!(Arc::ptr_eq(
                 &pixels,
                 &e.document.viewer.loaded().unwrap().developed
@@ -1361,7 +1361,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                     e.history_snapshot(),
                     e.document.viewer.id(),
                     e.document.viewer.viewport(),
-                    e.document.source,
+                    e.document.viewer.showing_source(),
                 )
             });
             // Supply the chooser's path through the real admitted control action.
@@ -1421,7 +1421,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 assert!(e.document.flat_edit().is_none());
                 assert_eq!(e.document.viewer.id(), selected);
                 assert_eq!(e.document.viewer.viewport(), viewport);
-                assert_eq!(e.document.source, source);
+                assert_eq!(e.document.viewer.showing_source(), source);
                 assert_eq!(
                     e.document
                         .accepted()
@@ -1453,7 +1453,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 assert_eq!(e.document.accepted().project, accepted);
                 assert_eq!(e.document.viewer.id(), selected);
                 assert_eq!(e.document.viewer.viewport(), viewport);
-                assert_eq!(e.document.source, source);
+                assert_eq!(e.document.viewer.showing_source(), source);
             });
         });
     }

@@ -73,7 +73,7 @@ impl Editor {
                 path,
                 region,
                 sources,
-                self.display.renderer.clone(),
+                super::canvas::SourceView::new(&self.display),
                 &context,
             )
             .is_some()

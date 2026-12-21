@@ -656,7 +656,7 @@ fn visit_retirement_drops_queued_support_and_cannot_restore_the_old_source() {
 #[test]
 fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    editor.document.source = true;
+    editor.document.viewer.set_source(true);
     let input = editor.source_context().unwrap().source;
     let scan = input.clone();
     let composition =
@@ -750,45 +750,12 @@ fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
 }
 
 #[test]
-fn closing_after_save_does_not_dispatch_new_working_demand() {
-    let (editor, wanted) = fixture();
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("saved.antitone");
-    with_application(editor, |app| {
-        app.enter(|editor, cx| {
-            editor.save_project(
-                path.clone(),
-                crate::project::Save::New,
-                Some(crate::editor::Transition::Close),
-                cx,
-            );
-            editor.request_working(wanted.clone(), cx);
-            assert!(editor.document.viewer.preview().working.preparing());
-        });
-        app.run_until(Duration::from_secs(15), |e| e.allow_close);
-        app.run_until(Duration::from_secs(15), |e| {
-            !e.document.viewer.preview().working.preparing()
-        });
-        app.enter(|editor, cx| {
-            assert!(!editor.document.write.pending() && !editor.interaction_blocked());
-            editor.document.viewer.preview_mut().working.clear();
-            editor.request_working(wanted, cx);
-            assert!(
-                !editor.document.viewer.preview().working.preparing(),
-                "an approved close admits no new acquisition"
-            );
-        });
-        assert!(path.is_file());
-    });
-}
-
-#[test]
-fn positive_view_requests_and_presents_rendering_while_save_is_pending() {
+fn positive_view_renders_during_save_but_requests_no_new_work_after_close_approval() {
     let mut editor = crate::editor::tests::accepted_input(
         crate::editor::tests::authored_fixture(&["patches.dng"]),
         InputSettings::Digital {},
     );
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
     let (entered, reached) = std::sync::mpsc::sync_channel(1);
     let (release, resume) = std::sync::mpsc::sync_channel::<()>(0);
@@ -803,7 +770,12 @@ fn positive_view_requests_and_presents_rendering_while_save_is_pending() {
     let path = directory.path().join("saved.antitone");
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            editor.save_project(path.clone(), crate::project::Save::New, None, cx)
+            editor.save_project(
+                path.clone(),
+                crate::project::Save::New,
+                Some(crate::editor::Transition::Close),
+                cx,
+            )
         });
         app.pump();
         reached.recv_timeout(Duration::from_secs(15)).unwrap();
@@ -846,10 +818,18 @@ fn positive_view_requests_and_presents_rendering_while_save_is_pending() {
             assert!(editor.document.viewer.preview().fallback.demand().is_none());
         });
         drop(release);
-        app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.write.pending()
-        });
+        app.run_until(Duration::from_secs(15), |editor| editor.allow_close);
         assert!(path.is_file());
+        app.update(|editor| {
+            assert!(!editor.document.write.pending() && !editor.interaction_blocked());
+            editor.document.viewer.preview_mut().working.clear();
+        });
+
+        crate::editor::tests::app_frame(app, &context, vec![]);
+        app.read(|editor| {
+            let working = &editor.document.viewer.preview().working;
+            assert!(working.wanted.is_none() && !working.preparing());
+        });
     });
 }
 

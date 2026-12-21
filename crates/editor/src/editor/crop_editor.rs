@@ -811,13 +811,7 @@ impl tool::Tool for CropTool {
         }
     }
 
-    fn canvas(
-        &mut self,
-        canvas: &mut Canvas<'_>,
-
-        target: canvas::Target<'_, '_>,
-        cx: &Context<'_>,
-    ) -> Option<CanvasLayout> {
+    fn canvas(&mut self, canvas: &mut Canvas<'_>, cx: &Context<'_>) -> Option<canvas::Paint> {
         self.visit.upgrade()?;
         let base = self.viewer.drawable_composition()?;
         let (composition, dragging, refit) = {
@@ -844,8 +838,10 @@ impl tool::Tool for CropTool {
         } else {
             canvas.navigate_explicit(&mut self.viewport, layout)
         };
-        let ready = target.paint(&self.viewer, canvas, layout.uncropped_view());
-        let interactive = ready
+        let displayed = self
+            .viewer
+            .paint(canvas, layout.uncropped_view(), &cx.executor());
+        let interactive = displayed.is_some()
             && !panning
             && (dragging || !canvas.ui.input(|input| input.key_down(egui::Key::Space)));
         canvas.ui.add_enabled_ui(interactive, |ui| {
@@ -854,7 +850,7 @@ impl tool::Tool for CropTool {
         });
         // Geometry edits stage the next pass; this contour matches the painted image.
         self.paint(canvas.ui, layout);
-        Some(layout)
+        Some(canvas::Paint { layout, displayed })
     }
 
     fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {

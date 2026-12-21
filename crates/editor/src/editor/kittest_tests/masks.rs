@@ -338,7 +338,9 @@ fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
             stage(&mut h, "Photo");
             click(&mut h, "View source");
             h.get_by_label("Switch to the positive view to edit the gradient.");
-            h.read(|editor| assert!(editor.creating_mask() && editor.document.source));
+            h.read(|editor| {
+                assert!(editor.creating_mask() && editor.document.viewer.showing_source())
+            });
             click(&mut h, "View source");
             let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
             drag(

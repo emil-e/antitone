@@ -23,15 +23,13 @@ use crate::{
     project_fixtures::ProjectFixture,
     rendering::{OutputTarget, preview::PreviewRenderer},
     source::SourceLoader,
-    viewport::CanvasLayout,
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use std::{sync::Arc, time::Duration};
 
 struct Surface {
     layers: Layers<dyn Tool>,
-    layout: Option<CanvasLayout>,
-    frame: canvas::Frame,
+    paint: Option<canvas::Paint>,
 }
 
 fn stack(document: &Document, photo: SourceId) -> &AdjustmentLayers {
@@ -100,8 +98,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
 
         let surface = Surface {
             layers: Layers::new(viewer.handle(), editing.writer(), tools.clone()),
-            layout: None,
-            frame: Default::default(),
+            paint: None,
         };
 
         let mut h = Harness::builder()
@@ -130,11 +127,8 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
                     surface.layers.end_pass(released, &cx.status_handle());
                     let (_, response) =
                         ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-                    let mut canvas = Canvas::new(ui, &response, None);
-                    surface.frame = Default::default();
-                    let output = display.output(OutputTarget::Srgb, false, executor.clone());
-                    let target = canvas::Target::new(output, &mut surface.frame);
-                    surface.layout = tools.canvas(&mut canvas, target, &cx);
+                    let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
+                    surface.paint = tools.canvas(&mut canvas, &cx);
                     dialogs.paint(ui.ctx(), false);
                 },
                 surface,
@@ -150,7 +144,12 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
 
         h.get_by_label("Add linear").click();
         h.step();
-        let layout = h.state().layout.expect("the list installed a canvas tool");
+        let layout = h
+            .state()
+            .paint
+            .as_ref()
+            .expect("the list installed a canvas tool")
+            .layout;
         let source = |pos| layout.composition.frame_to_source(layout.frame_point(pos));
         let full = layout.image.center() - egui::vec2(80., 0.);
         let fade = layout.image.center() + egui::vec2(80., 0.);
@@ -204,7 +203,8 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         };
         h.step();
         h.render().unwrap();
-        let painted = h.state().frame.displayed.as_ref().unwrap().view();
+        let paint = h.state().paint.as_ref().unwrap();
+        let painted = paint.displayed.as_ref().unwrap().view();
         assert_eq!(
             painted.capture().recipe().unwrap().grade.layers().last(),
             Some(&expected)

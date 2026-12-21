@@ -541,15 +541,14 @@ impl tool::Tool for AnalyzeTool {
     fn canvas(
         &mut self,
         canvas: &mut crate::canvas::Canvas<'_>,
-        target: canvas::Target<'_, '_>,
         cx: &Context<'_>,
-    ) -> Option<CanvasLayout> {
+    ) -> Option<canvas::Paint> {
         let viewer = &self.operation.viewer;
         let selected = viewer.drawable_composition()?;
         if self.operation.phase.borrow().review().is_none() {
             let layout = viewer.navigate(canvas, selected)?;
-            target.paint(viewer, canvas, layout.view());
-            return Some(layout);
+            let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
+            return Some(canvas::Paint { layout, displayed });
         }
         let visit = viewer.lifetime()?;
         if !self.view.visit.ptr_eq(&visit) {
@@ -575,11 +574,11 @@ impl tool::Tool for AnalyzeTool {
         }
         let region = self.operation.selected_region(id);
         view.show_cursor(drag, region);
-        target.paint_inspection(viewer, canvas, layout.view());
+        let displayed = viewer.paint_source(canvas, layout.view(), &cx.executor());
         if let Some(region) = region {
             paint_review_area(canvas.ui, layout, region);
         }
-        Some(layout)
+        Some(canvas::Paint { layout, displayed })
     }
 
     fn roll_preview(&self) -> tool::RollPreview {

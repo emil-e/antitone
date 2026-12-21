@@ -81,7 +81,7 @@ fn profile_dust_pointer_to_gpu_display() {
     });
     h.update(|e| {
         e.set_dmin(Some(DVec3::splat(0.8)));
-        e.document.source = false;
+        e.document.viewer.set_source(false);
         if large {
             let area = e.document.viewer.area().unwrap();
             let height = (f64::from(area.width.min(area.height)) * 0.96) as u32 / 2 * 2;

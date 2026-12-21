@@ -1,6 +1,7 @@
 //! Immediate-mode layout and optional navigation on an egui surface.
 use crate::{
     geometry::Composition,
+    rendering::OutputTarget,
     viewport::{CanvasLayout, Viewport},
 };
 
@@ -19,19 +20,42 @@ pub(crate) enum Zoom {
 
 type Layout = fn(&mut Viewport, egui::Rect, Composition, f32) -> CanvasLayout;
 
+/// The effective colour target and the window's linear compositing space.
+#[derive(Clone, Copy)]
+pub(crate) struct Destination {
+    pub target: OutputTarget,
+    pub linear_srgb_to_composite: glam::DMat3,
+}
+
+impl From<OutputTarget> for Destination {
+    fn from(target: OutputTarget) -> Self {
+        Self {
+            target,
+            linear_srgb_to_composite: glam::DMat3::IDENTITY,
+        }
+    }
+}
+
 /// One pass over an allocated region. The caller retains the viewport between passes.
 pub(crate) struct Canvas<'a> {
     pub ui: &'a mut egui::Ui,
     pub response: &'a egui::Response,
+    pub destination: Destination,
     zoom: Option<Zoom>,
     layout: Layout,
 }
 
 impl<'a> Canvas<'a> {
-    pub fn new(ui: &'a mut egui::Ui, response: &'a egui::Response, zoom: Option<Zoom>) -> Self {
+    pub fn new(
+        ui: &'a mut egui::Ui,
+        response: &'a egui::Response,
+        zoom: Option<Zoom>,
+        destination: impl Into<Destination>,
+    ) -> Self {
         Self {
             ui,
             response,
+            destination: destination.into(),
             zoom,
             layout: Viewport::layout_composition,
         }

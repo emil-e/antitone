@@ -32,23 +32,19 @@ fn an_uncorrected_view_never_starts_the_documents_pending_correction() {
     frame.output = [64, 48];
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let output =
-                editor
-                    .display
-                    .output(editor.document.target(), editor.allow_close, cx.executor());
+            let demand = Demand::new(
+                pixels,
+                frame,
+                frame.output,
+                inspection(0.),
+                editor.display.target(editor.document.target()),
+            );
             editor
                 .document
                 .viewer
                 .preview_mut()
                 .working
-                .show(
-                    Some(&pixels),
-                    frame,
-                    frame.output,
-                    &inspection(0.),
-                    &egui::Context::default(),
-                    &output,
-                )
+                .show(Some(demand), &egui::Context::default(), &cx.executor())
                 .unwrap();
         });
         app.run_until(Duration::from_secs(15), |e| {

@@ -1,5 +1,5 @@
 use super::*;
-use egui_wgpu::CallbackTrait;
+use canvas::preview::PaintStage;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) struct SelectionTiming {
@@ -28,64 +28,31 @@ impl SelectionTiming {
             ready_painted: AtomicBool::new(false),
         }
     }
-}
 
-pub(super) struct SelectionPaint {
-    image: ImagePaint,
-    timing: Option<Arc<SelectionTiming>>,
-    cached_proxy: bool,
-}
-
-impl SelectionPaint {
-    pub fn new(
-        image: ImagePaint,
-        timing: Option<Arc<SelectionTiming>>,
-        cached_proxy: bool,
-    ) -> Self {
-        Self {
-            image,
-            timing,
-            cached_proxy,
+    pub(super) fn painted(&self, stage: PaintStage) {
+        let (painted, label) = match stage {
+            PaintStage::CachedProxy => (&self.pending_painted, "pending"),
+            PaintStage::Ready => (&self.ready_painted, "ready"),
+        };
+        if !painted.swap(true, Ordering::Relaxed) {
+            log::debug!(
+                source_id = self.source.map(|source| source.0),
+                stage = label,
+                boundary = "paint_callback",
+                elapsed_ms = self.started.elapsed().as_secs_f64() * 1000.;
+                "selected_switch"
+            );
         }
     }
 }
 
-impl CallbackTrait for SelectionPaint {
-    fn prepare(
-        &self,
-        device: &wgpu::Device,
-        _queue: &wgpu::Queue,
-        _screen: &egui_wgpu::ScreenDescriptor,
-        encoder: &mut wgpu::CommandEncoder,
-        _resources: &mut egui_wgpu::CallbackResources,
-    ) -> Vec<wgpu::CommandBuffer> {
-        self.image.prepare_frame(device, encoder);
-        Vec::new()
-    }
-
-    fn paint(
-        &self,
-        info: egui::PaintCallbackInfo,
-        pass: &mut wgpu::RenderPass<'static>,
-        resources: &egui_wgpu::CallbackResources,
-    ) {
-        self.image.paint(info, pass, resources);
-
-        if let Some(timing) = &self.timing {
-            let painted = if self.cached_proxy {
-                &timing.pending_painted
-            } else {
-                &timing.ready_painted
-            };
-            if !painted.swap(true, Ordering::Relaxed) {
-                log::debug!(
-                    source_id = timing.source.map(|source| source.0),
-                    stage = if self.cached_proxy { "pending" } else { "ready" },
-                    boundary = "paint_callback",
-                    elapsed_ms = timing.started.elapsed().as_secs_f64() * 1000.;
-                    "selected_switch"
-                );
-            }
-        }
+impl Editor {
+    pub(super) fn set_selection_timing(&mut self, timing: Option<Arc<SelectionTiming>>) {
+        self.document.viewer.observe_paint(
+            timing
+                .clone()
+                .map(|timing| move |stage| timing.painted(stage)),
+        );
+        self.document.visit.selection_timing = timing;
     }
 }

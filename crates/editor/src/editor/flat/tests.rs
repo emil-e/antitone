@@ -99,7 +99,7 @@ fn correction_provenance_does_not_register_or_retain_photos() {
 #[test]
 fn reference_rejection_and_cancel_preserve_document_and_working_context() {
     let mut editor = Editor::state();
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     editor
         .document
         .fixture()
@@ -120,7 +120,9 @@ fn reference_rejection_and_cancel_preserve_document_and_working_context() {
         app.run_until(Duration::from_secs(5), |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(
-                !e.document.source && e.test_pick().is_none() && e.document.flat_edit().is_none()
+                !e.document.viewer.showing_source()
+                    && e.test_pick().is_none()
+                    && e.document.flat_edit().is_none()
             );
             assert_eq!(e.document.accepted().project, original);
             assert_eq!(
@@ -145,7 +147,7 @@ fn reference_rejection_and_cancel_preserve_document_and_working_context() {
             e.end_tool();
             assert_eq!(e.document.accepted().project.input.film_baseline(), roll);
             assert_eq!(e.document.accepted().project, original);
-            assert!(!e.document.source);
+            assert!(!e.document.viewer.showing_source());
         });
         app.pump();
     });
@@ -153,8 +155,8 @@ fn reference_rejection_and_cancel_preserve_document_and_working_context() {
 
 #[test]
 fn failed_map_acceptance_restores_transient_edit_without_accepting_document_changes() {
-    let mut editor = crate::editor::tests::authored_fixture(&["illuminated-patches.dng"]);
-    editor.document.source = false;
+    let editor = crate::editor::tests::authored_fixture(&["illuminated-patches.dng"]);
+    editor.document.viewer.set_source(false);
     let original = editor.document.accepted().project.clone();
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
@@ -184,7 +186,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
                 &pixels,
                 &e.document.viewer.loaded().unwrap().developed
             ));
-            assert!(!e.document.source);
+            assert!(!e.document.viewer.showing_source());
             assert_eq!(
                 e.dialogs.message().unwrap().title,
                 FailureCase::FlatCorrection.title()
@@ -202,7 +204,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     let mut editor = super::super::tests::authored_fixture(&[]);
     super::super::tests::add_ready_fixture(&mut editor);
     editor.set_dmin(Some(DVec3::splat(0.2)));
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     editor
         .document
         .fixture()
@@ -273,9 +275,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
         width: 540,
         height: 320,
     };
-    let mut view = canvas::SourceView::default();
-    view.ready = Some(image);
-    editor.install_flat_fixture(view, Some(Coverage::rectangle(region)));
+    editor.install_flat_fixture(Some(image), Some(Coverage::rectangle(region)));
     let context = egui::Context::default();
     let mut output = context.run_ui(
         egui::RawInput {
@@ -333,7 +333,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
                 original.input.scan_orientation()
             );
             assert_eq!(e.document.viewer.viewport(), viewport);
-            assert!(!e.document.source && e.document.flat_edit().is_none());
+            assert!(!e.document.viewer.showing_source() && e.document.flat_edit().is_none());
             let working_area = e.document.viewer.loaded().unwrap().area();
             assert_eq!(
                 e.document.viewer.framing(working_area).unwrap(),

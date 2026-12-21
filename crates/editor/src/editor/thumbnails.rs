@@ -497,7 +497,10 @@ impl Editor {
     }
 
     fn thumbnail_inspection(&self, source: &Source) -> Result<PhotographRequest, String> {
-        self.source_parameters_for(source, self.source_exposure)
+        self.document
+            .viewer
+            .viewing()
+            .parameters(&self.input(), self.document.source_preview(source))
             .and_then(PhotographRequest::inspection)
             .map_err(|error| error.to_string())
     }

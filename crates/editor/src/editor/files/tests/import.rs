@@ -400,7 +400,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
     // Metadata Open has no runtime viewing transforms until source completion.
     e.document = e.replacement(Document::open(saved.path.as_deref().unwrap()).unwrap());
     e.document.viewer.set_id(Some(id));
-    e.source_white_balance = white;
+    e.document.viewer.set_source_white_balance(white);
     assert_eq!(
         e.document
             .source_preview(e.document.accepted().project.source(id).unwrap())

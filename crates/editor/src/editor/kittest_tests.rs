@@ -784,7 +784,7 @@ fn wait_for_with_timeout(
                 editor.document.crop_edit().is_some_and(|edit| edit.layout.is_some()),
                 preview.working.compositor.is_some(),
                 preview.fallback.rendered().is_some(),
-                editor.document.source,
+                editor.document.viewer.showing_source(),
             )
         });
         if harness.read(&done) {
@@ -944,7 +944,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         harness.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected_project);
             assert!(editor.preference_store.is_none());
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
         });
         harness.step();
         workflow::wait_settled(&mut harness);
@@ -956,7 +956,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
             harness.read(|editor| editor.document.viewer.id()),
             Instant::now(),
         ));
-        harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
+        harness.update(|editor| editor.set_selection_timing(Some(timing.clone())));
         // Kittest paints its cursor over the swatch we are about to read back.
         harness.event(egui::Event::PointerGone);
         harness.step();
@@ -969,8 +969,8 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         let output = capture.borrow();
         assert_eq!(png.dimensions(), (output.size[0], output.size[1]));
         harness.read(|editor| {
-            assert!(editor.document.source);
-            assert_eq!(editor.source_exposure, 0.);
+            assert!(editor.document.viewer.showing_source());
+            assert_eq!(editor.document.viewer.viewing().exposure, 0.);
         });
         let metadata = crate::raw::RawFile::open(&fixture).unwrap().metadata();
         let target = harness.read(|editor| editor.document.target());

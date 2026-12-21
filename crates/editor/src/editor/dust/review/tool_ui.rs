@@ -49,7 +49,7 @@ impl tool::WorkspaceTool for Review {
         selected: Option<Composition>,
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
-    ) -> Option<crate::viewport::CanvasLayout> {
+    ) -> Option<canvas::Paint> {
         let composition = selected?;
         let rect = canvas.response.rect;
         let mut viewport = editor.document.viewer.viewport();
@@ -98,7 +98,8 @@ impl tool::WorkspaceTool for Review {
             canvas.navigate(&mut viewport, layout)
         };
         editor.document.viewer.set_viewport(viewport);
-        editor.paint_canvas(canvas, layout.view(), cx);
+        let viewer = editor.document.viewer.handle();
+        let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
         if let Some(choice) = choice {
             if layout.image != previous_image {
                 markers = project(choice, layout);
@@ -141,7 +142,7 @@ impl tool::WorkspaceTool for Review {
                 );
             }
         }
-        Some(layout)
+        Some(canvas::Paint { layout, displayed })
     }
     fn action(&mut self, action: tool::Action, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
         if action == tool::Action::Primary {

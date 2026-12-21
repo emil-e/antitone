@@ -66,7 +66,9 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
                 crate::editor::tests::project_for_save(&saved)
             );
             assert!(!editor.document.dirty());
-            assert!(editor.correction().prepared().is_none() && editor.document.source);
+            assert!(
+                editor.correction().prepared().is_none() && editor.document.viewer.showing_source()
+            );
             assert!(
                 editor.document.viewer.loaded().is_some(),
                 "{}",
@@ -359,6 +361,21 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
             "correction-preview-bypass-offscreen",
         );
 
+        harness.get_by_label("View source").click();
+        harness.step();
+        wait_settled(&mut harness);
+        harness.read(|editor| {
+            let frame = editor.canvas_frame.displayed.as_ref().unwrap();
+            assert!(frame.view().capture().is_inspection());
+            assert!(frame.view().capture().correction_map().is_none());
+            let request = editor.document.viewer.handle().request().unwrap();
+            assert!(request.is_inspection());
+            assert_eq!(request.correction_map(), Some(&map));
+        });
+        harness.get_by_label("View source").click();
+        harness.step();
+        wait_settled(&mut harness);
+
         let pick = "Pick Dmin (film base)";
         harness.get_by_label(pick).scroll_to_me();
         harness.try_run_realtime().unwrap();
@@ -432,7 +449,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
             (
                 viewer.loaded().unwrap().developed,
                 viewer.viewport(),
-                e.document.source,
+                e.document.viewer.showing_source(),
                 viewer
                     .preview()
                     .working
@@ -451,7 +468,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
         let normal_unchanged = |e: &Editor| {
             let viewer = &e.document.viewer;
             assert_eq!(viewer.viewport(), viewport);
-            assert_eq!(e.document.source, mode);
+            assert_eq!(e.document.viewer.showing_source(), mode);
             assert!(visit.upgrade().is_some());
             assert!(Arc::ptr_eq(&photo, &viewer.loaded().unwrap().developed));
             assert!(Arc::ptr_eq(
@@ -1134,7 +1151,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                 .unwrap();
             serde_json::to_value(&editor.document.accepted().project).unwrap();
         });
-        if harness.read(|editor| editor.document.source) {
+        if harness.read(|editor| editor.document.viewer.showing_source()) {
             harness.get_by_label("View source").click();
             harness.step();
         }
@@ -1156,7 +1173,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                     Instant::now(),
                 ))
             });
-            harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
+            harness.update(|editor| editor.set_selection_timing(Some(timing.clone())));
             harness.step();
             let png = harness.render().unwrap();
             assert!(timing.ready_was_painted());
@@ -1214,8 +1231,8 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                     .capture();
                 assert!(capture.is_inspection());
                 assert_eq!(capture.correction_map().is_none(), bypass);
-                assert!(editor.document.source);
-                assert_eq!(editor.source_exposure, 2.);
+                assert!(editor.document.viewer.showing_source());
+                assert_eq!(editor.document.viewer.viewing().exposure, 2.);
                 assert_eq!(editor.document.viewer.viewport(), viewport);
                 assert_eq!(editor.document.accepted().project, corrected);
             });

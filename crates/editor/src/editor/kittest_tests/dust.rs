@@ -699,7 +699,7 @@ fn source_view_keeps_dust_identity_and_done_available_without_applying_repairs()
                 editor.history_label(Direction::Undo),
             )
         });
-        h.update(|editor| editor.document.source = true);
+        h.update(|editor| editor.document.viewer.set_source(true));
         wait_for(&mut h, |editor| {
             editor
                 .canvas_frame
@@ -773,7 +773,7 @@ fn fullscreen_adds_dust_repairs_and_keeps_them_after_exit_and_done() {
                         })
             });
             h.read(|editor| {
-                assert_eq!(editor.document.source, source_view);
+                assert_eq!(editor.document.viewer.showing_source(), source_view);
                 assert!(editor.dusting());
                 assert_eq!(editor.document.accepted().project, project);
                 assert_eq!(editor.history_label(Direction::Undo), history.as_deref());

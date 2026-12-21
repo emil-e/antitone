@@ -677,13 +677,7 @@ impl Tool for FinishingTool {
         RollPreview::default()
     }
 
-    fn canvas(
-        &mut self,
-        _: &mut Canvas<'_>,
-
-        _: canvas::Target<'_, '_>,
-        _: &context::Context<'_>,
-    ) -> Option<CanvasLayout> {
+    fn canvas(&mut self, _: &mut Canvas<'_>, _: &context::Context<'_>) -> Option<canvas::Paint> {
         None
     }
 

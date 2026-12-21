@@ -214,12 +214,7 @@ impl tool::Tool for PickTool {
         Default::default()
     }
 
-    fn canvas(
-        &mut self,
-        canvas: &mut Canvas<'_>,
-        target: canvas::Target<'_, '_>,
-        cx: &Context<'_>,
-    ) -> Option<CanvasLayout> {
+    fn canvas(&mut self, canvas: &mut Canvas<'_>, cx: &Context<'_>) -> Option<canvas::Paint> {
         if self.visit.strong_count() == 0 {
             return None;
         }
@@ -229,7 +224,7 @@ impl tool::Tool for PickTool {
         self.viewer.set_viewport(viewport);
         let layout = view.layout;
         let change = view.select(&mut self.drag, self.region, Selection::ImageSample);
-        target.paint(&self.viewer, canvas, layout.view());
+        let displayed = self.viewer.paint(canvas, layout.view(), &cx.executor());
         if let Some(AreaChange::Patch(patch)) = change {
             self.submit(patch);
             canvas.ui.ctx().request_repaint();
@@ -242,7 +237,7 @@ impl tool::Tool for PickTool {
                 paint_selection(canvas.ui, layout, region);
             }
         }
-        Some(layout)
+        Some(canvas::Paint { layout, displayed })
     }
 
     fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {
@@ -340,7 +335,7 @@ mod tests {
                 width: area.width - 40,
                 height: area.height - 20,
             }));
-            editor.document.source = source;
+            editor.document.viewer.set_source(source);
             let project = editor.document.accepted().project.clone();
             let canvas = egui::Rect::from_min_size(egui::pos2(20., 30.), egui::vec2(800., 600.));
             let normal = editor.document.viewer.framing(area).unwrap();
@@ -355,7 +350,7 @@ mod tests {
                 app.enter(|editor, cx| {
                     super::preview(editor, Display::sample("Current view"));
                     assert!(editor.picking());
-                    assert_eq!(editor.document.source, source);
+                    assert_eq!(editor.document.viewer.showing_source(), source);
                     assert_eq!(editor.document.viewer.viewport(), viewport);
                     let layout = crate::editor::tests::paint_picker(editor, canvas, cx);
                     assert_eq!(layout.composition, normal);
@@ -363,7 +358,7 @@ mod tests {
                     assert!((layout.source_point(canvas.center()) - anchor).length() < 0.002);
 
                     editor.document.viewer.viewport_mut().zoom = Some(2.25);
-                    editor.document.source = !source;
+                    editor.document.viewer.set_source(!source);
                     let layout = crate::editor::tests::paint_picker(editor, canvas, cx);
                     assert_eq!(layout.scale, 2.25 / 2.);
                     assert_eq!(layout.composition, normal);
@@ -371,10 +366,10 @@ mod tests {
                     super::preview(editor, Display::sample("Replacement interaction"));
                     assert!(editor.picking());
                     assert_eq!(editor.document.viewer.viewport(), navigated);
-                    assert_eq!(editor.document.source, !source);
+                    assert_eq!(editor.document.viewer.showing_source(), !source);
                     editor.end_tool();
                     assert!(!editor.picking());
-                    assert_eq!(editor.document.source, !source);
+                    assert_eq!(editor.document.viewer.showing_source(), !source);
                     assert_eq!(editor.document.viewer.viewport(), navigated);
                     assert_eq!(editor.document.accepted().project, project);
                 })

@@ -87,7 +87,7 @@ use canvas::interactive::{self as working_view, WorkingView};
 use canvas::{controls as viewer_ui, original as original_view};
 mod selected_preview;
 mod viewer;
-use selected_preview::{SelectionPaint, SelectionTiming};
+use selected_preview::SelectionTiming;
 mod scopes;
 use scopes::Scopes;
 mod analysis;
@@ -186,8 +186,6 @@ pub struct Editor {
     fixture_activity: Option<Activity>,
     dialogs: dialogs::Dialogs,
 
-    source_exposure: f64,
-    source_white_balance: crate::raw::SourceWhiteBalance,
     inspector_tab: ui::InspectorTab,
     preferences: preferences::Preferences,
     preference_store: Option<preferences::Store>,
@@ -395,8 +393,6 @@ impl Editor {
             dialogs: dialogs::Dialogs::new(workspace_input.clone()),
             workspace_input,
 
-            source_exposure: 0.,
-            source_white_balance: Default::default(),
             inspector_tab: ui::InspectorTab::default(),
             preferences,
             preference_store: None,

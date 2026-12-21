@@ -212,7 +212,7 @@ fn analyze_shelf_click_starts_its_own_preparation_before_selected_photo_finishes
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(editor.calibration().is_some(), "{}", editor.status);
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
         });
     });
 }

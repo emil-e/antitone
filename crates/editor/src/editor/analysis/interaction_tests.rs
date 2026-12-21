@@ -352,7 +352,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
     for source in [false, true] {
         let sources = source_loading::SourceLoader::new();
         let mut editor = fixture(sources.clone());
-        editor.document.source = source;
+        editor.document.viewer.set_source(source);
         let id = editor.document.viewer.id().unwrap();
         let area = editor.document.source_area(id).unwrap();
         let mut roll = Orientation::default();
@@ -400,7 +400,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 assert_eq!(editor.test_pick_region(), Some(region));
                 assert_eq!(editor.document.analysis_viewport(), draft_viewport);
                 assert_eq!(editor.document.viewer.viewport(), normal_viewport);
-                assert_eq!(editor.document.source, source);
+                assert_eq!(editor.document.viewer.showing_source(), source);
                 assert_eq!(editor.document.accepted().project, before);
                 let cancellation = editor
                     .document
@@ -412,7 +412,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 assert!(cancellation.is_cancelled());
                 assert!(!editor.has_hosted_tool());
                 assert_eq!(editor.document.viewer.viewport(), normal_viewport);
-                assert_eq!(editor.document.source, source);
+                assert_eq!(editor.document.viewer.showing_source(), source);
                 assert_eq!(editor.document.accepted().project, before);
                 assert!(editor.history_label(Direction::Undo).is_none());
             });

@@ -252,7 +252,7 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
             e.document.viewer.restore_cached();
             e.document.viewer.clear();
             let timing = Arc::new(SelectionTiming::new(e.document.viewer.id(), Instant::now()));
-            e.document.visit.selection_timing = Some(timing.clone());
+            e.set_selection_timing(Some(timing.clone()));
             timing
         });
         h.step();

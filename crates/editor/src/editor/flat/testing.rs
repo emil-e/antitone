@@ -42,11 +42,14 @@ impl Editor {
 
     pub(in crate::editor) fn install_flat_fixture(
         &mut self,
-        view: canvas::SourceView,
+        ready: Option<canvas::ReferenceImage>,
         region: Option<Coverage>,
     ) {
+        let mut reference = canvas::SourceView::new(&self.display);
+        reference.ready = ready;
         let tool = FlatTool {
-            view,
+            viewer: self.document.viewer.handle(),
+            view: reference,
             region,
             task: None,
             viewport: Default::default(),

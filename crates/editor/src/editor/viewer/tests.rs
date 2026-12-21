@@ -20,7 +20,7 @@ pub(super) fn display() -> Display {
     ))
 }
 
-fn paint(display: &Display, executor: &Executor<'_>, left: &Viewer, right: &Viewer) {
+fn paint(executor: &Executor<'_>, left: &Viewer, right: &Viewer) {
     let (device, queue) = fixture_gpu();
     let context = egui::Context::default();
     let mut renderer = crate::editor::kittest_tests::offscreen_renderer(device, queue);
@@ -37,19 +37,12 @@ fn paint(display: &Display, executor: &Executor<'_>, left: &Viewer, right: &View
                 for (viewer, zoom) in [(left, None), (right, Some(Zoom::ActualSize))] {
                     let (_, response) =
                         ui.allocate_exact_size(egui::vec2(40., 40.), egui::Sense::click_and_drag());
-                    let mut canvas = Canvas::new(ui, &response, zoom);
+                    let mut canvas = Canvas::new(ui, &response, zoom, OutputTarget::Srgb);
                     let layout = viewer.navigate(&mut canvas, viewer.composition().unwrap());
                     let request = PhotographRequest::Recipe(Arc::new(viewer.photograph().unwrap()));
                     let painted = viewer
-                        .image(
-                            canvas.ui.ctx(),
-                            layout.view(),
-                            request.clone(),
-                            display.output(OutputTarget::Srgb, false, executor.clone()),
-                        )
-                        .unwrap()
-                        .unwrap()
-                        .paint(&canvas, std::convert::identity)
+                        .handle()
+                        .paint(&mut canvas, layout.view(), executor)
                         .unwrap();
                     assert!(painted.view().matches_photograph(&request));
                 }
@@ -92,6 +85,7 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
             )),
         )
     });
+    drop(display);
     let handle = left.handle();
     with_application((), |app| {
         let executor = app.access().executor();
@@ -118,11 +112,16 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
         assert_eq!(right.photograph().unwrap(), changed);
         assert_eq!(editing.accepted().image_recipe(a).unwrap(), original);
 
-        paint(&display, &executor, &left, &right);
+        paint(&executor, &left, &right);
         assert!(left.viewport().zoom.is_none());
         assert_eq!(right.viewport().zoom, Some(1.));
 
+        left.set_source(true);
+        left.set_source_exposure(1.25);
+        assert!(!right.showing_source());
+        assert_eq!(right.viewing().exposure, 0.);
         select(&mut left, b);
+        assert_eq!(left.viewing().exposure, 1.25);
         assert!(first.upgrade().is_none());
         assert!(editing.writer().commit(drag).is_err());
         assert_eq!(right.photograph().unwrap(), original);
@@ -140,6 +139,107 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
         drop(left);
         assert!(matches!(handle.photograph(), Err(Error::Cancelled)));
         assert_eq!(right.photograph().unwrap(), original);
+    });
+    loader.close();
+}
+
+#[test]
+fn one_viewer_paints_source_on_different_surfaces_without_switching_the_normal_view() {
+    use crate::canvas::Destination;
+    use glam::DMat3;
+
+    let file = crate::raw_fixture::bayer_dng_with_as_shot_samples([1; 3], |_, _| [18000; 3]);
+    let mut document = Document::default();
+    document.import(&[file.path().to_owned()]).unwrap();
+    document.project.set_dmin(Some([48000. / 65535.; 3]));
+    let id = document.project.sources[0].id;
+    let editing = Editing::new(document).unwrap();
+    let loader = SourceLoader::new();
+    let mut viewer = Viewer::new(
+        editing.reader(),
+        display().photo_preview(),
+        Some(Acquisition::new(
+            loader.provider(None),
+            Arc::new(crate::source::PixelCache::new(0)),
+            None,
+        )),
+    );
+    viewer.set_source_exposure(0.5);
+    with_application((), |app| {
+        let executor = app.access().executor();
+        viewer
+            .select(id, &executor, |result| {
+                result.unwrap();
+            })
+            .unwrap();
+        app.run_until(Duration::from_secs(30), |_| {
+            !viewer.loading() && !viewer.updating(false)
+        });
+        let handle = viewer.handle();
+        let (input, preview) = handle.inspection_input().unwrap();
+        let source =
+            PhotographRequest::inspection(viewer.viewing().parameters(&input, preview).unwrap())
+                .unwrap();
+        let positive = PhotographRequest::Recipe(Arc::new(viewer.photograph().unwrap()));
+        let context = egui::Context::default();
+        let (device, queue) = fixture_gpu();
+        let mut renderer = crate::editor::kittest_tests::offscreen_renderer(device, queue);
+        let mut centres = Vec::new();
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(240., 64.),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                ui.horizontal(|ui| {
+                    for (target, transform, inspect) in [
+                        (OutputTarget::Srgb, DMat3::IDENTITY, true),
+                        (OutputTarget::Srgb, DMat3::ZERO, true),
+                        (OutputTarget::Rec2020_1000, DMat3::IDENTITY, true),
+                        (OutputTarget::Srgb, DMat3::IDENTITY, false),
+                    ] {
+                        let (rect, response) =
+                            ui.allocate_exact_size(egui::vec2(40., 40.), egui::Sense::hover());
+                        centres.push(rect.center());
+                        let mut canvas = Canvas::new(
+                            ui,
+                            &response,
+                            None,
+                            Destination {
+                                target,
+                                linear_srgb_to_composite: transform,
+                            },
+                        );
+                        let layout = viewer.navigate(&mut canvas, viewer.composition().unwrap());
+                        let frame = if inspect {
+                            handle.paint_source(&mut canvas, layout.view(), &executor)
+                        } else {
+                            handle.paint(&mut canvas, layout.view(), &executor)
+                        }
+                        .expect("a drawable for this surface");
+                        assert_eq!(frame.view().target(), target);
+                        assert!(frame.view().matches_photograph(if inspect {
+                            &source
+                        } else {
+                            &positive
+                        }));
+                        assert!(!viewer.showing_source());
+                    }
+                });
+            },
+        );
+        renderer.handle_delta(&mut output.textures_delta);
+        let image = renderer.render(&context, &output).unwrap();
+        let green = |p: egui::Pos2| image.get_pixel(p.x as u32, p.y as u32)[1];
+        assert!(green(centres[0]) > 0);
+        assert_eq!(
+            green(centres[1]),
+            0,
+            "the second surface uses its own transform"
+        );
     });
     loader.close();
 }

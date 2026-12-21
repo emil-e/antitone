@@ -28,7 +28,7 @@ pub(super) fn calibrated_harness_with_thumbnails<R>(
                     tint: -0.05,
                 }
             });
-            editor.document.source = false;
+            editor.document.viewer.set_source(false);
         });
         harness.step();
         test(harness)
@@ -65,7 +65,7 @@ fn capture_tool(harness: &mut Harness<'_, Editor>, name: &str, size: egui::Vec2)
         if let Some(state) = editor.document.flat_edit() {
             state.borrow_mut().view.paint_observer = Some(timing.clone());
         } else {
-            editor.document.visit.selection_timing = Some(timing.clone());
+            editor.set_selection_timing(Some(timing.clone()));
         }
     });
     harness.step();
@@ -159,9 +159,9 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             });
             h.update(|e| {
                 e.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-                e.document.source = angle == 0.;
+                e.document.viewer.set_source(angle == 0.);
                 // Cancel the documented +1 EV source-display baseline for the patch expectation.
-                e.source_exposure = -1.;
+                e.document.viewer.set_source_exposure(-1.);
                 e.photo_orientation_mut().turn_clockwise();
                 e.document
                     .fixture()
@@ -337,11 +337,11 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                         let area = editor.document.viewer.area().unwrap();
                         editor.accept_crop(Crop::from_region(area)).unwrap();
                     });
-                    if !harness.read(|editor| editor.document.source) {
+                    if !harness.read(|editor| editor.document.viewer.showing_source()) {
                         harness.get_by_label("View source").click();
                         harness.step();
                     }
-                } else if harness.read(|editor| editor.document.source) {
+                } else if harness.read(|editor| editor.document.viewer.showing_source()) {
                     harness.get_by_label("View source").click();
                     harness.step();
                 }

@@ -253,8 +253,9 @@ impl Editor {
         }
         self.activate_photo(Some(selected), cx);
         self.document.viewer.fit();
-        self.document.source =
-            !self.document.accepted().project.input.ready() || self.correction().error().is_some();
+        self.document.viewer.set_source(
+            !self.document.accepted().project.input.ready() || self.correction().error().is_some(),
+        );
     }
 
     fn load_photo(&mut self, selected: crate::project::SourceId, cx: &UiContext<'_, Self>) {
@@ -279,8 +280,10 @@ impl Editor {
         if !self.document.viewer.loading() {
             return;
         }
-        self.document.visit.selection_timing =
-            Some(Arc::new(SelectionTiming::new(Some(selected), started)));
+        self.set_selection_timing(Some(Arc::new(SelectionTiming::new(
+            Some(selected),
+            started,
+        ))));
 
         log::debug!(
             source_id = selected.0,
@@ -375,7 +378,7 @@ impl Editor {
                     "source_load_failed"
                 );
 
-                self.document.visit.selection_timing = None;
+                self.set_selection_timing(None);
                 self.status.set(error);
             }
         }

@@ -5,7 +5,7 @@ use crate::platform::menu::Action;
 fn authored_editor() -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let source = editor.document.viewer.id().unwrap();
     let id = {

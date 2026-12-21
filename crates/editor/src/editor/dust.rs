@@ -42,7 +42,7 @@ impl Editor {
             Ok(review) => {
                 if self.prepare_tool() {
                     self.document.visit.dust.review = self.document.visit.tools.install(review);
-                    self.document.source = false;
+                    self.document.viewer.set_source(false);
                 }
             }
             Err(error) => self.status.set(error),
@@ -573,7 +573,7 @@ impl Editor {
         let tool = DustTool::new(self.gpu.clone());
         let preview = Rc::downgrade(&tool.interaction);
         if self.prepare_tool() {
-            self.document.source = false;
+            self.document.viewer.set_source(false);
             self.document.visit.dust.cleanup = self.document.visit.tools.install(tool);
             self.document.visit.dust.preview = preview;
         }
@@ -768,7 +768,7 @@ impl tool::WorkspaceTool for DustTool {
         selected: Option<Composition>,
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
-    ) -> Option<crate::viewport::CanvasLayout> {
+    ) -> Option<canvas::Paint> {
         self.update_feedback(editor, cx);
         let interaction = &self.interaction;
 
@@ -784,14 +784,19 @@ impl tool::WorkspaceTool for DustTool {
         canvas.ui.add_enabled_ui(!panning, |ui| {
             interaction.dust_interaction(editor, ui, canvas.response, layout, cx);
         });
-        let ready = if editor.document.source {
-            editor.paint_canvas(canvas, layout.view(), cx)
+        let viewer = editor.document.viewer.handle();
+        let displayed = if editor.document.viewer.showing_source() {
+            viewer.paint(canvas, layout.view(), &cx.executor())
         } else {
             let photograph = interaction.photograph(&editor.document);
-            editor.paint_photograph(canvas, layout.view(), photograph, cx)
+            viewer.paint_photograph(canvas, layout.view(), photograph, &cx.executor())
         };
         interaction.paint_dust(editor, canvas.ui, layout, canvas_pointer);
-        if canvas_pointer && canvas.ui.is_enabled() && ready && !panning && !editor.document.source
+        if canvas_pointer
+            && canvas.ui.is_enabled()
+            && displayed.is_some()
+            && !panning
+            && !editor.document.viewer.showing_source()
         {
             let (point, modifying, space) = canvas.ui.input(|input| {
                 (
@@ -807,7 +812,7 @@ impl tool::WorkspaceTool for DustTool {
                 );
             }
         }
-        Some(layout)
+        Some(canvas::Paint { layout, displayed })
     }
 
     fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
@@ -874,7 +879,7 @@ impl Interaction {
         geometry: crate::viewport::CanvasLayout,
         cx: &UiContext<'_, Editor>,
     ) {
-        if editor.document.source {
+        if editor.document.viewer.showing_source() {
             return;
         }
         let modifies = ui.input(|input| {
@@ -1018,7 +1023,7 @@ impl Interaction {
         ui: &egui::Ui,
         geometry: crate::viewport::CanvasLayout,
     ) {
-        if editor.document.source {
+        if editor.document.viewer.showing_source() {
             return;
         }
         let delta = ui.input_mut(|input| {
@@ -1197,7 +1202,7 @@ impl Interaction {
         point: egui::Pos2,
     ) -> Option<RepairId> {
         if editor.interaction_blocked()
-            || editor.document.source
+            || editor.document.viewer.showing_source()
             || !self.edit.borrow().show_masks
             || self.donor().is_some()
         {
@@ -1506,7 +1511,7 @@ impl Interaction {
         let Some(source) = editor.document.viewer.id() else {
             return;
         };
-        if editor.document.source {
+        if editor.document.viewer.showing_source() {
             return;
         }
         let painter = ui.painter().with_clip_rect(geometry.canvas);
@@ -1617,7 +1622,7 @@ impl Interaction {
                 input.key_down(egui::Key::H) || input.key_down(egui::Key::Space),
             )
         });
-        if !editor.document.source
+        if !editor.document.viewer.showing_source()
             && !self.dust_donor_dragging()
             && !hide_cursor
             && let Some(point) = point

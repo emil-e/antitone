@@ -2,7 +2,7 @@
 use super::*;
 use super::{
     ActivityOptions, activity, canvas, context::Context, correction, dialogs,
-    editing::session::Writer, picking, tool, ui, viewer_ui,
+    editing::session::Writer, picking, tool, ui, viewer, viewer_ui,
 };
 use crate::{
     Error,
@@ -11,12 +11,12 @@ use crate::{
     flat_field::{FlatFieldSettings, reference as reference_field},
     geometry::Composition,
     raw::Rect,
-    rendering::preview::PreviewRenderer,
+    rendering::preview::{PhotographRequest, PreviewRenderer},
     scan::DevelopedSource,
     source::{
         DevelopmentRequest, DevelopmentWhiteBalance, InspectionRequest, Priority, SourceProvider,
     },
-    viewport::{CanvasLayout, Viewport},
+    viewport::Viewport,
 };
 use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
 
@@ -30,6 +30,7 @@ use std::{
 /// Reference selection ends with its installation. Applying the captured
 /// correction belongs to the document, independently of the tool slot.
 pub(super) struct FlatField<T: ?Sized> {
+    viewer: viewer::Handle,
     tools: tool::Tools<T>,
     installation: tool::Installation<T>,
     changes: Rc<Changes>,
@@ -52,11 +53,13 @@ impl<T: ?Sized> Drop for FlatField<T> {
 
 impl<T: ?Sized + tool::Surface> FlatField<T> {
     pub(super) fn new(
+        viewer: viewer::Handle,
         writer: Writer,
         tools: tool::Tools<T>,
         publisher: correction::Publisher,
     ) -> Self {
         Self {
+            viewer,
             tools,
             installation: Default::default(),
             changes: Rc::new(Changes {
@@ -84,10 +87,22 @@ impl<T: ?Sized + tool::Surface> FlatField<T> {
     }
 
     pub(super) fn preview_bypassed(&self) -> bool {
-        self.tools.vacant()
-            && self
-                .current_map()
-                .is_some_and(|map| self.bypass.ptr_eq(&Arc::downgrade(&map)))
+        self.bypasses(self.current_map().as_ref())
+    }
+
+    fn bypasses(&self, map: Option<&Arc<crate::flat_field::FlatField>>) -> bool {
+        self.tools.vacant() && map.is_some_and(|map| self.bypass.ptr_eq(&Arc::downgrade(map)))
+    }
+
+    pub(super) fn apply_preview_bypass(&self, request: &mut PhotographRequest) {
+        if self.bypasses(request.correction_map()) {
+            match request {
+                PhotographRequest::Recipe(recipe) => {
+                    Arc::make_mut(recipe).neutral.correction = None
+                }
+                PhotographRequest::Inspection(_, correction) => *correction = None,
+            }
+        }
     }
 
     fn set_bypass(&mut self, bypass: bool) {
@@ -194,15 +209,17 @@ impl<T: ?Sized + tool::Surface> FlatField<T> {
         path: PathBuf,
         region: Option<Rect>,
         sources: Option<Arc<dyn SourceProvider>>,
-        display: Option<Arc<PreviewRenderer>>,
+        view: canvas::SourceView,
         cx: &Context<'_>,
     ) -> Option<()> {
         if !self.tools.is_live() || !cx.input_available() || self.project().is_none() {
             return None;
         }
         let activity = cx.activity(ActivityOptions::new("Preparing reference…").modal())?;
+        let display = view.renderer();
         let tool = self.install(FlatTool {
-            view: Default::default(),
+            viewer: self.viewer.clone(),
+            view,
             region: region.map(Coverage::rectangle),
             task: None,
             viewport: Default::default(),
@@ -267,6 +284,7 @@ impl<T: ?Sized + tool::Surface> FlatField<T> {
 }
 
 pub(super) struct FlatTool {
+    viewer: viewer::Handle,
     pub(super) view: canvas::SourceView,
     pub(super) region: Option<Coverage>,
     pub(super) task: Option<Task<()>>,
@@ -318,16 +336,16 @@ impl tool::Tool for FlatTool {
     fn canvas(
         &mut self,
         canvas: &mut crate::canvas::Canvas<'_>,
-        target: canvas::Target<'_, '_>,
         cx: &Context<'_>,
-    ) -> Option<CanvasLayout> {
+    ) -> Option<canvas::Paint> {
         let area = self.view.ready.as_ref()?.source.area();
         let composition = Composition::new(area, Default::default(), Default::default())
             .expect("prepared source area");
         let blocked = cx.has_modal();
         let view = AreaView::new(canvas, &mut self.viewport, composition, blocked);
         let layout = view.layout;
-        target.paint_source(&mut self.view, canvas, layout, &cx.status_handle());
+        let viewing = self.viewer.viewing().unwrap_or_default();
+        let displayed = self.view.paint(canvas, layout, viewing, cx);
         if let Some(AreaChange::Patch(region) | AreaChange::Area(region)) =
             view.select(&mut self.drag, self.region, Selection::ImageSample)
         {
@@ -337,7 +355,7 @@ impl tool::Tool for FlatTool {
         if let Some(region) = self.region {
             picking::paint_selection(canvas.ui, layout, region);
         }
-        Some(layout)
+        Some(canvas::Paint { layout, displayed })
     }
 
     fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {

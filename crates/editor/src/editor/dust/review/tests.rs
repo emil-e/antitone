@@ -364,7 +364,7 @@ fn authored_dng_finishes_review_without_modifying_the_project() {
 fn approved_defects_are_independent_repairs_created_in_one_edit() {
     let mut editor = crate::editor::tests::authored_fixture(&["dust-pair.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     let source = editor.document.viewer.id().unwrap();
     with_application(editor, |app| {
         let before = app.read(|e| e.document.accepted().project.clone());
@@ -469,7 +469,7 @@ fn private_scan_review_approval_and_single_undo() {
     let path = std::env::var("ANTITONE_DUST_TEST_RAW").unwrap();
     let mut editor = crate::editor::tests::authored_fixture(&[&path]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     with_application(editor, |app| {
         let before = app.read(|e| e.document.accepted().project.clone());
         let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());

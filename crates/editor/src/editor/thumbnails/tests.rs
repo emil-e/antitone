@@ -644,9 +644,9 @@ fn unavailable_source_parameters_cannot_fall_back_to_a_calibrated_positive() {
     assert!(editor.thumbnail_recipe(source.id).unwrap().is_none());
     assert!(editor.thumbnail_request(&source).unwrap().is_inspection());
 
-    editor.source_exposure = f64::NAN;
+    editor.document.viewer.set_source_exposure(f64::NAN);
     let failure = editor
-        .source_parameters_for(&source, editor.source_exposure)
+        .source_parameters_for(&source, editor.document.viewer.viewing().exposure)
         .unwrap_err()
         .to_string();
     assert_eq!(editor.thumbnail_request(&source).err().unwrap(), failure);
@@ -671,7 +671,7 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     let id = editor.document.accepted().project.sources[0].id;
     let other = editor.document.accepted().project.sources[1].id;
     editor.document.viewer.set_id(Some(id));
-    editor.source_exposure = 3.;
+    editor.document.viewer.set_source_exposure(3.);
     let source = editor
         .document
         .accepted()
@@ -679,9 +679,12 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
         .source(id)
         .unwrap()
         .clone();
-    let canvas =
-        PhotographRequest::inspection(editor.source_parameters(editor.source_exposure).unwrap())
-            .unwrap();
+    let canvas = PhotographRequest::inspection(
+        editor
+            .source_parameters(editor.document.viewer.viewing().exposure)
+            .unwrap(),
+    )
+    .unwrap();
     assert!(editor.thumbnail_request(&source).unwrap() == canvas);
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
     let recipe = |editor: &Editor, id| {
@@ -694,8 +697,11 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     let other_before = recipe(&editor, other);
     assert_eq!(first.grade, source.grade_snapshot());
     let unchanged_key = key(&editor.document.accepted(), id);
-    editor.source_white_balance = crate::raw::SourceWhiteBalance::AsShot;
-    editor.source_exposure = -2.;
+    editor
+        .document
+        .viewer
+        .set_source_white_balance(crate::raw::SourceWhiteBalance::AsShot);
+    editor.document.viewer.set_source_exposure(-2.);
     assert_eq!(recipe(&editor, id), first);
     assert_eq!(key(&editor.document.accepted(), id), unchanged_key);
     let document = editor.document.accepted();
@@ -807,7 +813,7 @@ fn uncalibrated_thumbnails_share_inspection_ev_without_changing_grade_or_cache_i
     let before = editor.document.accepted().project.clone();
     let original_key = key(&editor.document.accepted(), id);
     for ev in [-16.0_f64, 0., 2., 16.] {
-        editor.source_exposure = ev;
+        editor.document.viewer.set_source_exposure(ev);
         let expected = PhotographRequest::Inspection(
             crate::photographic::stages::interpretation::InspectionView::new(
                 glam::DMat3::IDENTITY * 2.,
@@ -872,23 +878,28 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
             .thumbnail_request(editor.document.accepted().project.source(id).unwrap())
             .unwrap()
     };
-    editor.source_exposure = 0.75;
+    editor.document.viewer.set_source_exposure(0.75);
     let daylight = request(&editor, ids[0]);
     assert!(daylight == request(&editor, ids[1]));
-    editor.source_white_balance = SourceWhiteBalance::AsShot;
+    editor
+        .document
+        .viewer
+        .set_source_white_balance(SourceWhiteBalance::AsShot);
     let neutral = request(&editor, ids[0]);
     let red = request(&editor, ids[1]);
     assert!(neutral != red);
     for id in &ids {
         editor.document.viewer.set_id(Some(*id));
         let selected = PhotographRequest::inspection(
-            editor.source_parameters(editor.source_exposure).unwrap(),
+            editor
+                .source_parameters(editor.document.viewer.viewing().exposure)
+                .unwrap(),
         )
         .unwrap();
         assert!(selected == request(&editor, *id));
         assert!(neutral == request(&editor, ids[0]));
     }
-    editor.source_exposure = -1.;
+    editor.document.viewer.set_source_exposure(-1.);
     assert!(red != request(&editor, ids[1]));
     assert_eq!(editor.document.accepted().project, before);
     assert_eq!(
@@ -909,13 +920,16 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
     let display_gain = 2. * ev.exp2();
     for (path, uses_sdk) in [(native.path(), false), (sdk.path(), true)] {
         let editor = super::super::tests::authored_fixture(&[]);
-        let mut editor = super::super::tests::complete_document_operation(
+        let editor = super::super::tests::complete_document_operation(
             editor,
             Duration::from_secs(15),
             |editor, cx| editor.add_raws(vec![path.into()], cx),
         );
-        editor.source_exposure = ev;
-        editor.source_white_balance = SourceWhiteBalance::AsShot;
+        editor.document.viewer.set_source_exposure(ev);
+        editor
+            .document
+            .viewer
+            .set_source_white_balance(SourceWhiteBalance::AsShot);
         let ready = editor.document.viewer.loaded().unwrap();
         assert!(editor.input().is_negative() && !editor.input().ready());
         assert_eq!(ready.developed.metadata().uses_sdk(), uses_sdk);
@@ -993,8 +1007,8 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
             document.import(&[path]).unwrap();
             document.project.input = InputSettings::Digital {};
         }
-        editor.document.source = true;
-        editor.source_exposure = 0.37;
+        editor.document.viewer.set_source(true);
+        editor.document.viewer.set_source_exposure(0.37);
         let document = editor.document.accepted();
         let id = document.project.sources[0].id;
         document
@@ -1030,7 +1044,7 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
             "the graded card must use the acquired as-shot development without a second white balance"
         );
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {
-            editor.source_white_balance = white;
+            editor.document.viewer.set_source_white_balance(white);
             let actual = editor.source_parameters_for(&source, 0.37).unwrap();
             assert_eq!(bytemuck::bytes_of(&actual), bytemuck::bytes_of(&expected));
             assert_eq!(editor.thumbnail_recipe(id).unwrap().unwrap(), positive);

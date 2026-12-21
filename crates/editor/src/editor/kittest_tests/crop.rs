@@ -328,7 +328,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
             !e.interaction_blocked() && e.document.viewer.loaded().is_some()
         });
         h.update(|e| {
-            e.document.source = false;
+            e.document.viewer.set_source(false);
             e.set_test_photo_settings(|photo| photo.exposure = 0.75);
             e.photo_orientation_mut().turn_clockwise();
             e.photo_orientation_mut().flip_vertical = true;
@@ -368,7 +368,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                     .repairs
                     .is_empty()
             );
-            assert!(!e.document.source && e.document.flat_edit().is_none());
+            assert!(!e.document.viewer.showing_source() && e.document.flat_edit().is_none());
             assert!(e.dust_signature().is_some());
             assert_eq!(
                 e.document
@@ -535,7 +535,7 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
                     editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
                     editor.set_gamma(0.75);
                 }
-                editor.document.source = false;
+                editor.document.viewer.set_source(false);
                 editor.set_test_photo_settings(|photo| {
                     photo.exposure = 0.75;
                     photo.wb = Balance {
@@ -964,7 +964,7 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
                 !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
             });
             h.update(|editor| {
-                editor.document.source = false;
+                editor.document.viewer.set_source(false);
                 editor.photo_orientation_mut().turns = turns;
                 editor.photo_orientation_mut().flip_horizontal = reflected;
             });

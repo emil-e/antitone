@@ -103,15 +103,11 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
                 |ui| {
                     let (_, response) =
                         ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-                    let mut canvas = Canvas::new(ui, &response, None);
-                    let mut frame = canvas::Frame::default();
-                    let target = canvas::Target::new(
-                        display.output(OutputTarget::Srgb, false, executor.clone()),
-                        &mut frame,
-                    );
-                    layout = tools.canvas(&mut canvas, target, &cx);
+                    let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
+                    let paint = tools.canvas(&mut canvas, &cx).unwrap();
+                    layout = Some(paint.layout);
                     let request = PhotographRequest::Recipe(Arc::new(expected.clone()));
-                    assert!(frame.displayed.unwrap().view().matches_photograph(&request));
+                    assert!(paint.displayed.unwrap().view().matches_photograph(&request));
                 },
             );
             renderer.handle_delta(&mut output.textures_delta);

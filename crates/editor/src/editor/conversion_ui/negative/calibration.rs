@@ -301,7 +301,7 @@ pub(in crate::editor) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(
         .map_err(|error| error.to_string())?;
 
     if !was_calibrated && editor.calibration().is_some() {
-        editor.document.source = false;
+        editor.document.viewer.set_source(false);
     }
     editor.status.set("Dmin measured");
     Ok(())

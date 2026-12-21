@@ -53,7 +53,7 @@ impl Editor {
                 self.canvas_frame = Default::default();
                 if accepted {
                     self.document.visit.adjustment_layers.reset();
-                    self.document.source = false;
+                    self.document.viewer.set_source(false);
                 }
             }
         }

@@ -111,7 +111,7 @@ fn fixture_editor_gpu<R>(
         });
         harness.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-            editor.document.source = false;
+            editor.document.viewer.set_source(false);
             editor.scopes.visible = true;
         });
         harness.step();
@@ -607,7 +607,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
         harness.get_by_label("View source").click();
         harness.step();
         paint_until(&mut harness, |editor| {
-            editor.document.source
+            editor.document.viewer.showing_source()
                 && editor
                     .document
                     .viewer
@@ -1093,7 +1093,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                 });
                 reopened.read(|editor| assert!(editor.document.lut.pending.is_none()));
                 reopened.read(|editor| assert!(!editor.document.dirty()));
-                if reopened.read(|editor| editor.document.source) {
+                if reopened.read(|editor| editor.document.viewer.showing_source()) {
                     reopened.get_by_label("View source").click();
                     reopened.step();
                 }
@@ -1311,7 +1311,7 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                 h.render().unwrap();
                 h.read(|editor| {
                     assert_eq!(editor.test_pick(), Some(kind.display()));
-                    assert!(!editor.document.source);
+                    assert!(!editor.document.viewer.showing_source());
                     assert_eq!(view.look_resources()[0].id(), id);
                     assert!(Arc::ptr_eq(
                         editor.canvas_frame.displayed.as_ref().unwrap().view(),

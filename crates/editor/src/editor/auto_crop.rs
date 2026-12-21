@@ -320,21 +320,16 @@ impl tool::Tool for ReviewTool {
         }
     }
 
-    fn canvas(
-        &mut self,
-        canvas: &mut Canvas<'_>,
-
-        target: canvas::Target<'_, '_>,
-        _cx: &Context<'_>,
-    ) -> Option<CanvasLayout> {
-        let selected = self.session.viewer.drawable_composition()?;
+    fn canvas(&mut self, canvas: &mut Canvas<'_>, cx: &Context<'_>) -> Option<canvas::Paint> {
+        let viewer = &self.session.viewer;
+        let selected = viewer.drawable_composition()?;
         let Some(draft) = self.proposals.get_mut().and_then(Option::as_mut) else {
-            let layout = self.session.viewer.navigate(canvas, selected)?;
-            target.paint(&self.session.viewer, canvas, layout.view());
-            return Some(layout);
+            let layout = viewer.navigate(canvas, selected)?;
+            let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
+            return Some(canvas::Paint { layout, displayed });
         };
 
-        let visit = self.session.viewer.lifetime()?;
+        let visit = viewer.lifetime()?;
         if !self.view.visit.ptr_eq(&visit) {
             self.view = ReviewView {
                 visit,
@@ -357,14 +352,14 @@ impl tool::Tool for ReviewTool {
         if let Some(cursor) = cursor {
             canvas.ui.ctx().set_cursor_icon(cursor);
         }
-        target.paint(&self.session.viewer, canvas, layout.view());
+        let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
         if draft.artwork_visible(canvas.ui)
             && let Some(inputs) = self.session.inputs()
             && let Some(outline) = draft.outline(&inputs, layout)
         {
             outline::paint(canvas.ui, layout.canvas, outline, false, 64);
         }
-        Some(layout)
+        Some(canvas::Paint { layout, displayed })
     }
 
     fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {

@@ -2,7 +2,7 @@
 //! display work and photo-specific editing lifetime together.
 use super::{
     Document, NativePhoto, Source, SourceId,
-    canvas::preview::{Drawable, Output, PhotoPreview, Pixels},
+    canvas::preview::{Drawable, PaintStage, PhotoPreview, Pixels},
     editing::session::Reader,
     source,
 };
@@ -20,12 +20,14 @@ use crate::{
     viewport::{CanvasLayout, ImageView, Viewport},
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::{Rc, Weak},
     sync::Arc,
 };
 
 mod camera;
+mod paint;
+pub(super) use paint::SourceViewing;
 #[cfg(test)]
 mod standalone;
 #[cfg(test)]
@@ -38,6 +40,9 @@ pub(super) struct Handle(Weak<State>);
 
 struct State {
     reader: Reader,
+    source: Cell<bool>,
+    viewing: Cell<SourceViewing>,
+    correction: super::correction::Failures,
     acquisition: RefCell<Option<Acquisition>>,
     visit: RefCell<Visit>,
 }
@@ -48,6 +53,7 @@ struct Visit {
     lifetime: Arc<()>,
     source: source::State,
     camera: camera::Camera,
+    on_paint: Option<Arc<dyn Fn(PaintStage) + Send + Sync>>,
     viewport: Viewport,
     preview: PhotoPreview,
 }
@@ -97,13 +103,29 @@ pub(super) fn source_composition(
 }
 
 impl Viewer {
+    #[cfg(test)]
     pub(super) fn new(
         reader: Reader,
         preview: PhotoPreview,
         acquisition: Option<Acquisition>,
     ) -> Self {
+        Self::with_correction(reader, preview, acquisition, Default::default())
+    }
+
+    pub(super) fn with_correction(
+        reader: Reader,
+        preview: PhotoPreview,
+        acquisition: Option<Acquisition>,
+        correction: super::correction::Failures,
+    ) -> Self {
+        let source = !reader
+            .effective()
+            .is_ok_and(|project| project.input.ready());
         Self(Rc::new(State {
             reader,
+            source: Cell::new(source),
+            viewing: Default::default(),
+            correction,
             acquisition: RefCell::new(acquisition),
             visit: RefCell::new(Visit {
                 preview,
@@ -273,10 +295,10 @@ impl Viewer {
 
     pub(super) fn image(
         &self,
-        context: &egui::Context,
+        canvas: &Canvas<'_>,
         view: ImageView,
         capture: PhotographRequest,
-        output: Output<'_, '_>,
+        executor: &Executor<'_>,
     ) -> Result<Option<Drawable>, Error> {
         let mut visit = self.0.visit.borrow_mut();
         let Visit {
@@ -290,8 +312,11 @@ impl Viewer {
             native: source.loaded().map(|photo| &photo.developed),
             cached: camera.current(&self.0.reader, *id).map(|p| &p.proxy),
         };
-        let drawable = preview.image(context, view, pixels, capture, output)?;
-        if drawable.as_ref().is_some_and(|image| !image.cached_proxy) {
+        let drawable = preview.image(canvas, view, pixels, capture, executor)?;
+        if drawable
+            .as_ref()
+            .is_some_and(|image| image.stage == PaintStage::Ready)
+        {
             camera.release_upload();
         }
         Ok(drawable)
@@ -376,24 +401,6 @@ impl Handle {
         composition: Composition,
     ) -> Option<CanvasLayout> {
         Some(Viewer(self.0.upgrade()?).navigate(canvas, composition))
-    }
-
-    pub(super) fn image(
-        &self,
-        context: &egui::Context,
-        view: ImageView,
-        capture: Result<PhotographRequest, Error>,
-        output: Output<'_, '_>,
-    ) -> Result<Option<Drawable>, Error> {
-        let viewer = Viewer(self.0.upgrade().ok_or(Error::Cancelled)?);
-        let capture = capture.inspect_err(|_| viewer.clear())?;
-        viewer.image(context, view, capture, output)
-    }
-
-    pub(super) fn updating(&self) -> bool {
-        self.0
-            .upgrade()
-            .is_some_and(|state| Viewer(state).updating(false))
     }
 
     pub(super) fn photograph(&self) -> Result<ImageRecipe, Error> {

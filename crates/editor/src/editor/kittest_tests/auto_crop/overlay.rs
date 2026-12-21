@@ -23,7 +23,7 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
             Instant::now(),
         ))
     });
-    h.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
+    h.update(|editor| editor.set_selection_timing(Some(timing.clone())));
     h.step();
     h.render().unwrap();
     assert!(timing.ready_was_painted());
@@ -325,7 +325,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
 
         h.update(|editor| {
             editor.set_dmin(None);
-            editor.document.source = true;
+            editor.document.viewer.set_source(true);
         });
         stage(&mut h, "Conversion");
         scroll_to_control(&mut h, Role::Button, crop);

@@ -58,13 +58,13 @@ fn pickers_keep_source_preference_and_remain_interactive_fullscreen() {
                         ..crop
                     })
                     .unwrap();
-                editor.document.source = true;
+                editor.document.viewer.set_source(true);
             });
             picking::open(&mut h, kind);
             workflow::wait_settled(&mut h);
             let before = h.read(|editor| {
-                assert!(editor.document.source);
-                assert!(editor.document.source);
+                assert!(editor.document.viewer.showing_source());
+                assert!(editor.document.viewer.showing_source());
                 let painted = editor.canvas_frame.displayed.as_ref().unwrap();
                 assert!(painted.view().capture().is_inspection());
                 (
@@ -77,8 +77,8 @@ fn pickers_keep_source_preference_and_remain_interactive_fullscreen() {
             h.step();
             h.render().unwrap();
             h.read(|editor| {
-                assert!(editor.document.source);
-                assert!(editor.document.source);
+                assert!(editor.document.viewer.showing_source());
+                assert!(editor.document.viewer.showing_source());
                 assert_eq!(editor.canvas_frame.layout.unwrap().0.composition, before.0);
                 assert!(
                     editor
@@ -183,7 +183,7 @@ fn dmin_picker_keeps_cropped_positive_composition_anchor_and_selection_fullscree
                     ..crop
                 })
                 .unwrap();
-            editor.document.source = false;
+            editor.document.viewer.set_source(false);
         });
         picking::open(&mut h, PickerCase::Dmin);
         native(&mut h, false);
@@ -227,9 +227,9 @@ fn dmin_picker_keeps_cropped_positive_composition_anchor_and_selection_fullscree
         assert_eq!(after.scale, before.scale);
         assert!(after.source_point(after.canvas.center()).distance(anchor) < 1e-3);
         h.read(|editor| {
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
             assert!(
-                !editor.document.source,
+                !editor.document.viewer.showing_source(),
                 "fullscreen must not change the normal view preference"
             );
         });

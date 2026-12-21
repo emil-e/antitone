@@ -645,7 +645,7 @@ fn accepted_graph_work_survives_ending_dust_or_replacing_it_with_crop() {
 pub(super) fn coherent_editor() -> Editor {
     let mut e = super::super::super::tests::authored_fixture(&["patches.dng"]);
     e.set_dmin(Some(DVec3::splat(0.8)));
-    e.document.source = false;
+    e.document.viewer.set_source(false);
     e
 }
 
@@ -827,7 +827,7 @@ fn one_completed_stroke_round_trips_without_a_provisional_entry() {
 fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one() {
     let mut e = super::super::super::tests::authored_fixture(&["patches.dng", "roll-0.dng"]);
     e.set_dmin(Some(DVec3::splat(0.8)));
-    e.document.source = false;
+    e.document.viewer.set_source(false);
     e.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     with_search(e, |app, gate| {
         let old = app.read(|e| e.document.viewer.id().unwrap());
@@ -1044,7 +1044,7 @@ fn stroke_tasks_return_their_outcome_and_completion_withdraws_pending_geometry()
     ] {
         let mut editor = crate::editor::tests::fixture();
         crate::editor::tests::add_ready_fixture(&mut editor);
-        editor.document.source = false;
+        editor.document.viewer.set_source(false);
         editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let gate = Gate::install(&mut editor);
         let expected = match &choice {
