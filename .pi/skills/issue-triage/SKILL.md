@@ -19,8 +19,8 @@ run it in the checkout that owns the issues and keep any local draft out of comm
   directly.
 - For each issue, record: number, title, body state (empty, one line, complete), labels, and any
   dependency on unmerged branches or worktrees.
-- Check the repository's `WORK_PLAN.md` files and open pull requests when an issue may already be in
-  flight. Do not assume the default branch has the relevant code.
+- If an issue may already be in flight, check open pull requests and active branches for work not
+  yet on the default branch.
 
 ## Investigate each issue
 
@@ -50,8 +50,7 @@ run it in the checkout that owns the issues and keep any local draft out of comm
   tasks whose research is part of the work, state intent and acceptance without freezing specifics.
 - Reference branch-only code explicitly, for example `[branch] path:line`, when it is not on the
   default branch.
-- Keep the file current as the user comments. It is the single source of truth until posting. Do not
-  add it to a commit or confuse it with `WORK_PLAN.md`.
+- Keep the draft current as the user comments and leave it untracked.
 
 ## Iterate, then post
 

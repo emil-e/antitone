@@ -24,9 +24,9 @@ When writing docs and comments, describe current choices and their rationale as 
 
 Follow the global collaboration instructions. Roadmaps and plans provide context, not additional authorization.
 
-For substantive changes, fetch first and branch from the latest `origin/main` — merges happen on GitHub, so a local `main` ref may be behind — and work in a separate worktree under `.worktrees`, or resume the existing worktree for that task. Keep task edits and verification artifacts in that worktree, isolated from other agents, and preserve unrelated changes. Small one-off edits and read-only investigations do not require a new worktree or task plan.
+For substantive changes, fetch first and branch from the latest `origin/main` — merges happen on GitHub, so a local `main` ref may be behind — and work in a separate worktree under `.worktrees`, or resume the existing worktree for that task. Keep task edits and verification artifacts in that worktree, isolated from other agents, and preserve unrelated changes. Small one-off edits and read-only investigations do not require a new worktree.
 
-Keep task execution, handoff and follow-up notes local and untracked, including `WORK_PLAN.md` in task worktrees. Record agreed scope, acceptance, remaining steps, blockers and next actions there when useful for resuming work; exclude workspace notes from checkpoint and delivery commits. Document lasting implementation knowledge in the owning contributor guide when it helps contributors understand the system, not merely to preserve agent context.
+Use Pi session notes for context needed to resume work. Record decisions others need in the relevant issue or pull request. Keep local scratch notes out of commits. Document lasting implementation knowledge in the owning contributor guide.
 
 At substantial milestones and before integration, refresh current guidance and inspect relevant changes on main.
 
