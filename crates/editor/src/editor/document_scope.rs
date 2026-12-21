@@ -37,7 +37,8 @@ pub(super) struct DocumentScope {
     pub auto_crop: super::auto_crop::AutoCrop<dyn super::tool::WorkspaceTool>,
     pub flat: super::flat::FlatField<dyn super::tool::WorkspaceTool>,
 
-    pub cache: Arc<crate::source::SourceCache>,
+    pub cache: Arc<crate::source::PixelCache>,
+    pub acquisition: Option<crate::acquisition::Acquisition>,
     pub spatial: super::spatial::Service,
     pub sampling_inputs: SamplingInputs,
     pub photo_analysis: super::photo_analysis::Analysis,
@@ -61,9 +62,20 @@ impl DocumentScope {
             .position(|id| id == active)
     }
 
-    pub fn replacement(&self, state: Document) -> Self {
-        let mut next = Self::new(state, self.viewer.fresh_preview());
-        next.thumbnails = self.thumbnails.for_document(next.cache.clone());
+    pub fn replacement(
+        &self,
+        state: Document,
+        backend: Option<Arc<dyn crate::source::SourceProvider>>,
+    ) -> Self {
+        let disk = self
+            .acquisition
+            .as_ref()
+            .and_then(|a| a.previews.disk())
+            .cloned();
+        let mut next = Self::new(state, self.viewer.fresh_preview(), backend, disk);
+        next.thumbnails = self
+            .thumbnails
+            .for_document(next.cache.clone(), next.acquisition.clone());
         next
     }
 
@@ -159,20 +171,27 @@ impl DocumentScope {
 
 impl From<Document> for DocumentScope {
     fn from(state: Document) -> Self {
-        Self::new(state, Default::default())
+        Self::new(state, Default::default(), None, None)
     }
 }
 
 impl DocumentScope {
-    fn new(state: Document, preview: super::canvas::preview::PhotoPreview) -> Self {
-        let cache = Arc::new(crate::source::SourceCache::new(0));
+    fn new(
+        state: Document,
+        preview: super::canvas::preview::PhotoPreview,
+        backend: Option<Arc<dyn crate::source::SourceProvider>>,
+        disk: Option<crate::source::camera_previews::disk::DiskCache>,
+    ) -> Self {
+        let cache = Arc::new(crate::source::PixelCache::new(0));
         let tools = super::tool::ToolHost::default();
 
         let sampling_inputs = SamplingInputs::for_document(&state);
         let editing = Editing::new(state).expect("opened or newly created document");
         let spatial =
             super::spatial::Service::new(&editing, cache.clone(), sampling_inputs.access());
-        let viewer = super::viewer::Viewer::new(editing.reader(), preview);
+        let acquisition = backend
+            .map(|backend| crate::acquisition::Acquisition::new(backend, cache.clone(), disk));
+        let viewer = super::viewer::Viewer::new(editing.reader(), preview, acquisition.clone());
         let visit = PhotoScope::new(&tools, viewer.handle(), editing.writer());
         let correction = super::correction::State::default();
         let flat =
@@ -211,6 +230,7 @@ impl DocumentScope {
 
             editing,
             viewer,
+            acquisition,
             cache,
             visit,
             write: super::save::State::default(),

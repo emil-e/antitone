@@ -47,10 +47,6 @@ impl SourceProvider for NativeOnly {
     fn load_preview(&self, _: SourceKey) -> source::PreviewFuture<'_> {
         panic!("source sampling must not meter a positive")
     }
-
-    fn available_proxy(&self, _: &SourceKey) -> Option<Arc<source::CameraPixels>> {
-        panic!("source sampling must not consult proxy state")
-    }
 }
 
 #[test]

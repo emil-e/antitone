@@ -110,11 +110,7 @@ impl Editor {
         &self,
         exposure: f64,
     ) -> Result<ProcessingParameters, Error> {
-        let (input, preview) = self
-            .document
-            .viewer
-            .handle()
-            .inspection_input(Some(&self.document.cache))?;
+        let (input, preview) = self.document.viewer.handle().inspection_input()?;
         source_preview_parameters(&input, preview, exposure, self.source_white_balance)
     }
 

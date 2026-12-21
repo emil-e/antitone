@@ -301,7 +301,7 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
                             && priority == source_loading::Priority::Foreground
                     },
                 );
-                editor.source_backend = Some(provider);
+                editor.set_source_backend(Some(provider), None);
                 held
             });
             harness.get_by_label("roll-1.dng").click();

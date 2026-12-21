@@ -223,7 +223,7 @@ impl tool::Tool for PickTool {
         if self.visit.strong_count() == 0 {
             return None;
         }
-        let composition = target.composition(&self.viewer)?;
+        let composition = self.viewer.drawable_composition()?;
         let mut viewport = self.viewer.viewport()?;
         let view = AreaView::new(canvas, &mut viewport, composition, cx.has_modal());
         self.viewer.set_viewport(viewport);

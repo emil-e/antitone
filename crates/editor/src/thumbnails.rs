@@ -1,14 +1,20 @@
 //! Processed thumbnails: image retention, preparation and worker execution.
+
+pub(crate) use crate::scan::CameraPixels as Proxy;
 use crate::{
+    Error,
+    acquisition::Acquisition,
     project::SourceId,
     rendering::OutputTarget,
     rendering::preview::{
         CameraCalculation, DisplayTexture, FinishedThumbnail, PreviewRenderer, ThumbnailSource,
     },
-    source::{self as source_loading, FileKey, SourceKey as NativeKey},
+    source::{self as source_loading, SourceKey as NativeKey},
 };
-use std::{path::PathBuf, sync::Arc};
-pub(crate) mod disk;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 pub(crate) mod lru;
 mod worker;
 use lru::Cache;
@@ -44,7 +50,7 @@ pub(crate) enum Demand {
 
 pub(crate) struct Processed {
     pub(crate) cache: Cache<ImageKey, CachedProduct>,
-    pub(crate) attempted_sources: Vec<SourceKey>,
+    pub(crate) attempted_sources: Vec<ThumbnailSourceKey>,
     pub(crate) gpu: Option<Arc<PreviewRenderer>>,
     pub(crate) services: Option<Services>,
     pub(crate) pending: Option<(Ticket, ImageKey)>,
@@ -82,7 +88,7 @@ impl Processed {
         locator: PathBuf,
         render: bool,
         priority: source_loading::Priority,
-        sources: Option<Arc<dyn source_loading::SourceProvider>>,
+        acquisition: Option<Acquisition>,
     ) -> Option<(
         impl Future<Output = Result<Outcome, Stopped>> + use<>,
         Dispatch,
@@ -109,7 +115,7 @@ impl Processed {
         };
         self.pending = Some((ticket.clone(), key.clone()));
         Some((
-            async move { services.process(job, sources).await },
+            async move { services.process(job, acquisition).await },
             Dispatch {
                 id: ticket,
                 key,
@@ -276,21 +282,21 @@ impl Processed {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct SourceKey {
+pub(crate) struct ThumbnailSourceKey {
     pub(crate) id: SourceId,
     pub(crate) facts: Arc<crate::photo_acquisition::PhotoFacts>,
     pub(crate) mode: crate::source::DevelopmentWhiteBalance,
 }
 
 // A header becoming available does not change the identity of an outstanding request.
-impl PartialEq for SourceKey {
+impl PartialEq for ThumbnailSourceKey {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id && self.facts.file == other.facts.file && self.mode == other.mode
     }
 }
 
-impl SourceKey {
-    pub(crate) fn development(&self) -> Result<&crate::source::Development, crate::Error> {
+impl ThumbnailSourceKey {
+    pub(crate) fn development(&self) -> Result<&crate::source::Development, Error> {
         self.facts.development(self.mode)
     }
 
@@ -304,7 +310,7 @@ impl SourceKey {
         self.facts.bind(development).unwrap();
     }
 
-    pub(crate) fn store_key_at(&self, path: &std::path::Path) -> Option<NativeKey> {
+    pub(crate) fn store_key_at(&self, path: &Path) -> Option<NativeKey> {
         self.facts.known_key(path, self.mode).ok()
     }
 
@@ -312,7 +318,7 @@ impl SourceKey {
         self.store_key_at(self.facts.file.path())
     }
 
-    fn same_raster(&self, other: &Self) -> bool {
+    pub(crate) fn same_raster(&self, other: &Self) -> bool {
         self.id == other.id
             && self.facts.file == other.facts.file
             && self
@@ -333,7 +339,7 @@ impl SourceKey {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ImageKey {
-    pub(crate) source: SourceKey,
+    pub(crate) source: ThumbnailSourceKey,
     pub(crate) target: OutputTarget,
     pub(crate) version: Version,
 }
@@ -438,8 +444,6 @@ impl ImageKey {
         self.storage_bytes() + Product::raster_bytes(size, self.version.recipe().is_some())
     }
 }
-
-pub(crate) use crate::scan::CameraPixels as Proxy;
 
 pub(crate) type CachedProduct = Result<Arc<Product>, String>;
 

@@ -2,7 +2,7 @@ use super::*;
 #[cfg(all(feature = "gpu", feature = "render"))]
 use crate::processing::{InputInterpretation, InputSettings};
 #[cfg(feature = "ocio-reference")]
-use crate::source::SourceCache;
+use crate::source::{FileKey, PixelCache};
 
 fn estimate(samples: &[[f32; 4]], preview: &Preview) -> ReferenceExposure {
     estimate_grid([96, 64], glam::DMat3::IDENTITY, preview, |[x, y]| {
@@ -30,9 +30,6 @@ fn a_native_lease_and_embedded_reference_suffice_without_any_thumbnail_or_retent
         }
         fn load_preview(&self, _: SourceKey) -> PreviewFuture<'_> {
             Box::pin(async { self.0.clone() })
-        }
-        fn available_proxy(&self, _: &SourceKey) -> Option<Arc<CameraPixels>> {
-            panic!("metering must not consult display pixels")
         }
     }
     let file = crate::raw::fixture::bayer_dng();
@@ -304,7 +301,7 @@ fn source_exposure_survives_pixel_eviction_and_does_not_re_meter_a_later_proxy()
         b"not a RAW: repeated extraction must not occur",
     );
     let file = FileKey::new(path.path());
-    let store = Arc::new(SourceCache::new(1 << 20));
+    let store = Arc::new(PixelCache::new(1 << 20));
     let (data, reference) = control(0.7, false);
     store
         .publish_preview(file.clone(), Arc::new(reference))

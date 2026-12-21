@@ -8,7 +8,7 @@ use crate::{
 };
 use crate::{
     scan::CameraPixels,
-    source::{SourceCache, SourceKey},
+    source::{PixelCache, SourceKey},
 };
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -43,7 +43,7 @@ fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
         Development::from_developed(&original, crate::source::DevelopmentWhiteBalance::AsShot)
             .unwrap();
     let key = SourceKey::capture(file.path(), &development).unwrap();
-    let cache = Arc::new(SourceCache::new(64 << 20));
+    let cache = Arc::new(PixelCache::new(64 << 20));
     cache.publish_source(key.clone(), original.clone()).unwrap();
     cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
     let first = OnceLock::from(matched(1.));
@@ -77,7 +77,7 @@ fn recorded_exposure_outlives_its_cache_without_retaining_optional_pixels() {
     );
     let reference = OnceLock::new();
     reference.set(matched(1.75)).unwrap();
-    let owner = Arc::new(SourceCache::new(0));
+    let owner = Arc::new(PixelCache::new(0));
     let weak = Arc::downgrade(&owner);
     drop(owner);
     assert!(weak.upgrade().is_none());
@@ -100,7 +100,7 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
 
     let file = fixture::bayer_dng();
     let loader = SourceLoader::for_tests();
-    let provider = loader.provider(Some(Arc::new(SourceCache::new(0))));
+    let provider = loader.provider(Some(Arc::new(PixelCache::new(0))));
     let request = InspectionRequest::new(
         file.path().to_owned(),
         FileKey::new(file.path()),
@@ -111,7 +111,7 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
         key.file().clone(),
         None,
     ));
-    let (photo, _) = block_on(
+    let photo = block_on(
         crate::photo_acquisition::Photos { sources: provider }.acquire(
             file.path().into(),
             facts,
@@ -122,7 +122,7 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
     .unwrap();
     assert!(photo.reference.is_some());
 
-    let next_provider = loader.provider(Some(Arc::new(SourceCache::new(0))));
+    let next_provider = loader.provider(Some(Arc::new(PixelCache::new(0))));
     let next = block_on(next_provider.load_source(key, Priority::Foreground)).unwrap();
     assert!(
         Arc::ptr_eq(&photo.developed, &next),

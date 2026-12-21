@@ -5,7 +5,7 @@ use crate::{
     exposure_reference::ReferenceExposure,
     geometry::Orientation,
     processing::InputSettings,
-    scan::{CameraPixels, DevelopedSource},
+    scan::DevelopedSource,
     source::{Priority, SourceKey},
 };
 use std::{path::PathBuf, sync::Arc};
@@ -31,7 +31,7 @@ impl Photos {
         facts: Arc<PhotoFacts>,
         input: &InputSettings,
         orientation: Option<Orientation>,
-    ) -> impl Future<Output = Result<(NativePhoto, Option<Arc<CameraPixels>>), Error>> + use<> {
+    ) -> impl Future<Output = Result<NativePhoto, Error>> + use<> {
         let photos = self.clone();
         let request = development_request(input);
         let meter = !input.is_negative();
@@ -68,15 +68,11 @@ impl Photos {
             } else {
                 None
             };
-            let proxy = photos.sources.available_proxy(&key);
-            Ok((
-                NativePhoto {
-                    key,
-                    developed,
-                    reference,
-                },
-                proxy,
-            ))
+            Ok(NativePhoto {
+                key,
+                developed,
+                reference,
+            })
         }
     }
 }
@@ -109,7 +105,7 @@ mod tests {
             if message == "source white balance differs from input interpretation"));
 
         let facts = Arc::new(PhotoFacts::new(FileKey::new(raw.path()), None));
-        let (photo, _) =
+        let photo =
             block_on(photos.acquire(raw.path().into(), facts.clone(), &input, None)).unwrap();
         assert_eq!(photo.developed.white_balance(), crate::source::UNITY_WB);
         assert!(facts.reference.get().is_none());

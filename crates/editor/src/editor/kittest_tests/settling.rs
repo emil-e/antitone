@@ -29,10 +29,10 @@ impl HeldPhoto {
                 .expect("fixture has a compatible warm thumbnail");
             // Eviction alone leaves active native leases reusable. Start with only
             // the actual warmed placeholder so the original request reaches the provider.
-            let cache = Arc::new(crate::source::SourceCache::new(proxy.retained_bytes()));
+            let cache = Arc::new(crate::source::PixelCache::new(proxy.retained_bytes()));
             cache.publish_proxy(key.clone(), proxy).unwrap();
             editor.document.cache = cache.clone();
-            editor.document.thumbnails.sources = cache;
+            editor.document.thumbnails.set_sources(cache);
             Self::holding(
                 editor.source_backend.clone().unwrap(),
                 move |request, priority| {
@@ -61,7 +61,7 @@ impl HeldPhoto {
 
     pub(super) fn install(&self, harness: &Harness<'_, Editor>) {
         harness.update(|editor| {
-            editor.source_backend = Some(self.provider.clone());
+            editor.set_source_backend(Some(self.provider.clone()), None);
         });
     }
 

@@ -11,9 +11,12 @@ fn cold_authored_dng_preview_installs_and_releases_the_visible_placeholder_witho
     assert!(visible[0].1.source.store_key().is_none());
     let context = egui::Context::default();
     let mut editor = crate::editor::tests::fixture();
-    editor.document = editor.document.replacement(document);
+    editor.document = editor.replacement(document);
     editor.document.thumbnails.embedded = EmbeddedPreviews::new();
-    editor.document.thumbnails.backend = Some(crate::source::SourceLoader::new().provider(None));
+    editor
+        .document
+        .thumbnails
+        .set_backend(crate::source::SourceLoader::new().provider(None));
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             super::workflow_tests::request_visible(editor, &visible, &context, cx)
@@ -541,7 +544,7 @@ fn camera_images_and_badges_fit_polished_wells_and_clip_without_squeezing_or_hid
                 assert_eq!(editor.document.accepted().project, before);
                 assert!(
                     editor.document.viewer.loaded().is_none()
-                        && editor.document.visit.pending_preview.is_none()
+                        && editor.document.viewer.pending_proxy().is_none()
                 );
             }
         }
@@ -955,7 +958,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     );
     assert!(
         editor.document.viewer.loaded().is_none()
-            && editor.document.visit.pending_preview.is_none()
+            && editor.document.viewer.pending_proxy().is_none()
     );
     let native_key = image_key.source.store_key().unwrap();
     assert!(
@@ -1022,7 +1025,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     );
     assert!(
         editor.document.viewer.loaded().is_none()
-            && editor.document.visit.pending_preview.is_none()
+            && editor.document.viewer.pending_proxy().is_none()
     );
     editor
         .document
@@ -1087,7 +1090,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     );
     assert!(
         editor.document.viewer.loaded().is_none()
-            && editor.document.visit.pending_preview.is_none()
+            && editor.document.viewer.pending_proxy().is_none()
     );
     editor
         .document

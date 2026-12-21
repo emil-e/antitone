@@ -145,6 +145,10 @@ pub(in crate::editor) struct PhotoPreview {
 }
 
 impl PhotoPreview {
+    pub(in crate::editor) fn renderer(&self) -> Option<Arc<PreviewRenderer>> {
+        self.working.renderer.clone()
+    }
+
     pub(in crate::editor) fn for_visit(&self) -> Self {
         Self {
             working: self.working.for_visit(),
@@ -197,12 +201,26 @@ impl PhotoPreview {
             .or(self.proxy_error().filter(|_| !displayed))
     }
 
+    pub(in crate::editor) async fn upload(
+        renderer: Arc<PreviewRenderer>,
+        pixels: Arc<CameraPixels>,
+        area: [u32; 4],
+    ) -> Result<GpuProxy, Error> {
+        crate::background::run(move |stop| {
+            if stop.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            renderer.camera_proxy(&pixels, area)
+        })
+        .await
+        .map_err(|_| Error::Gpu("Canvas proxy worker panicked".into()))?
+    }
+
     pub(in crate::editor) fn prepare_proxy<'scope>(
         &mut self,
-        source: Arc<DevelopedSource>,
-        cached: Option<Arc<CameraPixels>>,
+        area: [u32; 4],
+        samples: impl Future<Output = Result<Arc<CameraPixels>, Error>> + 'scope,
         executor: &Executor<'scope>,
-        sampled: impl FnOnce(Arc<CameraPixels>) + 'scope,
     ) {
         let Some(renderer) = self.working.renderer.clone() else {
             return;
@@ -216,23 +234,7 @@ impl PhotoPreview {
                 if let Some(gate) = gate {
                     gate.await.map_err(|_| Error::Cancelled)??;
                 }
-                let (pixels, proxy) = crate::background::run(move |stop| {
-                    if stop.is_cancelled() {
-                        return Err(Error::Cancelled);
-                    }
-                    let pixels = match cached {
-                        Some(pixels) => pixels,
-                        None => source.camera_proxy()?,
-                    };
-                    let area = source.area();
-                    let proxy = renderer
-                        .camera_proxy(&pixels, [area.x, area.y, area.width, area.height])?;
-                    Ok((pixels, proxy))
-                })
-                .await
-                .map_err(|_| Error::Gpu("Canvas proxy worker panicked".into()))??;
-                sampled(pixels);
-                Ok(proxy)
+                Self::upload(renderer, samples.await?, area).await
             }
             .await;
             repaint.request_repaint();

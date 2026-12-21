@@ -327,7 +327,7 @@ impl tool::Tool for ReviewTool {
         target: canvas::Target<'_, '_>,
         _cx: &Context<'_>,
     ) -> Option<CanvasLayout> {
-        let selected = target.composition(&self.session.viewer)?;
+        let selected = self.session.viewer.drawable_composition()?;
         let Some(draft) = self.proposals.get_mut().and_then(Option::as_mut) else {
             let layout = self.session.viewer.navigate(canvas, selected)?;
             target.paint(&self.session.viewer, canvas, layout.view());

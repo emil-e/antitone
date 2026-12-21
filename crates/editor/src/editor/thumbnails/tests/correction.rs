@@ -238,7 +238,7 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
     assert_eq!(key.field(), Some(&map));
     assert!(matches!(key.version, Version::Graded(_)));
     let worker = thumbnails.processed.services.clone().unwrap();
-    let sources = thumbnails.source_provider();
+    let sources = thumbnails.acquisition.clone();
     let cancelled = crate::cancellation::Cancellation::default();
     let corrected = with_application(Vec::<Result<Outcome, Stopped>>::new(), |app| {
         let pause = crate::background::testing::pause();

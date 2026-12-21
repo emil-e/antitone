@@ -6,7 +6,7 @@ use crate::{
         editing::session::Editing, source_sampling::SamplingInputs, spatial::Service,
         status::Status, workspace_input::WorkspaceInput,
     },
-    source::SourceCache,
+    source::PixelCache,
 };
 use futures_util::FutureExt;
 use std::sync::{Arc, atomic::Ordering};
@@ -20,7 +20,7 @@ fn roll() -> (Editing, SamplingInputs, Service) {
         .unwrap();
     let samples = SamplingInputs::for_document(&document);
     let editing = Editing::new(document).unwrap();
-    let service = Service::new(&editing, Arc::new(SourceCache::new(0)), samples.access());
+    let service = Service::new(&editing, Arc::new(PixelCache::new(0)), samples.access());
     (editing, samples, service)
 }
 

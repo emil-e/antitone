@@ -93,7 +93,7 @@ fn dropping_the_first_preview_waiter_preserves_joined_decode_and_wakes_the_other
 fn preview_discovery_does_not_retain_completed_pixels_outside_the_lru() {
     let file = crate::fixture_path::FixturePath::write("preview.raw", &[1]);
     let key = FileKey::new(file.path());
-    let cache = Arc::new(super::super::SourceCache::new(1 << 20));
+    let cache = Arc::new(super::super::PixelCache::new(1 << 20));
     let loader = PreviewLoader::default();
     let preview =
         futures_lite::future::block_on(cache.preview(&loader, key.clone(), || Ok(Some(image()))))
@@ -128,7 +128,7 @@ fn a_new_document_retains_live_preview_pixels_without_redecoding() {
     let preview = futures_lite::future::block_on(loader.load(key.clone(), || Ok(Some(image()))))
         .unwrap()
         .unwrap();
-    let cache = Arc::new(super::super::SourceCache::new(1 << 20));
+    let cache = Arc::new(super::super::PixelCache::new(1 << 20));
     let joined = futures_lite::future::block_on(
         cache.preview(&loader, key.clone(), || panic!("live preview redeveloped")),
     )

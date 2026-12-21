@@ -1,9 +1,12 @@
 use super::{worker::Worker, *};
 use crate::{
+    photo_acquisition::PhotoFacts,
     photographic::{parameters::ProcessingParameters, stages::look::Looks},
     preview_readback::image_pixels,
     processing::InputSettings,
+    source::FileKey,
 };
+use futures_util::FutureExt;
 
 #[test]
 fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
@@ -21,7 +24,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     );
     let mut processed = Processed::new(8 << 20);
     processed.gpu = Some(renderer.clone());
-    processed.services = Some(Services::Production(Worker::new(renderer, None)));
+    processed.services = Some(Services::Production(Worker::new(renderer.clone())));
 
     let file = crate::raw_fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let mut project = crate::project::Project {
@@ -41,18 +44,36 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     let id = project.add_source(source).unwrap();
     let source = project.source(id).unwrap().clone();
     let locator = FileKey::new(file.path());
-    let facts = Arc::new(crate::photo_acquisition::PhotoFacts::new(locator, None));
+    let facts = Arc::new(PhotoFacts::new(locator, None));
     let reference = &facts.reference;
     let mode = crate::photo_acquisition::development_request(&project.input).mode;
-    let source_key = SourceKey {
+    let source_key = ThumbnailSourceKey {
         id,
         facts: facts.clone(),
         mode,
     };
     let loader = source_loading::SourceLoader::new();
-    let cache = Arc::new(source_loading::SourceCache::new(8 << 20));
-    let provider = loader.provider(Some(cache.clone()));
+    let cache = Arc::new(source_loading::PixelCache::new(8 << 20));
+    let acquisition = Acquisition::new(loader.provider(None), cache.clone(), None);
     let target = OutputTarget::Srgb;
+
+    let lookup = PhotoFacts::new(facts.file.clone(), None);
+    let native_key =
+        pollster::block_on(acquisition.photos.source_key(file.path(), &lookup, mode)).unwrap();
+    assert!(
+        pollster::block_on(acquisition.previews.cached(&native_key))
+            .unwrap()
+            .is_none()
+    );
+    assert!(cache.get_proxy(&native_key).is_none());
+    assert!(lookup.reference.get().is_none());
+    assert!(
+        acquisition
+            .photos
+            .sources
+            .known_viewing(&native_key)
+            .is_some()
+    );
 
     let mut thumbnail = |version| {
         let key = ImageKey {
@@ -66,7 +87,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
                 file.path().to_owned(),
                 true,
                 source_loading::Priority::Visible,
-                Some(provider.clone()),
+                Some(acquisition.clone()),
             )
             .expect("uncached thumbnail request");
         assert!(processed.has_pending());
@@ -89,12 +110,40 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     let Product::Camera(camera) = fresh.as_ref() else {
         panic!("expected resident camera pixels")
     };
-    let native_key = source_key
-        .store_key()
-        .expect("RAW was developed by the source loader");
+    assert_eq!(source_key.store_key().as_ref(), Some(&native_key));
     let proxy = cache
         .get_proxy(&native_key)
         .expect("source loader published camera samples");
+    let resident = acquisition
+        .previews
+        .cached(&native_key)
+        .now_or_never()
+        .expect("a memory hit must be drawable in the same pass")
+        .unwrap()
+        .unwrap();
+    assert!(Arc::ptr_eq(&resident, &proxy));
+    let uploaded = renderer
+        .camera_proxy(&resident, native_key.development().layout.active_area)
+        .unwrap();
+    assert_eq!(uploaded.size(), proxy.dimensions());
+
+    let other_cache = Arc::new(source_loading::PixelCache::new(0));
+    let other = Acquisition::new(loader.provider(None), other_cache.clone(), None);
+    assert!(other.photos.sources.known_viewing(&native_key).is_none());
+    assert!(
+        pollster::block_on(other.previews.cached(&native_key))
+            .unwrap()
+            .is_none()
+    );
+    let guard = other_cache.protect_proxies(vec![native_key.clone()]);
+    other_cache
+        .publish_proxy(native_key.clone(), resident)
+        .unwrap();
+    assert_eq!(other_cache.protected_bytes(), proxy.retained_bytes());
+    assert_eq!(cache.protected_bytes(), 0);
+    drop(guard);
+    assert_eq!(other_cache.protected_bytes(), 0);
+
     assert_eq!(camera.texture().size(), proxy.dimensions());
     let mut encoder = device.create_command_encoder(&Default::default());
     camera.encode(&device, &mut encoder, ProcessingParameters::source());

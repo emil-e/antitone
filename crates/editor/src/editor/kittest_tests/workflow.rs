@@ -674,23 +674,12 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             let bad = PhotographRequest::Recipe(Arc::new(bad));
             let (layout, _) = editor.canvas_frame.layout.unwrap();
             let viewer = &editor.document.viewer;
-            let cached = editor
-                .document
-                .visit
-                .pending_preview
-                .as_ref()
-                .map(|pending| &pending.proxy);
+
             let output =
                 editor
                     .display
                     .output(editor.document.target(), editor.allow_close, cx.executor());
-            let result = viewer.image(
-                &egui::Context::default(),
-                layout.view(),
-                cached,
-                bad,
-                output,
-            );
+            let result = viewer.image(&egui::Context::default(), layout.view(), bad, output);
             assert!(result.is_err() || viewer.failure(true).is_some());
             if let Some(shown) = &viewer.preview().working.displayed {
                 assert!(same_detail(editor, shown, &initial));

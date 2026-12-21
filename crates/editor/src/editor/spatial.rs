@@ -10,7 +10,7 @@ use super::{
 use crate::{
     application::Task,
     cancellation::Cancellation,
-    source::{SourceCache, SourceProvider},
+    source::{PixelCache, SourceProvider},
     spatial_metadata::{Metadata, Request, Store},
 };
 use futures_channel::oneshot;
@@ -32,7 +32,7 @@ pub(super) struct Service(Rc<State>);
 
 struct State {
     reader: Reader,
-    cache: Arc<SourceCache>,
+    cache: Arc<PixelCache>,
     sampler: Sampler,
     store: RefCell<Store>,
     pending: RefCell<Option<Pending>>,
@@ -55,7 +55,7 @@ impl Drop for Pending {
 }
 
 impl Service {
-    pub(super) fn new(editing: &Editing, cache: Arc<SourceCache>, sampler: Sampler) -> Self {
+    pub(super) fn new(editing: &Editing, cache: Arc<PixelCache>, sampler: Sampler) -> Self {
         let metadata = (*editing.accepted().spatial_metadata).clone();
         Self(Rc::new(State {
             reader: editing.reader(),

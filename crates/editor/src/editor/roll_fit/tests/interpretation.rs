@@ -198,7 +198,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let document = scope.accepted();
         let mut acquired_matrices = Vec::new();
         for id in document.project.source_ids() {
-            let (photo, _) = pollster::block_on(
+            let photo = pollster::block_on(
                 crate::editor::source::acquire(&document, id, sources.clone()).unwrap(),
             )
             .unwrap();

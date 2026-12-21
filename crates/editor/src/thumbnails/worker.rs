@@ -1,10 +1,7 @@
 //! Decode and render work with visible-before-eager GPU submission.
-use super::{ImageKey, Product, Proxy, Version, disk};
+use super::{ImageKey, Product, Proxy, Version};
 use crate::{
-    Error,
-    photo_acquisition::{Photos, ProxyRequest},
-    rendering::preview::{GpuProxy, PreviewRenderer},
-    source as source_loading,
+    Error, acquisition::Acquisition, rendering::preview::PreviewRenderer, source as source_loading,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -39,18 +36,19 @@ pub(crate) struct ThumbnailMetrics {
 
 #[cfg(test)]
 pub(crate) async fn prepare_proxy(
-    key: &super::SourceKey,
+    key: &super::ThumbnailSourceKey,
     locator: &std::path::Path,
-    photos: &Photos,
+    acquisition: &Acquisition,
     priority: source_loading::Priority,
-    cached: Option<Arc<Proxy>>,
     recipe: Option<&mut Arc<crate::image_recipe::ImageRecipe>>,
 ) -> Result<Arc<Proxy>, Error> {
-    photos
+    let (pixels, _) = acquisition
+        .photos
         .proxy(locator, key.facts.clone(), key.mode, priority)
         .await?
-        .acquire(cached, recipe)
-        .await
+        .acquire(&acquisition.previews, recipe)
+        .await?;
+    Ok(pixels)
 }
 
 fn make_image(
@@ -90,21 +88,13 @@ pub(crate) enum Services {
 pub(crate) struct Stopped;
 
 impl Services {
-    pub(crate) fn worker(&self) -> Option<&Arc<Worker>> {
-        match self {
-            Self::Production(worker) => Some(worker),
-            #[cfg(test)]
-            Self::Controlled(_) => None,
-        }
-    }
-
     pub async fn process(
         self,
         job: Job,
-        sources: Option<Arc<dyn crate::source::SourceProvider>>,
+        acquisition: Option<Acquisition>,
     ) -> Result<Outcome, Stopped> {
         match self {
-            Self::Production(worker) => worker.process(job, sources.ok_or(Stopped)?).await,
+            Self::Production(worker) => worker.process(job, acquisition.ok_or(Stopped)?).await,
             #[cfg(test)]
             Self::Controlled(commands) => {
                 let (reply, result) = futures_channel::oneshot::channel();
@@ -139,7 +129,6 @@ pub(crate) struct Worker {
     #[cfg(test)]
     pub(crate) observe: Option<Arc<dyn Fn(crate::project::SourceId, bool) + Send + Sync>>,
     gpu: Arc<PreviewRenderer>,
-    disk: Option<disk::DiskCache>,
 }
 
 impl Worker {
@@ -147,83 +136,14 @@ impl Worker {
         !job.ticket.retired() && !job.cancelled.is_cancelled()
     }
 
-    pub(crate) fn disk(&self) -> Option<&disk::DiskCache> {
-        self.disk.as_ref()
-    }
-
-    /// Look up the camera input independently of card demand. A miss leaves
-    /// development to the caller that actually needs native pixels.
-    pub(crate) async fn cached_preview(
-        &self,
-        source: &super::SourceKey,
-        locator: &std::path::Path,
-        photos: &Photos,
-    ) -> Result<Option<(Arc<Proxy>, GpuProxy)>, Error> {
-        let request = photos
-            .proxy(
-                locator,
-                source.facts.clone(),
-                source.mode,
-                source_loading::Priority::Foreground,
-            )
-            .await?;
-        let gpu = self.gpu.clone();
-        let area = source.development()?.layout.active_area;
-        let upload = move |pixels: Arc<Proxy>| {
-            let proxy = gpu.camera_proxy(&pixels, area)?;
-            Ok((pixels, proxy))
-        };
-        self.lookup(source, &request, &mut ThumbnailMetrics::default(), upload)
-            .await
-    }
-
-    // Finish a hit where the pixels are found: a resident preview can paint now,
-    // while a disk hit can upload on the same worker that read it.
-    async fn lookup<T: Send + 'static>(
-        &self,
-        source: &super::SourceKey,
-        request: &ProxyRequest<'_>,
-        metrics: &mut ThumbnailMetrics,
-        finish: impl FnOnce(Arc<Proxy>) -> Result<T, Error> + Send + 'static,
-    ) -> Result<Option<T>, Error> {
-        if let Some(pixels) = request.available() {
-            metrics.source_hit = true;
-            return finish(pixels).map(Some);
-        }
-        let Some(disk) = self.disk.clone() else {
-            return Ok(None);
-        };
-        let key = source.clone();
-        let tick = std::time::Instant::now();
-        let result = crate::background::run(move |stop| {
-            let pixels = match disk.load(&key) {
-                Ok(pixels) => pixels,
-                Err(error) => {
-                    log::debug!(source_id = key.id.0, error = error.to_string().as_str(); "thumbnail_disk_cache_miss");
-                    None
-                }
-            };
-            if stop.is_cancelled() {
-                return Err(Error::Cancelled);
-            }
-            pixels.map(finish).transpose()
-        })
-        .await
-        .map_err(|_| Error::UnusableSample("thumbnail cache worker panicked"))??;
-        metrics.disk_seconds = tick.elapsed().as_secs_f64();
-        metrics.disk_hit = result.is_some();
-        Ok(result)
-    }
-
-    async fn acquire(
-        &self,
+    async fn prepare_input(
         job: &mut Job,
-        photos: &Photos,
+        acquisition: Acquisition,
         metrics: &mut ThumbnailMetrics,
     ) -> Result<Input, Error> {
         let source = &job.key.source;
-        // Both pixel caches need the inspected development, including on reopen.
-        let request = photos
+        let request = acquisition
+            .photos
             .proxy(
                 &job.locator,
                 source.facts.clone(),
@@ -241,8 +161,11 @@ impl Worker {
             Version::Graded(recipe) => Some(recipe),
             Version::Camera => None,
         };
-        let cached = self.lookup(source, &request, metrics, Ok).await?;
-        request.acquire(cached, recipe).await.map(Input::Proxy)
+        let (pixels, lookup) = request.acquire(&acquisition.previews, recipe).await?;
+        metrics.source_hit = lookup.source_hit;
+        metrics.disk_hit = lookup.disk_hit;
+        metrics.disk_seconds = lookup.disk_seconds;
+        Ok(Input::Proxy(pixels))
     }
 
     async fn compose(&self, work: &mut Work) {
@@ -288,7 +211,7 @@ impl Worker {
         work.input = Ok(Input::Graded { proxy, calculation });
     }
 
-    fn finish(&self, mut work: Work) -> Completion {
+    fn finish(&self, mut work: Work) -> Outcome {
         let mut proper = false;
         let mut produced = None;
         let job = &work.job;
@@ -307,18 +230,7 @@ impl Worker {
                 }
                 Input::Retained | Input::Retired => return Ok(None),
             };
-            // Proper CPU/disk completion is document demand, not the disposable GPU ticket.
-
-            if let Some(proxy) = &produced
-                && let Some(disk) = &self.disk
-                && let Err(error) = disk.store_if_missing(&job.key.source, proxy)
-            {
-                log::warn!(
-                    source_id = job.key.source.id.0,
-                    error = error.to_string().as_str();
-                    "thumbnail_disk_cache_write_failed"
-                );
-            }
+            // Camera acquisition completes for the document even if the GPU ticket retired.
             proper = true;
             if !job.render || !self.active(job) {
                 return Ok(None);
@@ -351,30 +263,26 @@ impl Worker {
             cancelled = !self.active(job),
             failed = image.is_err(),
             seconds = work.started.elapsed().as_secs_f64(),
-            phases:? = work.metrics;
+            disk_seconds = work.metrics.disk_seconds,
+            development_seconds = work.metrics.development_seconds,
+            calculation_seconds = work.metrics.calculation_seconds,
+            image_seconds = work.metrics.image_seconds,
+            camera_reused = work.metrics.camera_reused;
             "thumbnail"
         );
-        Completion {
-            outcome: Outcome {
-                proxy: None,
-                ticket: work.job.ticket,
-                key: work.job.key,
-                image,
-                proper,
-            },
+        Outcome {
+            ticket: work.job.ticket,
+            key: work.job.key,
+            image,
+            proper,
             proxy: produced,
         }
     }
 }
 
-struct Completion {
-    outcome: Outcome,
-    proxy: Option<Arc<Proxy>>,
-}
-
 #[derive(Default)]
 struct ReadyWork {
-    pending: Vec<(Work, futures_channel::oneshot::Sender<Completion>)>,
+    pending: Vec<(Work, futures_channel::oneshot::Sender<Outcome>)>,
     running: bool,
 }
 
@@ -384,10 +292,9 @@ impl Worker {
         self.ready.lock().unwrap().pending.len()
     }
 
-    pub(crate) fn new(gpu: Arc<PreviewRenderer>, disk: Option<disk::DiskCache>) -> Arc<Self> {
+    pub(crate) fn new(gpu: Arc<PreviewRenderer>) -> Arc<Self> {
         Arc::new(Self {
             gpu,
-            disk,
             ready: Default::default(),
             #[cfg(test)]
             observe: None,
@@ -397,11 +304,10 @@ impl Worker {
     pub(crate) async fn process(
         self: Arc<Self>,
         mut job: Job,
-        sources: Arc<dyn crate::source::SourceProvider>,
+        acquisition: Acquisition,
     ) -> Result<Outcome, Stopped> {
         #[cfg(test)]
         crate::background::await_dispatch().await;
-        let photos = Photos { sources };
         let cancelled = job.cancelled.clone();
         let started = std::time::Instant::now();
         let mut metrics = ThumbnailMetrics::default();
@@ -410,7 +316,7 @@ impl Worker {
                 cancelled.wait().await;
                 Ok(Input::Retired)
             },
-            self.acquire(&mut job, &photos, &mut metrics),
+            Self::prepare_input(&mut job, acquisition, &mut metrics),
         )
         .await;
         metrics.development_seconds = started.elapsed().as_secs_f64() - metrics.disk_seconds;
@@ -433,12 +339,7 @@ impl Worker {
             // One pool job drains ready CPU/GPU work; native/preview waits stay in futures.
             blocking::unblock(move || self.drain()).detach();
         }
-        let completion = result.await.map_err(|_| Stopped)?;
-        let mut outcome = completion.outcome;
-        if !cancelled.is_cancelled() {
-            outcome.proxy = completion.proxy;
-        }
-        Ok(outcome)
+        result.await.map_err(|_| Stopped)
     }
 
     fn drain(&self) {

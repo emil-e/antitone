@@ -231,7 +231,7 @@ fn prebalanced_camera_light_reaches_scene_linear_gpu_output() {
 #[cfg(feature = "project")]
 #[test]
 fn accepted_wb_separates_cache_entries_with_the_same_geometry_basis_and_precision() {
-    use antitone::source::{SourceCache, SourceKey};
+    use antitone::source::{PixelCache, SourceKey};
     use std::sync::Arc;
     let fixture = sony_ycc::source();
     let unity = DevelopedSource::open(fixture.path(), Some([1.; 4])).unwrap();
@@ -245,7 +245,7 @@ fn accepted_wb_separates_cache_entries_with_the_same_geometry_basis_and_precisio
     let unity_key = SourceKey::capture(fixture.path(), &unity_basis).unwrap();
     let digital_key = SourceKey::capture(fixture.path(), &digital_basis).unwrap();
     assert_ne!(unity_key, digital_key);
-    let cache = SourceCache::new(u64::MAX);
+    let cache = PixelCache::new(u64::MAX);
     cache
         .publish_source(unity_key.clone(), unity.clone())
         .unwrap()

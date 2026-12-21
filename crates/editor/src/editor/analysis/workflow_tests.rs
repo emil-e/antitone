@@ -26,7 +26,7 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
             .unwrap()
     });
     let initial = source_loading::SourceLoader::new();
-    editor.source_backend = Some(initial.provider(None));
+    editor.set_source_backend(Some(initial.provider(None)), None);
     let renderers = crate::editor::display::DisplayFixture::for_device(&device);
     editor.gpu = Some(crate::editor::GpuHandles {
         evaluation: renderers.evaluation().clone(),
@@ -52,7 +52,7 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
         app.close_execution();
     }
     let mut editor = owner.into_inner().unwrap();
-    editor.source_backend = Some(provider);
+    editor.set_source_backend(Some(provider), None);
     // Source promotion applies the configured cache budget. Disable optional
     // retention afterward; the live selected source may still be reused.
     editor.document.cache.set_budget(0);
@@ -291,7 +291,7 @@ fn unavailable_services_finish_the_activity_without_opening_review() {
     let scheduler = source_loading::SourceLoader::new();
     let mut editor = fixture(scheduler.clone());
     let before = editor.document.accepted().project.clone();
-    editor.source_backend = None;
+    editor.set_source_backend(None, None);
     with_application(editor, |app| {
         start(app);
         assert!(app.read(|e| preparing(e) && e.interaction_blocked()));

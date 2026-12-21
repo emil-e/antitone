@@ -854,6 +854,7 @@ fn editor_harness_with_gpu<R>(
             .unwrap()
     });
     let mut editor = Editor::new(&device, &queue);
+    editor.set_source_backend(editor.source_backend.clone(), None);
     editor.document.thumbnails = if thumbnails {
         editor.thumbnails_without_disk()
     } else {

@@ -152,14 +152,20 @@ fn region_preparation_blocks_stage_navigation_until_cancelled() {
         wait_opened_photo(&mut harness);
         let before = harness.read(|editor| editor.document.accepted().project.clone());
         let held = harness.update(|editor| {
-            editor.document.cache = Arc::new(crate::source::SourceCache::new(0));
+            // The open photo still leases the native pixels. Give region
+            // preparation a cold cache so it has to reach the held provider.
             editor.document.sampling_inputs.evict_all();
+            editor.document.spatial = crate::editor::spatial::Service::new(
+                &editor.document.editing,
+                Arc::new(crate::source::PixelCache::new(0)),
+                editor.document.sampling_inputs.access(),
+            );
             let (provider, held) =
                 crate::editor::source::provider_fixture::ProviderFixture::holding(
                     editor.source_backend.clone().unwrap(),
                     |_, _| true,
                 );
-            editor.source_backend = Some(provider);
+            editor.set_source_backend(Some(provider), None);
             held
         });
         harness.enter(|editor, cx| editor.request_analysis(cx));

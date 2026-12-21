@@ -2,7 +2,7 @@
 use antitone::{
     project::{Source, SourceId},
     scan::{CameraPixels, DevelopedSource},
-    source::{Charges, SourceCache, SourceKey},
+    source::{Charges, PixelCache, SourceKey},
     source::{Development, DevelopmentRequest, DevelopmentWhiteBalance},
 };
 use std::sync::Arc;
@@ -61,7 +61,7 @@ fn allocation_snapshot_is_stable_across_consumers_and_charged_once() {
     };
     assert!(bytes >= u64::from(image.width) * u64::from(image.height) * pixel_bytes as u64);
     assert_eq!(source.retained_bytes(), Some(bytes));
-    let store = SourceCache::new(bytes);
+    let store = PixelCache::new(bytes);
     let accepted = store
         .publish_source(input.key.clone(), source.clone())
         .unwrap()
@@ -100,7 +100,7 @@ fn native_and_proxy_ownership_compete_in_one_oldest_unprotected_byte_lru() {
     let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
     let n = source.retained_bytes().unwrap();
     let p = proxy.retained_bytes();
-    let store = Arc::new(SourceCache::new(n + p - 1));
+    let store = Arc::new(PixelCache::new(n + p - 1));
     store
         .publish_source(input.key.clone(), source.clone())
         .unwrap()
@@ -175,7 +175,7 @@ fn zero_limits_preserve_protected_proxies_but_never_exempt_full_native_ownership
     let p = proxy.retained_bytes();
     // The tiny fixture's actual native allocation can be smaller than its float proxy.
     let n = p + 1;
-    let store = SourceCache::new(p);
+    let store = Arc::new(PixelCache::new(p));
     store
         .publish_proxy(input.key.clone(), proxy.clone())
         .unwrap()
@@ -192,7 +192,7 @@ fn zero_limits_preserve_protected_proxies_but_never_exempt_full_native_ownership
             leased_only: n
         }
     );
-    store.protect_proxies(vec![input.key.clone()]);
+    let guard = store.protect_proxies(vec![input.key.clone()]);
     store.set_budget(0);
     assert_eq!(
         store.charges(),
@@ -206,7 +206,7 @@ fn zero_limits_preserve_protected_proxies_but_never_exempt_full_native_ownership
     assert!(store.get_proxy(&input.key).is_some());
     assert!(store.get(&input.key).is_some());
     assert_eq!(store.charges().retained, 0);
-    store.protect_proxies(Vec::new());
+    drop(guard);
     assert_eq!(store.protected_bytes(), 0);
     assert!(store.get_proxy(&input.key).is_none());
 }
@@ -216,8 +216,8 @@ fn cache_destruction_drops_protected_proxy_ownership_not_active_leases() {
     let input = Input::new();
     let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
     let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
-    let store = Arc::new(SourceCache::new(proxy.retained_bytes()));
-    store.protect_proxies(vec![input.key.clone()]);
+    let store = Arc::new(PixelCache::new(proxy.retained_bytes()));
+    let _guard = store.protect_proxies(vec![input.key.clone()]);
     store
         .publish_proxy(input.key.clone(), proxy.clone())
         .unwrap()
@@ -255,7 +255,7 @@ fn concurrent_mixed_publications_never_exceed_one_optional_limit() {
     let source = scan.clone();
     let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
     let budget = source.retained_bytes().unwrap() + proxy.retained_bytes() - 1;
-    let store = Arc::new(SourceCache::new(budget));
+    let store = Arc::new(PixelCache::new(budget));
     let barrier = Arc::new(Barrier::new(5));
     let workers: Vec<_> = (0..4)
         .map(|_| {
@@ -302,7 +302,7 @@ fn proxy_basis_rejection_does_not_replace_a_working_entry() {
     let input = Input::new();
     let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
     let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
-    let store = SourceCache::new(proxy.retained_bytes());
+    let store = PixelCache::new(proxy.retained_bytes());
     store
         .publish_proxy(input.key.clone(), proxy.clone())
         .unwrap()
@@ -350,7 +350,7 @@ fn exact_keys_follow_the_locator_and_development_not_the_grade() {
 fn mismatched_native_basis_geometry_wb_and_processing_never_replace_working_entries() {
     let input = Input::new();
     let source = input.source();
-    let store = SourceCache::new(10);
+    let store = PixelCache::new(10);
     store
         .publish(input.key.clone(), source.clone(), 10)
         .unwrap()
@@ -391,7 +391,7 @@ fn byte_lru_evicts_ownership_not_active_leases_and_zero_limits_keep_live_reuse()
     let first = a.source();
     let second = b.source();
     let third = c.source();
-    let store = SourceCache::new(20);
+    let store = PixelCache::new(20);
     store
         .publish(a.key.clone(), first.clone(), 10)
         .unwrap()
@@ -443,7 +443,7 @@ fn oversized_weak_only_publication_does_not_evict_and_can_be_readmitted_later() 
     let b = Input::new();
     let first = a.source();
     let second = b.source();
-    let store = SourceCache::new(10);
+    let store = PixelCache::new(10);
     store
         .publish(a.key.clone(), first.clone(), 10)
         .unwrap()
@@ -481,7 +481,7 @@ fn oversized_weak_only_publication_does_not_evict_and_can_be_readmitted_later() 
 fn demanded_weak_hits_are_readmitted_only_when_the_explicit_limit_fits() {
     let input = Input::new();
     let source = input.source();
-    let store = SourceCache::new(0);
+    let store = PixelCache::new(0);
     store
         .publish(input.key.clone(), source.clone(), 10)
         .unwrap()
@@ -514,7 +514,7 @@ fn concurrent_duplicate_publications_preserve_one_charge_and_leases_outlive_the_
     use std::sync::Barrier;
     let input = Input::new();
     let source = input.source();
-    let store = Arc::new(SourceCache::new(10));
+    let store = Arc::new(PixelCache::new(10));
     let barrier = Arc::new(Barrier::new(5));
     let workers: Vec<_> = (0..4)
         .map(|_| {
@@ -568,7 +568,7 @@ fn duplicate_completions_share_one_charge_and_reject_alias_or_reweighting() {
     let other = Input::new();
     let first = input.source();
     let duplicate = input.source();
-    let store = SourceCache::new(20);
+    let store = PixelCache::new(20);
     store
         .publish(input.key.clone(), first.clone(), 10)
         .unwrap()
@@ -603,7 +603,7 @@ fn duplicate_completions_share_one_charge_and_reject_alias_or_reweighting() {
 fn cache_reuses_the_same_immutable_source_and_preserves_its_active_lease() {
     let input = Input::new();
     let source = input.source();
-    let store = SourceCache::new(10);
+    let store = PixelCache::new(10);
     store
         .publish(input.key.clone(), source.clone(), 10)
         .unwrap()
@@ -643,7 +643,7 @@ fn alias_identity_is_captured_when_opened_not_reinterpreted_by_the_store() {
     std::os::unix::fs::symlink(b.file.path(), &alias).unwrap();
     let reopened = SourceKey::capture(&alias, b.key.development()).unwrap();
     assert_ne!(captured, reopened);
-    let store = SourceCache::new(10);
+    let store = PixelCache::new(10);
     store
         .publish(captured.clone(), source.clone(), 10)
         .unwrap()
@@ -656,8 +656,8 @@ fn alias_identity_is_captured_when_opened_not_reinterpreted_by_the_store() {
 fn dropping_one_document_cache_ignores_late_publication_without_revoking_other_leases() {
     let input = Input::new();
     let source = input.source();
-    let other = SourceCache::new(10);
-    let retiring = Arc::new(SourceCache::new(10));
+    let other = PixelCache::new(10);
+    let retiring = Arc::new(PixelCache::new(10));
     let closed = Arc::downgrade(&retiring);
     other
         .publish(input.key.clone(), source.clone(), 10)
@@ -701,7 +701,7 @@ fn aggregate_overflow_is_transactional_including_evicted_but_leased_storage() {
     let b = Input::new();
     let first = a.source();
     let second = b.source();
-    let store = SourceCache::new(u64::MAX);
+    let store = PixelCache::new(u64::MAX);
     store
         .publish(a.key.clone(), first.clone(), u64::MAX)
         .unwrap()

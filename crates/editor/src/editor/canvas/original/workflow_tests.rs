@@ -283,7 +283,7 @@ fn working_view_and_flat_reconstruction_complete_and_request_repaint_without_pai
     crate::editor::tests::paused_reference_fixture(&mut e, reference, None);
 
     // Both requests already own their native samples.
-    e.source_backend = None;
+    e.set_source_backend(None, None);
     e.gpu = None;
     let state = RefCell::new(Some(e));
     let repaints = Arc::new(AtomicUsize::new(0));

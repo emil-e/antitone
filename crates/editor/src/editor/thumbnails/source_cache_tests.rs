@@ -40,7 +40,7 @@ async fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
 
 fn prepare(
     document: &Document,
-    cache: &Arc<crate::source::SourceCache>,
+    cache: &Arc<crate::source::PixelCache>,
 ) -> (NativePhoto, Arc<DevelopedSource>) {
     let id = document.project.sources[0].id;
     let ready = prepare_source(
@@ -85,7 +85,7 @@ fn same_document_install_keeps_protected_proxies_at_zero_optional_budget() {
     let scan = DevelopedSource::open(file.path(), wb(&document)).unwrap();
     let proxy = Arc::new(crate::scan::CameraPixels::from_source(&scan).unwrap());
     cache.publish_source(key.clone(), scan.clone()).unwrap();
-    cache.protect_proxies(vec![key.clone()]);
+    let _protection = cache.protect_proxies(vec![key.clone()]);
     cache.publish_proxy(key.clone(), proxy.clone()).unwrap();
     scope.install(scope.capture());
     assert!(Arc::ptr_eq(&scope.cache, &cache));
@@ -98,40 +98,51 @@ fn same_document_install_keeps_protected_proxies_at_zero_optional_budget() {
 
 #[test]
 fn a_pending_preview_protects_its_own_pixels_alongside_the_latest_visible_cards() {
-    use futures_util::FutureExt;
+    use crate::{
+        application::test_support::with_application,
+        editor::{canvas::preview::Display, editing::session::Editing, viewer::Viewer},
+    };
 
-    pollster::block_on(async {
-        let a = raw_fixture::bayer_dng();
-        let b = raw_fixture::bayer_dng_with_rgb([24000, 16000, 8000]);
-        let mut document = Document::default();
-        document
-            .import(&[a.path().into(), b.path().into()])
-            .unwrap();
-        let selected = document.project.sources[0].id;
-        let visible = document.project.sources[1].id;
-        let selected_key = document.source_key(selected).unwrap();
-        let visible_key = document.source_key(visible).unwrap();
-        let directory = tempfile::tempdir().unwrap();
-        let disk = disk::DiskCache::at(directory.path().into());
-        let pixels = DevelopedSource::open(a.path(), wb(&document))
-            .unwrap()
-            .camera_proxy()
-            .unwrap();
-        disk.store(&tests::key(&document, selected).source, &pixels)
-            .unwrap();
-        let (device, queue) = gpu().await;
-        let mut thumbnails = Thumbnails::with_disk(
-            device.clone(),
-            queue,
-            Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
-            Some(disk),
-        );
-        let cache = thumbnails.sources.clone();
-        cache.set_budget(0);
-
+    let a = raw_fixture::bayer_dng();
+    let b = raw_fixture::bayer_dng_with_rgb([24000, 16000, 8000]);
+    let mut document = Document::default();
+    document
+        .import(&[a.path().into(), b.path().into()])
+        .unwrap();
+    let selected = document.project.sources[0].id;
+    let visible = document.project.sources[1].id;
+    let selected_key = document.source_key(selected).unwrap();
+    let visible_key = document.source_key(visible).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let disk = disk::DiskCache::at(directory.path().into());
+    let pixels = DevelopedSource::open(a.path(), wb(&document))
+        .unwrap()
+        .camera_proxy()
+        .unwrap();
+    disk.store(&selected_key, &pixels).unwrap();
+    let (device, queue) = pollster::block_on(gpu());
+    let renderer = crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue);
+    let loader = source_loading::SourceLoader::new();
+    let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
+    let cache = Arc::new(crate::source::PixelCache::new(0));
+    let acquisition = Acquisition::new(provider, cache.clone(), Some(disk));
+    let mut thumbnails = Thumbnails::new(renderer.clone(), cache.clone(), acquisition.clone(), 0);
+    let editing = Editing::new(document).unwrap();
+    let document = editing.accepted();
+    let mut viewer = Viewer::new(
+        editing.reader(),
+        Display::new(renderer).photo_preview(),
+        Some(acquisition),
+    );
+    with_application((), |app| {
         let pause = crate::background::testing::pause();
-        let mut lookup = std::pin::pin!(thumbnails.cached_preview(&document, selected));
-        assert!(lookup.as_mut().now_or_never().is_none());
+        viewer
+            .select(selected, &app.access().executor(), |_| {
+                panic!("retired native request")
+            })
+            .unwrap();
+        let native = control.wait_in(app, Duration::from_secs(10));
+        assert_eq!(viewer.lookup_finished(), Some(false));
         thumbnails.protect_visible(&[tests::key(&document, visible)]);
         let card = DevelopedSource::open(b.path(), wb(&document))
             .unwrap()
@@ -139,15 +150,16 @@ fn a_pending_preview_protects_its_own_pixels_alongside_the_latest_visible_cards(
             .unwrap();
         cache.publish_proxy(visible_key.clone(), card).unwrap();
         drop(pause);
-
-        let preview = lookup.await.unwrap().unwrap();
-        assert!(preview.current_source(&document, Some(selected)));
+        app.run_until(Duration::from_secs(10), |_| {
+            viewer.pending_proxy().is_some()
+        });
         assert_eq!(
             cache.get_proxy(&selected_key).unwrap().encoded(),
             pixels.encoded()
         );
         assert!(cache.get_proxy(&visible_key).is_some());
-        thumbnails.release_selected();
+        viewer.reset(None);
+        app.run_until(Duration::from_secs(10), |_| native.is_retired());
         assert!(cache.get_proxy(&selected_key).is_none());
         assert!(cache.get_proxy(&visible_key).is_some());
     });
@@ -205,7 +217,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
         let source = document.project.source(id).unwrap();
         let path = document.source_path(id).unwrap();
         let image_key = thumbnails::ImageKey {
-            source: thumbnails::SourceKey::for_document(source, &document),
+            source: thumbnails::ThumbnailSourceKey::for_document(source, &document),
             target: OutputTarget::DisplayP3,
             version: Version::Camera,
         };
@@ -223,7 +235,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
                 .contains(&image_key.source),
             "a seed is not yet a durable completed attempt"
         );
-        thumbnails.release_selected();
+        thumbnails.release_seed();
         let job = tests::service_job(&thumbnails, image_key.clone(), path.clone(), false);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert!(thumbnails.processed.pending.is_none());
@@ -236,10 +248,14 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
         assert!(thumbnails.processed.cache.entries.is_empty());
         assert_eq!(scope.cache.charges().retained, 0);
         assert_eq!(scope.cache.protected_bytes(), 0);
-        assert!(disk.load(&image_key.source).unwrap().is_some());
+        assert!(
+            disk.load(&image_key.source.store_key().unwrap())
+                .unwrap()
+                .is_some()
+        );
         drop(seed);
         thumbnails.processed.cache.protect(vec![image_key.clone()]);
-        scope.cache.protect_proxies(vec![key(&document)]);
+        let _protection = scope.cache.protect_proxies(vec![key(&document)]);
         let job = tests::service_job(&thumbnails, image_key.clone(), path, true);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert!(thumbnails.processed.pending.is_none());
@@ -271,7 +287,7 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
         let source = document.project.source(id).unwrap();
         let path = document.source_path(id).unwrap();
         let image_key = thumbnails::ImageKey {
-            source: thumbnails::SourceKey::for_document(source, &document),
+            source: thumbnails::ThumbnailSourceKey::for_document(source, &document),
             target: OutputTarget::DisplayP3,
             version: Version::Camera,
         };
@@ -328,7 +344,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
         let path = document.source_path(id).unwrap();
         let expected = document.project.source(id).unwrap();
         let key = ImageKey {
-            source: thumbnails::SourceKey::for_document(expected, &document),
+            source: thumbnails::ThumbnailSourceKey::for_document(expected, &document),
             target: OutputTarget::Srgb,
             version: Version::Camera,
         };
@@ -346,7 +362,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             )
             .unwrap();
             std::thread::scope(|threads| {
-                let foreground = threads.spawn(|| pollster::block_on(load).unwrap().0);
+                let foreground = threads.spawn(|| pollster::block_on(load).unwrap());
                 let scan = foreground.join().unwrap().developed;
                 assert!(!background.is_retired());
                 assert!(background.resume());
@@ -355,7 +371,10 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
                 let completed = app.update(|results| results.pop().unwrap()).unwrap();
                 assert!(completed.proper);
                 assert!(completed.image.unwrap().is_none());
-                let actual = disk.load(&key.source).unwrap().unwrap();
+                let actual = disk
+                    .load(&key.source.store_key().unwrap())
+                    .unwrap()
+                    .unwrap();
                 assert_eq!(actual.dimensions(), expected_proxy.dimensions());
                 assert_eq!(actual.encoded(), expected_proxy.encoded());
                 assert_eq!(scope.cache.charges().retained, 0);
@@ -401,7 +420,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
         let image_key = |index: usize| {
             let source = &document.project.sources[index];
             ImageKey {
-                source: thumbnails::SourceKey::for_document(source, &document),
+                source: thumbnails::ThumbnailSourceKey::for_document(source, &document),
                 target: OutputTarget::Srgb,
                 version: Version::Camera,
             }
@@ -448,7 +467,7 @@ fn support_measured_after_native_acquisition_preserves_exact_samples() {
         let before = codes(&reference);
         let scheduler = source_loading::SourceLoader::new();
         let id = document.project.sources[0].id;
-        let (acquired, _) =
+        let acquired =
             source::acquire(&document, id, scheduler.provider(Some(scope.cache.clone())))
                 .unwrap()
                 .await

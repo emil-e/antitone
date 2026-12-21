@@ -1,7 +1,6 @@
 use super::*;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::sony_fixture as sony;
-use futures_util::FutureExt;
 
 #[test]
 fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() {
@@ -258,7 +257,7 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
 #[test]
 fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card_delivery() {
     use crate::editor::source::provider_fixture::ProviderFixture;
-    use crate::thumbnails::disk::DiskCache;
+    use crate::source::camera_previews::disk::DiskCache;
 
     let directory = tempfile::tempdir().unwrap();
     let disk = DiskCache::at(directory.path().join("previews"));
@@ -268,7 +267,7 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
     document.project.input = crate::processing::InputSettings::Digital {};
     document.import(std::slice::from_ref(&path)).unwrap();
     let id = document.project.sources[0].id;
-    let key = crate::thumbnails::SourceKey::for_document(&document.project.sources[0], &document);
+    let key = document.source_key(id).unwrap();
     let native =
         crate::scan::DevelopedSource::open_fixture(&path, document.project.acquisition_wb())
             .unwrap();
@@ -283,7 +282,7 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
         let held = harness.update(|editor| {
             let (provider, held) =
                 ProviderFixture::holding(editor.source_backend.clone().unwrap(), |_, _| true);
-            editor.source_backend = Some(provider);
+            editor.set_source_backend(Some(provider), Some(disk.clone()));
             editor.document.thumbnails = editor.test_thumbnails(Some(disk));
             // No card work or optional CPU retention can supply a fallback.
             editor.memory_pressure = memory::Pressure::Critical;
@@ -336,7 +335,7 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
                     .get_proxy(&editor.document.accepted().source_key(id).unwrap())
                     .is_some()
             );
-            visit.pending_preview.as_ref().unwrap().proxy.clone()
+            editor.document.viewer.pending_proxy().unwrap()
         });
         assert!(
             held.take().is_none(),
@@ -347,9 +346,8 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
             editor.document.viewer.preview().working.displayed.is_some()
         });
         harness.read(|editor| {
-            let visit = &editor.document.visit;
             assert!(editor.document.viewer.loaded().is_some());
-            assert!(visit.pending_preview.is_none());
+            assert!(editor.document.viewer.pending_proxy().is_none());
             assert!(
                 editor
                     .document
@@ -433,16 +431,7 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
         let cached_size = harness.update(|editor| {
             assert!(editor.cropping());
             assert!(editor.document.viewer.preview().developed_proxy().is_none());
-            let cached = editor
-                .document
-                .thumbnails
-                .cached_preview(&editor.document.accepted(), selected)
-                .now_or_never()
-                .expect("a resident preview is immediately usable")
-                .unwrap()
-                .expect("the independent thumbnail worker supplied a cached fallback");
-            let size = cached.proxy.size();
-            editor.document.visit.pending_preview = Some(cached);
+            let size = editor.document.viewer.restore_cached().size();
             editor.document.viewer.preview_mut().working.clear();
             size
         });

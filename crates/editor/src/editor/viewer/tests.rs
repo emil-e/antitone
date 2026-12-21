@@ -11,7 +11,7 @@ use crate::{
 use egui_kittest::TestRenderer;
 use std::time::Duration;
 
-fn display() -> Display {
+pub(super) fn display() -> Display {
     let (device, queue) = fixture_gpu();
     Display::new(PreviewRenderer::new(
         crate::evaluation::Context::new(device, Default::default()),
@@ -44,7 +44,6 @@ fn paint(display: &Display, executor: &Executor<'_>, left: &Viewer, right: &View
                         .image(
                             canvas.ui.ctx(),
                             layout.view(),
-                            None,
                             request.clone(),
                             display.output(OutputTarget::Srgb, false, executor.clone()),
                         )
@@ -82,23 +81,25 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
     let editing = Editing::new(document).unwrap();
     let loader = SourceLoader::new();
     let display = display();
-    let [mut left, mut right] =
-        [a, b].map(|_| Viewer::new(editing.reader(), display.photo_preview()));
+    let [mut left, mut right] = [a, b].map(|_| {
+        Viewer::new(
+            editing.reader(),
+            display.photo_preview(),
+            Some(crate::acquisition::Acquisition::new(
+                loader.provider(None),
+                Arc::new(crate::source::PixelCache::new(0)),
+                None,
+            )),
+        )
+    });
     let handle = left.handle();
     with_application((), |app| {
         let executor = app.access().executor();
         let select = |viewer: &mut Viewer, id| {
             viewer
-                .select(
-                    id,
-                    Some(loader.provider(None)),
-                    &executor,
-                    |result| {
-                        result.unwrap();
-                        None
-                    },
-                    |_, _| {},
-                )
+                .select(id, &executor, |result| {
+                    result.unwrap();
+                })
                 .unwrap();
         };
         select(&mut left, a);
@@ -151,22 +152,23 @@ fn retiring_the_visit_from_its_arrival_callback_cannot_start_a_proxy_for_its_suc
     let id = document.project.sources[0].id;
     let editing = Editing::new(document).unwrap();
     let loader = SourceLoader::new();
-    let viewer = Viewer::new(editing.reader(), display().photo_preview());
+    let viewer = Viewer::new(
+        editing.reader(),
+        display().photo_preview(),
+        Some(crate::acquisition::Acquisition::new(
+            loader.provider(None),
+            Arc::new(crate::source::PixelCache::new(0)),
+            None,
+        )),
+    );
     with_application(viewer, |app| {
         let access = app.access();
         app.update(|viewer| {
             viewer
-                .select(
-                    id,
-                    Some(loader.provider(None)),
-                    &access.executor(),
-                    move |result| {
-                        result.unwrap();
-                        access.update(|viewer| viewer.reset(None)).unwrap();
-                        None
-                    },
-                    |_, _| panic!("retired visit sampled a proxy"),
-                )
+                .select(id, &access.executor(), move |result| {
+                    result.unwrap();
+                    access.update(|viewer| viewer.reset(None)).unwrap();
+                })
                 .unwrap();
         });
         app.run_until(Duration::from_secs(30), |viewer| viewer.id().is_none());
@@ -190,32 +192,19 @@ fn only_the_current_visit_can_deliver_an_acquisition_failure() {
         )
         .unwrap();
     let editing = Editing::new(document).unwrap();
-    let mut viewer = Viewer::new(editing.reader(), PhotoPreview::default());
+    let mut viewer = Viewer::new(editing.reader(), PhotoPreview::default(), None);
     with_application((), |app| {
         let executor = app.access().executor();
         viewer
-            .select(
-                id,
-                None,
-                &executor,
-                |_| panic!("retired visit"),
-                |_, _| unreachable!(),
-            )
+            .select(id, &executor, |_| panic!("retired visit"))
             .unwrap();
         let failed = Rc::new(std::cell::Cell::new(false));
         let notification = failed.clone();
         viewer
-            .select(
-                id,
-                None,
-                &executor,
-                move |result| {
-                    assert!(result.is_err());
-                    notification.set(true);
-                    None
-                },
-                |_, _| unreachable!(),
-            )
+            .select(id, &executor, move |result| {
+                assert!(result.is_err());
+                notification.set(true);
+            })
             .unwrap();
         app.run_until(Duration::from_secs(5), |_| !viewer.loading());
         assert!(failed.get());

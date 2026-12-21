@@ -27,30 +27,18 @@ use crate::{
     project::{AdjustmentLayers, SourceId},
     rendering::{OutputTarget, preview::PreviewRenderer},
     scan_regions::Areas,
-    source::{SourceCache, SourceLoader, SourceProvider},
+    source::{PixelCache, SourceLoader},
 };
 use egui_kittest::TestRenderer;
 use std::{cell::RefCell, path::PathBuf, sync::Arc, time::Duration};
 
 const WAIT: Duration = Duration::from_secs(30);
 
-fn browse(
-    app: &mut TestApplication<'_, ()>,
-    viewer: &mut Viewer,
-    photos: &Arc<dyn SourceProvider>,
-    id: SourceId,
-) {
+fn browse(app: &mut TestApplication<'_, ()>, viewer: &mut Viewer, id: SourceId) {
     viewer
-        .select(
-            id,
-            Some(photos.clone()),
-            &app.access().executor(),
-            |result| {
-                result.unwrap();
-                None
-            },
-            |_, _| {},
-        )
+        .select(id, &app.access().executor(), |result| {
+            result.unwrap();
+        })
         .unwrap();
     app.run_until(WAIT, |_| {
         !viewer.loading() && !viewer.preview().preparing_proxy()
@@ -80,8 +68,8 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
 
     let loader = SourceLoader::new();
     let backend = loader.provider(None);
-    let cache = Arc::new(SourceCache::new(0));
-    let photos = cache.provider(backend.clone());
+    let cache = Arc::new(PixelCache::new(0));
+    let previews = crate::acquisition::Acquisition::new(backend.clone(), cache.clone(), None);
     let spatial = spatial::Service::new(&editing, cache, samples.access());
     let photo_analysis = photo_analysis::Analysis::default();
     let correction = correction::State::default();
@@ -96,7 +84,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         regions: spatial.handle(Some(backend)),
         photo_analysis: photo_analysis.access(),
         correction: correction.handle(Some(renderer.corrections().clone())),
-        sources: Some(photos.clone()),
+        sources: Some(previews.photos.sources.clone()),
         sampling_inputs: samples.access(),
         gpu: Some(GpuHandles {
             evaluation,
@@ -104,7 +92,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         }),
     };
     let display = Display::new(renderer);
-    let mut viewer = Viewer::new(editing.reader(), display.photo_preview());
+    let mut viewer = Viewer::new(editing.reader(), display.photo_preview(), Some(previews));
     let host = ToolHost::<dyn Tool>::default();
     let tools = host.handle();
     let input = WorkspaceInput::default();
@@ -115,7 +103,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
     with_application((), |app| {
         let executor = app.access().executor();
         let cx = Context::new(executor.clone(), &activities, &dialogs, &status);
-        browse(app, &mut viewer, &photos, first);
+        browse(app, &mut viewer, first);
         let analyze = Analyze::new(viewer.handle(), editing.writer(), host.handle());
         assert!(matches!(
             analyze.start(Mode::Manual, inputs, &cx, |_| {}),
@@ -194,7 +182,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         .unwrap();
         assert!(zoomed.scale > layout.scale);
         let departure = viewer.lifetime();
-        browse(app, &mut viewer, &photos, second);
+        browse(app, &mut viewer, second);
         assert!(departure.upgrade().is_none());
         app.run_until(WAIT, |_| paint(vec![]).is_some());
         let next = paint(vec![]).unwrap();

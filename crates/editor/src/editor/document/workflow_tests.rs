@@ -29,7 +29,7 @@ fn editor(scheduler: source_loading::SourceLoader) -> Editor {
             .unwrap()
     });
 
-    editor.source_backend = Some(scheduler.provider(None));
+    editor.set_source_backend(Some(scheduler.provider(None)), None);
     editor.display.renderer =
         Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
     editor.document.viewer.preview_mut().working =
@@ -197,7 +197,7 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 )
                 .unwrap()
                 .1;
-                let (photo, _) = pollster::block_on(
+                let photo = pollster::block_on(
                     crate::editor::source::acquire(&snapshot, id, provider.clone()).unwrap(),
                 )
                 .unwrap();
@@ -555,7 +555,7 @@ fn replacing_an_accepted_import_retires_its_pending_photo_delivery() {
         e.source_backend.clone().unwrap(),
         |_, priority| priority == source_loading::Priority::Foreground,
     );
-    e.source_backend = Some(provider);
+    e.set_source_backend(Some(provider), None);
     with_application(e, |app| {
         app.enter(|e, access| e.add_raws(vec![path("patches.dng")], access));
         let request = held.wait_in(app, Duration::from_secs(10));

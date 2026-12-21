@@ -221,7 +221,7 @@ fn foreground_runs_before_the_next_background_native_phase_on_one_thread() {
 
 #[test]
 fn selecting_the_last_eager_source_promotes_its_existing_queued_load() {
-    use crate::SourceCache;
+    use crate::PixelCache;
 
     let first = fixture::bayer_dng();
     let middle = fixture::bayer_dng();
@@ -249,7 +249,7 @@ fn selecting_the_last_eager_source_promotes_its_existing_queued_load() {
             Ok(Some(sources[&task.request.path].clone()))
         });
     });
-    let owner = Arc::new(SourceCache::new(0));
+    let owner = Arc::new(PixelCache::new(0));
     let cache = owner.provider(Arc::new(loader.clone()));
     let key = |path| request(path).key.unwrap();
     let mut first_load = Box::pin(cache.load_source(key(first.path()), Priority::Eager));

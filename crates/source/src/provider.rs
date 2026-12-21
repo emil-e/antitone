@@ -1,19 +1,19 @@
 use super::{
-    InspectedHeader, InspectionRequest, PreviewFuture, PreviewLoader, PreviewResult, Priority,
-    SourceCache, SourceFuture, SourceKey, SourceProvider,
+    Error, InspectedHeader, InspectionRequest, PixelCache, PreviewFuture, PreviewLoader,
+    PreviewResult, Priority, SourceFuture, SourceKey, SourceProvider,
 };
-use crate::{CameraPixels, Error, ProxyLoad};
 use futures_util::future::BoxFuture;
 use std::sync::Arc;
 
-struct CachedProvider {
+/// Decorates a provider with shared header facts and, outside export, pixel retention.
+struct SourceCache {
     headers: Arc<super::header::Headers>,
-    pixels: Option<Arc<SourceCache>>,
+    pixels: Option<Arc<PixelCache>>,
     backend: Arc<dyn SourceProvider>,
 }
 
 impl super::SourceLoader {
-    pub fn provider(&self, cache: Option<Arc<SourceCache>>) -> Arc<dyn SourceProvider> {
+    pub fn provider(&self, cache: Option<Arc<PixelCache>>) -> Arc<dyn SourceProvider> {
         let backend: Arc<dyn SourceProvider> = Arc::new(self.clone());
         match cache {
             Some(cache) => cache.provider(backend),
@@ -22,10 +22,10 @@ impl super::SourceLoader {
     }
 }
 
-impl SourceCache {
+impl PixelCache {
     /// Bind acquisition to the retention owner. Physical jobs receive only captured inputs.
     pub fn provider(self: &Arc<Self>, backend: Arc<dyn SourceProvider>) -> Arc<dyn SourceProvider> {
-        Arc::new(CachedProvider {
+        Arc::new(SourceCache {
             headers: self.headers.clone(),
             pixels: Some(self.clone()),
             backend,
@@ -37,7 +37,7 @@ impl SourceCache {
         self: &Arc<Self>,
         backend: Arc<dyn SourceProvider>,
     ) -> Arc<dyn SourceProvider> {
-        Arc::new(CachedProvider {
+        Arc::new(SourceCache {
             headers: self.headers.clone(),
             pixels: None,
             backend,
@@ -45,7 +45,7 @@ impl SourceCache {
     }
 }
 
-impl SourceProvider for CachedProvider {
+impl SourceProvider for SourceCache {
     fn inspect(&self, request: InspectionRequest) -> BoxFuture<'_, Result<InspectedHeader, Error>> {
         Box::pin(self.headers.inspect(request, |request| {
             let backend = self.backend.clone();
@@ -77,24 +77,6 @@ impl SourceProvider for CachedProvider {
         self.headers.viewing(key)
     }
 
-    fn available_proxy(&self, key: &SourceKey) -> Option<Arc<CameraPixels>> {
-        match &self.pixels {
-            Some(pixels) => pixels.get_proxy(key),
-            None => self.backend.available_proxy(key),
-        }
-    }
-
-    fn load_proxy(
-        &self,
-        key: SourceKey,
-        priority: Priority,
-    ) -> BoxFuture<'_, Result<ProxyLoad, Error>> {
-        match &self.pixels {
-            Some(pixels) => Box::pin(proxy(self, Some(pixels), key, priority)),
-            None => self.backend.load_proxy(key, priority),
-        }
-    }
-
     fn load_preview(&self, key: SourceKey) -> PreviewFuture<'_> {
         let Some(pixels) = &self.pixels else {
             return self.backend.load_preview(key);
@@ -119,7 +101,7 @@ pub(super) async fn preview(loader: &PreviewLoader, key: SourceKey) -> PreviewRe
     loader.load(file, read).await
 }
 
-fn retain_preview(cache: &SourceCache, file: super::FileKey, result: &PreviewResult) {
+fn retain_preview(cache: &PixelCache, file: super::FileKey, result: &PreviewResult) {
     if let Ok(Some(preview)) = result
         && let Err(error) = cache.publish_preview(file, preview.clone())
     {
@@ -127,41 +109,10 @@ fn retain_preview(cache: &SourceCache, file: super::FileKey, result: &PreviewRes
     }
 }
 
-pub(super) async fn proxy<P: SourceProvider + ?Sized>(
-    provider: &P,
-    cache: Option<&SourceCache>,
-    key: SourceKey,
-    priority: Priority,
-) -> Result<ProxyLoad, Error> {
-    if let Some(pixels) = cache.and_then(|cache| cache.get_proxy(&key)) {
-        return Ok(ProxyLoad {
-            pixels,
-            developed: None,
-        });
-    }
-    let source = provider.load_source(key.clone(), priority).await?;
-    if !key.matches(&source) {
-        return Err(Error::Acquisition(
-            "proxy source differs from requested development".into(),
-        ));
-    }
-    let developed = Some(source.clone());
-    let proxy = crate::run_blocking(move || source.camera_proxy())
-        .await
-        .map_err(|_| Error::Unavailable("proxy preparation panicked"))??;
-    if let Some(cache) = cache {
-        cache.publish_proxy(key, proxy.clone())?;
-    }
-    Ok(ProxyLoad {
-        pixels: proxy,
-        developed,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DevelopedSource, Development};
+    use crate::{CameraPreviews, DevelopedSource, Development};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Backend {
@@ -188,15 +139,14 @@ mod tests {
             source: scan.clone(),
             calls: AtomicUsize::new(0),
         });
-        let cache = Arc::new(SourceCache::new(1 << 20));
+        let cache = Arc::new(PixelCache::new(1 << 20));
         let owner = Arc::downgrade(&cache);
         let scoped: Arc<dyn SourceProvider> = cache.provider(backend.clone());
         let cacheless: Arc<dyn SourceProvider> = backend.clone();
         drop(cache);
-        assert!(
-            owner.upgrade().is_some(),
-            "the scoped provider owns its retention"
-        );
+        let pixels = owner
+            .upgrade()
+            .expect("the scoped provider owns its retention");
         let load = |provider: &dyn SourceProvider| {
             futures_lite::future::block_on(provider.load_source(key.clone(), Priority::Foreground))
         };
@@ -204,12 +154,13 @@ mod tests {
         let reused = load(scoped.as_ref()).unwrap();
         assert!(Arc::ptr_eq(&first, &reused));
         assert_eq!(backend.calls.load(Ordering::SeqCst), 1);
-        let proxy =
-            futures_lite::future::block_on(scoped.load_proxy(key.clone(), Priority::Foreground))
-                .unwrap();
-        let reused_proxy =
-            futures_lite::future::block_on(scoped.load_proxy(key.clone(), Priority::Foreground))
-                .unwrap();
+        let previews = CameraPreviews::new(scoped.clone(), pixels, None);
+        let acquire = || {
+            futures_lite::future::block_on(previews.acquire(key.clone(), Priority::Foreground))
+                .unwrap()
+        };
+        let proxy = acquire();
+        let reused_proxy = acquire();
         assert!(Arc::ptr_eq(proxy.developed.as_ref().unwrap(), &first));
         assert!(reused_proxy.developed.is_none());
         let proxy = proxy.pixels;
@@ -220,8 +171,7 @@ mod tests {
             "proxy preparation reuses acquired native pixels"
         );
         let pixels = Arc::downgrade(&proxy);
-        drop(reused_proxy);
-        drop(scoped);
+        drop((reused_proxy, previews, scoped));
         assert!(
             owner.upgrade().is_none(),
             "pixel leases do not retain the cache"

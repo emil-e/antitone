@@ -367,8 +367,8 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
         let gamma = crate::editor::measurement::testing::Gate::default();
         h.update(|editor| {
             editor.document.fixture().path = Some(destination.clone());
-            editor.document.cache = Arc::new(crate::source::SourceCache::new(0));
-            editor.source_backend = Some(provider);
+            editor.document.cache = Arc::new(crate::source::PixelCache::new(0));
+            editor.set_source_backend(Some(provider), None);
             editor.document.gamma_pivot.edit_gate = Some(gamma.clone());
         });
         let before = h.read(|editor| {

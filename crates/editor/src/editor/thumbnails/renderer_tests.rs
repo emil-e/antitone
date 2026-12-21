@@ -398,7 +398,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
 
         assert!(
             disk::DiskCache::at(directory.path().into())
-                .load(&key.source)
+                .load(&key.source.store_key().unwrap())
                 .unwrap()
                 .is_some()
         );
@@ -453,11 +453,10 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
         std::fs::copy(input, directory.path().join("inputs/scan.dng")).unwrap();
         let mut document = Document::default();
         document.path = Some(directory.path().join("grades/project.json"));
-        document
-            .import(&[directory.path().join("inputs/scan.dng")])
+        let id = document
+            .register(Source::new("../inputs/scan.dng".into()))
             .unwrap();
-        let id = document.project.sources[0].id;
-        document.project.source_mut(id).unwrap().path = "../inputs/scan.dng".into();
+        assert!(document.known_development(id).is_err());
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())

@@ -1,5 +1,4 @@
 use super::*;
-use futures_util::FutureExt;
 
 fn assert_exact_values(before: &[([u32; 2], [f32; 3])], after: &[([u32; 2], [f32; 3])]) {
     assert_eq!(before.len(), after.len());
@@ -250,17 +249,7 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
         // placeholder must paint rather than winning a worker timing race.
         let admission = crate::background::testing::pause();
         let timing = h.update(|e| {
-            let source = e.document.viewer.id().unwrap();
-            let document = e.document.accepted();
-            e.document.visit.pending_preview = Some(
-                e.document
-                    .thumbnails
-                    .cached_preview(&document, source)
-                    .now_or_never()
-                    .expect("a resident preview is immediately usable")
-                    .unwrap()
-                    .expect("selected camera preview is cached"),
-            );
+            e.document.viewer.restore_cached();
             e.document.viewer.clear();
             let timing = Arc::new(SelectionTiming::new(e.document.viewer.id(), Instant::now()));
             e.document.visit.selection_timing = Some(timing.clone());
@@ -269,7 +258,7 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
         h.step();
         h.read(|e| {
             let photo_preview = e.document.viewer.preview();
-            assert!(e.document.visit.pending_preview.is_some());
+            assert!(e.document.viewer.pending_proxy().is_some());
             assert!(photo_preview.working.displayed.is_none());
             let preview = photo_preview
                 .fallback
@@ -305,7 +294,7 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
         h.render().unwrap();
         assert!(timing.ready_was_painted());
         h.read(|e| {
-            assert!(e.document.visit.pending_preview.is_none());
+            assert!(e.document.viewer.pending_proxy().is_none());
             assert_eq!(
                 e.document
                     .viewer

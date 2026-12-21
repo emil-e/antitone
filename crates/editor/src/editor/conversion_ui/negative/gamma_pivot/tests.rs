@@ -147,7 +147,7 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
         .capture()
         .save(&path, crate::project::Save::New)
         .unwrap();
-    editor.document = editor.document.replacement(Document::open(&path).unwrap());
+    editor.document = editor.replacement(Document::open(&path).unwrap());
     editor.document.viewer.set_id(Some(id));
     assert_eq!(automatic_reference(&editor).unwrap(), None);
     assert!(!editor.document.spatial.preparing());
@@ -543,7 +543,7 @@ fn completed_gamma_work_cannot_publish_to_a_replacement_document() {
         let late = gate.next(app);
         app.update(|editor| {
             let saved = editor.document.capture();
-            editor.document = editor.document.replacement(saved);
+            editor.document = editor.replacement(saved);
             editor.status.set("replacement document");
         });
         app.pump();

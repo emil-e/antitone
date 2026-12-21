@@ -29,17 +29,15 @@ pub(super) struct Frame {
 pub(super) struct Target<'a, 'scope> {
     output: preview::Output<'a, 'scope>,
     frame: &'a mut Frame,
-    selection: Option<Selection<'a>>,
+    selection: Option<Selection>,
     source_exposure: f64,
     source_white_balance: crate::raw::SourceWhiteBalance,
 }
 
-struct Selection<'a> {
+struct Selection {
     visit: std::sync::Weak<()>,
-    pending: &'a mut Option<thumbnails::SelectedPreview>,
     timing: Option<Arc<SelectionTiming>>,
     inspect: bool,
-    cache: &'a crate::source::SourceCache,
     correction: Option<correction::Handle>,
 }
 
@@ -49,7 +47,7 @@ enum Subject {
     Inspection,
 }
 
-impl Selection<'_> {
+impl Selection {
     fn matches(&self, viewer: &viewer::Handle) -> bool {
         viewer
             .lifetime()
@@ -85,16 +83,6 @@ impl<'a, 'scope> Target<'a, 'scope> {
         );
     }
 
-    pub(super) fn composition(&self, viewer: &viewer::Handle) -> Option<Composition> {
-        let provisional = self
-            .selection
-            .as_ref()
-            .filter(|s| s.matches(viewer))
-            .and_then(|s| s.pending.as_ref())
-            .map(thumbnails::SelectedPreview::area);
-        viewer.composition(provisional)
-    }
-
     pub(super) fn paint(
         self,
         viewer: &viewer::Handle,
@@ -127,9 +115,9 @@ impl<'a, 'scope> Target<'a, 'scope> {
     fn inspection_request(
         &self,
         viewer: &viewer::Handle,
-        selection: Option<&Selection<'_>>,
+        selection: Option<&Selection>,
     ) -> Result<PhotographRequest, Error> {
-        let (input, preview) = viewer.inspection_input(selection.map(|s| s.cache))?;
+        let (input, preview) = viewer.inspection_input()?;
         let parameters = controls::source_preview_parameters(
             &input,
             preview,
@@ -160,8 +148,6 @@ impl<'a, 'scope> Target<'a, 'scope> {
         view: ImageView,
         subject: Subject,
     ) -> bool {
-        // A tool may paint a different viewer into this surface. Only the
-        // selected visit can use or retire its provisional upload.
         let selection = self.selection.take().filter(|s| s.matches(viewer));
         let subject = if selection.as_ref().is_some_and(|s| s.inspect) {
             Subject::Inspection
@@ -181,18 +167,11 @@ impl<'a, 'scope> Target<'a, 'scope> {
             ),
             Subject::Edited(request) => ("Positive preview", request),
         };
-        let cached = selection
-            .as_ref()
-            .and_then(|s| s.pending.as_ref())
-            .map(|p| &p.proxy);
-        let result = viewer.image(canvas.ui.ctx(), view, cached, capture, self.output);
+        let result = viewer.image(canvas.ui.ctx(), view, capture, self.output);
         self.frame.displayed = match result {
             Ok(Some(drawable)) => match selection {
                 Some(selection) => {
                     let cached = drawable.cached_proxy;
-                    if !cached {
-                        *selection.pending = None;
-                    }
                     drawable.paint(canvas, |image| {
                         SelectionPaint::new(image, selection.timing, cached)
                     })
@@ -240,7 +219,7 @@ impl Editor {
                 .size()
                 .max(egui::vec2(1., 1.));
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-            let selected = self.selected_composition();
+            let selected = self.document.viewer.drawable_composition();
             let (selected, composition_error) = match selected {
                 Ok(selected) => (selected, None),
                 Err(error) => (None, Some(error)),
@@ -441,12 +420,6 @@ impl Editor {
         )
     }
 
-    fn selected_composition(&self) -> Result<Option<Composition>, Error> {
-        self.selected_canvas_area()
-            .map(|area| self.document.viewer.framing(area))
-            .transpose()
-    }
-
     pub(super) fn show_photograph(
         &mut self,
         canvas: &mut Canvas<'_>,
@@ -497,10 +470,8 @@ impl Editor {
         target.source_white_balance = self.source_white_balance;
         target.selection = Some(Selection {
             visit: self.document.viewer.lifetime(),
-            pending: &mut self.document.visit.pending_preview,
             timing: self.document.visit.selection_timing.clone(),
             inspect,
-            cache: &self.document.cache,
             correction,
         });
         target

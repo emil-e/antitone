@@ -10,7 +10,7 @@ fn acquire(
         id,
         loader.provider(Some(scope.cache.clone())),
     )?;
-    pollster::block_on(load).map(|(photo, _)| photo)
+    pollster::block_on(load)
 }
 
 #[test]
@@ -294,8 +294,12 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
         app.enter(|editor, cx| editor.request_input(InputSettings::default(), cx));
         app.read(|editor| {
             let document = &editor.document;
-            let provider = loader.provider(Some(document.cache.clone()));
-            camera_thumbnail_proxy(document, id, provider);
+            let acquisition = crate::acquisition::Acquisition::new(
+                loader.provider(None),
+                document.cache.clone(),
+                None,
+            );
+            camera_thumbnail_proxy(&document.accepted(), id, &acquisition);
         });
         let (header, development) = crate::source::Development::read_header(
             raw.path(),
@@ -331,8 +335,12 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
                 .unwrap();
             let cold: DocumentScope = Document::open(saved.path.as_ref().unwrap()).unwrap().into();
             assert!(cold.accepted().known_development(id).is_err());
-            let provider = loader.provider(Some(cold.cache.clone()));
-            camera_thumbnail_proxy(&cold, id, provider);
+            let acquisition = crate::acquisition::Acquisition::new(
+                loader.provider(None),
+                cold.cache.clone(),
+                None,
+            );
+            camera_thumbnail_proxy(&cold.accepted(), id, &acquisition);
             assert_eq!(
                 cold.source_preview(cold.accepted().project.source(id).unwrap())
                     .transform(crate::raw::SourceWhiteBalance::AsShot),

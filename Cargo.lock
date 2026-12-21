@@ -324,7 +324,6 @@ dependencies = [
  "async-executor",
  "async-io",
  "base64 0.22.1",
- "blake3",
  "blocking",
  "burn",
  "bytemuck",
@@ -441,7 +440,9 @@ version = "0.2.0"
 dependencies = [
  "antitone-gpu",
  "antitone-raw",
+ "blake3",
  "blocking",
+ "bytemuck",
  "event-listener",
  "futures-channel",
  "futures-lite",
@@ -453,8 +454,10 @@ dependencies = [
  "log",
  "pollster",
  "serde",
+ "serde_json",
  "tempfile",
  "wgpu",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

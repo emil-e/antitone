@@ -270,7 +270,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("cold.dng");
         let file = FileKey::from_locator(&path);
-        let scope = std::sync::Arc::new(crate::SourceCache::new(0));
+        let scope = std::sync::Arc::new(crate::PixelCache::new(0));
         assert!(block_on(scope.capture_time(file.clone())).is_err());
 
         std::fs::copy(raw.path(), &path).unwrap();
@@ -298,7 +298,7 @@ mod tests {
         let path = directory.path().join("scanned.dng");
         std::fs::copy(raw.path(), &path).unwrap();
         let file = FileKey::new(&path);
-        let scope = crate::SourceCache::new(0);
+        let scope = crate::PixelCache::new(0);
         assert_eq!(block_on(scope.capture_time(file.clone())).unwrap(), None);
         std::fs::remove_file(path).unwrap();
         let cached = block_on(poll_once(scope.capture_time(file))).expect("undated cache hit");
@@ -342,7 +342,7 @@ mod tests {
             let unity = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
             let (release, resume) = futures_channel::oneshot::channel();
             let backend = Arc::new(Backend(Mutex::new(Some(resume))));
-            let scope = Arc::new(crate::SourceCache::new(0));
+            let scope = Arc::new(crate::PixelCache::new(0));
             let viewer = scope.provider(backend.clone());
             let export = scope.provider_without_pixel_retention(backend.clone());
             let original = InspectionRequest::new(raw.path().to_owned(), file.clone(), unity);
@@ -442,7 +442,7 @@ mod tests {
         let as_shot = DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot);
         let request = InspectionRequest::new(path.clone(), identity.clone(), as_shot);
         let loader = SourceLoader::for_tests();
-        let scope = std::sync::Arc::new(crate::SourceCache::new(1 << 20));
+        let scope = std::sync::Arc::new(crate::PixelCache::new(1 << 20));
         let viewer = scope.provider(loader.provider(None));
         let export = scope.provider_without_pixel_retention(loader.provider(None));
         assert!(block_on(viewer.inspect(request.clone())).is_err());

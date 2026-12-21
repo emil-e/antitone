@@ -40,9 +40,7 @@ impl Capture {
         let project = self.reader.effective().map_err(|error| error.to_string())?;
         let correction = self.correction.resolve(project.input.flat_field())?;
         let photo = match self.viewer.loaded() {
-            Some(ready) => {
-                futures_util::future::Either::Left(std::future::ready(Ok((ready, None))))
-            }
+            Some(ready) => futures_util::future::Either::Left(std::future::ready(Ok(ready))),
             None => {
                 let id = self.viewer.id().ok_or("No selected photo")?;
                 let provider = self.provider.clone().ok_or("Source services unavailable")?;
@@ -54,7 +52,7 @@ impl Capture {
         };
 
         Ok(Box::pin(async move {
-            let (photo, _) = photo.await.map_err(|error| error.to_string())?;
+            let photo = photo.await.map_err(|error| error.to_string())?;
             Ok(Context {
                 source: photo.developed,
                 reference: photo.reference,
@@ -81,7 +79,7 @@ impl Editor {
     }
 
     pub(super) fn source_provider(&self) -> Option<Arc<dyn crate::source::SourceProvider>> {
-        Some(self.document.cache.provider(self.source_backend.clone()?))
+        Some(self.document.acquisition.as_ref()?.photos.sources.clone())
     }
 
     #[cfg(test)]
@@ -100,15 +98,13 @@ impl Editor {
     }
 }
 
-pub(super) type Completion<'a> =
-    Result<(&'a NativePhoto, Option<Arc<crate::scan::CameraPixels>>), String>;
-type NativeResult = Result<(NativePhoto, Option<Arc<crate::scan::CameraPixels>>), Error>;
+pub(super) type Completion<'a> = Result<&'a NativePhoto, String>;
 
 pub(super) fn acquire(
     document: &Document,
     id: crate::project::SourceId,
     sources: Arc<dyn source_loading::SourceProvider>,
-) -> Result<impl Future<Output = NativeResult> + use<>, Error> {
+) -> Result<impl Future<Output = Result<NativePhoto, Error>> + use<>, Error> {
     let source = document.project.source(id)?;
     Ok(Photos { sources }.acquire(
         document.source_path(id)?,
@@ -172,8 +168,8 @@ impl State {
             };
             log::debug!(development_seconds = started.elapsed().as_secs_f64(); "selected_source");
             let photo = match result {
-                Ok((ready, proxy)) => {
-                    complete(Ok((&ready, proxy)));
+                Ok(ready) => {
+                    complete(Ok(&ready));
                     Some(ready)
                 }
                 Err(error) => {
@@ -238,7 +234,6 @@ impl Editor {
             self.document
                 .roll_selection
                 .reconcile(&document.project, None);
-            self.document.thumbnails.release_selected();
             self.document.thumbnails.clear_visible();
 
             self.status
@@ -289,7 +284,7 @@ impl Editor {
 
         log::debug!(
             source_id = selected.0,
-            cache_hit = self.document.visit.pending_preview.is_some(),
+            cache_hit = self.document.viewer.pending_proxy().is_some(),
             boundary = "admission",
             elapsed_ms = started.elapsed().as_secs_f64() * 1000.;
             "selected_switch"
@@ -318,25 +313,15 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Loading photo…"));
         let arrival = cx.clone();
-        let cache = cx.clone();
-        let result = self.document.viewer.select(
-            source,
-            self.source_provider(),
-            &cx.executor(),
-            move |result| {
+        let result = self
+            .document
+            .viewer
+            .select(source, &cx.executor(), move |result| {
                 drop(activity);
-                arrival
-                    .update(|editor| editor.source_arrived(result))
-                    .flatten()
-            },
-            move |key, pixels| {
-                cache.update(|editor| editor.document.thumbnails.seed_proxy(key, pixels));
-            },
-        );
+                arrival.update(|editor| editor.source_arrived(result));
+            });
         self.begin_visit();
-        if result.is_ok() {
-            self.document.visit.preview_lookup = self.request_selected_preview(source, cx);
-        } else {
+        if result.is_err() {
             self.status.set("Application stopped");
         }
     }
@@ -347,16 +332,8 @@ impl Editor {
         self.document.viewer.set_loaded(result.ok());
     }
 
-    fn source_arrived(
-        &mut self,
-        result: Result<&NativePhoto, String>,
-    ) -> Option<crate::rendering::preview::GpuProxy> {
+    fn source_arrived(&mut self, result: Completion<'_>) {
         let source = self.document.viewer.id().map(|source| source.0);
-        self.document.visit.preview_lookup = None;
-
-        if result.is_err() {
-            self.document.visit.pending_preview = None;
-        }
         if let Some(timing) = &self.document.visit.selection_timing {
             log::debug!(
                 source_id = source,
@@ -390,12 +367,6 @@ impl Editor {
                 if let Some(notice) = self.document.visit.return_notice.take() {
                     self.status.set(notice);
                 }
-                self.validate_pending_preview();
-                self.document
-                    .visit
-                    .pending_preview
-                    .as_ref()
-                    .map(|p| p.proxy.clone())
             }
             Err(error) => {
                 log::warn!(
@@ -406,7 +377,6 @@ impl Editor {
 
                 self.document.visit.selection_timing = None;
                 self.status.set(error);
-                None
             }
         }
     }

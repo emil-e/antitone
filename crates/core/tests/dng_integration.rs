@@ -23,7 +23,7 @@ use antitone::{
     raw::{DemosaicBackend, RawFile, Rect},
     scan::DevelopedSource,
     source::Development,
-    source::{SourceCache, SourceKey},
+    source::{PixelCache, SourceKey},
 };
 use glam::DVec3;
 use std::{path::Path, sync::Arc};
@@ -284,7 +284,7 @@ fn sdk_project_roundtrip_reacquires_as_shot_wb_and_cache_checks_development() {
         Development::from_developed(&reopened, antitone::source::DevelopmentWhiteBalance::AsShot)
             .unwrap();
     let key = SourceKey::capture(file.path(), &observed).unwrap();
-    let store = SourceCache::new(u64::MAX);
+    let store = PixelCache::new(u64::MAX);
     store
         .publish_source(key.clone(), scan.clone())
         .unwrap()
@@ -477,7 +477,7 @@ fn supplied_cameras_share_editor_source_and_saved_project_contracts() {
             before
         );
         let key = SourceKey::capture(&source.path, &observed).unwrap();
-        let store = SourceCache::new(u64::MAX);
+        let store = PixelCache::new(u64::MAX);
         store
             .publish_source(key.clone(), reopened.clone())
             .unwrap()

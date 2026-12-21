@@ -74,7 +74,7 @@ impl Resources {
                 cancelled.wait().await;
                 Ok(None)
             },
-            async { physical.await.map(|(photo, _)| Some(photo.developed)) },
+            async { physical.await.map(|photo| Some(photo.developed)) },
         )
         .await
     }

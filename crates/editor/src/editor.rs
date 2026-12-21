@@ -22,6 +22,7 @@ use crate::processing::FilmBaseline;
 use crate::processing::InputSettings;
 #[cfg(test)]
 use crate::project_fixtures::ProjectFixture;
+#[cfg(test)]
 use crate::raw::Rect;
 use crate::rendering::OutputTarget;
 use crate::rendering::preview::OriginalViewRequest as ViewRequest;
@@ -155,11 +156,9 @@ fn prepare_source(
     document: &Document,
     id: SourceId,
     loader: &source_loading::SourceLoader,
-    cache: Option<Arc<crate::source::SourceCache>>,
+    cache: Option<Arc<crate::source::PixelCache>>,
 ) -> NativePhoto {
-    pollster::block_on(source::acquire(document, id, loader.provider(cache)).unwrap())
-        .unwrap()
-        .0
+    pollster::block_on(source::acquire(document, id, loader.provider(cache)).unwrap()).unwrap()
 }
 
 #[derive(Clone)]
@@ -270,27 +269,41 @@ impl Editor {
         let working_bytes = (crate::sys::physical_memory() / 4).min(3 << 30);
         let loader = source_loading::SourceLoader::with_gpu(device, queue, working_bytes);
         let sources = loader.provider(None);
-        let thumbnails =
-            Thumbnails::new(display.clone(), sources.clone(), hardware.thumbnail_bytes());
 
         let mut editor = Self::state();
-        editor.initialize_viewer(display);
+        editor.initialize_viewer(display.clone());
         editor.gpu = Some(GpuHandles {
             evaluation,
             queue: queue.clone(),
         });
         editor.source_loader = Some(loader);
+        let disk = crate::sys::cache_dir("antitone").map(|root| {
+            crate::source::camera_previews::disk::DiskCache::at(root.join("thumbnails-v5"))
+        });
+        let cache = editor.document.cache.clone();
+        let acquisition =
+            crate::acquisition::Acquisition::new(sources.clone(), cache.clone(), disk);
         editor.source_backend = Some(sources);
-        editor.document.cache = thumbnails.sources.clone();
-        editor.document.thumbnails = thumbnails;
+        editor
+            .document
+            .viewer
+            .set_acquisition(Some(acquisition.clone()));
+        editor.document.acquisition = Some(acquisition.clone());
+        editor.document.thumbnails =
+            Thumbnails::new(display, cache, acquisition, hardware.thumbnail_bytes());
         editor.set_cache_limits(hardware.defaults());
         editor.scopes = Scopes::new(device);
         editor
     }
 
+    fn replacement(&self, document: Document) -> DocumentScope {
+        self.document
+            .replacement(document, self.source_backend.clone())
+    }
+
     fn install_project(&mut self, document: Document) {
         self.end_tool();
-        self.document = self.document.replacement(document);
+        self.document = self.replacement(document);
         self.welcome = false;
         self.apply_cache_budgets();
         self.canvas_frame = Default::default();
@@ -323,6 +336,20 @@ impl Editor {
         let selected = opened.session.selected();
         self.activate_project(opened.document, Some(selected), cx);
         self.document.external_edit.session = Some(Arc::new(opened.session));
+    }
+
+    #[cfg(test)]
+    fn set_source_backend(
+        &mut self,
+        backend: Option<Arc<dyn source_loading::SourceProvider>>,
+        disk: Option<crate::source::camera_previews::disk::DiskCache>,
+    ) {
+        self.source_backend = backend.clone();
+        let acquisition = backend.map(|backend| {
+            crate::acquisition::Acquisition::new(backend, self.document.cache.clone(), disk)
+        });
+        self.document.viewer.set_acquisition(acquisition.clone());
+        self.document.acquisition = acquisition;
     }
 
     fn initialize_viewer(&mut self, renderer: Arc<crate::rendering::preview::PreviewRenderer>) {

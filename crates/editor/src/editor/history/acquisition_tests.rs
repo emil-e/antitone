@@ -14,7 +14,7 @@ fn held_second_photo() -> (Editor, HeldSources) {
             key.path().ends_with("roll-1.dng") && priority == source_loading::Priority::Foreground
         },
     );
-    editor.source_backend = Some(provider);
+    editor.set_source_backend(Some(provider), None);
     (editor, held)
 }
 

@@ -265,7 +265,7 @@ fn reopening_the_same_roll_retires_the_original_command() {
         app.update(|editor| {
             reply.send(Ok(HashMap::from([(shown, turn)]))).unwrap();
             let reopened = editor.document.capture();
-            editor.document = editor.document.replacement(reopened);
+            editor.document = editor.replacement(reopened);
             editor.status.set("Replacement roll");
         });
         app.pump();

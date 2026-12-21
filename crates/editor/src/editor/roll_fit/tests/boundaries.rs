@@ -217,7 +217,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
             .viewer
             .set_id(Some(editor.document.accepted().project.sources[0].id));
 
-        editor.source_backend = Some(loader.provider());
+        editor.set_source_backend(Some(loader.provider()), None);
         editor.document.viewer.preview_mut().working =
             crate::editor::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
         if warm {

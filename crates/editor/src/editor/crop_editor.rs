@@ -819,7 +819,7 @@ impl tool::Tool for CropTool {
         cx: &Context<'_>,
     ) -> Option<CanvasLayout> {
         self.visit.upgrade()?;
-        let base = target.composition(&self.viewer)?;
+        let base = self.viewer.drawable_composition()?;
         let (composition, dragging, refit) = {
             let mut edit = self.edit.borrow_mut();
             edit.base = base;

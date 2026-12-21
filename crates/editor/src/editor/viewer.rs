@@ -8,6 +8,7 @@ use super::{
 };
 use crate::{
     Error,
+    acquisition::Acquisition,
     application::Executor,
     canvas::Canvas,
     crop::Crop,
@@ -15,8 +16,7 @@ use crate::{
     image_recipe::ImageRecipe,
     raw::Rect,
     rendering::preview::{GpuProxy, PhotographRequest},
-    scan::CameraPixels,
-    source::{SourceKey, SourceProvider},
+    source::SourceKey,
     viewport::{CanvasLayout, ImageView, Viewport},
 };
 use std::{
@@ -25,6 +25,9 @@ use std::{
     sync::Arc,
 };
 
+mod camera;
+#[cfg(test)]
+mod standalone;
 #[cfg(test)]
 mod tests;
 
@@ -35,6 +38,7 @@ pub(super) struct Handle(Weak<State>);
 
 struct State {
     reader: Reader,
+    acquisition: RefCell<Option<Acquisition>>,
     visit: RefCell<Visit>,
 }
 
@@ -43,6 +47,7 @@ struct Visit {
     id: Option<SourceId>,
     lifetime: Arc<()>,
     source: source::State,
+    camera: camera::Camera,
     viewport: Viewport,
     preview: PhotoPreview,
 }
@@ -92,9 +97,14 @@ pub(super) fn source_composition(
 }
 
 impl Viewer {
-    pub(super) fn new(reader: Reader, preview: PhotoPreview) -> Self {
+    pub(super) fn new(
+        reader: Reader,
+        preview: PhotoPreview,
+        acquisition: Option<Acquisition>,
+    ) -> Self {
         Self(Rc::new(State {
             reader,
+            acquisition: RefCell::new(acquisition),
             visit: RefCell::new(Visit {
                 preview,
                 ..Visit::default()
@@ -123,51 +133,57 @@ impl Viewer {
         });
     }
 
-    /// The caller can supply a matching provisional upload on arrival, or
-    /// retain camera samples when the viewer has to prepare its own.
     pub(super) fn select<'scope>(
         &mut self,
         id: SourceId,
-        provider: Option<Arc<dyn SourceProvider>>,
         executor: &Executor<'scope>,
-        arrived: impl FnOnce(Result<&NativePhoto, String>) -> Option<GpuProxy> + 'scope,
-        sampled: impl FnOnce(SourceKey, Arc<CameraPixels>) + 'scope,
+        arrived: impl FnOnce(Result<&NativePhoto, String>) + 'scope,
     ) -> Result<(), Error> {
+        // Releasing A can evict a resident B from a tight cache. Give B's
+        // immediate lookup a chance to take its own protection first.
+        let previous = std::mem::take(&mut self.0.visit.borrow_mut().camera);
         self.reset(Some(id));
         let document = self.0.reader.accepted()?;
         let handle = self.handle();
         let visit = self.lifetime();
         let worker = executor.clone();
+        let acquisition = self.0.acquisition.borrow().clone();
+        let provider = acquisition.as_ref().map(|p| p.photos.sources.clone());
+        let previews = acquisition.as_ref().map(|a| a.previews.clone());
         let source = source::State::start(&document, id, provider, executor, move |result| {
-            let (photo, cached) = match result {
-                Ok(pair) => pair,
+            let Some(state) = handle.0.upgrade() else {
+                return;
+            };
+            let ready = result.as_ref().ok().copied();
+            state.visit.borrow_mut().native_arrived(ready);
+            drop(state);
+            let photo = match result {
+                Ok(photo) => photo,
                 Err(error) => {
                     arrived(Err(error));
                     return;
                 }
             };
-            let upload = arrived(Ok(photo));
-            // The arrival callback may itself have selected another photograph.
-            let Some(viewer) = handle.0.upgrade() else {
-                return;
-            };
-            let mut current = viewer.visit.borrow_mut();
-            if !visit.ptr_eq(&Arc::downgrade(&current.lifetime)) {
-                return;
-            }
-            if let Some(upload) = upload {
-                current.preview.set_proxy(upload);
-            } else {
-                let key = photo.key.clone();
-                current.preview.prepare_proxy(
-                    photo.developed.clone(),
-                    cached,
-                    &worker,
-                    move |pixels| sampled(key, pixels),
-                );
+            arrived(Ok(photo));
+
+            // The arrival callback may itself replace the visit or close the viewer.
+            if let Some(state) = handle.0.upgrade()
+                && visit.ptr_eq(&Arc::downgrade(&state.visit.borrow().lifetime))
+                && let Some(previews) = previews
+            {
+                state
+                    .visit
+                    .borrow_mut()
+                    .prepare_camera(photo, previews, &worker);
             }
         })?;
         self.0.visit.borrow_mut().source = source;
+        if let Some(acquisition) = acquisition {
+            let renderer = self.0.visit.borrow().preview.renderer();
+            let camera = camera::Camera::start(&document, id, acquisition, renderer, executor);
+            self.0.visit.borrow_mut().camera = camera;
+        }
+        drop(previous);
         Ok(())
     }
 
@@ -207,7 +223,13 @@ impl Viewer {
         self.composition().map(|composition| composition.area())
     }
 
-    pub(super) fn native_area(&self) -> Option<Rect> {
+    pub(super) fn drawable_composition(&self) -> Result<Option<Composition>, Error> {
+        self.drawable_area()
+            .map(|area| self.framing(area))
+            .transpose()
+    }
+
+    fn native_area(&self) -> Option<Rect> {
         self.0.visit.borrow().source.loaded().map(NativePhoto::area)
     }
 
@@ -253,19 +275,30 @@ impl Viewer {
         &self,
         context: &egui::Context,
         view: ImageView,
-        cached: Option<&GpuProxy>,
         capture: PhotographRequest,
         output: Output<'_, '_>,
     ) -> Result<Option<Drawable>, Error> {
         let mut visit = self.0.visit.borrow_mut();
         let Visit {
-            source, preview, ..
+            id,
+            source,
+            preview,
+            camera,
+            ..
         } = &mut *visit;
         let pixels = Pixels {
             native: source.loaded().map(|photo| &photo.developed),
-            cached,
+            cached: camera.current(&self.0.reader, *id).map(|p| &p.proxy),
         };
-        preview.image(context, view, pixels, capture, output)
+        let drawable = preview.image(context, view, pixels, capture, output)?;
+        if drawable.as_ref().is_some_and(|image| !image.cached_proxy) {
+            camera.release_upload();
+        }
+        Ok(drawable)
+    }
+
+    pub(super) fn set_acquisition(&mut self, acquisition: Option<Acquisition>) {
+        self.0.acquisition.replace(acquisition);
     }
 
     pub(super) fn set_preview(&mut self, preview: PhotoPreview) {
@@ -316,9 +349,11 @@ impl Handle {
         }
     }
 
-    pub(super) fn composition(&self, provisional: Option<Rect>) -> Option<Composition> {
-        let viewer = Viewer(self.0.upgrade()?);
-        viewer.framing(viewer.native_area().or(provisional)?).ok()
+    pub(super) fn drawable_composition(&self) -> Option<Composition> {
+        Viewer(self.0.upgrade()?)
+            .drawable_composition()
+            .ok()
+            .flatten()
     }
 
     pub(super) fn selected(&self) -> Option<SelectedPhoto> {
@@ -347,13 +382,12 @@ impl Handle {
         &self,
         context: &egui::Context,
         view: ImageView,
-        cached: Option<&GpuProxy>,
         capture: Result<PhotographRequest, Error>,
         output: Output<'_, '_>,
     ) -> Result<Option<Drawable>, Error> {
         let viewer = Viewer(self.0.upgrade().ok_or(Error::Cancelled)?);
         let capture = capture.inspect_err(|_| viewer.clear())?;
-        viewer.image(context, view, cached, capture, output)
+        viewer.image(context, view, capture, output)
     }
 
     pub(super) fn updating(&self) -> bool {
@@ -368,7 +402,6 @@ impl Handle {
 
     pub(super) fn inspection_input(
         &self,
-        cache: Option<&crate::source::SourceCache>,
     ) -> Result<(crate::processing::InputSettings, crate::raw::SourcePreview), Error> {
         let state = self.0.upgrade().ok_or(Error::Cancelled)?;
         let input = state.reader.effective()?.input.clone();
@@ -378,14 +411,14 @@ impl Handle {
                 .developed
                 .metadata()
                 .source_preview(photo.developed.white_balance())
-        } else if let Some(cache) = cache {
+        } else if let Some(acquisition) = state.acquisition.borrow().as_ref() {
             let document = state.reader.accepted()?;
             visit
                 .id
                 .and_then(|id| document.project.source(id).ok())
                 .or_else(|| document.project.sources.first())
                 .and_then(|source| document.source_key(source.id).ok())
-                .and_then(|key| cache.source_viewing(&key))
+                .and_then(|key| acquisition.photos.sources.known_viewing(&key))
                 .unwrap_or_default()
         } else {
             Default::default()
@@ -446,6 +479,7 @@ impl Viewer {
     }
 
     pub(super) fn set_loaded(&mut self, ready: Option<NativePhoto>) {
+        self.0.visit.borrow_mut().native_arrived(ready.as_ref());
         self.acquisition_mut().install(ready);
     }
 

@@ -89,7 +89,7 @@ fn changing_input_from_review_retires_its_projection_even_without_a_source_provi
                 editor.request_input(InputSettings::Digital {}, cx);
                 assert!(editor.dialogs.is_open());
                 if fail {
-                    editor.source_backend = None;
+                    editor.set_source_backend(None, None);
                 }
                 editor.dialogs.answer_for_test("Switch stage");
             });
@@ -155,7 +155,7 @@ fn held_work<I: 'static, T: Send + 'static>(
                     stopped.wait().await;
                     Ok(None)
                 },
-                async { physical.await.map(|(photo, _)| Some(photo.developed)) },
+                async { physical.await.map(|photo| Some(photo.developed)) },
             )
             .await
             .map_err(|error| error.to_string())?

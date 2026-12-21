@@ -250,7 +250,7 @@ fn lightroom_retirement_signals_a_return_waiting_on_cold_source_before_publicati
         });
         h.update(|editor| {
             editor.document.cache.set_budget(0);
-            editor.source_backend = Some(provider);
+            editor.set_source_backend(Some(provider), None);
         });
         h.step();
         button(&mut h);

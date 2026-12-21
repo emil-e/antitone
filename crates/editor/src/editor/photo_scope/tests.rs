@@ -147,7 +147,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         ProviderFixture::holding(editor.source_backend.clone().unwrap(), move |key, _| {
             key.path() == held_path
         });
-    editor.source_backend = Some(provider);
+    editor.set_source_backend(Some(provider), None);
     let next = editor
         .document
         .fixture()

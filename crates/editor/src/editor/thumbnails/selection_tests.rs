@@ -184,7 +184,7 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
             assert!(
                 !editor.interaction_blocked()
                     && editor.document.viewer.loaded().is_none()
-                    && editor.document.visit.pending_preview.is_none()
+                    && editor.document.viewer.pending_proxy().is_none()
             );
             let before = editor.document.accepted().project.clone();
             let context = egui::Context::default();
@@ -201,14 +201,14 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
             selected_outline(&output, point(&output, name), true);
             assert!(
                 editor.document.viewer.loaded().is_none()
-                    && editor.document.visit.pending_preview.is_none()
+                    && editor.document.viewer.pending_proxy().is_none()
             );
             assert_eq!(editor.document.accepted().project, before);
             crate::editor::source::testing::complete(editor, Err("RAW unavailable".into()));
             assert!(
                 !editor.interaction_blocked()
                     && editor.document.viewer.loaded().is_none()
-                    && editor.document.visit.pending_preview.is_none()
+                    && editor.document.viewer.pending_proxy().is_none()
             );
             let output = frame(editor, &context, vec![], cx);
             selected_outline(&output, point(&output, name), true);

@@ -256,19 +256,19 @@ fn replacing_the_document_retires_the_input_continuation_but_not_its_unanswered_
 }
 
 fn camera_thumbnail_proxy(
-    scope: &DocumentScope,
+    document: &Document,
     id: SourceId,
-    sources: Arc<dyn crate::source::SourceProvider>,
+    acquisition: &crate::acquisition::Acquisition,
 ) -> Arc<crate::source::CameraPixels> {
-    let document = scope.accepted();
-    let key =
-        crate::thumbnails::SourceKey::for_document(document.project.source(id).unwrap(), &document);
+    let key = crate::thumbnails::ThumbnailSourceKey::for_document(
+        document.project.source(id).unwrap(),
+        document,
+    );
     pollster::block_on(crate::thumbnails::prepare_proxy(
         &key,
         &document.source_path(id).unwrap(),
-        &crate::photo_acquisition::Photos { sources },
+        acquisition,
         source_loading::Priority::Visible,
-        None,
         None,
     ))
     .unwrap()
@@ -300,16 +300,16 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
         source::provider_fixture::ProviderFixture::observing(loader.provider(None), move |_, _| {
             observed.fetch_add(1, Ordering::SeqCst);
         });
-    let provider = scope.cache.provider(backend);
-    let load = source::acquire(&scope.accepted(), id, provider.clone()).unwrap();
-    let (photo, _) = pollster::block_on(load).unwrap();
+    let acquisition = crate::acquisition::Acquisition::new(backend, scope.cache.clone(), None);
+    let load = source::acquire(&scope.accepted(), id, acquisition.photos.sources.clone()).unwrap();
+    let photo = pollster::block_on(load).unwrap();
     let scan = photo.developed;
     assert_eq!(scan.white_balance(), [2., 1., 3., 1.]);
     assert_eq!(
         second.known_development(id).unwrap().white_balance,
         scan.white_balance()
     );
-    let proxy = camera_thumbnail_proxy(&scope, id, provider);
+    let proxy = camera_thumbnail_proxy(&scope.accepted(), id, &acquisition);
     assert!(proxy.dimensions().into_iter().all(|side| side > 0));
     assert_eq!(
         starts.load(Ordering::SeqCst),
@@ -356,9 +356,9 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
 
 fn editor_with_loader(loader: source_loading::SourceLoader, document: Document) -> Editor {
     let mut editor = super::tests::authored_fixture(&[]);
-    editor.source_backend = Some(loader.provider(None));
+    editor.set_source_backend(Some(loader.provider(None)), None);
     editor.source_loader = Some(loader);
-    editor.document = editor.document.replacement(document);
+    editor.document = editor.replacement(document);
     assert!(editor.document.viewer.preview().working.device().is_some());
     editor
 }
@@ -375,7 +375,7 @@ fn input_accepts_while_old_acquisition_delivery_is_held_and_only_the_new_wb_can_
         editor.source_backend.clone().unwrap(),
         |_, priority| priority == source_loading::Priority::Foreground,
     );
-    editor.source_backend = Some(provider);
+    editor.set_source_backend(Some(provider), None);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.browse_photo(editor.document.accepted().project.sources[0].id, cx)
