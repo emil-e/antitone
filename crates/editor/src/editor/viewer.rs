@@ -365,6 +365,33 @@ impl Handle {
     pub(super) fn photograph(&self) -> Result<ImageRecipe, Error> {
         self.0.upgrade().ok_or(Error::Cancelled)?.photograph()
     }
+
+    pub(super) fn inspection_input(
+        &self,
+        cache: Option<&crate::source::SourceCache>,
+    ) -> Result<(crate::processing::InputSettings, crate::raw::SourcePreview), Error> {
+        let state = self.0.upgrade().ok_or(Error::Cancelled)?;
+        let input = state.reader.effective()?.input.clone();
+        let visit = state.visit.borrow();
+        let preview = if let Some(photo) = visit.source.loaded() {
+            photo
+                .developed
+                .metadata()
+                .source_preview(photo.developed.white_balance())
+        } else if let Some(cache) = cache {
+            let document = state.reader.accepted()?;
+            visit
+                .id
+                .and_then(|id| document.project.source(id).ok())
+                .or_else(|| document.project.sources.first())
+                .and_then(|source| document.source_key(source.id).ok())
+                .and_then(|key| cache.source_viewing(&key))
+                .unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        Ok((input, preview))
+    }
 }
 
 impl State {

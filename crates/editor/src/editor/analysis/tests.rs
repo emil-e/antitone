@@ -332,6 +332,37 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
 }
 
 #[test]
+fn a_late_fit_cannot_replace_newer_film_or_photo_edits() {
+    for film in [false, true] {
+        let mut editor = state();
+        let request = capture_request(&editor);
+        let fitted = outcome(&request.document);
+        let mut edit = editor.edit_project("Later edit").unwrap();
+        edit.update(|project| {
+            if film {
+                *project.input.film_baseline_mut().unwrap() = Default::default();
+            } else {
+                project.sources[0].adjustment_layers = None;
+            }
+        })
+        .unwrap();
+        editor.commit_project(edit).unwrap();
+        let expected = editor.document.accepted();
+        editor.accept_analysis(&request, Ok(Some(Box::new(fitted))), false);
+        assert!(
+            editor.status.get().contains("changed during analysis"),
+            "{}",
+            editor.status
+        );
+        assert_eq!(editor.document.accepted().project, expected.project);
+        assert_eq!(
+            editor.history_label(history::Direction::Undo),
+            Some("Later edit")
+        );
+    }
+}
+
+#[test]
 fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capture() {
     use crate::colour_treatments::{monochrome, reproduction};
     let editor = state();

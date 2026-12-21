@@ -40,6 +40,20 @@ pub(in crate::editor) fn menu_zoom(action: crate::platform::menu::Action) -> Opt
     }
 }
 
+pub(super) fn source_preview_parameters(
+    input: &InputSettings,
+    preview: crate::raw::SourcePreview,
+    exposure: f64,
+    white_balance: crate::raw::SourceWhiteBalance,
+) -> Result<ProcessingParameters, Error> {
+    let transform = if input.is_negative() {
+        preview.transform(white_balance)
+    } else {
+        glam::DMat3::IDENTITY
+    };
+    ProcessingParameters::source_preview(exposure, transform)
+}
+
 impl Editor {
     pub(in crate::editor) fn photo_zoom_shortcut(&self, ui: &egui::Ui) -> Option<Zoom> {
         let context = ui.ctx();
@@ -91,30 +105,17 @@ impl Editor {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn source_parameters(
         &self,
         exposure: f64,
     ) -> Result<ProcessingParameters, Error> {
-        if let Some(ready) = self.document.viewer.loaded() {
-            return self.source_preview_parameters(
-                ready
-                    .developed
-                    .metadata()
-                    .source_preview(ready.developed.white_balance()),
-                exposure,
-            );
-        }
-        let document = self.document.accepted();
-        let source = self
+        let (input, preview) = self
             .document
             .viewer
-            .id()
-            .and_then(|id| document.project.source(id).ok())
-            .or_else(|| document.project.sources.first());
-        match source {
-            Some(source) => self.source_parameters_for(source, exposure),
-            None => self.source_preview_parameters(Default::default(), exposure),
-        }
+            .handle()
+            .inspection_input(Some(&self.document.cache))?;
+        source_preview_parameters(&input, preview, exposure, self.source_white_balance)
     }
 
     pub(in crate::editor) fn source_parameters_for(
@@ -122,20 +123,12 @@ impl Editor {
         source: &Source,
         exposure: f64,
     ) -> Result<ProcessingParameters, Error> {
-        self.source_preview_parameters(self.document.source_preview(source), exposure)
-    }
-
-    fn source_preview_parameters(
-        &self,
-        preview: crate::raw::SourcePreview,
-        exposure: f64,
-    ) -> Result<ProcessingParameters, Error> {
-        let transform = if self.input().is_negative() {
-            preview.transform(self.source_white_balance)
-        } else {
-            glam::DMat3::IDENTITY
-        };
-        ProcessingParameters::source_preview(exposure, transform)
+        source_preview_parameters(
+            &self.input(),
+            self.document.source_preview(source),
+            exposure,
+            self.source_white_balance,
+        )
     }
 
     pub(super) fn show_viewer_bar(

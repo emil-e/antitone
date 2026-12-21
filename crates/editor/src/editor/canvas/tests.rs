@@ -180,6 +180,10 @@ fn an_uninitialized_viewer_does_not_paint_through_an_alternate_proxy_renderer() 
 #[test]
 fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_selected() {
     let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
+    editor.document.source = false;
+    editor.source_exposure = 0.75;
+    editor.source_white_balance = crate::raw::SourceWhiteBalance::AsShot;
+    let expected = PhotographRequest::inspection(editor.source_parameters(0.75).unwrap()).unwrap();
     let ready = editor.document.viewer.take_loaded().unwrap();
     let area = ready.area();
     let id = editor.document.viewer.id().unwrap();
@@ -216,10 +220,11 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
                     );
 
                     let response = ui.allocate_rect(canvas, egui::Sense::hover());
-                    editor.paint_inspection(
+                    let viewer = editor.document.viewer.handle();
+                    editor.canvas_target(cx).paint_inspection(
+                        &viewer,
                         &mut Canvas::new(ui, &response, None),
                         layout.view(),
-                        cx,
                     );
                 });
             });
@@ -244,7 +249,8 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
             assert!(editor.document.visit.pending_preview.is_some());
             let working = &editor.document.viewer.preview().working;
             assert!(Arc::ptr_eq(working.requested_source().unwrap(), &source));
-            assert!(working.capture().unwrap().is_inspection());
+            assert!(working.capture().unwrap() == &expected);
+            assert!(!editor.document.source);
         });
     });
 }

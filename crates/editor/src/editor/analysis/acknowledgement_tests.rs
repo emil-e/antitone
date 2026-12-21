@@ -39,10 +39,11 @@ fn start_cpu(
     app.enter(|editor, access| {
         let request = editor.analysis_request().unwrap();
         if fitting {
-            editor.document.analysis_fit_work = Some(work(entered, resume, returned, continued));
+            *editor.document.analysis.workers.fit.borrow_mut() =
+                Some(work(entered, resume, returned, continued));
             editor.start_reviewed_fit(testing::reviewed(request, |_| Areas::default()), access);
         } else {
-            editor.document.analysis_preparation_work =
+            *editor.document.analysis.workers.preparation.borrow_mut() =
                 Some(work(entered, resume, returned, continued));
             editor.prepare_analysis_review(request, access);
         }
@@ -66,27 +67,28 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
         let completed = continued.clone();
         app.enter(|editor, cx| {
             let request = editor.analysis_request().unwrap();
-            editor.document.analysis_fit_work = Some(Box::new(move |request, stopped| {
-                Box::pin(async move {
-                    let id = request.document.project.sources[0].id;
-                    let samples = Sampler::default()
-                        .acquire(&request.document, id, provider, &stopped)
+            *editor.document.analysis.workers.fit.borrow_mut() =
+                Some(Box::new(move |request, stopped| {
+                    Box::pin(async move {
+                        let id = request.document.project.sources[0].id;
+                        let samples = Sampler::default()
+                            .acquire(&request.document, id, provider, &stopped)
+                            .await
+                            .map_err(|error| error.to_string())?
+                            .expect("authored RAW supplies a sample grid");
+                        let captured = background::compute(&stopped, move || {
+                            entered.send(Arc::downgrade(&samples.grid)).unwrap();
+                            resume.recv_timeout(LIMIT).unwrap();
+                            returned.send(()).unwrap();
+                            Ok(samples)
+                        })
                         .await
-                        .map_err(|error| error.to_string())?
-                        .expect("authored RAW supplies a sample grid");
-                    let captured = background::compute(&stopped, move || {
-                        entered.send(Arc::downgrade(&samples.grid)).unwrap();
-                        resume.recv_timeout(LIMIT).unwrap();
-                        returned.send(()).unwrap();
-                        Ok(samples)
+                        .map_err(|error| error.to_string())?;
+                        completed.set(true);
+                        assert!(captured.is_none());
+                        Ok(None)
                     })
-                    .await
-                    .map_err(|error| error.to_string())?;
-                    completed.set(true);
-                    assert!(captured.is_none());
-                    Ok(None)
-                })
-            }));
+                }));
             editor.start_reviewed_fit(testing::reviewed(request, |_| Areas::default()), cx);
         });
         app.run_until(LIMIT, |_| staged.is_finished());

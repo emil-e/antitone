@@ -84,7 +84,7 @@ impl Service {
     }
 }
 
-/// Consumers can request regions, but cannot publish or cancel shared work.
+/// Consumers can request regions, but cannot publish or retire another producer.
 #[derive(Clone)]
 pub(super) struct Regions {
     state: Weak<State>,
@@ -111,7 +111,17 @@ impl Regions {
         &self,
         cx: &Context<'scope>,
     ) -> Option<impl Future<Output = Option<Arc<Metadata>>> + use<'scope>> {
-        let receive = self.request(cx)?;
+        self.prepare_with_cancel(cx, Cancellation::default())
+    }
+
+    /// Explicit cancellation controls only the preparation this caller starts.
+    /// Joining an existing job or dropping the waiter never cancels that job.
+    pub(super) fn prepare_with_cancel<'scope>(
+        &self,
+        cx: &Context<'scope>,
+        cancelled: Cancellation,
+    ) -> Option<impl Future<Output = Option<Arc<Metadata>>> + use<'scope>> {
+        let receive = self.request(cx, cancelled)?;
         let owner = self.state.clone();
         let cx = cx.clone();
         Some(async move {
@@ -131,7 +141,11 @@ impl Regions {
         })
     }
 
-    fn request(&self, cx: &Context<'_>) -> Option<oneshot::Receiver<Arc<Metadata>>> {
+    fn request(
+        &self,
+        cx: &Context<'_>,
+        cancelled: Cancellation,
+    ) -> Option<oneshot::Receiver<Arc<Metadata>>> {
         let state = self.state.upgrade()?;
         let current = state.reader.accepted().ok()?;
         let (send, receive) = oneshot::channel();
@@ -149,7 +163,6 @@ impl Regions {
             return Some(receive);
         }
 
-        let cancelled = Cancellation::default();
         let options = ActivityOptions::new("Loading photos…").modal().cancellable(
             "Cancel region preparation",
             "Cancelling region preparation…",

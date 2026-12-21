@@ -70,11 +70,13 @@ Every photo receives the same gain and starts at **0 Photo EV**. This preserves 
 
 ## Preparation and fitting
 
-The document-scoped [Analyze tool](../crates/editor/src/editor/analysis.rs) waits for shared detection and owns any manual selection. Browsing replaces the photo visit while the draft survives ([architecture](architecture.md#scopes-nested-disposable-ui-state)). After preparation or manual confirmation, fitting captures the accepted document and source-keyed sampling windows. Reordering cannot retarget the windows. The fit retains its own input snapshot until completion.
+The document owns [Analyze](../crates/editor/src/editor/analysis.rs), which installs its tool and requests shared regions. During review, the tool follows the Viewer’s current photo but keeps its own zoom and drag. Browsing resets those controls while preserving the roll-wide selection and filmstrip outlines. The [workspace](../crates/editor/src/editor/analysis/workspace.rs) chooses the tab and viewing mode.
+
+Analyze captures the accepted document, correction and source-keyed windows when automatic preparation succeeds or the user confirms the area. Undo during review therefore affects the fit; browsing and reordering cannot retarget it.
 
 The [source sampler](../crates/editor/src/editor/source_sampling.rs) joins compatible captures and retains both grids independently of the optional full-image LRU. The maximum RGB payload is 13.69 MiB per source. Reopening starts without retained camera grids or analysis. Physical-correction, interpretation, support and pose changes can require a new prediction without developing the RAW again.
 
-The [document’s analysis owner](../crates/editor/src/editor/photo_analysis.rs) joins compatible Analyze fits and shares the photo-prediction cache across commands. Closing the document releases the cache. Each command validates its own result before editing the project.
+The [photo analysis service](../crates/editor/src/editor/photo_analysis.rs) joins compatible fits and shares the photo-prediction cache across commands. Closing the document releases the cache. Each command validates its own result before editing the project.
 
 ## Install the baseline, not a partial result
 
@@ -82,7 +84,9 @@ Analyze replaces calibration, channel balance, the Film baseline and all Photo g
 
 If a photo has nondefault adjustments or additional layers, automatic Analyze asks before starting work. Manual selection shows the same consequence beside its confirmation action. Selected global gamma/response, accepted correction, scan orientation and individual framing are preserved. The result is one undoable history entry; the selection is not saved.
 
-Core fits from captured source evidence and validates the resulting numerical domain using each photo’s acquired camera matrix and correction. The editor installs the checked grade and calibration in one atomic edit after checking that the captured inputs still match. Failure or cancellation preserves accepted processing and multi-selection. Replacing Analyze leaves the displayed photo in place for the next tool. Explicit cancellation waits for worker acknowledgement; tool replacement retires the action immediately while native/GPU work cleans up cooperatively.
+Core validates the fit using each photo’s camera matrix and correction. Analyze commits through Editing only if the fit inputs and the settings it replaces still match. An unrelated treatment edit survives. Failure or cancellation preserves accepted processing and multi-selection.
+
+Replacing the tool retires its action but leaves shared region preparation running. Explicit Cancel can stop preparation that Analyze started. During area calculation and fitting, feedback stays visible until workers acknowledge cancellation.
 
 ## Where the estimate can fail
 

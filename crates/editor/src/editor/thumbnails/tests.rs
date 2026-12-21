@@ -647,17 +647,15 @@ fn unavailable_source_parameters_cannot_fall_back_to_a_calibrated_positive() {
             .recipe()
             .is_some()
     );
-    let parameters = editor
-        .source_parameters_for(&source, f64::NAN)
-        .map_err(|error| error.to_string());
-    let failure = parameters.as_ref().unwrap_err().clone();
-    editor
-        .document
-        .thumbnails
-        .preview
-        .sources
-        .push((source.id, parameters));
+    editor.document.thumbnails.preview.sources.push(source.id);
     assert!(editor.thumbnail_recipe(source.id).unwrap().is_none());
+    assert!(editor.thumbnail_request(&source).unwrap().is_inspection());
+
+    editor.source_exposure = f64::NAN;
+    let failure = editor
+        .source_parameters_for(&source, editor.source_exposure)
+        .unwrap_err()
+        .to_string();
     assert_eq!(editor.thumbnail_request(&source).err().unwrap(), failure);
     editor.document.thumbnails.preview = Preview::default();
     assert!(editor.thumbnail_recipe(source.id).unwrap().is_some());

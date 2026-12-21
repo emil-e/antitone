@@ -33,7 +33,7 @@ pub(super) struct DocumentScope {
     pub correction: super::correction::State,
 
     pub tools: super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
-    pub analysis: super::analysis::State,
+    pub analysis: std::rc::Rc<super::analysis::Analyze<dyn super::tool::WorkspaceTool>>,
     pub auto_crop: super::auto_crop::AutoCrop<dyn super::tool::WorkspaceTool>,
     pub flat: super::flat::FlatField<dyn super::tool::WorkspaceTool>,
 
@@ -50,13 +50,6 @@ pub(super) struct DocumentScope {
     pub lut: super::treatments::LutState,
     pub dialog_action: Option<crate::application::Task<()>>,
     pub dust: super::dust::State,
-    #[cfg(test)]
-    pub analysis_preparation_work:
-        Option<super::analysis::testing::Work<Document, super::analysis::Approved>>,
-    #[cfg(test)]
-    pub analysis_fit_work: Option<
-        super::analysis::testing::Work<super::analysis::Request, Box<super::analysis::Outcome>>,
-    >,
 }
 
 impl DocumentScope {
@@ -123,6 +116,7 @@ impl DocumentScope {
         document
     }
 
+    #[cfg(test)]
     pub(super) fn source_area(&self, id: SourceId) -> Result<crate::raw::Rect, crate::Error> {
         Ok(self
             .accepted()
@@ -183,6 +177,8 @@ impl DocumentScope {
         let correction = super::correction::State::default();
         let flat =
             super::flat::FlatField::new(editing.writer(), tools.handle(), correction.publisher());
+        let analysis =
+            super::analysis::Analyze::new(viewer.handle(), editing.writer(), tools.handle());
         let auto_crop =
             super::auto_crop::AutoCrop::new(viewer.handle(), editing.writer(), tools.handle());
         Self {
@@ -192,7 +188,7 @@ impl DocumentScope {
             correction,
             flat,
             tools,
-            analysis: Default::default(),
+            analysis,
             auto_crop,
 
             roll_selection: super::RollSelection::default(),
@@ -223,10 +219,6 @@ impl DocumentScope {
             lut: Default::default(),
             dialog_action: None,
             dust: super::dust::State::default(),
-            #[cfg(test)]
-            analysis_preparation_work: None,
-            #[cfg(test)]
-            analysis_fit_work: None,
         }
     }
 }
