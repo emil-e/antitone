@@ -1,6 +1,7 @@
 use crate::Error;
 use crate::application::UiContext;
 use crate::color::Balance;
+#[cfg(test)]
 use crate::coverage::Coverage;
 use crate::crop::Crop;
 #[cfg(test)]

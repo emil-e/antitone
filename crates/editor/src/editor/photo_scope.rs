@@ -18,7 +18,6 @@ pub(super) struct PhotoScope {
     pub pending_preview: Option<super::thumbnails::SelectedPreview>,
     pub return_notice: Option<String>,
     pub picker: Rc<super::picking::Picker<dyn super::tool::WorkspaceTool>>,
-    pub analysis_view: super::analysis::ReviewView,
 
     #[cfg(test)]
     pub measurement_gate: Option<super::measurement::testing::Gate>,
@@ -49,7 +48,6 @@ impl PhotoScope {
             preview_lookup: None,
             pending_preview: None,
             return_notice: None,
-            analysis_view: Default::default(),
 
             #[cfg(test)]
             measurement_gate: None,

@@ -108,6 +108,82 @@ fn automatic_areas_reach_fitting_without_review_or_painting() {
 }
 
 #[test]
+fn cached_regions_do_not_let_analysis_run_under_a_later_input_reservation() {
+    let scheduler = source_loading::SourceLoader::new();
+    with_application(fixture(scheduler.clone()), |app| {
+        let warm = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
+        app.run_until(LIMIT, |e| !e.document.spatial.preparing());
+        assert!(
+            futures_util::FutureExt::now_or_never(warm)
+                .unwrap()
+                .is_some()
+        );
+        let before = app.read(|e| e.document.accepted());
+        start(app);
+        let reservation = app.read(|e| {
+            assert!(!e.workspace_input.is_blocked());
+            e.workspace_input.block()
+        });
+        app.run_until(LIMIT, |e| {
+            !e.document.analysis.is_active() || e.interaction_blocked()
+        });
+        app.read(|e| {
+            assert!(!e.document.analysis.is_active());
+            assert!(!e.interaction_blocked() && e.workspace_input.is_blocked());
+            assert_eq!(e.document.accepted().project, before.project);
+        });
+        drop(reservation);
+    });
+    scheduler.close();
+}
+
+#[test]
+fn automatic_preparation_cannot_expand_consent_to_a_new_photo_edit() {
+    let scheduler = source_loading::SourceLoader::new();
+    with_application(fixture(scheduler.clone()), |app| {
+        let mut reply = app.update(testing::preparation);
+        start(app);
+        let document = testing::request(app, &mut reply);
+        let areas = assemble_review(&document, || false, |_, _| {})
+            .unwrap()
+            .unwrap();
+        assert!(areas.entries.iter().any(|row| row.areas.picture.is_some()));
+        let edited = app.update(|editor| {
+            let mut edit = editor.edit_project("Later exposure").unwrap();
+            edit.update(|project| {
+                let grade = crate::grade::GradeSettings {
+                    exposure: 1.25,
+                    ..Default::default()
+                };
+                project.sources[0].adjustment_layers =
+                    Some(crate::project::AdjustmentLayers::with_global(grade).unwrap());
+            })
+            .unwrap();
+            editor.commit_project(edit).unwrap();
+            editor.document.accepted()
+        });
+        reply.result.send(Ok(Some(areas))).unwrap();
+        app.run_until(LIMIT, |e| {
+            !e.document.analysis.is_active() || e.analysis_fitting()
+        });
+        app.read(|e| {
+            assert!(!e.analysis_fitting() && !e.interaction_blocked());
+            assert!(
+                e.status.get().contains("photo edits changed"),
+                "{}",
+                e.status
+            );
+            assert_eq!(e.document.accepted().project, edited.project);
+            assert_eq!(
+                e.history_label(history::Direction::Undo),
+                Some("Later exposure")
+            );
+        });
+    });
+    scheduler.close();
+}
+
+#[test]
 fn cancel_before_first_poll_acknowledges_without_source_admission() {
     let scheduler = source_loading::SourceLoader::new();
     let (provider, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);

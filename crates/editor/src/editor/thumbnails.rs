@@ -1,7 +1,6 @@
 use super::*;
 #[cfg(test)]
 use crate::gpu::submission::Queue;
-use crate::photographic::parameters::ProcessingParameters;
 use crate::rendering::preview::PhotographRequest;
 use crate::rendering::preview::{CameraCalculation, DisplayTexture, PreviewRenderer};
 #[cfg(test)]
@@ -74,7 +73,7 @@ impl SelectedPreview {
 pub(super) struct Preview {
     pub photograph: Option<(SourceId, Arc<crate::image_recipe::ImageRecipe>)>,
     pub compositions: Vec<(SourceId, Composition)>,
-    pub sources: Vec<(SourceId, Result<ProcessingParameters, String>)>,
+    pub sources: Vec<SourceId>,
 }
 
 impl Preview {
@@ -544,14 +543,7 @@ impl Editor {
     }
 
     fn thumbnail_uses_inspection(&self, id: SourceId) -> bool {
-        !self.input().ready()
-            || self
-                .document
-                .thumbnails
-                .preview
-                .sources
-                .iter()
-                .any(|(source, _)| *source == id)
+        !self.input().ready() || self.document.thumbnails.preview.sources.contains(&id)
     }
 
     fn thumbnail_request(&self, source: &Source) -> Result<PhotographRequest, String> {
@@ -562,21 +554,6 @@ impl Editor {
     }
 
     fn thumbnail_inspection(&self, source: &Source) -> Result<PhotographRequest, String> {
-        if let Some((_, parameters)) = self
-            .document
-            .thumbnails
-            .preview
-            .sources
-            .iter()
-            .find(|(id, _)| *id == source.id)
-        {
-            return parameters
-                .as_ref()
-                .map_err(Clone::clone)
-                .and_then(|parameters| {
-                    PhotographRequest::inspection(*parameters).map_err(|error| error.to_string())
-                });
-        }
         self.source_parameters_for(source, self.source_exposure)
             .and_then(PhotographRequest::inspection)
             .map_err(|error| error.to_string())

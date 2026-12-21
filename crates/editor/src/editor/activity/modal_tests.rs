@@ -148,20 +148,22 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
         match phase {
             0 => editor.document.spatial.set_reply(receive),
             1 => {
-                editor.document.analysis_preparation_work = Some(Box::new(|_, cancelled| {
-                    Box::pin(async move {
-                        cancelled.wait().await;
-                        Ok(None)
-                    })
-                }))
+                *editor.document.analysis.workers.preparation.borrow_mut() =
+                    Some(Box::new(|_, cancelled| {
+                        Box::pin(async move {
+                            cancelled.wait().await;
+                            Ok(None)
+                        })
+                    }))
             }
             _ => {
-                editor.document.analysis_fit_work = Some(Box::new(|_, cancelled| {
-                    Box::pin(async move {
-                        cancelled.wait().await;
-                        Ok(None)
-                    })
-                }))
+                *editor.document.analysis.workers.fit.borrow_mut() =
+                    Some(Box::new(|_, cancelled| {
+                        Box::pin(async move {
+                            cancelled.wait().await;
+                            Ok(None)
+                        })
+                    }))
             }
         }
         with_application(editor, |app| {

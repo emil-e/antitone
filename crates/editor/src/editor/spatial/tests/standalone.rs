@@ -45,7 +45,10 @@ fn independent_consumers_share_one_fit_and_recheck_the_roll_after_dialogs() {
         drop(regions.prepare(&cx).unwrap());
         assert!(input.is_blocked());
         let first = regions.prepare(&cx).unwrap();
-        let second = other.prepare(&cx).unwrap();
+        let cancel = crate::cancellation::Cancellation::default();
+        let second = other.prepare_with_cancel(&cx, cancel.clone()).unwrap();
+        // This request joined the first producer, so its token has no authority over it.
+        cancel.cancel();
         app.run_until(LIMIT, |_| !service.preparing());
         assert!(!input.is_blocked());
         let ready = first.now_or_never().unwrap().expect("prepared regions");

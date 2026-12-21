@@ -231,7 +231,7 @@ fn fullscreen_keeps_recovery_editing_and_its_navigation() {
             harness.key_press(egui::Key::Z);
             harness.step();
             harness.update(|editor| {
-                assert!(editor.document.visit.analysis_view.viewport.zoom.is_none());
+                assert!(editor.document.analysis_viewport().zoom.is_none());
             });
             let edited = harness.read(|editor| {
                 assert!(!editor.analysis_fitting());
@@ -258,7 +258,7 @@ fn fullscreen_keeps_recovery_editing_and_its_navigation() {
             harness.read(|editor| {
                 assert!(editor.fullscreen.is_none());
                 assert_eq!(editor.test_pick_region(), Some(edited));
-                assert!(editor.document.visit.analysis_view.viewport.zoom.is_none());
+                assert!(editor.document.analysis_viewport().zoom.is_none());
                 assert_eq!(editor.document.viewer.viewport(), normal);
                 assert_eq!(editor.document.accepted().project, project);
                 assert_eq!(editor.preferences, preferences);

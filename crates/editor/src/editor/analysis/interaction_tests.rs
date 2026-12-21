@@ -50,6 +50,7 @@ fn tool_entry_replaces_the_owned_interaction_without_accepting_its_draft() {
         app.enter(|editor, cx| {
             editor.request_analysis(cx);
             assert!(editor.document.analysis.is_active());
+            assert!(editor.document.visit.interaction_action.is_none());
             assert!(!editor.picking());
             assert!(editor.mask_preview_geometry().is_none());
             let reference = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -194,7 +195,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         let request = editor.analysis_request().unwrap();
                         let outcome = super::tests::outcome(&request);
                         let proposed = outcome.project(&before);
-                        editor.document.analysis_fit_work = Some(held_work(
+                        *editor.document.analysis.workers.fit.borrow_mut() = Some(held_work(
                             |request: Request| request.document,
                             sources,
                             Box::new(outcome),
@@ -211,15 +212,16 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                     } else {
                         let reviewed = editor.document.analysis_review().unwrap().approved.clone();
                         editor.finish_pick(cx);
-                        editor.document.analysis_preparation_work = Some(held_work(
-                            |document| document,
-                            sources,
-                            reviewed,
-                            entered,
-                            resume,
-                            returned,
-                            probe.clone(),
-                        ));
+                        *editor.document.analysis.workers.preparation.borrow_mut() =
+                            Some(held_work(
+                                |document| document,
+                                sources,
+                                reviewed,
+                                entered,
+                                resume,
+                                returned,
+                                probe.clone(),
+                            ));
                         let request = editor.analysis_request().unwrap();
                         editor.prepare_analysis_review(request, cx);
                         (before, None)
@@ -317,6 +319,35 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
 }
 
 #[test]
+fn a_retained_receiver_cannot_enter_review_or_report_over_its_successor() {
+    let sources = source_loading::SourceLoader::new();
+    with_application(fixture(sources.clone()), |app| {
+        let mut reply = app.enter(|editor, cx| {
+            let reply = testing::preparation(editor);
+            let request = editor.analysis_request().unwrap();
+            editor.prepare_analysis_review(request, cx);
+            reply
+        });
+        let document = testing::request(app, &mut reply);
+        let retained = app.update(|editor| {
+            let receiver = editor.document.analysis.fixture.borrow().upgrade().unwrap();
+            editor.install_flat_fixture(Default::default(), None);
+            receiver
+        });
+        let approved = testing::reviewed(document, |_| Areas::default()).areas;
+        app.update(|editor| editor.status.set("Replacement"));
+        reply.result.send(Ok(Some(approved))).unwrap();
+        app.run_until(LIMIT, |_| retained.borrow()._task.is_finished());
+        app.read(|editor| {
+            assert!(editor.document.flat.active());
+            assert_eq!(editor.status.get(), "Replacement");
+            assert!(!editor.interaction_blocked());
+        });
+    });
+    sources.close();
+}
+
+#[test]
 fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_without_painting() {
     for source in [false, true] {
         let sources = source_loading::SourceLoader::new();
@@ -356,8 +387,8 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 });
                 editor.set_test_pick_region(Some(region));
                 let approved = editor.document.analysis_review().unwrap().approved.entries;
-                editor.document.visit.analysis_view.viewport.zoom = Some(2.25);
-                let draft_viewport = editor.document.visit.analysis_view.viewport;
+                editor.document.set_analysis_zoom(2.25);
+                let draft_viewport = editor.document.analysis_viewport();
                 for _ in 0..2 {
                     let preview = editor.roll_preview();
                     assert!(preview.images.compositions.contains(&(id, uncropped)));
@@ -367,7 +398,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                     approved
                 );
                 assert_eq!(editor.test_pick_region(), Some(region));
-                assert_eq!(editor.document.visit.analysis_view.viewport, draft_viewport);
+                assert_eq!(editor.document.analysis_viewport(), draft_viewport);
                 assert_eq!(editor.document.viewer.viewport(), normal_viewport);
                 assert_eq!(editor.document.source, source);
                 assert_eq!(editor.document.accepted().project, before);
@@ -391,7 +422,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
 }
 
 #[test]
-fn dismissing_while_joining_shared_regions_retires_work_and_reports_cancellation() {
+fn explicit_dismissal_cancels_the_region_preparation_analyze_started() {
     let sources = source_loading::SourceLoader::new();
     let mut editor = fixture(sources.clone());
     let before = editor.document.accepted().project.clone();

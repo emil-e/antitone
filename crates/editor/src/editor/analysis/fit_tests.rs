@@ -317,36 +317,37 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
                 sources: e.source_provider().unwrap(),
                 sampling_inputs: e.document.sampling_inputs.access(),
             };
-            e.document.analysis_fit_work = Some(Box::new(move |request, cancelled| {
-                Box::pin(async move {
-                    let fit = super::fit::Fit::acquire(
-                        evaluation,
-                        queue,
-                        request.clone(),
-                        resources,
-                        &cancelled,
-                    )
-                    .await
-                    .map_err(|error| error.to_string())?
-                    .expect("cached fit can acquire after the loader closes");
-                    let estimate = fit
-                        .run_with_cache(Default::default(), cancelled, |_, _| {})
+            *e.document.analysis.workers.fit.borrow_mut() =
+                Some(Box::new(move |request, cancelled| {
+                    Box::pin(async move {
+                        let fit = super::fit::Fit::acquire(
+                            evaluation,
+                            queue,
+                            request.clone(),
+                            resources,
+                            &cancelled,
+                        )
                         .await
                         .map_err(|error| error.to_string())?
-                        .expect("fit completed from cached inputs");
-                    let outcome = Outcome::from_estimate(&request, &estimate, || false)
-                        .map_err(|error| error.to_string())?
-                        .map(Box::new)
-                        .expect("fit produced a grade");
-                    background::run(move |_| {
-                        entered.send(()).unwrap();
-                        resume.recv_timeout(LIMIT).unwrap();
-                        Some(outcome)
+                        .expect("cached fit can acquire after the loader closes");
+                        let estimate = fit
+                            .run_with_cache(Default::default(), cancelled, |_, _| {})
+                            .await
+                            .map_err(|error| error.to_string())?
+                            .expect("fit completed from cached inputs");
+                        let outcome = Outcome::from_estimate(&request, &estimate, || false)
+                            .map_err(|error| error.to_string())?
+                            .map(Box::new)
+                            .expect("fit produced a grade");
+                        background::run(move |_| {
+                            entered.send(()).unwrap();
+                            resume.recv_timeout(LIMIT).unwrap();
+                            Some(outcome)
+                        })
+                        .await
+                        .map_err(|_| "held fit worker panicked".into())
                     })
-                    .await
-                    .map_err(|_| "held fit worker panicked".into())
-                })
-            }));
+                }));
         });
 
         confirm(app);

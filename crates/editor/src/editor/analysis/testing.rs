@@ -4,6 +4,12 @@ use std::pin::Pin;
 pub(in crate::editor) type Work<I, T> =
     Box<dyn FnOnce(I, Cancellation) -> Pin<Box<dyn Future<Output = Result<Option<T>, String>>>>>;
 
+#[derive(Default)]
+pub(in crate::editor) struct Workers {
+    pub preparation: RefCell<Option<Work<Document, Approved>>>,
+    pub fit: RefCell<Option<Work<Request, Box<Outcome>>>>,
+}
+
 pub(in crate::editor) struct Reply<I, T> {
     pub result: oneshot::Sender<Result<Option<T>, String>>,
     pub request: oneshot::Receiver<I>,
@@ -41,13 +47,13 @@ pub(in crate::editor) fn request<I, T>(
 
 pub(in crate::editor) fn preparation(editor: &mut Editor) -> Reply<Document, Approved> {
     let (work, reply) = reply();
-    editor.document.analysis_preparation_work = Some(work);
+    *editor.document.analysis.workers.preparation.borrow_mut() = Some(work);
     reply
 }
 
 pub(in crate::editor) fn fitting(editor: &mut Editor) -> Reply<Request, Box<Outcome>> {
     let (work, reply) = reply();
-    editor.document.analysis_fit_work = Some(work);
+    *editor.document.analysis.workers.fit.borrow_mut() = Some(work);
     reply
 }
 
@@ -173,7 +179,42 @@ impl DocumentScope {
         if !self.analysis.is_active() {
             return None;
         }
-        self.analysis.operation.upgrade()
+        Some(
+            self.analysis
+                .fixture
+                .borrow()
+                .upgrade()?
+                .borrow()
+                .operation
+                .clone(),
+        )
+    }
+
+    pub(in crate::editor) fn analysis_viewport(&self) -> Viewport {
+        let tool = self
+            .analysis
+            .fixture
+            .borrow()
+            .upgrade()
+            .expect("active review");
+        let view = &tool.borrow().view;
+        if view.visit.ptr_eq(&self.viewer.lifetime()) {
+            view.viewport
+        } else {
+            Default::default()
+        }
+    }
+
+    pub(in crate::editor) fn set_analysis_zoom(&self, zoom: f32) {
+        let tool = self
+            .analysis
+            .fixture
+            .borrow()
+            .upgrade()
+            .expect("active review");
+        let view = &mut tool.borrow_mut().view;
+        view.visit = self.viewer.lifetime();
+        view.viewport.zoom = Some(zoom);
     }
 
     pub(in crate::editor) fn analysis_operation(&self) -> Option<Observation> {
@@ -244,7 +285,8 @@ impl Editor {
     }
 
     pub(in crate::editor) fn analysis_request(&self) -> Option<Document> {
-        self.can_request_analysis().then(|| self.document.capture())
+        (!self.interaction_blocked() && self.document.analysis.available().is_some())
+            .then(|| self.document.capture())
     }
 
     pub(in crate::editor) fn begin_analysis(&mut self, cx: &UiContext<'_, Self>) {
@@ -259,16 +301,22 @@ impl Editor {
         document: Document,
         cx: &UiContext<'_, Self>,
     ) {
-        let operation = Operation::new();
-        let activity = operation.begin_analysis_preparation(self);
-        let prepare = sampling_review(
-            document,
-            activity,
-            operation.clone(),
-            Mode::Manual,
-            cx.clone(),
-        );
-        operation.start(self, cx, prepare);
+        let context = self.context(cx);
+        let analyze = &self.document.analysis;
+        let operation = analyze.operation(self.analysis_inputs(), &context, Phase::Preparing);
+        let activity = operation.begin_preparation(&context).unwrap();
+        let workflow = operation.clone();
+        let access = context.clone();
+        let notify = Self::analysis_presentation(cx);
+        let review = notify.clone();
+        let prepare = async move |receipt: &tool::Installation<dyn tool::WorkspaceTool>| {
+            workflow
+                .sampling_review(document, activity, None, &access, receipt, review)
+                .await
+        };
+        analyze
+            .install(operation, &context, prepare, notify)
+            .unwrap();
     }
 
     pub(in crate::editor) fn prepared_analysis_review(
@@ -276,9 +324,19 @@ impl Editor {
         approved: Approved,
         cx: &UiContext<'_, Self>,
     ) {
-        let operation = Operation::new();
-        let decision = operation.open_review(self, approved);
-        operation.start(self, cx, async move { decision.await.ok() });
+        let context = self.context(cx);
+        let analyze = &self.document.analysis;
+        let operation = analyze.operation(self.analysis_inputs(), &context, Phase::Preparing);
+        let decision = operation.open_review(approved, &context);
+        analyze
+            .install(
+                operation,
+                &context,
+                async move |_| decision.await.ok(),
+                Self::analysis_presentation(cx),
+            )
+            .unwrap();
+        self.analysis_event(Event::Reviewing);
     }
 
     pub(in crate::editor) fn start_reviewed_fit(
@@ -286,8 +344,37 @@ impl Editor {
         request: Request,
         cx: &UiContext<'_, Self>,
     ) {
-        let operation = Operation::new();
-        let confirmed = operation.automatic_fit(self, request);
-        operation.start(self, cx, std::future::ready(Some(confirmed)));
+        let context = self.context(cx);
+        let analyze = &self.document.analysis;
+        let operation = analyze.operation(self.analysis_inputs(), &context, Phase::AutomaticFit);
+        let confirmed = operation.begin_fit(request, &context).unwrap();
+        analyze
+            .install(
+                operation,
+                &context,
+                async move |_| Some(confirmed),
+                Self::analysis_presentation(cx),
+            )
+            .unwrap();
+    }
+
+    pub(in crate::editor) fn analysis_replaces_photos(&self) -> bool {
+        replaces_photos(&self.document.accepted())
+    }
+
+    pub(in crate::editor) fn accept_analysis(
+        &mut self,
+        request: &Request,
+        result: Result<Option<Box<Outcome>>, String>,
+        cancelled: bool,
+    ) {
+        let accepted = accept(
+            &self.document.editing.writer(),
+            &self.status.handle(),
+            request,
+            result,
+            cancelled,
+        );
+        self.analysis_event(Event::Finished { accepted });
     }
 }

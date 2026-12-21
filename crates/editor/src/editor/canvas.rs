@@ -38,7 +38,15 @@ struct Selection<'a> {
     visit: std::sync::Weak<()>,
     pending: &'a mut Option<thumbnails::SelectedPreview>,
     timing: Option<Arc<SelectionTiming>>,
-    inspection: Option<Result<PhotographRequest, Error>>,
+    inspect: bool,
+    cache: &'a crate::source::SourceCache,
+    correction: Option<correction::Handle>,
+}
+
+enum Subject {
+    Photograph,
+    Edited(Result<PhotographRequest, Error>),
+    Inspection,
 }
 
 impl Selection<'_> {
@@ -93,7 +101,16 @@ impl<'a, 'scope> Target<'a, 'scope> {
         canvas: &mut Canvas<'_>,
         view: ImageView,
     ) -> bool {
-        self.submit(viewer, canvas, view, None)
+        self.submit(viewer, canvas, view, Subject::Photograph)
+    }
+
+    pub(super) fn paint_inspection(
+        self,
+        viewer: &viewer::Handle,
+        canvas: &mut Canvas<'_>,
+        view: ImageView,
+    ) -> bool {
+        self.submit(viewer, canvas, view, Subject::Inspection)
     }
 
     pub(super) fn paint_photograph(
@@ -104,30 +121,65 @@ impl<'a, 'scope> Target<'a, 'scope> {
         photograph: Result<crate::image_recipe::ImageRecipe, Error>,
     ) -> bool {
         let capture = photograph.map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)));
-        self.submit(viewer, canvas, view, Some(capture))
+        self.submit(viewer, canvas, view, Subject::Edited(capture))
+    }
+
+    fn inspection_request(
+        &self,
+        viewer: &viewer::Handle,
+        selection: Option<&Selection<'_>>,
+    ) -> Result<PhotographRequest, Error> {
+        let (input, preview) = viewer.inspection_input(selection.map(|s| s.cache))?;
+        let parameters = controls::source_preview_parameters(
+            &input,
+            preview,
+            self.source_exposure,
+            self.source_white_balance,
+        )?;
+        let request = PhotographRequest::inspection(parameters)?;
+        let map = match selection {
+            Some(selection) => {
+                let Some(handle) = &selection.correction else {
+                    return Ok(request);
+                };
+                let correction = handle.resolve(input.flat_field()).map_err(Error::Gpu)?;
+                correction
+                    .map()
+                    .filter(|_| correction.error().is_none())
+                    .cloned()
+            }
+            None => input.flat_field().map(|settings| settings.map.clone()),
+        };
+        Ok(request.with_inspection_correction(map))
     }
 
     fn submit(
-        self,
+        mut self,
         viewer: &viewer::Handle,
         canvas: &mut Canvas<'_>,
         view: ImageView,
-        photograph: Option<Result<PhotographRequest, Error>>,
+        subject: Subject,
     ) -> bool {
         // A tool may paint a different viewer into this surface. Only the
         // selected visit can use or retire its provisional upload.
-        let mut selection = self.selection.filter(|s| s.matches(viewer));
-        let inspection = selection.as_mut().and_then(|s| s.inspection.take());
-        let (subject, capture) = match inspection {
-            Some(request) => ("Source inspection", request),
-            None => (
-                "Positive preview",
-                photograph.unwrap_or_else(|| {
-                    viewer
-                        .photograph()
-                        .map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)))
-                }),
+        let selection = self.selection.take().filter(|s| s.matches(viewer));
+        let subject = if selection.as_ref().is_some_and(|s| s.inspect) {
+            Subject::Inspection
+        } else {
+            subject
+        };
+        let (subject, capture) = match subject {
+            Subject::Inspection => (
+                "Source inspection",
+                self.inspection_request(viewer, selection.as_ref()),
             ),
+            Subject::Photograph => (
+                "Positive preview",
+                viewer
+                    .photograph()
+                    .map(|recipe| PhotographRequest::Recipe(Arc::new(recipe))),
+            ),
+            Subject::Edited(request) => ("Positive preview", request),
         };
         let cached = selection
             .as_ref()
@@ -435,7 +487,8 @@ impl Editor {
         cx: &UiContext<'scope, Self>,
         inspect: bool,
     ) -> Target<'_, 'scope> {
-        let inspection = inspect.then(|| self.inspection_request());
+        let correction = (!self.document.flat.preview_bypassed())
+            .then(|| self.document.correction.handle(self.correction_cache()));
         let output = self
             .display
             .output(self.document.target(), self.allow_close, cx.executor());
@@ -446,35 +499,11 @@ impl Editor {
             visit: self.document.viewer.lifetime(),
             pending: &mut self.document.visit.pending_preview,
             timing: self.document.visit.selection_timing.clone(),
-            inspection,
+            inspect,
+            cache: &self.document.cache,
+            correction,
         });
         target
-    }
-
-    pub(super) fn paint_inspection(
-        &mut self,
-        canvas: &mut Canvas<'_>,
-        view: ImageView,
-        cx: &UiContext<'_, Self>,
-    ) -> bool {
-        let viewer = self.document.viewer.handle();
-        self.target(cx, true).paint(&viewer, canvas, view)
-    }
-
-    fn inspection_request(&self) -> Result<PhotographRequest, Error> {
-        self.source_parameters(self.source_exposure)
-            .and_then(PhotographRequest::inspection)
-            .map(|capture| {
-                if self.document.flat.preview_bypassed() {
-                    return capture;
-                }
-                let correction = self.correction();
-                let map = correction
-                    .map()
-                    .filter(|_| correction.error().is_none())
-                    .cloned();
-                capture.with_inspection_correction(map)
-            })
     }
 
     pub(super) fn paint_photograph(
