@@ -1152,7 +1152,7 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
                 .save(&path, crate::project::Save::New)
                 .unwrap();
             let before = editor.document.accepted().project.clone();
-            editor.document.source = false;
+            editor.document.viewer.set_source(false);
             editor.document.viewer.viewport_mut().zoom = Some(2.);
             editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
                 x: 12,

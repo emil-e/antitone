@@ -24,7 +24,7 @@ use std::{cell::RefCell, path::PathBuf, sync::Arc, time::Duration};
 
 const WAIT: Duration = Duration::from_secs(30);
 
-fn paint_selection(app: &mut TestApplication<'_, ()>, display: &Display, viewer: &Viewer) {
+fn paint_selection(app: &mut TestApplication<'_, ()>, viewer: &Viewer) {
     let (device, queue) = fixture_gpu();
     let renderer = RefCell::new(offscreen_renderer(device, queue));
     let context = egui::Context::default();
@@ -43,14 +43,10 @@ fn paint_selection(app: &mut TestApplication<'_, ()>, display: &Display, viewer:
         let mut output = context.run_ui(input, |ui| {
             let (_, response) =
                 ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-            let mut canvas = Canvas::new(ui, &response, None);
+            let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
             let layout =
                 viewer.navigate(&mut canvas, viewer.handle().drawable_composition().unwrap());
-            let output = display.output(OutputTarget::Srgb, false, executor.clone());
-            painted = viewer
-                .image(canvas.ui.ctx(), layout.view(), request.clone(), output)
-                .unwrap()
-                .and_then(|image| image.paint(&canvas, std::convert::identity));
+            painted = viewer.handle().paint(&mut canvas, layout.view(), &executor);
         });
         let mut renderer = renderer.borrow_mut();
         renderer.handle_delta(&mut output.textures_delta);
@@ -126,7 +122,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         let bytes = cache.get_proxy(&native_key).unwrap().retained_bytes();
         assert_eq!(cache.charges().retained, 0);
         assert_eq!(cache.protected_bytes(), bytes);
-        paint_selection(app, &display, &left);
+        paint_selection(app, &left);
         assert!(
             control.take().is_none(),
             "a disk hit needs no second development"
@@ -172,7 +168,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
                 .unwrap()
                 .same_source(&pending)
         );
-        paint_selection(app, &display, &left);
+        paint_selection(app, &left);
         assert!(left.pending_proxy().is_none());
         assert_eq!(cache.protected_bytes(), bytes);
 

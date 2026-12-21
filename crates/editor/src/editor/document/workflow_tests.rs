@@ -240,7 +240,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         app.enter(|e, cx| {
             assert!(e.document.viewer.loaded().is_some(), "{}", e.status);
             e.set_dmin(Some(glam::DVec3::splat(0.6)));
-            e.document.source = false;
+            e.document.viewer.set_source(false);
 
             let mut candidate = e.document.capture();
             let source = candidate
@@ -332,7 +332,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 "{}",
                 e.status
             );
-            assert!(e.correction().prepared().is_none() && !e.document.source);
+            assert!(e.correction().prepared().is_none() && !e.document.viewer.showing_source());
             assert!(e.source_context().unwrap().correction.map().is_none());
             assert!(e.document.accepted().project.input.flat_field().is_none());
             assert_eq!(
@@ -366,7 +366,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 "{}",
                 e.status
             );
-            assert!(e.correction().prepared().is_some() && !e.document.source);
+            assert!(e.correction().prepared().is_some() && !e.document.viewer.showing_source());
             assert_eq!(
                 e.document.accepted().project.input.flat_field().cloned(),
                 correction
@@ -392,7 +392,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         app.read(|e| {
             assert!(
                 e.document.accepted().project.input.is_negative()
-                    && e.document.source
+                    && e.document.viewer.showing_source()
                     && e.correction().prepared().is_none(),
                 "{}",
                 e.status

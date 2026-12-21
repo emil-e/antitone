@@ -88,7 +88,7 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
     assert!(editor.document.viewer.loaded().is_some());
     // Calibration is fixture setup; accepted picks have independent controller coverage.
     editor.set_dmin(Some(DVec3::splat(0.2)));
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let before_crop = editor.history_snapshot();
     editor.begin_crop();
@@ -353,11 +353,12 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
         editor.record_edit(before.clone(), "Roll exposure", None);
         let after = editor.document.accepted().project.clone();
 
-        editor.document.source = source;
+        editor.document.viewer.set_source(source);
         editor = accept_history(editor, Direction::Undo);
         assert_eq!(editor.document.accepted().project, before);
         assert_eq!(
-            editor.document.source, source,
+            editor.document.viewer.showing_source(),
+            source,
             "Undo leaves the current toggle alone"
         );
         assert!(visit.upgrade().is_some());
@@ -366,11 +367,12 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
             &pixels,
         ));
 
-        editor.document.source = !source;
+        editor.document.viewer.set_source(!source);
         editor = accept_history(editor, Direction::Redo);
         assert_eq!(editor.document.accepted().project, after);
         assert_eq!(
-            editor.document.source, !source,
+            editor.document.viewer.showing_source(),
+            !source,
             "Redo does not restore an earlier toggle"
         );
         assert!(visit.upgrade().is_some());

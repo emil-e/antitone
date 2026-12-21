@@ -57,9 +57,9 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
     let preferences = editor.preferences.clone();
     let project = editor.document.accepted().project.clone();
     let before = (
-        editor.document.source,
-        editor.source_exposure,
-        editor.source_white_balance,
+        editor.document.viewer.showing_source(),
+        editor.document.viewer.viewing().exposure,
+        editor.document.viewer.viewing().white_balance,
         editor.inspector_tab,
     );
     let output = frame(&mut editor, &context, Some(false), key(egui::Key::F));
@@ -85,9 +85,15 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
     let fullscreen_size = egui::vec2(1920., 1080.);
     frame_with_size(&mut editor, &context, Some(false), fullscreen_size, vec![]);
     editor.document.viewer.fit();
-    editor.document.source = !editor.document.source;
-    editor.source_exposure = 2.;
-    editor.source_white_balance = crate::raw::SourceWhiteBalance::AsShot;
+    editor
+        .document
+        .viewer
+        .set_source(!editor.document.viewer.showing_source());
+    editor.document.viewer.set_source_exposure(2.);
+    editor
+        .document
+        .viewer
+        .set_source_white_balance(crate::raw::SourceWhiteBalance::AsShot);
     frame_with_size(
         &mut editor,
         &context,
@@ -106,9 +112,9 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
     assert_eq!(editor.document.viewer.viewport(), viewport);
     assert_eq!(
         (
-            editor.document.source,
-            editor.source_exposure,
-            editor.source_white_balance,
+            editor.document.viewer.showing_source(),
+            editor.document.viewer.viewing().exposure,
+            editor.document.viewer.viewing().white_balance,
             editor.inspector_tab
         ),
         (
@@ -131,7 +137,7 @@ fn requested_exit_waits_for_host_acknowledgement_and_accepts_os_adjusted_bounds(
     frame(&mut editor, &context, Some(false), key(egui::Key::F));
     let fullscreen_size = egui::vec2(1920., 1080.);
     frame_with_size(&mut editor, &context, Some(true), fullscreen_size, vec![]);
-    editor.source_exposure = 3.;
+    editor.document.viewer.set_source_exposure(3.);
     frame_with_size(
         &mut editor,
         &context,
@@ -144,7 +150,7 @@ fn requested_exit_waits_for_host_acknowledgement_and_accepts_os_adjusted_bounds(
         editor.fullscreen.is_some(),
         "a windowed native flag is not geometry restoration"
     );
-    assert_eq!(editor.source_exposure, 3.);
+    assert_eq!(editor.document.viewer.viewing().exposure, 3.);
     frame(&mut editor, &context, Some(false), vec![]);
     assert!(
         editor.fullscreen.is_some(),
@@ -160,7 +166,7 @@ fn requested_exit_waits_for_host_acknowledgement_and_accepts_os_adjusted_bounds(
     );
     assert!(editor.fullscreen.is_none());
     assert_eq!(editor.document.viewer.viewport(), viewport);
-    assert_eq!(editor.source_exposure, 3.);
+    assert_eq!(editor.document.viewer.viewing().exposure, 3.);
 }
 
 #[test]
@@ -517,7 +523,7 @@ fn fullscreen_source_replacement_retires_the_departed_image_not_window_presentat
         });
         app.update(|editor| {
             editor.document.viewer.viewport_mut().zoom = Some(3.);
-            editor.source_exposure = 5.;
+            editor.document.viewer.set_source_exposure(5.);
         });
         frame(app, &context, Some(true), vec![]);
         frame(app, &context, Some(true), key(egui::Key::Escape));
@@ -527,7 +533,7 @@ fn fullscreen_source_replacement_retires_the_departed_image_not_window_presentat
             assert!(editor.fullscreen.is_none());
             assert_ne!(editor.document.viewer.id(), before);
             assert_eq!(editor.document.viewer.viewport().zoom, Some(3.));
-            assert_eq!(editor.source_exposure, 5.);
+            assert_eq!(editor.document.viewer.viewing().exposure, 5.);
         });
     });
 }

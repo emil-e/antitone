@@ -91,7 +91,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
         });
         h.render().unwrap();
         let accepted = h.read(|editor| {
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
             assert_eq!(
                 editor
                     .document
@@ -120,7 +120,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
         });
         h.render().unwrap();
         h.read(|editor| {
-            assert!(editor.document.source);
+            assert!(editor.document.viewer.showing_source());
             // Inspection retains only its separate +1 EV convention, not another x4.
             assert_eq!(
                 bytemuck::bytes_of(&editor.source_parameters(0.).unwrap()),
@@ -183,7 +183,12 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
                 .unwrap()
                 .clone()
         });
-        h.read(|editor| assert_eq!(editor.source_white_balance, SourceWhiteBalance::Daylight));
+        h.read(|editor| {
+            assert_eq!(
+                editor.document.viewer.viewing().white_balance,
+                SourceWhiteBalance::Daylight
+            )
+        });
         let mut pixels = vec![];
         for (white, ev) in [
             (SourceWhiteBalance::Daylight, 0.),
@@ -231,8 +236,8 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
             }
             pixels.push(main);
             h.read(|editor| {
-                assert_eq!(editor.source_white_balance, white);
-                assert_eq!(editor.source_exposure, ev);
+                assert_eq!(editor.document.viewer.viewing().white_balance, white);
+                assert_eq!(editor.document.viewer.viewing().exposure, ev);
                 assert_eq!(editor.document.accepted().project, accepted);
                 assert!(Arc::ptr_eq(
                     &editor.document.viewer.loaded().unwrap().developed,
@@ -527,7 +532,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
             } else {
                 editor.set_dmin(Some(DVec3::splat(0.7)));
             }
-            editor.document.source = false;
+            editor.document.viewer.set_source(false);
         });
         wait_for(&mut harness, |e| {
             e.document.viewer.preview().working.support_ready()
@@ -568,7 +573,9 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
                             .is_some()
                 );
             }
-            assert!(!editor.document.source && preview.working.displayed.is_none());
+            assert!(
+                !editor.document.viewer.showing_source() && preview.working.displayed.is_none()
+            );
         });
 
         let acquisition = crate::background::testing::pause();
@@ -653,7 +660,7 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
         wait_for(&mut h, |e| {
             !e.interaction_blocked() && e.document.viewer.preview().working.support_ready()
         });
-        h.read(|editor| assert!(editor.document.source));
+        h.read(|editor| assert!(editor.document.viewer.showing_source()));
         h.render().unwrap();
         h.step();
         let accepted = h.read(|editor| editor.document.accepted().project.clone());
@@ -682,7 +689,7 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
             .click();
         h.step();
         enter_numeric(&mut h, "Exposure", "0.37");
-        h.read(|editor| assert_eq!(editor.source_exposure, 0.37));
+        h.read(|editor| assert_eq!(editor.document.viewer.viewing().exposure, 0.37));
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Source inspection")
             .click();
         h.step();
@@ -712,7 +719,7 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
                         .is_some_and(|v| v.capture().is_inspection() == source)
             });
             h.render().unwrap();
-            h.read(|editor| assert_eq!(editor.document.source, source));
+            h.read(|editor| assert_eq!(editor.document.viewer.showing_source(), source));
             h.read(|editor| {
                 assert_eq!(
                     editor.document.viewer.loaded().unwrap().key.development(),
@@ -721,7 +728,7 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
             });
             h.read(|editor| assert_eq!(editor.document.accepted().project, calibrated));
         }
-        h.read(|editor| assert_eq!(editor.source_exposure, 0.37));
+        h.read(|editor| assert_eq!(editor.document.viewer.viewing().exposure, 0.37));
     });
 }
 
@@ -738,7 +745,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
         wait_for(&mut harness, |e| {
             !e.interaction_blocked() && e.document.viewer.preview().working.support_ready()
         });
-        harness.read(|editor| assert!(editor.document.source));
+        harness.read(|editor| assert!(editor.document.viewer.showing_source()));
         harness.read(|editor| assert!(editor.calibration().is_none()));
         stage(&mut harness, "Rendering");
         harness.update(|editor| editor.document.viewer.viewport_mut().zoom = Some(4.));
@@ -777,7 +784,10 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
                 if index == 0 { "0.37" } else { "1.2" },
             );
             harness.read(|editor| {
-                assert_eq!(editor.source_exposure, if index == 0 { 0.37 } else { 1.2 })
+                assert_eq!(
+                    editor.document.viewer.viewing().exposure,
+                    if index == 0 { 0.37 } else { 1.2 }
+                )
             });
             harness
                 .get_by_role_and_label(egui::accesskit::Role::Button, "Source inspection")

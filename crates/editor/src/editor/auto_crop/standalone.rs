@@ -9,7 +9,7 @@ use crate::{
     canvas::Canvas,
     editor::{
         Activities, Document,
-        canvas::{self, preview::Display},
+        canvas::preview::Display,
         context::Context,
         crop_editor::CropTool,
         dialogs::Dialogs,
@@ -42,7 +42,6 @@ mod editing;
 struct Album {
     editing: Editing,
     viewer: Viewer,
-    display: Display,
     host: ToolHost<dyn Tool>,
     regions: spatial::Regions,
     input: WorkspaceInput,
@@ -74,18 +73,15 @@ fn surface() -> impl FnMut(&TestApplication<'_, Album>, Vec<egui::Event>) -> Can
         let mut output = ctx.run_ui(input, |ui| {
             let (_, response) =
                 ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-            let mut canvas = Canvas::new(ui, &response, None);
-            layout = app.enter(|album, cx| {
-                let mut frame = canvas::Frame::default();
-                let output = album
-                    .display
-                    .output(OutputTarget::Srgb, false, cx.executor());
-                let layout = album.host.handle().canvas(
-                    &mut canvas,
-                    canvas::Target::new(output, &mut frame),
-                    &album.context(cx),
-                );
-                let painted = frame.displayed.as_ref().unwrap_or_else(|| {
+            let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
+            app.enter(|album, cx| {
+                let paint = album
+                    .host
+                    .handle()
+                    .canvas(&mut canvas, &album.context(cx))
+                    .unwrap();
+                layout = Some(paint.layout);
+                let painted = paint.displayed.unwrap_or_else(|| {
                     panic!(
                         "no review frame: {:?}, {}",
                         album.viewer.failure(false),
@@ -95,7 +91,6 @@ fn surface() -> impl FnMut(&TestApplication<'_, Album>, Vec<egui::Event>) -> Can
                 let request =
                     PhotographRequest::Recipe(Arc::new(album.viewer.photograph().unwrap()));
                 assert!(painted.view().matches_photograph(&request));
-                layout
             });
         });
         assert!(
@@ -138,11 +133,9 @@ fn with_album(
     let regions = spatial::Service::new(&editing, cache, samples.access());
 
     let input = WorkspaceInput::default();
-    let display = display();
     let album = Album {
-        viewer: Viewer::new(editing.reader(), display.photo_preview(), Some(previews)),
+        viewer: Viewer::new(editing.reader(), display().photo_preview(), Some(previews)),
         editing,
-        display,
         host: Default::default(),
         regions: regions.handle(Some(backend)),
         activities: Activities::new(input.clone()),

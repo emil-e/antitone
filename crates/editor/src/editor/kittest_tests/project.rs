@@ -163,7 +163,7 @@ fn lossless_linear_dng_import_paints_a_developed_photo() {
             Arc::new(SelectionTiming::new(viewer.id(), Instant::now()))
         });
         wait_settled(&mut harness);
-        harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
+        harness.update(|editor| editor.set_selection_timing(Some(timing.clone())));
         harness.step();
         harness.render().unwrap();
         assert!(timing.ready_was_painted());
@@ -688,7 +688,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                 )
                 .unwrap(),
             ));
-            e.document.source = false;
+            e.document.viewer.set_source(false);
         });
         let ids = harness.read(|editor| {
             editor
@@ -818,7 +818,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                     Instant::now(),
                 ))
             });
-            harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
+            harness.update(|editor| editor.set_selection_timing(Some(timing.clone())));
             harness.step();
             let png = harness.render().unwrap();
             assert!(timing.ready_was_painted());

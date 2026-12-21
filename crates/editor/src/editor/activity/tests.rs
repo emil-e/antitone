@@ -365,7 +365,7 @@ fn reference_failure_finishes_preparation_and_restores_the_view() {
     let before = (
         editor.document.viewer.id(),
         editor.document.viewer.viewport(),
-        editor.document.source,
+        editor.document.viewer.showing_source(),
     );
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| e.begin_flat_edit("reference.ARW".into(), None, cx));
@@ -380,7 +380,7 @@ fn reference_failure_finishes_preparation_and_restores_the_view() {
                 (
                     e.document.viewer.id(),
                     e.document.viewer.viewport(),
-                    e.document.source
+                    e.document.viewer.showing_source()
                 ),
                 before
             );

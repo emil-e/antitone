@@ -5,7 +5,7 @@ use crate::{
     canvas::Canvas,
     editor::{
         Activities, Document, GpuHandles,
-        canvas::{self, preview::Display},
+        canvas::preview::Display,
         context::Context,
         correction,
         dialogs::Dialogs,
@@ -101,8 +101,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
     let status = Status::default();
 
     with_application((), |app| {
-        let executor = app.access().executor();
-        let cx = Context::new(executor.clone(), &activities, &dialogs, &status);
+        let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
         browse(app, &mut viewer, first);
         let analyze = Analyze::new(viewer.handle(), editing.writer(), host.handle());
         assert!(matches!(
@@ -132,18 +131,16 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
                 events,
                 ..Default::default()
             };
-            let mut layout = None;
-            let mut frame = canvas::Frame::default();
+            let mut result = None;
             let mut output = ctx.run_ui(input, |ui| {
                 let (_, response) =
                     ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-                let mut canvas = Canvas::new(ui, &response, None);
-                let output = display.output(OutputTarget::Srgb, false, executor.clone());
-                let target = canvas::Target::new(output, &mut frame);
-                layout = tools.canvas(&mut canvas, target, &cx);
+                let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
+                result = tools.canvas(&mut canvas, &cx);
             });
             let mut offscreen = offscreen.borrow_mut();
             offscreen.handle_delta(&mut output.textures_delta);
+            let frame = result?;
             let painted = frame.displayed?;
             assert!(painted.view().capture().is_inspection());
             assert!(
@@ -154,7 +151,10 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
             );
             offscreen.render(&ctx, &output).unwrap();
             let camera = current.loaded().unwrap().developed;
-            layout.filter(|_| painted.view().matches_camera(&camera))
+            painted
+                .view()
+                .matches_camera(&camera)
+                .then_some(frame.layout)
         };
         app.run_until(WAIT, |_| paint(vec![]).is_some());
         let layout = paint(vec![]).unwrap();

@@ -62,7 +62,10 @@ fn unavailable_output_services_report_failure_and_keep_accepted_state() {
     add_ready_fixture(&mut editor);
     let before = editor.document.accepted().project.clone();
     let source = editor.document.viewer.id();
-    let view = (editor.document.viewer.viewport(), editor.document.source);
+    let view = (
+        editor.document.viewer.viewport(),
+        editor.document.viewer.showing_source(),
+    );
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| {
             e.export(
@@ -89,7 +92,7 @@ fn unavailable_output_services_report_failure_and_keep_accepted_state() {
             assert!(editor.document.flat_edit().is_none());
             assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.document.viewer.id(), source);
-            assert_eq!(editor.document.source, view.1);
+            assert_eq!(editor.document.viewer.showing_source(), view.1);
             assert_eq!(editor.document.viewer.viewport().zoom, view.0.zoom);
         });
     });
@@ -99,7 +102,7 @@ fn unavailable_output_services_report_failure_and_keep_accepted_state() {
 fn unavailable_reference_preparation_restores_working_context_and_preserves_failure() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     let before = editor.document.accepted().project.clone();
     let visit = editor.visit_lifetime();
     let path = editor
@@ -123,7 +126,7 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
     assert!(editor.document.flat_edit().is_none() && editor.test_pick().is_none());
     assert!(visit.upgrade().is_some());
     assert_eq!(editor.document.viewer.loaded().unwrap().key.path(), path);
-    assert!(!editor.document.source);
+    assert!(!editor.document.viewer.showing_source());
     assert_eq!(editor.document.accepted().project, before);
     assert_eq!(
         editor.dialogs.message().unwrap().details,

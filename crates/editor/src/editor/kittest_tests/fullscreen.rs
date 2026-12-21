@@ -112,11 +112,12 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 assert_eq!(fit.size(), exit.size());
                 harness.get_by_label("View source").click();
                 harness.step();
-                harness.read(|editor| assert!(editor.document.source));
+                harness.read(|editor| assert!(editor.document.viewer.showing_source()));
                 harness.get_by_label("Source inspection").click();
                 harness.step();
                 workflow::enter_numeric(&mut harness, "Exposure", "1.234567");
-                harness.read(|editor| assert_eq!(editor.source_exposure, 1.234567));
+                harness
+                    .read(|editor| assert_eq!(editor.document.viewer.viewing().exposure, 1.234567));
                 key(&mut harness, egui::Key::Escape);
                 harness.read(|editor| {
                     assert!(editor.fullscreen.is_some(), "popover owns first Escape")
@@ -154,7 +155,10 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
                 harness.read(|editor| {
                     assert_eq!(
-                        (editor.document.source, editor.source_exposure),
+                        (
+                            editor.document.viewer.showing_source(),
+                            editor.document.viewer.viewing().exposure
+                        ),
                         (true, 1.234567)
                     )
                 });
@@ -254,7 +258,7 @@ fn fullscreen_overlay_autohides_reveals_and_retains_editing_and_keyboard_access(
         workflow::enter_numeric(&mut harness, "Exposure", "2.123456789");
         elapse(&mut harness, 3.);
         assert!(harness.query_by_label("Exit fullscreen").is_some());
-        harness.read(|editor| assert_eq!(editor.source_exposure, 2.123456789));
+        harness.read(|editor| assert_eq!(editor.document.viewer.viewing().exposure, 2.123456789));
         key(&mut harness, egui::Key::Escape);
         elapse(&mut harness, 3.);
         assert!(harness.query_by_label("Exit fullscreen").is_none());

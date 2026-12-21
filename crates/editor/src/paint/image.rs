@@ -14,6 +14,7 @@ enum Image {
 
     Frame {
         binding: FrameDraw,
+        on_paint: Option<Box<dyn Fn() + Send + Sync>>,
         queue: Queue,
         context: egui::Context,
     },
@@ -44,6 +45,7 @@ impl ImagePaint {
     ) -> Result<Self, Error> {
         Ok(Self(Image::Frame {
             binding: frame.bind(presentation, mapping)?,
+            on_paint: None,
             queue,
             context,
         }))
@@ -63,6 +65,14 @@ impl ImagePaint {
         }))
     }
 
+    /// Observe the GPU paint callback, not just submission to egui.
+    pub(crate) fn on_paint(mut self, callback: impl Fn() + Send + Sync + 'static) -> Self {
+        if let Image::Frame { on_paint, .. } = &mut self.0 {
+            *on_paint = Some(Box::new(callback));
+        }
+        self
+    }
+
     pub(crate) fn displayed(&self, size: [u32; 2]) -> Option<PaintedFrame> {
         match &self.0 {
             Image::Frame { binding, .. } => Some(binding.snapshot(size)),
@@ -79,6 +89,7 @@ impl ImagePaint {
                 binding,
                 queue,
                 context,
+                ..
             } => {
                 let context = context.clone();
                 binding.prepare(device, queue, &move || context.request_repaint());
@@ -114,7 +125,14 @@ impl egui_wgpu::CallbackTrait for ImagePaint {
         match &self.0 {
             Image::Finished(draw) | Image::Calculation { draw, .. } => draw.paint(pass),
 
-            Image::Frame { binding, .. } => binding.paint(pass),
+            Image::Frame {
+                binding, on_paint, ..
+            } => {
+                binding.paint(pass);
+                if let Some(callback) = on_paint {
+                    callback();
+                }
+            }
         }
     }
 }

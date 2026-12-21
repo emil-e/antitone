@@ -16,7 +16,7 @@ fn setup(path: &str) -> Editor {
         }
         .into(),
     );
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     editor
 }
 
@@ -102,9 +102,12 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
         crate::raw_fixture::bayer_dng_with_as_shot_samples([2, 1, 1], |_, _| [350, 600, 450]);
     let mut editor = setup(file.path().to_str().unwrap());
     editor.set_dmin(None);
-    editor.document.source = true;
-    editor.source_white_balance = crate::raw::SourceWhiteBalance::AsShot;
-    editor.source_exposure = 2.;
+    editor.document.viewer.set_source(true);
+    editor
+        .document
+        .viewer
+        .set_source_white_balance(crate::raw::SourceWhiteBalance::AsShot);
+    editor.document.viewer.set_source_exposure(2.);
     let region = patch(&editor);
     let measured = measured_reference(&editor, region);
     let before = editor.document.accepted().project.clone();
@@ -133,12 +136,12 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
                 Some("Calibration pick")
             );
             assert!(editor.test_pick().is_none());
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
             assert_eq!(
-                editor.source_white_balance,
+                editor.document.viewer.viewing().white_balance,
                 crate::raw::SourceWhiteBalance::AsShot
             );
-            assert_eq!(editor.source_exposure, 2.);
+            assert_eq!(editor.document.viewer.viewing().exposure, 2.);
             editor.prepared_positive_recipe().unwrap();
         });
         app.enter(|editor, cx| {

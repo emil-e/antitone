@@ -528,7 +528,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     }
 
     assert_eq!(editor.document.viewer.viewport().zoom, Some(1.7));
-    assert!(!editor.document.source);
+    assert!(!editor.document.viewer.showing_source());
     assert_eq!(
         editor.document.viewer.revision(),
         Some(revision),
@@ -611,7 +611,7 @@ fn failed_or_cancelled_analysis_preserves_grading_and_the_prepared_view() {
             .project
             .input
             .clone();
-        editor.document.source = false;
+        editor.document.viewer.set_source(false);
         crate::application::test_support::with_application(editor, |app| {
             let context = egui::Context::default();
             app.enter(|editor, cx| {
@@ -1077,7 +1077,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
 fn escape_cancels_preparation_without_changing_grade_or_entering_review() {
     let mut editor = ready_state();
     editor.set_test_photo_settings(|photo| photo.tone.contrast = 1.2);
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     editor.activities.freeze_time();
     let (reply, receive) = futures_channel::oneshot::channel();
     editor.document.spatial.set_reply(receive);

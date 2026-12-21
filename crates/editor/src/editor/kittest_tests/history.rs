@@ -17,11 +17,11 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
             assert_ne!(before, after);
 
             for (redo, source) in [(false, true), (true, false), (false, false), (true, true)] {
-                if h.read(|editor| editor.document.source) != source {
+                if h.read(|editor| editor.document.viewer.showing_source()) != source {
                     h.get_by_label("View source").click();
                     h.step();
                 }
-                h.read(|editor| assert_eq!(editor.document.source, source));
+                h.read(|editor| assert_eq!(editor.document.viewer.showing_source(), source));
                 shortcut(&mut h, redo);
                 h.read(|editor| {
                     assert_eq!(
@@ -29,7 +29,8 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
                         if redo { &after } else { &before }
                     );
                     assert_eq!(
-                        editor.document.source, source,
+                        editor.document.viewer.showing_source(),
+                        source,
                         "history must not choose the viewer mode"
                     );
                 });
@@ -618,7 +619,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>) -> R) -> R {
         });
         h.update(|e| {
             e.set_dmin(Some(DVec3::splat(0.2)));
-            e.document.source = false;
+            e.document.viewer.set_source(false);
         });
         stage(&mut h, "Photo");
         test(h)

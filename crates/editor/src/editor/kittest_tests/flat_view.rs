@@ -6,10 +6,17 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
     editor_harness(|mut harness, _| {
         harness.update(|e| {
             e.document.fixture().project.input = InputSettings::Digital {};
-            e.source_white_balance = crate::raw::SourceWhiteBalance::AsShot;
         });
         harness.enter(|e, cx| e.begin_flat_edit(file.path().into(), None, cx));
         wait_for(&mut harness, |e| !e.interaction_blocked());
+        workflow::wait_settled(&mut harness);
+        harness.update(|e| {
+            e.document.viewer.set_source_exposure(0.75);
+            e.document
+                .viewer
+                .set_source_white_balance(crate::raw::SourceWhiteBalance::AsShot);
+        });
+        harness.step();
         workflow::wait_settled(&mut harness);
         harness.read(|e| {
             let state = e.document.flat_edit().unwrap();
@@ -21,8 +28,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
                 .transform(crate::raw::SourceWhiteBalance::AsShot);
             assert_ne!(transform, glam::DMat3::IDENTITY);
             let parameters = crate::photographic::parameters::ProcessingParameters::source_preview(
-                e.source_exposure,
-                transform,
+                0.75, transform,
             )
             .unwrap();
             let expected =
@@ -97,8 +103,8 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                     .source_preview(reference.white_balance());
                 let expected =
                     crate::photographic::parameters::ProcessingParameters::source_preview(
-                        editor.source_exposure,
-                        preview.transform(editor.source_white_balance),
+                        editor.document.viewer.viewing().exposure,
+                        preview.transform(editor.document.viewer.viewing().white_balance),
                     )
                     .unwrap();
                 let expected =

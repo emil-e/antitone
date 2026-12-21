@@ -1,6 +1,6 @@
 use super::*;
 use crate::canvas::Canvas;
-use crate::viewport::CanvasLayout;
+
 use std::{cell::RefCell, rc::Rc};
 
 mod host;
@@ -118,9 +118,8 @@ pub(super) trait Tool: 'static {
     fn canvas(
         &mut self,
         canvas: &mut Canvas<'_>,
-        target: canvas::Target<'_, '_>,
         cx: &context::Context<'_>,
-    ) -> Option<CanvasLayout>;
+    ) -> Option<canvas::Paint>;
     fn action(&mut self, action: Action, cx: &context::Context<'_>) -> Outcome;
 }
 
@@ -147,7 +146,7 @@ pub(super) trait WorkspaceTool: 'static {
         _selected: Option<Composition>,
         _context: &mut Editor,
         _cx: &UiContext<'_, Editor>,
-    ) -> Option<CanvasLayout> {
+    ) -> Option<canvas::Paint> {
         None
     }
 
@@ -181,9 +180,9 @@ impl<T: Tool> WorkspaceTool for T {
         _selected: Option<Composition>,
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
-    ) -> Option<CanvasLayout> {
+    ) -> Option<canvas::Paint> {
         let context = editor.context(cx);
-        Tool::canvas(self, canvas, editor.canvas_target(cx), &context)
+        Tool::canvas(self, canvas, &context)
     }
 
     fn action(&mut self, action: Action, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
@@ -249,7 +248,7 @@ impl Tools<dyn WorkspaceTool> {
         selected: Option<Composition>,
         context: &mut Editor,
         cx: &UiContext<'_, Editor>,
-    ) -> Option<CanvasLayout> {
+    ) -> Option<canvas::Paint> {
         self.dispatch(|tool| tool.canvas(canvas, selected, context, cx))
             .flatten()
     }
@@ -290,11 +289,9 @@ impl Tools<dyn Tool> {
     pub(super) fn canvas(
         &self,
         canvas: &mut Canvas<'_>,
-        target: canvas::Target<'_, '_>,
         cx: &context::Context<'_>,
-    ) -> Option<CanvasLayout> {
-        self.dispatch(|tool| tool.canvas(canvas, target, cx))
-            .flatten()
+    ) -> Option<canvas::Paint> {
+        self.dispatch(|tool| tool.canvas(canvas, cx)).flatten()
     }
 
     pub(super) fn action(&self, action: Action, cx: &context::Context<'_>) {

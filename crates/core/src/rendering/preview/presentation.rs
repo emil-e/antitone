@@ -50,7 +50,8 @@ struct Parameters {
     uv_y: [f32; 4],
 }
 
-/// Shared by the canvas and filmstrip on one device.
+/// Clones share the device pipeline but can target different compositing spaces.
+#[derive(Clone)]
 pub struct Presentation {
     device: wgpu::Device,
     pipeline: wgpu::RenderPipeline,
@@ -71,6 +72,10 @@ impl Presentation {
             pipeline,
             linear_srgb_to_composite: DMat3::IDENTITY,
         })
+    }
+
+    pub fn composite(&self) -> DMat3 {
+        self.linear_srgb_to_composite
     }
 
     pub fn set_composite(&mut self, linear_srgb_to_composite: DMat3) {

@@ -370,7 +370,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     editor.scopes.visible = false;
     editor.scopes.height_ratio = 1.125;
     editor.preferences.filmstrip_height = 210.;
-    editor.source_exposure = 2.5;
+    editor.document.viewer.set_source_exposure(2.5);
     app_frame(&mut editor, &context, vec![]);
     assert_eq!(
         serde_json::to_value(&editor.document.accepted().project).unwrap(),
@@ -409,7 +409,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
         reopened.inspector_tab,
         crate::editor::ui::InspectorTab::Conversion
     );
-    assert_eq!(reopened.source_exposure, 0.);
+    assert_eq!(reopened.document.viewer.viewing().exposure, 0.);
     reopened.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let photo = controls_frame(&mut reopened, &fresh, 315., vec![]);
     assert_eq!(

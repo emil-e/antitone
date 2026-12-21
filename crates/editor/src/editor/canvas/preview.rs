@@ -1,12 +1,12 @@
 //! Preview production for one photograph. The caller supplies live edits as a
 //! photographic snapshot and chooses placement independently of image readiness.
 use super::fallback;
-use super::interactive::WorkingView;
+use super::interactive::{Demand, WorkingView};
 use super::preview_frame;
 use crate::{
     Error,
     application::{Executor, Task},
-    canvas::Canvas,
+    canvas::{Canvas, Destination},
     paint::ImagePaint,
     rendering::{
         OutputTarget,
@@ -70,7 +70,11 @@ impl Display {
     pub(in crate::editor) fn photo_preview(&self) -> PhotoPreview {
         PhotoPreview {
             working: WorkingView::with_resources(self.renderer.clone(), self.compositor.clone()),
-            ..Default::default()
+            presentation: self.presentation.clone(),
+            fallback: Default::default(),
+            proxy: None,
+            #[cfg(test)]
+            proxy_gate: None,
         }
     }
 
@@ -85,26 +89,22 @@ impl Display {
         self.effective_target.unwrap_or(requested)
     }
 
-    pub(in crate::editor) fn output<'scope>(
-        &self,
-        requested: OutputTarget,
-        closing: bool,
-        executor: Executor<'scope>,
-    ) -> Output<'_, 'scope> {
-        Output {
-            display: self,
+    pub(in crate::editor) fn destination(&self, requested: OutputTarget) -> Destination {
+        Destination {
             target: self.target(requested),
-            closing,
-            executor,
+            linear_srgb_to_composite: self
+                .presentation
+                .as_ref()
+                .map_or(glam::DMat3::IDENTITY, Presentation::composite),
         }
     }
 }
 
-pub(in crate::editor) struct Output<'a, 'scope> {
-    pub display: &'a Display,
-    pub target: OutputTarget,
-    pub closing: bool,
-    pub executor: Executor<'scope>,
+/// A ready visit can still draw a reduced preview derived from its native pixels.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::editor) enum PaintStage {
+    CachedProxy,
+    Ready,
 }
 
 /// A drawable for this pass. The caller can instrument the actual paint callback
@@ -112,36 +112,43 @@ pub(in crate::editor) struct Output<'a, 'scope> {
 pub(in crate::editor) struct Drawable {
     image: ImagePaint,
     draw: egui::Rect,
-    pub cached_proxy: bool,
+    pub stage: PaintStage,
 }
 
 impl Drawable {
-    pub(in crate::editor) fn paint<P: egui_wgpu::CallbackTrait + 'static>(
+    pub(in crate::editor) fn paint(
         self,
         canvas: &Canvas<'_>,
-        decorate: impl FnOnce(ImagePaint) -> P,
+        observer: Option<Arc<dyn Fn(PaintStage) + Send + Sync>>,
     ) -> Option<PaintedFrame> {
         let ppp = canvas.ui.ctx().pixels_per_point();
         let size =
             [self.draw.width(), self.draw.height()].map(|v| (v * ppp).round().max(1.) as u32);
         let displayed = self.image.displayed(size);
+        let image = match observer {
+            Some(observer) => self.image.on_paint(move || observer(self.stage)),
+            None => self.image,
+        };
         canvas
             .painter()
-            .add(egui_wgpu::Callback::new_paint_callback(
-                self.draw,
-                decorate(self.image),
-            ));
+            .add(egui_wgpu::Callback::new_paint_callback(self.draw, image));
         displayed
     }
 }
 
-#[derive(Default)]
 pub(in crate::editor) struct PhotoPreview {
+    pub(in crate::editor) presentation: Result<Presentation, Error>,
     pub working: WorkingView,
     pub fallback: fallback::Preview,
     proxy: Option<Task<Result<GpuProxy, Error>>>,
     #[cfg(test)]
     pub proxy_gate: Option<futures_channel::oneshot::Receiver<Result<(), Error>>>,
+}
+
+impl Default for PhotoPreview {
+    fn default() -> Self {
+        Display::default().photo_preview()
+    }
 }
 
 impl PhotoPreview {
@@ -152,7 +159,11 @@ impl PhotoPreview {
     pub(in crate::editor) fn for_visit(&self) -> Self {
         Self {
             working: self.working.for_visit(),
-            ..Self::default()
+            presentation: self.presentation.clone(),
+            fallback: Default::default(),
+            proxy: None,
+            #[cfg(test)]
+            proxy_gate: None,
         }
     }
 
@@ -245,27 +256,33 @@ impl PhotoPreview {
     /// Request the current snapshot and return the best available image for this view.
     pub(in crate::editor) fn image(
         &mut self,
-        context: &egui::Context,
+        canvas: &Canvas<'_>,
         view: ImageView,
         pixels: Pixels<'_>,
         capture: PhotographRequest,
-        output: Output<'_, '_>,
+        executor: &Executor<'_>,
     ) -> Result<Option<Drawable>, Error> {
+        let context = canvas.ui.ctx();
         let pixels_per_point = context.pixels_per_point();
 
         let Some((physical_frame, fit_output, draw)) = view.working_rasters(pixels_per_point)
         else {
             return Ok(None);
         };
-        let target = output.target;
-        let rendered = match self.working.show(
-            pixels.native,
-            physical_frame,
-            fit_output,
-            &capture,
-            context,
-            &output,
-        ) {
+        let target = canvas.destination.target;
+        if let Ok(presentation) = &mut self.presentation {
+            presentation.set_composite(canvas.destination.linear_srgb_to_composite);
+        }
+        let demand = pixels.native.map(|source| {
+            Demand::new(
+                source.clone(),
+                physical_frame,
+                fit_output,
+                capture.clone(),
+                target,
+            )
+        });
+        let rendered = match self.working.show(demand, context, executor) {
             Ok(view) => view,
             Err(error @ Error::InvalidCalibration { .. }) => return Err(error),
             Err(error) => {
@@ -285,12 +302,7 @@ impl PhotoPreview {
             } else {
                 rendered.mapping(physical_frame)
             };
-            self.rendered_paint(
-                rendered,
-                mapping,
-                context.clone(),
-                &output.display.presentation,
-            )
+            self.rendered_paint(rendered, mapping, context.clone())
         });
 
         if let Some(image) = preferred {
@@ -298,7 +310,7 @@ impl PhotoPreview {
             return Ok(Some(Drawable {
                 image,
                 draw,
-                cached_proxy: false,
+                stage: PaintStage::Ready,
             }));
         }
         let proxy = pixels.cached.or_else(|| self.developed_proxy());
@@ -309,18 +321,15 @@ impl PhotoPreview {
             capture,
             target,
         };
-        let image = self.preview_paint(
-            demand,
-            view,
-            draw,
-            context,
-            &output.executor,
-            &output.display.presentation,
-        );
+        let image = self.preview_paint(demand, view, draw, context, executor);
         Ok(image.map(|image| Drawable {
             image,
             draw,
-            cached_proxy: pixels.cached.is_some(),
+            stage: if pixels.cached.is_some() {
+                PaintStage::CachedProxy
+            } else {
+                PaintStage::Ready
+            },
         }))
     }
 
@@ -329,9 +338,8 @@ impl PhotoPreview {
         rendered: Arc<crate::rendering::preview::DisplayFrame>,
         mapping: crate::geometry::TextureMapping,
         context: egui::Context,
-        presentation: &Result<Presentation, Error>,
     ) -> Option<ImagePaint> {
-        let presentation = match presentation {
+        let presentation = match &self.presentation {
             Ok(presentation) => presentation,
             Err(error) => {
                 self.working.presentation_failed(error.clone());
@@ -362,7 +370,6 @@ impl PhotoPreview {
         draw: egui::Rect,
         context: &egui::Context,
         executor: &Executor<'_>,
-        presentation: &Result<Presentation, Error>,
     ) -> Option<ImagePaint> {
         let working = &self.working;
         let renderer = working
@@ -372,6 +379,6 @@ impl PhotoPreview {
             .cloned();
         let rendered = self.fallback.request_frame(demand, renderer, executor)?;
         let mapping = view.mapping(draw, rendered.frame());
-        self.rendered_paint(rendered, mapping, context.clone(), presentation)
+        self.rendered_paint(rendered, mapping, context.clone())
     }
 }

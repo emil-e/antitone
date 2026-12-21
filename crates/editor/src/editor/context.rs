@@ -27,6 +27,10 @@ impl<'scope> Context<'scope> {
         }
     }
 
+    pub(super) fn executor(&self) -> Executor<'scope> {
+        self.executor.clone()
+    }
+
     pub(super) fn status(&self, message: impl Into<String>) {
         if self.executor.is_open() {
             self.status.set(message);

@@ -36,7 +36,7 @@ fn unusable_saved_film_base_leaves_source_view_available_and_can_be_replaced() {
             assert_eq!(editor.input().calibration(), Some(invalid));
         });
 
-        if h.read(|editor| editor.document.source) {
+        if h.read(|editor| editor.document.viewer.showing_source()) {
             h.get_by_label("View source").click();
             h.step();
         }
@@ -63,7 +63,7 @@ fn unusable_saved_film_base_leaves_source_view_available_and_can_be_replaced() {
         h.read(|editor| {
             assert_eq!(editor.calibration(), Some(Calibration { dmin: measured }));
             assert!(editor.document.dirty());
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
             assert!(editor.preview_failure_status().is_none());
         });
     });

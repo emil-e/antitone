@@ -90,7 +90,9 @@ impl Editor {
     }
 
     pub(in crate::editor) fn paint_mask(&self, ui: &egui::Ui, layout: CanvasLayout) {
-        if self.document.source || self.inspector_tab != crate::editor::ui::InspectorTab::Photo {
+        if self.document.viewer.showing_source()
+            || self.inspector_tab != crate::editor::ui::InspectorTab::Photo
+        {
             return;
         }
         if let Some(edit) = self.mask_edit() {

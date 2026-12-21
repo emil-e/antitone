@@ -57,21 +57,18 @@ fn working_demand(e: &mut Editor, cx: &UiContext<'_, Editor>) -> std::sync::Weak
     let (wanted, resource) = demand_input(0.);
     let mut frame = crate::frame_raster::FrameRaster::full(wanted.composition).unwrap();
     frame.output = wanted.view.output;
-    let output = e
-        .display
-        .output(e.document.target(), e.allow_close, cx.executor());
+    let demand = crate::editor::canvas::interactive::Demand::new(
+        wanted.source,
+        frame,
+        frame.output,
+        wanted.capture,
+        e.display.target(e.document.target()),
+    );
     e.document
         .viewer
         .preview_mut()
         .working
-        .show(
-            Some(&wanted.source),
-            frame,
-            frame.output,
-            &wanted.capture,
-            &egui::Context::default(),
-            &output,
-        )
+        .show(Some(demand), &egui::Context::default(), &cx.executor())
         .unwrap();
     resource
 }

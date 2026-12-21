@@ -167,7 +167,7 @@ fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
     for apply in [false, true] {
         let (mut e, _directory) = fixture();
         e.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-        e.document.source = false;
+        e.document.viewer.set_source(false);
         let id = e.document.viewer.id().unwrap();
         let mut layers = crate::project::AdjustmentLayers::default();
         let local = layers
@@ -497,7 +497,7 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
                 .project
                 .source_ids()
                 .collect::<Vec<_>>();
-            e.document.source = true;
+            e.document.viewer.set_source(true);
             e.select_roll_photo(2, egui::Modifiers::COMMAND, cx);
             let before = e.document.accepted().project.clone();
             e.begin_auto_crop_review(
@@ -518,7 +518,7 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
                 .map(|r| r.proposal)
                 .collect::<Vec<_>>();
             browse(e, 1, cx);
-            assert!(!e.document.source && e.auto_crop_context());
+            assert!(!e.document.viewer.showing_source() && e.auto_crop_context());
             assert!(e.auto_crop_preview(ids[1]).is_none());
             e.select_active_photo_only();
             let viewport = e.document.viewer.viewport();
@@ -551,7 +551,7 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
             e.finish_auto_crop(false);
             assert_eq!(e.document.viewer.id(), Some(ids[1]));
             assert_eq!(e.document.accepted().project, before);
-            assert!(!e.document.source);
+            assert!(!e.document.viewer.showing_source());
             e.begin_auto_crop_review(ids);
             assert_eq!(e.auto_crop_margin(), framing::DEFAULT_MARGIN_PERCENT);
             e.finish_auto_crop(false);

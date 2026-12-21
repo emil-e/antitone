@@ -128,9 +128,8 @@ impl<T: ?Sized + 'static> tool::Tool for MaskTool<T> {
     fn canvas(
         &mut self,
         canvas: &mut crate::canvas::Canvas<'_>,
-        target: canvas::Target<'_, '_>,
         cx: &context::Context<'_>,
-    ) -> Option<CanvasLayout> {
+    ) -> Option<canvas::Paint> {
         let current = refresh(&self.edit, &self.stack, &self.installation);
         if !current && self.stack.id().is_none() {
             return None;
@@ -139,8 +138,8 @@ impl<T: ?Sized + 'static> tool::Tool for MaskTool<T> {
         let composition = viewer.drawable_composition()?;
         if !current {
             let layout = viewer.navigate(canvas, composition)?;
-            target.paint(viewer, canvas, layout.view());
-            return Some(layout);
+            let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
+            return Some(canvas::Paint { layout, displayed });
         }
         let (pressed, released, down, space, origin, point) = canvas.ui.input(|input| {
             (
@@ -208,8 +207,12 @@ impl<T: ?Sized + 'static> tool::Tool for MaskTool<T> {
                 );
             }
         }
+        let displayed = if active {
+            viewer.paint_photograph(canvas, layout.view(), self.photograph(), &cx.executor())
+        } else {
+            viewer.paint(canvas, layout.view(), &cx.executor())
+        };
         if active {
-            target.paint_photograph(viewer, canvas, layout.view(), self.photograph());
             self.edit.borrow().paint(
                 canvas.ui,
                 layout,
@@ -219,10 +222,8 @@ impl<T: ?Sized + 'static> tool::Tool for MaskTool<T> {
             if interested && !panning && !space && canvas.response.hovered() {
                 canvas.ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             }
-        } else {
-            target.paint(viewer, canvas, layout.view());
         }
-        Some(layout)
+        Some(canvas::Paint { layout, displayed })
     }
 
     fn action(&mut self, action: tool::Action, cx: &context::Context<'_>) -> tool::Outcome {

@@ -94,15 +94,17 @@ fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, b
                     .layout_composition(canvas, composition, 1.);
 
             let response = ui.allocate_rect(canvas, egui::Sense::hover());
-            assert!(editor.paint_canvas(
-                &mut Canvas::new(ui, &response, None),
-                geometry.view(),
-                cx
-            ));
+            let mut canvas = Canvas::new(
+                ui,
+                &response,
+                None,
+                editor.display.destination(editor.document.target()),
+            );
             let paint = editor
-                .canvas_frame
-                .displayed
-                .as_ref()
+                .document
+                .viewer
+                .handle()
+                .paint(&mut canvas, geometry.view(), &cx.executor())
                 .expect("canvas presents a frame");
             result = Some((
                 paint.mapping(),
@@ -122,7 +124,7 @@ fn the_working_view_follows_the_inspection_toggle() {
     let context = egui::Context::default();
     with_application(editor, |app| {
         for source in [false, true, false] {
-            app.update(|editor| editor.document.source = source);
+            app.update(|editor| editor.document.viewer.set_source(source));
             for _ in 0..3 {
                 crate::editor::tests::app_frame(app, &context, vec![]);
             }
@@ -150,7 +152,7 @@ fn an_uninitialized_viewer_does_not_paint_through_an_alternate_proxy_renderer() 
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::add_ready_fixture(&mut editor);
     editor.document.viewer.preview_mut().working = WorkingView::default();
-    editor.document.source = true;
+    editor.document.viewer.set_source(true);
     editor.scopes.visible = false;
     let context = egui::Context::default();
     ui::configure_fonts(&context);
@@ -179,9 +181,12 @@ fn an_uninitialized_viewer_does_not_paint_through_an_alternate_proxy_renderer() 
 #[test]
 fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_selected() {
     let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
-    editor.document.source = false;
-    editor.source_exposure = 0.75;
-    editor.source_white_balance = crate::raw::SourceWhiteBalance::AsShot;
+    editor.document.viewer.set_source(false);
+    editor.document.viewer.set_source_exposure(0.75);
+    editor
+        .document
+        .viewer
+        .set_source_white_balance(crate::raw::SourceWhiteBalance::AsShot);
     let expected = PhotographRequest::inspection(editor.source_parameters(0.75).unwrap()).unwrap();
     let ready = editor.document.viewer.take_loaded().unwrap();
     let area = ready.area();
@@ -215,10 +220,15 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
 
                     let response = ui.allocate_rect(canvas, egui::Sense::hover());
                     let viewer = editor.document.viewer.handle();
-                    editor.canvas_target(cx).paint_inspection(
-                        &viewer,
-                        &mut Canvas::new(ui, &response, None),
+                    editor.canvas_frame.displayed = viewer.paint_source(
+                        &mut Canvas::new(
+                            ui,
+                            &response,
+                            None,
+                            editor.display.destination(editor.document.target()),
+                        ),
                         layout.view(),
+                        &cx.executor(),
                     );
                 });
             });
@@ -244,7 +254,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
             let working = &editor.document.viewer.preview().working;
             assert!(Arc::ptr_eq(working.requested_source().unwrap(), &source));
             assert!(working.capture().unwrap() == &expected);
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
         });
     });
 }
@@ -361,7 +371,7 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
     for (angle, inspection) in [(0., true), (2.5, true), (0., false), (2.5, false)] {
         let mut editor = super::super::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
         editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-        editor.document.source = inspection;
+        editor.document.viewer.set_source(inspection);
 
         // Declared frame measurements isolate the displayed geometry from detector discovery.
         let geometry = PictureGeometry {
@@ -542,10 +552,7 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
     );
 
     let paint = |editor: &mut Editor, capture: &PhotographRequest| {
-        let output =
-            editor
-                .display
-                .output(editor.document.target(), editor.allow_close, cx.executor());
+        let target = editor.preview_target();
         let mut preview = editor.document.viewer.preview_mut();
         preview
             .preview_paint(
@@ -553,13 +560,12 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
                     proxy: proxy.clone(),
                     frame: preview_frame(layout.composition, proxy.size()).unwrap(),
                     capture: capture.clone(),
-                    target: output.target,
+                    target,
                 },
                 layout.view(),
                 layout.view().visible(),
                 &context,
-                &output.executor,
-                &output.display.presentation,
+                &cx.executor(),
             )
             .unwrap();
     };

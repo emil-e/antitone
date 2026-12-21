@@ -108,7 +108,9 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
             })
     });
     harness.read(|editor| {
-        let source = editor.source_parameters(editor.source_exposure).unwrap();
+        let source = editor
+            .source_parameters(editor.document.viewer.viewing().exposure)
+            .unwrap();
         let working = &editor.document.viewer.preview().working;
         let shown = working.displayed.as_ref().unwrap();
         let correction = editor.correction();
@@ -203,7 +205,7 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
                 view.frame().output
             );
             assert!(view.frame().output.into_iter().all(|size| size > 0));
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
         });
         let timing = harness.read(|editor| {
             Arc::new(SelectionTiming::new(
@@ -211,7 +213,7 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
                 Instant::now(),
             ))
         });
-        harness.update(|editor| editor.document.visit.selection_timing = Some(timing.clone()));
+        harness.update(|editor| editor.set_selection_timing(Some(timing.clone())));
         harness.step();
         let png = harness.render().unwrap();
         assert!(timing.ready_was_painted());
@@ -252,7 +254,7 @@ fn exercise_analyze(
             dmin.get_or_insert(DVec3::new(0.2, 0.15, 0.1));
             input.scan_orientation_mut().unwrap().turn_clockwise();
         }
-        editor.document.source = false;
+        editor.document.viewer.set_source(false);
         editor.photo_orientation_mut().flip_horizontal = true;
         *editor.photo_crop_mut() = Some(
             Crop::from_region(picture)
@@ -844,7 +846,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             harness.set_size(size);
             harness.run();
 
-            harness.read(|editor| assert!(editor.document.source));
+            harness.read(|editor| assert!(editor.document.viewer.showing_source()));
             harness.read(|editor| assert_eq!(editor.scopes.visible, scopes_visible));
             harness.read(|editor| assert_eq!(editor.preferences.scopes_visible, scopes_visible));
             assert!(harness.query_by_label("Roll analysis").is_none());

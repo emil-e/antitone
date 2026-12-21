@@ -275,18 +275,18 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
     for (source, fitting) in [(false, false), (true, false), (false, true), (true, true)] {
         editor_harness(|mut harness, _| {
             let ids = calibrated_roll(&mut harness);
-            harness.update(|editor| editor.document.source = source);
+            harness.update(|editor| editor.document.viewer.set_source(source));
             harness.get_by_label("roll-1.dng").click();
             harness.step();
             wait_for(&mut harness, |editor| !editor.interaction_blocked());
-            let ordinary_source = harness.read(|editor| editor.document.source);
+            let ordinary_source = harness.read(|editor| editor.document.viewer.showing_source());
             harness.get_by_label("roll-0.dng").click();
             harness.step();
             wait_for(&mut harness, |editor| !editor.interaction_blocked());
-            harness.update(|editor| editor.document.source = source);
+            harness.update(|editor| editor.document.viewer.set_source(source));
             open_recovery(&mut harness);
             draw_region(&mut harness, ROLL_PICTURE);
-            harness.read(|editor| assert_eq!(editor.document.source, source));
+            harness.read(|editor| assert_eq!(editor.document.viewer.showing_source(), source));
             let before = harness.read(|editor| editor.document.accepted().project.clone());
             let history =
                 harness.read(|editor| editor.history_label(Direction::Undo).map(str::to_owned));
@@ -310,7 +310,7 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
             let (request, stopped) = harness.read(|editor| {
                 assert!(!editor.interaction_blocked() && editor.document.viewer.loading());
                 assert_eq!(editor.document.viewer.id(), Some(ids[1]));
-                assert_eq!(editor.document.source, ordinary_source);
+                assert_eq!(editor.document.viewer.showing_source(), ordinary_source);
                 (
                     editor.visit_lifetime(),
                     editor
@@ -377,7 +377,7 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
                 assert!(request.upgrade().is_some());
                 assert_eq!(editor.activities.view().unwrap().title, "Loading photo…");
                 assert_eq!(editor.document.accepted().project, before);
-                assert_eq!(editor.document.source, ordinary_source);
+                assert_eq!(editor.document.viewer.showing_source(), ordinary_source);
             });
             held.allow_future();
             assert!(
@@ -394,7 +394,7 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
                 assert_eq!(editor.document.viewer.id(), Some(ids[1]));
                 assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.history_label(Direction::Undo), history.as_deref());
-                assert_eq!(editor.document.source, ordinary_source);
+                assert_eq!(editor.document.viewer.showing_source(), ordinary_source);
             });
         });
     }

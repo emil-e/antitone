@@ -104,7 +104,7 @@ fn find_dust_opens_only_after_the_film_base_is_measured() {
             editor.apply_photo_action(photo_toolbar::Action::FindDust, cx);
             assert!(!editor.finding_dust());
             assert!(!editor.activities.has_modal());
-            assert!(editor.document.source);
+            assert!(editor.document.viewer.showing_source());
             assert_eq!(editor.document.accepted().project, before);
         });
 
@@ -119,7 +119,7 @@ fn find_dust_opens_only_after_the_film_base_is_measured() {
         });
         let approve = h.get_by_role_and_label(Role::Button, "Create 2 repairs");
         assert!(!approve.accesskit_node().is_disabled());
-        h.read(|editor| assert!(!editor.document.source));
+        h.read(|editor| assert!(!editor.document.viewer.showing_source()));
     });
 }
 
@@ -185,7 +185,7 @@ fn private_find_dust_review_and_repaired_canvas() {
                     1.5
                 }
             });
-            e.document.source = false;
+            e.document.viewer.set_source(false);
         });
         let trial = std::env::var("ANTITONE_STRAND_TRIAL").as_deref() == Ok("1");
         if trial {

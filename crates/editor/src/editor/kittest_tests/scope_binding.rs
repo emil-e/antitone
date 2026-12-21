@@ -92,7 +92,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
         wait_opened_photo(&mut harness);
         harness.enter(|editor, cx| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
-            editor.document.source = false;
+            editor.document.viewer.set_source(false);
             let working = &mut editor.document.viewer.preview_mut().working;
             working.clear();
             // Keep the real reduced camera view stable across pans; isolate mapping
@@ -251,8 +251,8 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
 
         let before = harness.read(|editor| editor.document.accepted().project.clone());
         harness.update(|editor| {
-            editor.document.source = true;
-            editor.source_exposure = 2.;
+            editor.document.viewer.set_source(true);
+            editor.document.viewer.set_source_exposure(2.);
         });
         let source = painted_scope(&mut harness);
         let settings = harness.read(|editor| {

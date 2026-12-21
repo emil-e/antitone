@@ -238,8 +238,8 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                 for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                     editor.document.set_target(target);
                     for source in [false, true] {
-                        editor.document.source = source;
-                        editor.source_exposure = 2.;
+                        editor.document.viewer.set_source(source);
+                        editor.document.viewer.set_source_exposure(2.);
                         let output = frame(editor, &context, cx);
                         saw_preparation |= output
                             .platform_output
@@ -318,8 +318,8 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
                 editor.browse_photo(id, cx);
-                editor.document.source = true;
-                editor.source_exposure = 2.;
+                editor.document.viewer.set_source(true);
+                editor.document.viewer.set_source_exposure(2.);
                 let inspection = inspection_capture(editor, 2.);
                 let context = egui::Context::default();
                 let mut renderer = egui_wgpu::Renderer::new(
@@ -638,7 +638,7 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         });
         app.update(|editor| {
             assert!(!editor.interaction_blocked());
-            editor.document.source = false;
+            editor.document.viewer.set_source(false);
             let area = editor.document.viewer.loaded().unwrap().area();
             editor.canvas_frame.layout = Some((
                 editor.document.viewer.viewport_mut().layout(
@@ -671,7 +671,7 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
 
         let presentation = app.update(|editor| {
             std::mem::replace(
-                &mut editor.display.presentation,
+                &mut editor.document.viewer.preview_mut().presentation,
                 Err(Error::Gpu("test presentation unavailable".into())),
             )
         });
@@ -687,7 +687,7 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         app.update(|editor| {
             assert!(editor.canvas_frame.displayed.is_none());
             assert!(editor.document.viewer.pending_proxy().is_some());
-            editor.display.presentation = presentation;
+            editor.document.viewer.preview_mut().presentation = presentation;
             editor.document.viewer.preview_mut().working.clear();
         });
 
@@ -825,8 +825,8 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                     let mut positive_pixels = None;
 
                     for source_mode in [false, true] {
-                        editor.document.source = source_mode;
-                        editor.source_exposure = 2.;
+                        editor.document.viewer.set_source(source_mode);
+                        editor.document.viewer.set_source_exposure(2.);
                         draw(
                             &device,
                             &queue,
@@ -859,7 +859,7 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                         );
                     }
 
-                    editor.document.source = false;
+                    editor.document.viewer.set_source(false);
                     {
                         let mut document = editor.document.fixture();
                         let layers = document

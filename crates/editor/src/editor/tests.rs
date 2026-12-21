@@ -549,7 +549,7 @@ fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
 fn closed_application_does_not_leave_a_pick_busy() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     crate::application::test_support::with_application(editor, |app| {
         app.close_execution();
         app.enter(|editor, access| editor.begin_test_picker(PickerCase::Dmin, access));
@@ -559,7 +559,7 @@ fn closed_application_does_not_leave_a_pick_busy() {
             editor.apply_pick(access);
             assert!(!editor.interaction_blocked());
             assert!(editor.status.get().contains("stopped"));
-            assert!(!editor.document.source);
+            assert!(!editor.document.viewer.showing_source());
         });
     });
 }
@@ -623,8 +623,7 @@ pub(super) fn paused_reference_fixture(
     reference: NativePhoto,
     region: Option<Rect>,
 ) {
-    let mut view = super::canvas::SourceView::default();
-    view.ready = Some(canvas::ReferenceImage {
+    let view = Some(canvas::ReferenceImage {
         path: reference.key.path().to_owned(),
         source: reference.developed,
         proxy: editor
@@ -903,7 +902,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
             editor.document.accepted().project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
-            editor.document.source,
+            editor.document.viewer.showing_source(),
             editor.document.target(),
         );
         let viewport = editor.document.viewer.viewport();
@@ -967,7 +966,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
                     editor.document.accepted().project.input.film_baseline(),
                     editor.photo_settings(),
                     editor.dmin(),
-                    editor.document.source,
+                    editor.document.viewer.showing_source(),
                     editor.document.target()
                 ),
                 state
@@ -1175,7 +1174,7 @@ fn picker_toolbar_layout_does_not_rescale_a_fitted_composition() {
     editor.photo_orientation_mut().turn_clockwise();
 
     editor.started = true;
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     let context = egui::Context::default();
     for kind in [PickerCase::Gamma, PickerCase::Wb, PickerCase::Dmin] {
         for _ in 0..3 {
@@ -1336,7 +1335,12 @@ pub(super) fn paint_picker(
     let mut painted = None;
     let mut output = egui::Context::default().run_ui(input, |ui| {
         let response = ui.interact(rect, ui.id().with("picker"), egui::Sense::click_and_drag());
-        let mut canvas = crate::canvas::Canvas::new(ui, &response, None);
+        let mut canvas = crate::canvas::Canvas::new(
+            ui,
+            &response,
+            None,
+            editor.display.destination(editor.document.target()),
+        );
         painted = editor
             .document
             .tools
@@ -1344,7 +1348,9 @@ pub(super) fn paint_picker(
             .canvas(&mut canvas, Some(selected), editor, cx);
     });
     output.textures_delta.clear();
-    painted.expect("picker must lay out the selected photograph")
+    painted
+        .expect("picker must lay out the selected photograph")
+        .layout
 }
 
 #[test]
@@ -1467,7 +1473,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         .unwrap()
         .flip_horizontal = true;
 
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     let area = editor.document.viewer.loaded().unwrap().area();
     let composition = Composition::with_crop(
         area,
@@ -1500,7 +1506,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         assert_eq!(layout.scale, original.scale);
         assert!((layout.source_point(canvas.center()) - source_anchor).length() < 0.002);
         assert_eq!(layout.image, original.image);
-        assert!(!editor.document.source);
+        assert!(!editor.document.viewer.showing_source());
         editor.finish_pick(&crate::application::UiContext::render_only());
         assert_eq!(editor.document.viewer.viewport(), viewport);
         assert_eq!(

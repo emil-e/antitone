@@ -149,9 +149,8 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
             assert_eq!(current, *tool_fit.get_or_insert(current));
             editor.finish_pick(&crate::application::UiContext::render_only());
         }
-        let mut reference = canvas::SourceView::default();
         let input = editor.document.viewer.loaded().unwrap();
-        reference.ready = Some(canvas::ReferenceImage {
+        let reference = Some(canvas::ReferenceImage {
             path: input.key.path().to_owned(),
             source: input.developed.clone(),
             proxy: editor
@@ -181,8 +180,8 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
             canvas
         );
         editor.hosted_action(tool::Action::Dismiss);
-        editor.document.source = true;
-        editor.source_exposure = 12.3;
+        editor.document.viewer.set_source(true);
+        editor.document.viewer.set_source_exposure(12.3);
         editor
             .status
             .set("Rejected measurement; accepted processing unchanged");
@@ -426,7 +425,7 @@ fn compact_viewer_keeps_zoom_to_actual_pixels_available_in_help() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     editor.preview_picker(PickerCase::Wb);
-    editor.document.source = true;
+    editor.document.viewer.set_source(true);
     editor.document.viewer.viewport_mut().zoom = Some(2.);
     let context = egui::Context::default();
     warm(&mut editor, &context, size);
@@ -588,12 +587,12 @@ fn numeric_enter_and_escape_are_handled_before_picker_or_crop_shortcuts() {
         if cropping {
             assert!(editor.document.crop_edit().unwrap().draft.angle.abs() > 0.1);
         } else {
-            assert_eq!(editor.source_exposure, 12.);
+            assert_eq!(editor.document.viewer.viewing().exposure, 12.);
         }
         let accepted = (
             editor.test_pick_region(),
             editor.document.crop_edit().map(|edit| edit.draft),
-            editor.source_exposure,
+            editor.document.viewer.viewing().exposure,
         );
         let text = labels(&mut editor, &context, size, vec![]);
         click(&mut editor, &context, size, numeric(&text));
@@ -615,7 +614,7 @@ fn numeric_enter_and_escape_are_handled_before_picker_or_crop_shortcuts() {
             (
                 editor.test_pick_region(),
                 editor.document.crop_edit().map(|edit| edit.draft),
-                editor.source_exposure
+                editor.document.viewer.viewing().exposure
             ),
             accepted,
             "pending text changed state: cropping={cropping}"
@@ -626,7 +625,7 @@ fn numeric_enter_and_escape_are_handled_before_picker_or_crop_shortcuts() {
             (
                 editor.test_pick_region(),
                 editor.document.crop_edit().map(|edit| edit.draft),
-                editor.source_exposure
+                editor.document.viewer.viewing().exposure
             ),
             accepted
         );
@@ -778,7 +777,7 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
         let mut editor = fixture();
         add_ready_fixture(&mut editor);
         editor.scopes.visible = false;
-        editor.document.source = source;
+        editor.document.viewer.set_source(source);
         let context = egui::Context::default();
         warm(&mut editor, &context, size);
         let project = editor.document.accepted().project.clone();
@@ -857,7 +856,7 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
             text.iter().find(|(s, _)| s == "Cancel").unwrap().1.center(),
         );
         assert!(editor.document.crop_edit().is_none() && editor.test_pick().is_none());
-        assert_eq!(editor.document.source, source);
+        assert_eq!(editor.document.viewer.showing_source(), source);
         assert_eq!(editor.document.accepted().project, project);
         assert_eq!(editor.preferences.sections.get(section), Some(&false));
     }
@@ -1134,8 +1133,8 @@ fn source_inspection_is_hidden_outside_source_view_without_losing_its_value() {
     let size = egui::vec2(1100., 800.);
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.document.source = false;
-    editor.source_exposure = 7.25;
+    editor.document.viewer.set_source(false);
+    editor.document.viewer.set_source_exposure(7.25);
     let context = egui::Context::default();
     warm(&mut editor, &context, size);
     let canvas = editor.canvas_frame.layout.unwrap().0.canvas;
@@ -1168,16 +1167,16 @@ fn source_inspection_is_hidden_outside_source_view_without_losing_its_value() {
             .center(),
     );
     assert!(egui::Popup::is_any_open(&context));
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     warm(&mut editor, &context, size);
     assert!(!egui::Popup::is_any_open(&context));
-    assert_eq!(editor.source_exposure, 7.25);
+    assert_eq!(editor.document.viewer.viewing().exposure, 7.25);
     assert_eq!(editor.canvas_frame.layout.unwrap().0.canvas, canvas);
 
     // In a narrow window the readout is the first thing the bar gives up, with the value still
     // retained for the popup once a wider window has room for it.
     let narrow = egui::vec2(800., 600.);
-    editor.document.source = true;
+    editor.document.viewer.set_source(true);
     warm(&mut editor, &context, narrow);
     let text = labels(&mut editor, &context, narrow, vec![]);
     assert!(
@@ -1185,22 +1184,22 @@ fn source_inspection_is_hidden_outside_source_view_without_losing_its_value() {
         "the narrow bar drops the exposure readout before its actions"
     );
     assert!(
-        editor.document.source,
+        editor.document.viewer.showing_source(),
         "source viewing stays active without the readout"
     );
-    assert_eq!(editor.source_exposure, 7.25);
+    assert_eq!(editor.document.viewer.viewing().exposure, 7.25);
 }
 
 #[test]
 fn uncalibrated_view_remains_source_only_with_the_positive_toggle_disabled() {
     let mut editor = fixture();
     editor.set_dmin(None);
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     add_ready_fixture(&mut editor);
     let context = egui::Context::default();
     let size = egui::vec2(800., 600.);
     warm(&mut editor, &context, size);
-    assert!(editor.document.source);
+    assert!(editor.document.viewer.showing_source());
     assert!(editor.canvas_frame.layout.is_some());
     let output = frame(&mut editor, &context, size, vec![]);
     let nodes = output.platform_output.accesskit_update.unwrap().nodes;

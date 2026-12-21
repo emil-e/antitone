@@ -19,7 +19,6 @@ pub(super) struct DocumentScope {
     pub control: super::editing::controls::Control,
     pub gamma_pivot: super::conversion_ui::negative::gamma_pivot::State,
 
-    pub source: bool,
     pub roll_selection: super::RollSelection,
     pub roll_order: super::roll_order::View,
     pub viewer_mode: super::viewer_ui::Mode,
@@ -191,11 +190,20 @@ impl DocumentScope {
             super::spatial::Service::new(&editing, cache.clone(), sampling_inputs.access());
         let acquisition = backend
             .map(|backend| crate::acquisition::Acquisition::new(backend, cache.clone(), disk));
-        let viewer = super::viewer::Viewer::new(editing.reader(), preview, acquisition.clone());
-        let visit = PhotoScope::new(&tools, viewer.handle(), editing.writer());
         let correction = super::correction::State::default();
-        let flat =
-            super::flat::FlatField::new(editing.writer(), tools.handle(), correction.publisher());
+        let viewer = super::viewer::Viewer::with_correction(
+            editing.reader(),
+            preview,
+            acquisition.clone(),
+            correction.failures(),
+        );
+        let visit = PhotoScope::new(&tools, viewer.handle(), editing.writer());
+        let flat = super::flat::FlatField::new(
+            viewer.handle(),
+            editing.writer(),
+            tools.handle(),
+            correction.publisher(),
+        );
         let analysis =
             super::analysis::Analyze::new(viewer.handle(), editing.writer(), tools.handle());
         let auto_crop =
@@ -221,8 +229,6 @@ impl DocumentScope {
             input_change: None,
             auto_orient: None,
             gamma_pivot: Default::default(),
-
-            source: true,
 
             spatial,
             sampling_inputs,

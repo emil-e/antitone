@@ -56,7 +56,8 @@ impl Harness {
                             ui.available_size(),
                             egui::Sense::click_and_drag(),
                         );
-                        let mut canvas = Canvas::new(ui, &response, None);
+                        let mut canvas =
+                            Canvas::new(ui, &response, None, crate::rendering::OutputTarget::Srgb);
                         let composition =
                             Composition::new(AREA, Default::default(), Default::default()).unwrap();
                         let layout = canvas.layout(&mut self.viewport, composition);
@@ -134,7 +135,8 @@ fn custom_fit_survives_zoom_commands_and_navigation_without_expanding_the_paint_
             |ui| {
                 let response =
                     ui.interact(rect, ui.id().with("image"), egui::Sense::click_and_drag());
-                let mut canvas = Canvas::new(ui, &response, zoom);
+                let mut canvas =
+                    Canvas::new(ui, &response, zoom, crate::rendering::OutputTarget::Srgb);
                 canvas.set_layout(|viewport, rect, composition, ppp| {
                     viewport.layout_composition(rect.shrink(10.), composition, ppp)
                 });
@@ -424,7 +426,8 @@ fn independent_navigation_paths_handle_only_their_own_gestures_and_leave_release
                             ui.id().with("gesture"),
                             egui::Sense::click_and_drag(),
                         );
-                        let mut canvas = Canvas::new(ui, &original, None);
+                        let mut canvas =
+                            Canvas::new(ui, &original, None, crate::rendering::OutputTarget::Srgb);
                         let layout = canvas.layout(&mut viewport, composition);
                         match delegate {
                             Delegate::Primary => canvas.navigate_primary(&mut viewport, layout),

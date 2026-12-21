@@ -158,7 +158,7 @@ impl Editor {
         self.end_control_pass(released);
         self.correction_feedback();
         if !self.input().ready() {
-            self.document.source = true;
+            self.document.viewer.set_source(true);
         }
         let menu_zoom = command.and_then(|command| viewer_ui::menu_zoom(command.action));
         let mut demand = self.show_viewer(ui, menu_zoom, cx);
@@ -278,7 +278,7 @@ impl Editor {
     pub(super) fn update_mask_access(&self) {
         let reason = if self.inspector_tab != ui::InspectorTab::Photo {
             Some("Return to Photo to edit the gradient.")
-        } else if self.document.source {
+        } else if self.document.viewer.showing_source() {
             Some("Switch to the positive view to edit the gradient.")
         } else {
             None
@@ -291,7 +291,7 @@ impl Editor {
 
     pub(super) fn enter_mask_view(&mut self) {
         self.enter_tool_view();
-        self.document.source = false;
+        self.document.viewer.set_source(false);
         self.inspector_tab = ui::InspectorTab::Photo;
     }
 

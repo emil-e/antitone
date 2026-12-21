@@ -38,6 +38,19 @@ impl Publisher {
     }
 }
 
+/// Read only the failure of the requested map, without starting preparation.
+#[derive(Default)]
+pub(super) struct Failures(Weak<RefCell<Entry>>);
+
+impl Failures {
+    pub(super) fn failed(&self, settings: &FlatFieldSettings) -> bool {
+        self.0.upgrade().is_some_and(|entry| {
+            let entry = entry.borrow();
+            entry.resources.map() == Some(&settings.map) && entry.resources.error().is_some()
+        })
+    }
+}
+
 pub(super) struct Handle {
     entry: Weak<RefCell<Entry>>,
     cache: Option<Arc<Cache>>,
@@ -54,6 +67,10 @@ impl Handle {
 }
 
 impl State {
+    pub(super) fn failures(&self) -> Failures {
+        Failures(Rc::downgrade(&self.0))
+    }
+
     pub(super) fn publisher(&self) -> Publisher {
         Publisher(Rc::downgrade(&self.0))
     }
@@ -150,7 +167,7 @@ impl Editor {
             .correction
             .take_failure(project.input.flat_field(), self.correction_cache().as_ref())
         {
-            self.document.source = true;
+            self.document.viewer.set_source(true);
             self.preferences
                 .sections
                 .insert("roll-flat-field".into(), true);

@@ -292,7 +292,7 @@ fn editor() -> Editor {
         editor.document.viewer.id().is_some(),
         "fixture has an ordered source"
     );
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     editor
 }
 

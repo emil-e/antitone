@@ -501,7 +501,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
                 editor.status
             );
             assert!(
-                editor.document.source,
+                editor.document.viewer.showing_source(),
                 "resource failure falls back to the existing source view"
             );
             assert!(

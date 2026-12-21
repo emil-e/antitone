@@ -68,7 +68,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         key,
     }));
     editor.document.viewer.preview_mut().set_proxy(proxy);
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let mut layers = AdjustmentLayers::default();
     for (name, adjustment) in [
@@ -188,7 +188,7 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
                 .rename(layers.records()[0].id, "Renamed".into())
                 .unwrap();
         });
-        editor.source_exposure = 2.;
+        editor.document.viewer.set_source_exposure(2.);
         editor.document.viewer.viewport_mut().zoom = Some(3.);
         editor.document.set_target(OutputTarget::Srgb);
         let renamed = positive(&editor);
@@ -450,7 +450,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
 
     let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.9)));
-    editor.document.source = false;
+    editor.document.viewer.set_source(false);
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let id = editor.document.viewer.id().unwrap();
     let layers = AdjustmentLayers::with_global(GradeSettings {
@@ -542,16 +542,20 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
             .expect("the held request must still render the earlier grade");
         assert_eq!(late.capture().recipe(), accepted.recipe());
         app.update(|editor| {
-            editor.document.source = true;
-            editor.source_exposure = 2.;
+            editor.document.viewer.set_source(true);
+            editor.document.viewer.set_source_exposure(2.);
             assert!(
                 !editor.scope_input().unwrap().1.is_inspection(),
                 "before repaint, scopes still describe the painted positive"
             );
         });
         let inspection = app.read(|editor| {
-            PhotographRequest::inspection(editor.source_parameters(editor.source_exposure).unwrap())
-                .unwrap()
+            PhotographRequest::inspection(
+                editor
+                    .source_parameters(editor.document.viewer.viewing().exposure)
+                    .unwrap(),
+            )
+            .unwrap()
         });
         paint(app, &inspection);
         app.read(|editor| {

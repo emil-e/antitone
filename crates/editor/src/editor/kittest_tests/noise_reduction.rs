@@ -153,7 +153,7 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
         open_project(&mut h, path);
         wait_opened_photo(&mut h);
         h.read(|editor| assert!(!editor.dialogs.is_open(), "{}", editor.status));
-        if h.read(|editor| editor.document.source) {
+        if h.read(|editor| editor.document.viewer.showing_source()) {
             h.get_by_label("View source").click();
             h.step();
         }

@@ -30,7 +30,7 @@ impl WorkspaceTool for AroundCanvas {
         selected: Option<Composition>,
         editor: &mut Editor,
         _cx: &UiContext<'_, Editor>,
-    ) -> Option<CanvasLayout> {
+    ) -> Option<canvas::Paint> {
         let mut shared = editor.document.viewer.viewport_mut();
         let viewport = self.viewport.as_mut().unwrap_or(&mut shared);
         let mut layout = canvas.layout(viewport, selected?);
@@ -39,7 +39,10 @@ impl WorkspaceTool for AroundCanvas {
             layout = canvas.navigate(viewport, layout).0;
         }
         self.trace.borrow_mut().push(("after", layout.scale));
-        Some(layout)
+        Some(canvas::Paint {
+            layout,
+            displayed: None,
+        })
     }
 
     fn action(&mut self, _action: Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {

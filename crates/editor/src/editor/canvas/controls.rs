@@ -4,6 +4,7 @@ use crate::editor::{
     roll_selection::{RANGE_CLICK, SELECT_ACTIVE, TOGGLE_CLICK},
     *,
 };
+#[cfg(test)]
 use crate::photographic::parameters::ProcessingParameters;
 use egui::{Key, KeyboardShortcut, Modifiers};
 
@@ -38,20 +39,6 @@ pub(in crate::editor) fn menu_zoom(action: crate::platform::menu::Action) -> Opt
         Action::ZoomOut => Some(Zoom::StepOut),
         _ => None,
     }
-}
-
-pub(super) fn source_preview_parameters(
-    input: &InputSettings,
-    preview: crate::raw::SourcePreview,
-    exposure: f64,
-    white_balance: crate::raw::SourceWhiteBalance,
-) -> Result<ProcessingParameters, Error> {
-    let transform = if input.is_negative() {
-        preview.transform(white_balance)
-    } else {
-        glam::DMat3::IDENTITY
-    };
-    ProcessingParameters::source_preview(exposure, transform)
 }
 
 impl Editor {
@@ -111,20 +98,20 @@ impl Editor {
         exposure: f64,
     ) -> Result<ProcessingParameters, Error> {
         let (input, preview) = self.document.viewer.handle().inspection_input()?;
-        source_preview_parameters(&input, preview, exposure, self.source_white_balance)
+        let mut viewing = self.document.viewer.viewing();
+        viewing.exposure = exposure;
+        viewing.parameters(&input, preview)
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn source_parameters_for(
         &self,
         source: &Source,
         exposure: f64,
     ) -> Result<ProcessingParameters, Error> {
-        source_preview_parameters(
-            &self.input(),
-            self.document.source_preview(source),
-            exposure,
-            self.source_white_balance,
-        )
+        let mut viewing = self.document.viewer.viewing();
+        viewing.exposure = exposure;
+        viewing.parameters(&self.input(), self.document.source_preview(source))
     }
 
     pub(super) fn show_viewer_bar(
@@ -260,7 +247,7 @@ impl Editor {
             .help("Zoom to 100% (one image pixel per display pixel).");
         let inspection = hosted.map_or(Inspection::Photograph, |tool| tool.inspection);
         let inspection_icons = match inspection {
-            Inspection::Photograph if self.document.source => 2.,
+            Inspection::Photograph if viewer.showing_source() => 2.,
             _ => 1.,
         };
         let icon_slot = ToolBar::VIEWER.height() + ToolBar::GAP;
@@ -376,30 +363,35 @@ impl Editor {
         executor: &crate::application::Executor<'_>,
     ) {
         let inspecting = navigating && self.input().ready();
-        let can_toggle = !self.document.source || self.document.flat.preview_bypassed() || {
+        let mut source = self.document.viewer.showing_source();
+        let can_toggle = !source || self.document.flat.preview_bypassed() || {
             let correction = self.display_correction(executor);
             !correction.pending() && correction.error().is_none()
         };
         ui.add_enabled_ui(inspecting && can_toggle, |ui| {
-            ui::icons::toggle(
+            if ui::icons::toggle(
                 ui,
                 ui::icons::Icon::Source,
-                &mut self.document.source,
+                &mut source,
                 "View source",
                 if can_toggle {
                     "Switch between the positive grade and developed source."
                 } else {
                     "Bypass correction in the preview or replace the reference to view the positive."
                 },
-            );
+            )
+            .clicked()
+            {
+                self.document.viewer.set_source(source);
+            }
         });
-        if self.document.source {
+        if source {
             self.source_controls(ui, navigating);
         }
     }
 
     fn source_controls(&mut self, ui: &mut egui::Ui, navigating: bool) {
-        let exposure = format!("Source {:+.2} EV", self.source_exposure);
+        let mut viewing = self.document.viewer.viewing();
         let inspection = ui::icons::button(
             ui,
             ui::icons::Icon::Inspection,
@@ -414,20 +406,22 @@ impl Editor {
                 use crate::raw::SourceWhiteBalance;
                 ui::labelled_row(ui, "Viewing WB", None, |ui, _| {
                     ui.selectable_value(
-                        &mut self.source_white_balance,
+                        &mut viewing.white_balance,
                         SourceWhiteBalance::AsShot,
                         "As shot",
                     );
                     ui.selectable_value(
-                        &mut self.source_white_balance,
+                        &mut viewing.white_balance,
                         SourceWhiteBalance::Daylight,
                         "Daylight",
                     );
                 });
             }
-            ui::ParameterRow::exposure().show(ui, &mut self.source_exposure);
+            ui::ParameterRow::exposure().show(ui, &mut viewing.exposure);
+            self.document.viewer.set_viewing(viewing);
             ui.small("Canvas and source thumbnails · not saved");
         });
+        let exposure = format!("Source {:+.2} EV", viewing.exposure);
         let readout =
             ui::instrument_readout(&exposure, egui::TextStyle::Small.resolve(ui.style()).size);
         let width = ui

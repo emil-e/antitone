@@ -4,7 +4,7 @@ use crate::{
     application::test_support::{TestApplication, with_application},
     canvas::Canvas,
     editor::{
-        Activities, Document, canvas,
+        Activities, Document,
         canvas::preview::Display,
         context::Context,
         correction,
@@ -16,6 +16,7 @@ use crate::{
         tests::fixture_gpu,
         tool::{Action, Tool, ToolHost, Tools},
         ui::test_support::pointer,
+        viewer::Viewer,
         workspace_input::WorkspaceInput,
     },
     photographic::stages::look::Looks,
@@ -27,15 +28,9 @@ use std::{cell::RefCell, path::PathBuf, sync::Arc, time::Duration};
 
 const WAIT: Duration = Duration::from_secs(30);
 
-fn draw_support(
-    app: &mut TestApplication<'_, ()>,
-    display: &Display,
-    tools: &Tools<dyn Tool>,
-    cx: &Context<'_>,
-) {
+fn draw_support(app: &mut TestApplication<'_, ()>, tools: &Tools<dyn Tool>, cx: &Context<'_>) {
     let (device, queue) = fixture_gpu();
     let renderer = RefCell::new(offscreen_renderer(device, queue));
-    let executor = app.access().executor();
     let ctx = egui::Context::default();
     let paint = |events| {
         let input = egui::RawInput {
@@ -46,18 +41,16 @@ fn draw_support(
             events,
             ..Default::default()
         };
-        let mut layout = None;
-        let mut frame = canvas::Frame::default();
+        let mut result = None;
         let mut output = ctx.run_ui(input, |ui| {
             let (_, response) =
                 ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-            let mut canvas = Canvas::new(ui, &response, None);
-            let output = display.output(OutputTarget::Srgb, false, executor.clone());
-            let target = canvas::Target::new(output, &mut frame);
-            layout = tools.canvas(&mut canvas, target, cx);
+            let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
+            result = tools.canvas(&mut canvas, cx);
         });
         let mut renderer = renderer.borrow_mut();
         renderer.handle_delta(&mut output.textures_delta);
+        let frame = result?;
         let painted = frame.displayed?;
         assert!(painted.view().capture().is_inspection());
         assert!(painted.view().capture().correction_map().is_none());
@@ -68,7 +61,7 @@ fn draw_support(
                 .any(|s| matches!(s.shape, egui::Shape::Callback(_)))
         );
         renderer.render(&ctx, &output).unwrap();
-        layout
+        Some(frame.layout)
     };
     app.run_until(WAIT, |_| paint(vec![]).is_some());
     let layout = paint(vec![]).unwrap();
@@ -99,17 +92,23 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
         Arc::new(Looks::new(device)),
     ));
 
+    let viewer = Viewer::new(editing.reader(), display.photo_preview(), None);
     with_application((), |app| {
         let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
         let open = |app: &mut TestApplication<'_, ()>| {
-            let mut flat = FlatField::new(editing.writer(), host.handle(), correction.publisher());
+            let mut flat = FlatField::new(
+                viewer.handle(),
+                editing.writer(),
+                host.handle(),
+                correction.publisher(),
+            );
             let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../../tests/fixtures/raw/bare-light.dng");
             flat.open(
                 path,
                 Some([96, 80, 192, 160].into()),
                 Some(loader.provider(None)),
-                display.renderer.clone(),
+                crate::editor::canvas::SourceView::new(&display),
                 &cx,
             )
             .unwrap();
@@ -121,7 +120,7 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
         // A consumer can bind before Apply and resolve the prepared map afterwards.
         let reader = correction.handle(None);
         let flat = open(app);
-        draw_support(app, &display, &tools, &cx);
+        draw_support(app, &tools, &cx);
         assert_eq!(editing.accepted().project, before.project);
         let actions = tools.presentation().unwrap().actions;
         assert!(actions.primary().unwrap().enabled);

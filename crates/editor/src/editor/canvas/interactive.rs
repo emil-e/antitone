@@ -35,20 +35,37 @@ pub(in crate::editor) struct Demand {
     pub target: OutputTarget,
     rendering: OnceLock<Rendering>,
 }
+
 impl Clone for Demand {
     fn clone(&self) -> Self {
-        Self {
-            frame: self.frame,
-            fit_output: self.fit_output,
-            pixels: self.pixels.clone(),
-            capture: self.capture.clone(),
-            target: self.target,
-            rendering: OnceLock::new(),
-        }
+        Self::new(
+            self.pixels.clone(),
+            self.frame,
+            self.fit_output,
+            self.capture.clone(),
+            self.target,
+        )
     }
 }
 
 impl Demand {
+    pub(in crate::editor) fn new(
+        pixels: Arc<DevelopedSource>,
+        frame: FrameRaster,
+        fit_output: [u32; 2],
+        capture: PhotographRequest,
+        target: OutputTarget,
+    ) -> Self {
+        Self {
+            frame,
+            fit_output,
+            pixels,
+            capture,
+            target,
+            rendering: OnceLock::new(),
+        }
+    }
+
     // Support refresh and acquisition drive the same graph, even if its first poll suspended.
     fn rendering<F>(&self, start: impl FnOnce() -> F) -> Rendering
     where
@@ -733,42 +750,30 @@ impl Editor {
     fn request_working(&mut self, demand: Demand, cx: &UiContext<'_, Self>) {
         let working = &mut self.document.viewer.preview_mut().working;
         working.request(demand);
-        if !self.allow_close {
-            working.start(&cx.executor());
-        }
+        working.start(&cx.executor());
     }
 }
 
 impl WorkingView {
     pub(super) fn show(
         &mut self,
-        pixels: Option<&Arc<DevelopedSource>>,
-        frame: FrameRaster,
-        fit_output: [u32; 2],
-        capture: &PhotographRequest,
+        demand: Option<Demand>,
         context: &egui::Context,
-        output: &super::preview::Output<'_, '_>,
+        executor: &crate::application::Executor<'_>,
     ) -> Result<Option<Arc<DisplayFrame>>, Error> {
         if !self.enabled() {
             return Ok(None);
         }
-        let Some(pixels) = pixels else {
+        let Some(demand) = demand else {
             self.clear();
             return Ok(None);
         };
-        let target = output.target;
-        self.observe(frame, capture.clone(), target);
-        self.request(Demand {
-            frame,
-            fit_output,
-            pixels: pixels.clone(),
-            capture: capture.clone(),
-            target,
-            rendering: OnceLock::new(),
-        });
-        if !output.closing {
-            self.start(&output.executor);
-        }
+
+        let frame = demand.frame;
+        let target = demand.target;
+        self.observe(frame, demand.capture.clone(), target);
+        self.request(demand);
+        self.start(executor);
         self.render(context)?;
         self.displayed = self
             .present(frame)?
@@ -776,8 +781,8 @@ impl WorkingView {
         self.updating |= self.displayed.as_ref().is_none_or(|rendered| {
             self.wanted.as_ref().is_none_or(|wanted| {
                 !(rendered.frame() == wanted.frame
-                    && rendered.matches_photograph(capture)
-                    && rendered.target() == target)
+                    && rendered.matches_photograph(&wanted.capture)
+                    && rendered.target() == wanted.target)
             })
         });
         if self.displayed.is_none() && self.error().is_none() {

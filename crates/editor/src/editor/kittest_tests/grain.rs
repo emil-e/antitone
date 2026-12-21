@@ -61,7 +61,7 @@ fn out_of_range_grain_controls_reopen_render_and_remain_editable() {
         open_project(&mut h, path);
         wait_opened_photo(&mut h);
         h.read(|editor| assert!(!editor.dialogs.is_open(), "{}", editor.status));
-        if h.read(|editor| editor.document.source) {
+        if h.read(|editor| editor.document.viewer.showing_source()) {
             h.get_by_label("View source").click();
             h.step();
         }
@@ -140,7 +140,7 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
                 .unwrap()
                 .native_pixels_per_point = Some(scale);
             h.update(|e| {
-                e.document.source = false;
+                e.document.viewer.set_source(false);
                 e.document.set_target(OutputTarget::Srgb);
                 e.document.fixture().project.rendering.grain = GrainSettings::default();
                 e.document.fixture().project.rendering.halation =

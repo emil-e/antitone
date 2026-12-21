@@ -199,7 +199,8 @@ mod tests {
                     }
                     let (_, response) =
                         ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-                    let mut canvas = Canvas::new(ui, &response, None);
+                    let mut canvas =
+                        Canvas::new(ui, &response, None, crate::rendering::OutputTarget::Srgb);
                     let view = AreaView::new(&mut canvas, &mut self.viewport, composition, blocked);
                     result = Some((
                         view.layout,

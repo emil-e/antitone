@@ -80,24 +80,28 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
                             egui::vec2(40., 40.),
                             egui::Sense::click_and_drag(),
                         );
-                        let mut canvas =
-                            Canvas::new(ui, &response, if i == 0 { zoom } else { None });
+                        let mut canvas = Canvas::new(
+                            ui,
+                            &response,
+                            if i == 0 { zoom } else { None },
+                            OutputTarget::Srgb,
+                        );
                         let layout = canvas.layout(&mut viewports[i], *composition);
                         let (layout, _) = canvas.navigate(&mut viewports[i], layout);
                         let painted = preview
                             .image(
-                                canvas.ui.ctx(),
+                                &canvas,
                                 layout.view(),
                                 Pixels {
                                     native: Some(source),
                                     cached: None,
                                 },
                                 capture.clone(),
-                                display.output(OutputTarget::Srgb, false, executor.clone()),
+                                &executor,
                             )
                             .unwrap()
                             .expect("each photograph has drawable pixels")
-                            .paint(&canvas, std::convert::identity)
+                            .paint(&canvas, None)
                             .expect("each surface submitted a frame");
                         assert!(painted.view().matches_photograph(capture));
                         frames.push(painted);

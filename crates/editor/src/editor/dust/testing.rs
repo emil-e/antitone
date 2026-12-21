@@ -20,7 +20,7 @@ impl Editor {
         let Some(session) = self.dust_session() else {
             return "Repairs";
         };
-        if self.document.source {
+        if self.document.viewer.showing_source() {
             return "Repairs hidden";
         }
         let Some(source) = self.document.viewer.id() else {
