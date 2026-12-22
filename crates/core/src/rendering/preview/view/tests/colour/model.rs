@@ -41,13 +41,13 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
                 gamma_balance: Default::default(),
             },
         };
-        // At the identity camera basis the scanner study maps 2.311323325445344
-        // OD in blue to [-0.03323292, -0.09728934, 2.09673815]. Apply the K
+        // With an identity camera, the offline RGB fit maps log10(52428 / 256)
+        // OD in blue to [-0.03324461, -0.09729953, 2.09676590]. Apply the K
         // pair with (10^D - 1) / ISO divisor on nonnegative records.
         let dense = DVec3::new(
-            0.03833683253176546,
-            -0.02083016838786514,
-            2.1287141039880564,
+            0.03833685875569812,
+            -0.020831238972958497,
+            2.128807315499486,
         );
         for (region, expected) in [
             (area, dense * 16. / 31.),
