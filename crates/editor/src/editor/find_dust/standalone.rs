@@ -9,7 +9,7 @@ use crate::{
     editor::{
         Activities, Document, dialogs::Dialogs, editing::session::Editing,
         history::Direction::Undo, kittest_tests::offscreen_renderer, status::Status,
-        tests::fixture_gpu, tool::Tool, viewer::Browser, workspace_input::WorkspaceInput,
+        tests::fixture_gpu, viewer::Browser, workspace_input::WorkspaceInput,
     },
     photographic::stages::look::Looks,
     project_fixtures::ProjectFixture,
@@ -53,7 +53,7 @@ fn inspect_candidates_cancel_creation_then_approve_and_undo_the_batch() {
         )),
     );
     let correction = correction::State::default();
-    let host = tool::ToolHost::<dyn Tool>::default();
+    let host = tool::ToolHost::default();
     let tools = host.handle();
     let input = WorkspaceInput::default();
     let activities = Activities::new(input.clone());
@@ -108,9 +108,7 @@ fn inspect_candidates_cancel_creation_then_approve_and_undo_the_batch() {
                     .exact_size(320.)
                     .show(ui, |ui| {
                         ui::inspector_spacing(ui);
-                        review
-                            .borrow_mut()
-                            .drawer(&mut ui::DrawerBody::new(ui), &cx);
+                        tools.drawer(&mut ui::DrawerBody::new(ui), &cx);
                     });
                 let (_, response) =
                     ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
@@ -202,7 +200,7 @@ fn a_retained_host_cannot_publish_after_revisiting_the_scan_or_closing_the_docum
         }),
         correction: correction.handle(None),
     };
-    let host = tool::ToolHost::<dyn Tool>::default();
+    let host = tool::ToolHost::default();
     let tools = host.handle();
     let input = WorkspaceInput::default();
     let activities = Activities::new(input.clone());

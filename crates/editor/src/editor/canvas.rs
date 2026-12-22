@@ -52,14 +52,9 @@ impl Editor {
                 .size()
                 .max(egui::vec2(1., 1.));
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-            let selected = self.document.view().drawable_composition();
-            let (selected, composition_error) = match selected {
-                Ok(selected) => (selected, None),
-                Err(error) => (None, Some(error)),
-            };
             let enabled = self.canvas_input_allowed(ui, rect);
             self.canvas_frame.input_id = enabled.then_some(response.id);
-            let paint = ui
+            let paint: Result<_, Error> = ui
                 .add_enabled_ui(enabled, |ui| {
                     let mut canvas = Canvas::new(
                         ui,
@@ -68,20 +63,23 @@ impl Editor {
                         self.display.destination(self.document.target()),
                     );
                     if self.has_hosted_tool() {
-                        self.document
-                            .tools
-                            .handle()
-                            .canvas(&mut canvas, selected, self, cx)
-                    } else {
-                        Some(self.show_photograph(&mut canvas, selected?, cx))
+                        let tools = self.document.tools.handle();
+                        let paint = tools.canvas(&mut canvas, &self.context(cx));
+                        // A tool can paint its own image even with invalid photo framing.
+                        if paint.is_none() {
+                            self.document.view().drawable_composition()?;
+                        }
+                        return Ok(paint);
                     }
+                    let selected = self.document.view().drawable_composition()?;
+                    Ok(selected.map(|frame| self.show_photograph(&mut canvas, frame, cx)))
                 })
                 .inner;
-            if let Some(Paint { layout, displayed }) = paint {
+            if let Ok(Some(Paint { layout, displayed })) = paint {
                 self.canvas_frame.layout = Some((layout, ui.ctx().pixels_per_point()));
                 self.canvas_frame.displayed = displayed;
                 return Some(layout);
-            } else if let Some(error) = composition_error {
+            } else if let Err(error) = paint {
                 canvas_message(ui, rect, error.to_string());
             } else if let Some(task) = self.activities.view() {
                 task.viewer(ui, rect);

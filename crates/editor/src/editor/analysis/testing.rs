@@ -309,7 +309,7 @@ impl Editor {
         let access = context.clone();
         let notify = Self::analysis_presentation(cx);
         let review = notify.clone();
-        let prepare = async move |receipt: &tool::Installation<dyn tool::WorkspaceTool>| {
+        let prepare = async move |receipt: &tool::Installation| {
             workflow
                 .sampling_review(document, activity, None, &access, receipt, review)
                 .await

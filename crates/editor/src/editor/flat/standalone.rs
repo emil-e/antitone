@@ -14,7 +14,7 @@ use crate::{
         kittest_tests::offscreen_renderer,
         status::Status,
         tests::fixture_gpu,
-        tool::{Action, Tool, ToolHost, Tools},
+        tool::{Action, ToolHost, Tools},
         ui::test_support::pointer,
         viewer::ViewingSettings,
         workspace_input::WorkspaceInput,
@@ -28,7 +28,7 @@ use std::{cell::RefCell, path::PathBuf, sync::Arc, time::Duration};
 
 const WAIT: Duration = Duration::from_secs(30);
 
-fn draw_support(app: &mut TestApplication<'_, ()>, tools: &Tools<dyn Tool>, cx: &Context<'_>) {
+fn draw_support(app: &mut TestApplication<'_, ()>, tools: &Tools, cx: &Context<'_>) {
     let (device, queue) = fixture_gpu();
     let renderer = RefCell::new(offscreen_renderer(device, queue));
     let ctx = egui::Context::default();
@@ -78,7 +78,7 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
     let editing = Editing::new(Document::default()).unwrap();
     let before = editing.accepted();
     let correction = correction::State::default();
-    let host = ToolHost::<dyn Tool>::default();
+    let host = ToolHost::default();
     let tools = host.handle();
     let input = WorkspaceInput::default();
     let activities = Activities::new(input.clone());

@@ -48,7 +48,7 @@ pub(in crate::editor) fn start_review(
     editor.start_auto_crop(photos, cx);
 }
 
-impl<T: ?Sized> AutoCrop<T> {
+impl AutoCrop {
     pub(super) fn current(&self) -> Option<Rc<RefCell<ReviewTool>>> {
         self.fixture.upgrade()
     }

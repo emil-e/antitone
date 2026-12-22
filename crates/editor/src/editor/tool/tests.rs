@@ -1,4 +1,13 @@
 use super::*;
+use crate::{
+    application::UiContext,
+    crop::Crop,
+    editor::{
+        Activity, ActivityOptions, DocumentScope, Editor, analysis, document, history,
+        photo_toolbar,
+    },
+    viewport::Viewport,
+};
 
 use std::{cell::Cell, rc::Rc};
 
@@ -11,11 +20,14 @@ enum Placement {
 }
 
 impl Editor {
-    fn activate_tool(
+    pub(in crate::editor) fn during_tool_dispatch<R>(
         &mut self,
-        placement: Placement,
-        tool: impl WorkspaceTool,
-    ) -> Option<Installation> {
+        body: impl FnOnce(&mut Self) -> R,
+    ) -> Option<R> {
+        self.document.tools.handle().dispatch(|_| body(self))
+    }
+
+    fn activate_tool(&mut self, placement: Placement, tool: impl Tool) -> Option<Installation> {
         if !self.prepare_tool() {
             return None;
         }
@@ -23,7 +35,7 @@ impl Editor {
             Placement::Document => &self.document.tools,
             Placement::Photo => &self.document.visit.tools,
         };
-        Some(owner.install(tool))
+        owner.handle().install(tool)
     }
 }
 
@@ -52,8 +64,8 @@ impl Drop for Probe {
         self.dropped.set(self.dropped.get() + 1);
     }
 }
-impl WorkspaceTool for Probe {
-    fn presentation(&self, _editor: &Editor) -> Presentation {
+impl Tool for Probe {
+    fn presentation(&self) -> Presentation {
         if self.first_config.get().is_none() {
             self.first_config.set(Some(self.dropped.get()));
         }
@@ -72,12 +84,7 @@ impl WorkspaceTool for Probe {
         }
     }
 
-    fn drawer(
-        &mut self,
-        body: &mut ui::DrawerBody<'_>,
-        editor: &mut Editor,
-        _cx: &UiContext<'_, Editor>,
-    ) {
+    fn drawer(&mut self, body: &mut ui::DrawerBody<'_>, cx: &Context<'_>) {
         if !self.show_drawer {
             return;
         }
@@ -99,13 +106,17 @@ impl WorkspaceTool for Probe {
         body.guidance("Probe body");
         if reset {
             self.actions.set(self.actions.get() + 1);
-            editor.status.set("Probe draft reset");
+            cx.status("Probe draft reset");
         }
     }
 
-    fn action(&mut self, _action: Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
+    fn canvas(&mut self, _: &mut Canvas<'_>, _: &Context<'_>) -> Option<canvas::Paint> {
+        None
+    }
+
+    fn action(&mut self, _action: Action, _: &Context<'_>) -> Outcome {
         self.actions.set(self.actions.get() + 1);
-        editor.end_tool();
+        Outcome::Finish
     }
 }
 
@@ -262,8 +273,8 @@ struct ShortcutProbe {
     intercept_once: Option<egui::Key>,
 }
 
-impl WorkspaceTool for ShortcutProbe {
-    fn presentation(&self, _editor: &Editor) -> Presentation {
+impl Tool for ShortcutProbe {
+    fn presentation(&self) -> Presentation {
         Presentation {
             identity: ui::ToolIdentity {
                 icon: ui::icons::Icon::Pick,
@@ -279,7 +290,11 @@ impl WorkspaceTool for ShortcutProbe {
         }
     }
 
-    fn shortcuts(&mut self, ui: &mut egui::Ui, _editor: &mut Editor) {
+    fn canvas(&mut self, _: &mut Canvas<'_>, _: &Context<'_>) -> Option<canvas::Paint> {
+        None
+    }
+
+    fn shortcuts(&mut self, ui: &mut egui::Ui) {
         if let Some(key) = self.intercept_once
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
         {
@@ -287,8 +302,9 @@ impl WorkspaceTool for ShortcutProbe {
         }
     }
 
-    fn action(&mut self, action: Action, _editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
+    fn action(&mut self, action: Action, _: &Context<'_>) -> Outcome {
         self.dispatched.set(Some(action));
+        Outcome::Stay
     }
 }
 
@@ -347,30 +363,6 @@ fn standard_tool_keys_follow_declared_actions_unless_the_tool_consumes_the_key()
     }
 }
 
-struct Candidate(Crop);
-impl WorkspaceTool for Candidate {
-    fn presentation(&self, _editor: &Editor) -> Presentation {
-        Presentation {
-            identity: ui::ToolIdentity {
-                icon: ui::icons::Icon::Crop,
-                title: "Candidate",
-            },
-            actions: Actions::Confirm("Accept".into()),
-            fit_label: "Fit",
-            inspection: Default::default(),
-            warning: None,
-            guidance: None,
-            help: "",
-            navigation_help: None,
-        }
-    }
-    fn action(&mut self, action: Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
-        if matches!(action, Action::Dismiss) || editor.accept_crop(self.0).is_ok() {
-            editor.end_tool();
-        }
-    }
-}
-
 #[test]
 fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
     let mut editor = Editor::state();
@@ -384,11 +376,8 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
         size: [400, 300],
         angle: 0.,
     };
-    assert!(
-        editor
-            .activate_tool(Placement::Photo, Candidate(invalid))
-            .is_some()
-    );
+    editor.begin_crop();
+    editor.document.crop_state().unwrap().borrow_mut().draft = invalid;
     editor.hosted_action(Action::Primary);
     assert!(
         editor.has_hosted_tool(),
@@ -402,11 +391,7 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
         size: [400, 300],
         ..Crop::from_region(area)
     };
-    assert!(
-        editor
-            .activate_tool(Placement::Photo, Candidate(valid))
-            .is_some()
-    );
+    editor.document.crop_state().unwrap().borrow_mut().draft = valid;
     editor.hosted_action(Action::Primary);
     assert!(!editor.has_hosted_tool());
     assert_eq!(editor.photo_crop(), Some(valid));
@@ -663,7 +648,7 @@ fn executing_tool_is_active_and_can_replace_or_end_current_without_resurrection(
 }
 
 struct FinishingTool {
-    successor: Option<Tools<dyn WorkspaceTool>>,
+    successor: Option<Tools>,
 }
 
 impl Tool for FinishingTool {
@@ -671,17 +656,11 @@ impl Tool for FinishingTool {
         unreachable!("only actions are dispatched")
     }
 
-    fn drawer(&mut self, _: &mut ui::DrawerBody<'_>, _: &context::Context<'_>) {}
-
-    fn roll_preview(&self) -> RollPreview {
-        RollPreview::default()
-    }
-
-    fn canvas(&mut self, _: &mut Canvas<'_>, _: &context::Context<'_>) -> Option<canvas::Paint> {
+    fn canvas(&mut self, _: &mut Canvas<'_>, _: &Context<'_>) -> Option<canvas::Paint> {
         None
     }
 
-    fn action(&mut self, action: Action, _: &context::Context<'_>) -> Outcome {
+    fn action(&mut self, action: Action, _: &Context<'_>) -> Outcome {
         if action == Action::Primary {
             return Outcome::Stay;
         }
@@ -695,9 +674,15 @@ impl Tool for FinishingTool {
 #[test]
 fn finishing_an_action_cannot_dismiss_its_replacement_or_clear_the_new_canvas() {
     let mut editor = Editor::state();
-    let first = editor.document.visit.tools.install(FinishingTool {
-        successor: Some(editor.document.tools.handle()),
-    });
+    let first = editor
+        .document
+        .visit
+        .tools
+        .handle()
+        .install(FinishingTool {
+            successor: Some(editor.document.tools.handle()),
+        })
+        .unwrap();
     let receipt = first.clone();
 
     editor.hosted_action(Action::Primary);

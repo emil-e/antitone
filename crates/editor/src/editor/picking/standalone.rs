@@ -9,7 +9,7 @@ use crate::{
         editing::session::Editing,
         status::Status,
         tests::fixture_gpu,
-        tool::{Action, Tool, ToolHost},
+        tool::{Action, ToolHost},
         ui::test_support::pointer,
         viewer::Browser,
         workspace_input::WorkspaceInput,
@@ -55,7 +55,7 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
             None,
         )),
     );
-    let host = ToolHost::<dyn Tool>::default();
+    let host = ToolHost::default();
     let tools = host.handle();
     let input = WorkspaceInput::default();
     let activities = Activities::new(input.clone());
@@ -152,7 +152,7 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
 fn submitting_a_measurement_can_install_the_next_picker() {
     let editing = Editing::new(Document::default()).unwrap();
     let viewer = Browser::new(editing.reader(), Default::default(), None);
-    let host = ToolHost::<dyn Tool>::default();
+    let host = ToolHost::default();
     let tools = host.handle();
     let picker = Rc::new(Picker::new(viewer.handle(), tools.clone()));
     let next = picker.clone();

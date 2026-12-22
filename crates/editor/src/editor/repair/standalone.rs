@@ -4,20 +4,10 @@ use crate::{
     application::test_support::with_application,
     canvas::Canvas,
     editor::{
-        Activities, Document, GpuHandles, canvas,
-        context::Context,
-        correction,
-        dialogs::Dialogs,
-        editing::session::Editing,
-        history::Direction::Undo,
-        kittest_tests::offscreen_renderer,
-        source,
-        status::Status,
-        tests::fixture_gpu,
-        tool::{Tool, ToolHost},
-        ui::test_support::pointer,
-        viewer::Browser,
-        workspace_input::WorkspaceInput,
+        Activities, Document, GpuHandles, canvas, context::Context, correction, dialogs::Dialogs,
+        editing::session::Editing, history::Direction::Undo, kittest_tests::offscreen_renderer,
+        source, status::Status, tests::fixture_gpu, tool::ToolHost, ui::test_support::pointer,
+        viewer::Browser, workspace_input::WorkspaceInput,
     },
     photographic::stages::look::Looks,
     project_fixtures::ProjectFixture,
@@ -65,7 +55,7 @@ fn a_released_stroke_preserves_intervening_edits_and_a_held_mask_belongs_only_to
         )),
     );
     let correction = correction::State::default();
-    let host = ToolHost::<dyn Tool>::default();
+    let host = ToolHost::default();
     let visit = host.another_scope();
     let input = WorkspaceInput::default();
     let activities = Activities::new(input.clone());

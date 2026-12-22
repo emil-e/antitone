@@ -31,10 +31,10 @@ pub(super) struct DocumentScope {
     pub auto_orient: Option<crate::application::Task<()>>,
     pub correction: super::correction::State,
 
-    pub tools: super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
-    pub analysis: std::rc::Rc<super::analysis::Analyze<dyn super::tool::WorkspaceTool>>,
-    pub auto_crop: super::auto_crop::AutoCrop<dyn super::tool::WorkspaceTool>,
-    pub flat: super::flat::FlatField<dyn super::tool::WorkspaceTool>,
+    pub tools: super::tool::ToolHost,
+    pub analysis: std::rc::Rc<super::analysis::Analyze>,
+    pub auto_crop: super::auto_crop::AutoCrop,
+    pub flat: super::flat::FlatField,
 
     pub cache: Arc<crate::source::PixelCache>,
     pub acquisition: Option<crate::acquisition::Acquisition>,

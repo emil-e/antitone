@@ -34,10 +34,10 @@ pub(super) struct SelectedLayer {
     pub adjustment: AdjustmentLayer,
 }
 
-pub(super) struct Layers<T: ?Sized + tool::Surface> {
+pub(super) struct Layers {
     stack: Rc<Stack>,
-    tools: tool::Tools<T>,
-    masks: mask::MaskEditor<T>,
+    tools: tool::Tools,
+    masks: mask::MaskEditor,
     reorder: list::LayerReorder,
     deletion: Option<Task<()>>,
     selection_lock: Rc<()>,
@@ -71,8 +71,8 @@ impl HeldSelection {
     }
 }
 
-impl<T: ?Sized + tool::Surface> Layers<T> {
-    pub(super) fn new(viewer: viewer::PhotoHandle, writer: Writer, tools: tool::Tools<T>) -> Self {
+impl Layers {
+    pub(super) fn new(viewer: viewer::PhotoHandle, writer: Writer, tools: tool::Tools) -> Self {
         Self {
             stack: Rc::new(Stack {
                 viewer,

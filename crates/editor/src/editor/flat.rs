@@ -27,10 +27,10 @@ use std::{
 
 /// Reference selection ends with its installation. Applying the captured
 /// correction belongs to the document, independently of the tool slot.
-pub(super) struct FlatField<T: ?Sized> {
+pub(super) struct FlatField {
     settings: viewer::ViewingSettings,
-    tools: tool::Tools<T>,
-    installation: tool::Installation<T>,
+    tools: tool::Tools,
+    installation: tool::Installation,
     changes: Rc<Changes>,
     bypass: std::sync::Weak<crate::flat_field::FlatField>,
     #[cfg(test)]
@@ -43,17 +43,17 @@ struct Changes {
     task: RefCell<Option<Task<()>>>,
 }
 
-impl<T: ?Sized> Drop for FlatField<T> {
+impl Drop for FlatField {
     fn drop(&mut self) {
         self.installation.dismiss();
     }
 }
 
-impl<T: ?Sized + tool::Surface> FlatField<T> {
+impl FlatField {
     pub(super) fn new(
         settings: viewer::ViewingSettings,
         writer: Writer,
-        tools: tool::Tools<T>,
+        tools: tool::Tools,
         publisher: correction::Publisher,
     ) -> Self {
         Self {
@@ -272,7 +272,7 @@ impl<T: ?Sized + tool::Surface> FlatField<T> {
 
     fn install(&mut self, tool: FlatTool) -> Option<Rc<RefCell<FlatTool>>> {
         let tool = Rc::new(RefCell::new(tool));
-        self.installation = T::install_tool(&self.tools, tool.clone())?;
+        self.installation = self.tools.install_shared(tool.clone())?;
         #[cfg(test)]
         {
             self.fixture = Rc::downgrade(&tool);
@@ -325,10 +325,6 @@ impl tool::Tool for FlatTool {
             body.guidance("Select the lit area. Include the centre, not the holder.");
         }
         body.guidance("Remeasure film base after applying.");
-    }
-
-    fn roll_preview(&self) -> tool::RollPreview {
-        Default::default()
     }
 
     fn canvas(

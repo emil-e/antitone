@@ -35,22 +35,22 @@ impl Display {
 
 /// A visit's selection surface. The request belongs to the waiting caller;
 /// the installed tool owns the region and gesture.
-pub(super) struct Picker<T: ?Sized> {
+pub(super) struct Picker {
     viewer: viewer::PhotoHandle,
-    tools: tool::Tools<T>,
+    tools: tool::Tools,
     #[cfg(test)]
-    active: RefCell<Option<Active<T>>>,
+    active: RefCell<Option<Active>>,
 }
 
 #[cfg(test)]
-struct Active<T: ?Sized> {
-    installation: tool::Installation<T>,
+struct Active {
+    installation: tool::Installation,
     display: Display,
     fixture: std::rc::Weak<RefCell<PickTool>>,
 }
 
-impl<T: ?Sized + tool::Surface> Picker<T> {
-    pub(super) fn new(viewer: viewer::PhotoHandle, tools: tool::Tools<T>) -> Self {
+impl Picker {
+    pub(super) fn new(viewer: viewer::PhotoHandle, tools: tool::Tools) -> Self {
         Self {
             viewer,
             tools,
@@ -92,7 +92,7 @@ impl<T: ?Sized + tool::Surface> Picker<T> {
         &self,
         display: Display,
         submit: impl FnOnce(Coverage) + 'static,
-    ) -> Option<tool::Installation<T>> {
+    ) -> Option<tool::Installation> {
         // A delayed request must not displace a newer interaction.
         if !self.tools.vacant() || !self.viewer.is_live() {
             return None;
@@ -104,7 +104,7 @@ impl<T: ?Sized + tool::Surface> Picker<T> {
             drag: AreaDrag::default(),
             submit: None,
         }));
-        let installed = T::install_tool(&self.tools, tool.clone())?;
+        let installed = self.tools.install_shared(tool.clone())?;
 
         let current = installed.clone();
         tool.borrow_mut().submit = Some(Box::new(move |region| {
@@ -147,12 +147,12 @@ impl<T: ?Sized + tool::Surface> Picker<T> {
     }
 }
 
-struct InteractionLease<'s, T: ?Sized> {
-    installation: tool::Installation<T>,
+struct InteractionLease<'s> {
+    installation: tool::Installation,
     cx: Context<'s>,
 }
 
-impl<T: ?Sized> Drop for InteractionLease<'_, T> {
+impl Drop for InteractionLease<'_> {
     fn drop(&mut self) {
         if self.installation.dismiss() {
             self.cx.request_repaint();
@@ -203,12 +203,6 @@ impl tool::Tool for PickTool {
             fit_label: "Fit",
             inspection: Default::default(),
         }
-    }
-
-    fn drawer(&mut self, _: &mut ui::DrawerBody<'_>, _: &Context<'_>) {}
-
-    fn roll_preview(&self) -> tool::RollPreview {
-        Default::default()
     }
 
     fn canvas(&mut self, canvas: &mut Canvas<'_>, cx: &Context<'_>) -> Option<canvas::Paint> {

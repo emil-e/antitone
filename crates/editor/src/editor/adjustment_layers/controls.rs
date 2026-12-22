@@ -1,10 +1,10 @@
 use super::{Layers, SelectedLayer};
 use crate::{
     adjustment_layers::AdjustmentLayerCoverage,
-    editor::{context::Context, status, tool, ui},
+    editor::{context::Context, status, ui},
 };
 
-impl<T: ?Sized + tool::Surface> Layers<T> {
+impl Layers {
     pub(in crate::editor) fn begin_pass(&mut self, interrupted: bool) {
         self.control.begin_pass(interrupted);
     }

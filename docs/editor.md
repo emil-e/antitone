@@ -38,7 +38,7 @@ The document and visit share one active tool through [ToolHost](../crates/editor
 
 A feature can keep a weak `Tools` handle. A successful installation returns an `Installation` that reports whether that interaction is active and can dismiss it alone. Abandoning a picker, for example, cannot close its successor. Dispatch keeps the receiver alive until the call returns, but dismissal, replacement and owner departure take effect immediately without synthesizing a button action.
 
-The host uses the tool’s declared actions for both buttons and shortcuts. Enter invokes an enabled confirmation or Done; Escape invokes Cancel or the sole Done action. A tool can consume a key first for a specific interaction.
+The [workspace](../crates/editor/src/editor/workspace/tools.rs) uses the tool’s declared actions for both buttons and shortcuts. Enter invokes an enabled confirmation or Done; Escape invokes Cancel or the sole Done action. A tool can consume a key first for a specific interaction.
 
 The [editor](../crates/editor/src/editor/canvas.rs) handles bar commands and gives the active tool a Canvas. The tool chooses source or photograph controls, lays out and paints the surface, and can supply filmstrip framing and warnings. Ordinary grading, layer and Rendering controls remain available alongside tools; working modals reserve input. Starting an input-stage or orientation command waits until the tool ends. Apply commits geometry; Cancel discards the draft without undoing previously accepted grading. Rendering follows effective image demand.
 
@@ -329,7 +329,7 @@ The inspector reserves a band for the scroll bar because dense rows put values a
 
 A tool’s `Presentation` supplies identity, actions, optional canvas guidance and warnings to both the drawer and fullscreen bar. Confirmations and Done take the accent; Cancel stays neutral even alone. Use guidance for the next gesture, and a pinned warning for a failure or consequence that must stay visible. Compose optional counts, progress and control groups with [DrawerBody](../crates/editor/src/editor/ui/drawer.rs). An empty body leaves just the header.
 
-Give a [Tool](../crates/editor/src/editor/tool.rs) its photographic dependencies at construction. [Crop and Auto-crop](../crates/editor/src/editor/auto_crop/standalone.rs) run independently of `Editor`. Crop holds a fixed `PhotoHandle`, including for its asynchronous suggestion. Batch Auto-crop and Analyze hold a `viewer::Handle` and resolve `current()` when they need the photograph. Flat needs only source viewing settings for its own preview.
+The workspace and standalone hosts dispatch the same [Tool](../crates/editor/src/editor/tool.rs) interface without lending `Editor`. Give the tool its photographic handles at construction. [Crop](../crates/editor/src/editor/auto_crop/standalone.rs) holds a fixed `PhotoHandle`, including for its asynchronous suggestion. Batch Auto-crop and Analyze use `viewer::Handle::current()` when they need the photograph. Flat needs only source viewing settings for its own preview.
 
 Callbacks borrow the drawer or Canvas and receive a [Context](../crates/editor/src/editor/context.rs) for execution and feedback. Each PhotoView can record [selection timing](../crates/editor/src/editor/selected_preview.rs) at the first cached and ready [paint callbacks](../crates/editor/src/paint/image.rs), not at submission.
 

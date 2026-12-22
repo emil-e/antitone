@@ -1,6 +1,6 @@
 use super::*;
 
-impl<T: ?Sized> FlatField<T> {
+impl FlatField {
     pub(in crate::editor) fn applying(&self) -> bool {
         self.changes
             .task

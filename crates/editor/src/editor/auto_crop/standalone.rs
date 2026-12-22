@@ -19,7 +19,7 @@ use crate::{
         spatial,
         status::Status,
         tests::fixture_gpu,
-        tool::{Action, Tool, ToolHost},
+        tool::{Action, ToolHost},
         ui::test_support::pointer,
         viewer::Browser,
         workspace_input::WorkspaceInput,
@@ -42,7 +42,7 @@ mod editing;
 struct Album {
     editing: Editing,
     viewer: Browser,
-    host: ToolHost<dyn Tool>,
+    host: ToolHost,
     regions: spatial::Regions,
     input: WorkspaceInput,
     activities: Activities,
@@ -111,9 +111,7 @@ fn surface() -> impl FnMut(&mut TestApplication<'_, Album>, Vec<egui::Event>) ->
     }
 }
 
-fn with_album(
-    test: impl FnOnce(&mut TestApplication<'_, Album>, AutoCrop<dyn Tool>, &spatial::Service),
-) {
+fn with_album(test: impl FnOnce(&mut TestApplication<'_, Album>, AutoCrop, &spatial::Service)) {
     let files = [12000, 18000].map(|level| {
         crate::raw_fixture::bayer_dng_with_as_shot_samples([1; 3], |x, y| {
             if (8..56).contains(&x) && (14..50).contains(&y) {

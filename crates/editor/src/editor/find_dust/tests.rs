@@ -4,10 +4,7 @@ use crate::editor::{DVec3, history};
 use antitone_dust_detection::{CALIBRATED_SCORE, search::Outline};
 use std::time::Duration;
 
-fn open(
-    editor: &mut Editor,
-    cx: &UiContext<'_, Editor>,
-) -> Rc<RefCell<Review<dyn tool::WorkspaceTool>>> {
+fn open(editor: &mut Editor, cx: &UiContext<'_, Editor>) -> Rc<RefCell<Review>> {
     Review::open(
         editor.document.view(),
         editor.document.editing.writer(),
@@ -129,7 +126,7 @@ fn changed_framing_prevents_stale_inspection_and_approval() {
     });
 }
 
-fn set_review_candidate(review: &Review<dyn tool::WorkspaceTool>, point: [u32; 2]) {
+fn set_review_candidate(review: &Review, point: [u32; 2]) {
     let mut phase = review.phase.borrow_mut();
     let Phase::Choosing(choice) = &mut *phase else {
         panic!("expected a completed dust search");

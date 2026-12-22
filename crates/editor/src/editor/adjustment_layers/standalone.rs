@@ -13,7 +13,7 @@ use crate::{
         kittest_tests::offscreen_renderer,
         status::Status,
         tests::fixture_gpu,
-        tool::{Tool, ToolHost},
+        tool::ToolHost,
         ui::{self, test_support::pointer},
         viewer::Browser,
         workspace_input::WorkspaceInput,
@@ -28,7 +28,7 @@ use egui_kittest::{Harness, kittest::Queryable};
 use std::{sync::Arc, time::Duration};
 
 struct Surface {
-    layers: Layers<dyn Tool>,
+    layers: Layers,
     paint: Option<canvas::Paint>,
 }
 
@@ -77,7 +77,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
             None,
         )),
     );
-    let host = ToolHost::<dyn Tool>::default();
+    let host = ToolHost::default();
     let tools = host.handle();
     let input = WorkspaceInput::default();
     let activities = Activities::new(input.clone());
