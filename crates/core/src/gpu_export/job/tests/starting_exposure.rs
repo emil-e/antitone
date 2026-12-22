@@ -7,8 +7,8 @@ use crate::exposure_fixture;
 fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_project_grade() {
     use crate::{
         frame_raster::FrameRaster,
-        rendering::preview::{PhotographRequest, readback::image_pixels},
-        scan::CameraPixels,
+        rendering::preview::{GpuSourceProxy, PhotographRequest, readback::image_pixels},
+        scan::SourceProxy,
     };
 
     let file = exposure_fixture::neutral_dng(1.3);
@@ -30,7 +30,7 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
     );
     // Once bound, all consumers must work with pixels alone.
     std::fs::remove_file(file.path()).unwrap();
-    let samples = CameraPixels::from_source(&source).unwrap();
+    let samples = SourceProxy::from_source(&source).unwrap();
     let (device, queue, resources) = super::super::super::tests::context();
     let renderer = graph_renderer(&queue, &resources);
     let target = OutputTarget::Srgb;
@@ -77,10 +77,16 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
         })
         .unwrap(),
     );
+    let proxy = GpuSourceProxy::fixture(
+        &device,
+        &queue,
+        &samples,
+        source.layout().unwrap().active_area,
+    )
+    .unwrap();
     let thumbnail = renderer
         .render_thumbnail(
-            pollster::block_on(renderer.camera_thumbnail(&samples, recipe.clone(), target))
-                .unwrap(),
+            pollster::block_on(renderer.thumbnail(proxy, recipe.clone(), target)).unwrap(),
             &|| false,
         )
         .unwrap();

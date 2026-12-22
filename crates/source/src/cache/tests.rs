@@ -21,7 +21,7 @@ fn input() -> (
     (file, key, source)
 }
 
-fn proxy(name: &str) -> (SourceKey, Arc<CameraPixels>) {
+fn proxy(name: &str) -> (SourceKey, Arc<SourceProxy>) {
     let path = std::path::Path::new(name);
     let matrix = glam::DMat3::IDENTITY;
     let development = Development::synthetic(
@@ -31,7 +31,7 @@ fn proxy(name: &str) -> (SourceKey, Arc<CameraPixels>) {
         matrix.to_cols_array_2d(),
     );
     let key = SourceKey::for_load(path, FileKey::from_locator(path), &development);
-    let pixels = CameraPixels::from_cached([1, 1], vec![[1.; 4]], matrix).unwrap();
+    let pixels = SourceProxy::from_cached([1, 1], vec![[1.; 4]], matrix).unwrap();
     (key, Arc::new(pixels))
 }
 
@@ -58,82 +58,86 @@ fn native_proxy_and_embedded_pixels_compete_in_one_lru() {
 }
 
 #[test]
-fn overlapping_proxy_guards_share_one_charge_until_the_last_guard_drops() {
-    let cache = Arc::new(PixelCache::new(0));
-    let (key, pixels) = proxy("overlap.raw");
-    let bytes = pixels.retained_bytes();
-    let first = cache.protect_proxies(vec![key.clone()]);
-    cache.publish_proxy(key.clone(), pixels).unwrap();
-    let second = cache.protect_proxies(vec![key.clone()]);
-    assert_eq!(cache.protected_bytes(), bytes);
-    assert_eq!(cache.charges(), Charges::default());
+fn zero_budget_shares_one_proxy_until_the_last_lease_drops() {
+    let cache = PixelCache::new(0);
+    let (key, first) = proxy("overlap.raw");
+    let bytes = first.retained_bytes();
+    cache.publish_proxy(key.clone(), first.clone()).unwrap();
+
+    let (_, duplicate) = proxy("overlap.raw");
+    let unused = Arc::downgrade(&duplicate);
+    let second = cache
+        .publish_proxy(key.clone(), duplicate)
+        .unwrap()
+        .unwrap();
+    assert!(Arc::ptr_eq(&first, &second));
+    assert!(unused.upgrade().is_none());
+    assert_eq!(
+        cache.charges(),
+        Charges {
+            retained: 0,
+            leased_only: bytes,
+        }
+    );
 
     drop(first);
-    assert_eq!(cache.protected_bytes(), bytes);
-    let lease = cache.get_proxy(&key).unwrap();
+    assert!(Arc::ptr_eq(&cache.get_proxy(&key).unwrap(), &second));
+    let pixels = Arc::downgrade(&second);
     drop(second);
-    assert_eq!(cache.protected_bytes(), 0);
-    assert_eq!(cache.charges().leased_only, bytes);
-    drop(lease);
+    assert!(pixels.upgrade().is_none());
     assert!(cache.get_proxy(&key).is_none());
+    assert_eq!(cache.charges(), Charges::default());
 }
 
 #[test]
-fn dropping_a_group_releases_only_proxies_without_another_guard() {
-    let cache = Arc::new(PixelCache::new(0));
-    let (first, a) = proxy("first.raw");
-    let (second, b) = proxy("second.raw");
-    let bytes = b.retained_bytes();
-    let total = a.retained_bytes() + bytes;
-    let group = cache.protect_proxies(vec![first.clone(), second.clone()]);
-    cache.publish_proxy(first.clone(), a).unwrap();
-    cache.publish_proxy(second.clone(), b).unwrap();
-    assert_eq!(cache.protected_bytes(), total);
-
-    let individual = cache.protect_proxies(vec![second.clone()]);
-    drop(group);
-    assert!(cache.get_proxy(&first).is_none());
-    assert_eq!(cache.protected_bytes(), bytes);
-    assert!(cache.get_proxy(&second).is_some());
+fn a_live_proxy_rejoins_the_lru_on_demand_when_it_fits() {
+    let (key, pixels) = proxy("leased.raw");
+    let bytes = pixels.retained_bytes();
+    let cache = PixelCache::new(bytes - 1);
+    cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
+    assert!(Arc::ptr_eq(&cache.get_proxy(&key).unwrap(), &pixels));
+    assert_eq!(cache.charges().leased_only, bytes);
 
     cache.set_budget(bytes);
     assert!(cache.can_retain(bytes));
-    drop(individual);
-    assert_eq!(cache.protected_bytes(), 0);
-    assert_eq!(cache.charges().retained, bytes);
-    assert!(!cache.can_retain(1));
-    cache.set_budget(0);
-    assert!(cache.get_proxy(&second).is_none());
-}
-
-#[test]
-fn protecting_a_just_resolved_key_keeps_its_live_proxy_after_handoff() {
-    let cache = Arc::new(PixelCache::new(0));
-    let (key, pixels) = proxy("just-inspected.raw");
-    let bytes = pixels.retained_bytes();
-    cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
-    assert_eq!(cache.charges().leased_only, bytes);
-    let guard = cache.protect_proxies(vec![key.clone()]);
+    assert!(Arc::ptr_eq(&cache.get_proxy(&key).unwrap(), &pixels));
     drop(pixels);
-    assert_eq!(cache.charges(), Charges::default());
-    assert_eq!(cache.protected_bytes(), bytes);
-    drop(guard);
+    assert_eq!(
+        cache.charges(),
+        Charges {
+            retained: bytes,
+            leased_only: 0,
+        }
+    );
+    assert!(!cache.can_retain(1));
+
+    cache.set_budget(0);
     assert!(cache.get_proxy(&key).is_none());
 }
 
 #[test]
-fn a_proxy_guard_does_not_keep_its_cache_or_pixels_alive() {
-    let cache = Arc::new(PixelCache::new(0));
-    let owner = Arc::downgrade(&cache);
-    let (key, pixels) = proxy("retired.raw");
-    let weak = Arc::downgrade(&pixels);
-    let guard = cache.protect_proxies(vec![key.clone()]);
-    cache.publish_proxy(key, pixels).unwrap();
-    assert!(weak.upgrade().is_some());
-    drop(cache);
-    assert!(owner.upgrade().is_none());
-    assert!(weak.upgrade().is_none());
-    drop(guard);
+fn trimming_skips_weak_leases_and_releases_all_unleased_proxies() {
+    let (first, active) = proxy("first.raw");
+    let (second, idle) = proxy("second.raw");
+    let (third, latest) = proxy("third.raw");
+    let budget = idle.retained_bytes() + latest.retained_bytes();
+    let cache = PixelCache::new(budget);
+    cache.publish_proxy(first.clone(), active.clone()).unwrap();
+    cache.publish_proxy(second.clone(), idle).unwrap();
+    cache.publish_proxy(third.clone(), latest).unwrap();
+    assert_eq!(
+        cache.charges(),
+        Charges {
+            retained: budget,
+            leased_only: active.retained_bytes(),
+        }
+    );
+
+    cache.set_budget(0);
+    assert!(cache.get_proxy(&second).is_none());
+    assert!(cache.get_proxy(&third).is_none());
+    assert!(Arc::ptr_eq(&cache.get_proxy(&first).unwrap(), &active));
+    assert_eq!(cache.charges().retained, 0);
 }
 
 struct Existing {

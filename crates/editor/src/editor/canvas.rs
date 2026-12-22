@@ -314,7 +314,7 @@ impl Editor {
 pub(super) struct ReferenceImage {
     pub path: PathBuf,
     pub source: Arc<crate::scan::DevelopedSource>,
-    pub proxy: crate::rendering::preview::GpuProxy,
+    pub proxy: Arc<crate::rendering::preview::GpuSourceProxy>,
 }
 
 pub(super) struct SourceView {

@@ -1,25 +1,24 @@
 //! A cache hit bridges selection and the first drawable working frame.
-//! The native visit protects camera samples independently of that upload.
-use super::{Document, Error, Executor, GpuProxy, NativePhoto, PhotoView, Rect, SourceId, Visit};
+use super::{
+    Document, Error, Executor, GpuSourceProxy, NativePhoto, PhotoView, Rect, SourceId, Visit,
+};
 use crate::{
     acquisition::Acquisition,
     application::Task,
-    rendering::preview::PreviewRenderer,
-    source::{CameraPreviews, ProxyProtection, SourceKey},
+    rendering::preview::{GpuSourceProxies, PreviewRenderer},
+    source::SourceKey,
 };
 use futures_util::FutureExt;
 use std::sync::Arc;
 
 pub(super) struct Cached {
     pub(super) key: SourceKey,
-    pub(super) proxy: GpuProxy,
-    _protection: ProxyProtection,
+    pub(super) proxy: Arc<GpuSourceProxy>,
 }
 
 #[derive(Default)]
 pub(super) struct Camera {
     lookup: Option<Task<Option<Cached>>>,
-    native: Option<ProxyProtection>,
 }
 
 fn lookup(
@@ -49,22 +48,14 @@ fn lookup(
         if let Some(crop) = crop {
             crop.region(area.into())?;
         }
-        let protection = acquisition.previews.protect(&key);
-        let proxy = if let Some(pixels) = acquisition.previews.resident(&key) {
-            renderer.camera_proxy(&pixels, area)?
-        } else {
-            #[cfg(test)]
+        #[cfg(test)]
+        if acquisition.proxies.samples().resident(&key).is_none() {
             crate::background::await_dispatch().await;
-            let Some(pixels) = acquisition.previews.cached(&key).await? else {
-                return Ok(None);
-            };
-            super::PhotoPreview::upload(renderer, pixels, area).await?
+        }
+        let Some(proxy) = acquisition.proxies.cached(&renderer, &key).await? else {
+            return Ok(None);
         };
-        Ok(Some(Cached {
-            key,
-            proxy,
-            _protection: protection,
-        }))
+        Ok(Some(Cached { key, proxy }))
     }
 }
 
@@ -101,10 +92,7 @@ impl Camera {
                 })
             }
         };
-        Self {
-            lookup,
-            native: None,
-        }
+        Self { lookup }
     }
 
     fn cached(&self) -> Option<&Cached> {
@@ -138,18 +126,16 @@ impl Visit {
     pub(super) fn prepare_camera(
         &mut self,
         photo: &NativePhoto,
-        previews: CameraPreviews,
+        proxies: GpuSourceProxies,
         executor: &Executor<'_>,
     ) {
-        self.camera.native = Some(previews.protect(&photo.key));
         if let Some(hit) = self.camera.cached() {
             self.preview.set_proxy(hit.proxy.clone());
-        } else {
+        } else if let Some(renderer) = self.preview.renderer() {
             let key = photo.key.clone();
             let source = photo.developed.clone();
             self.preview.prepare_proxy(
-                key.development().layout.active_area,
-                async move { Ok(previews.sample(&key, source).await?) },
+                async move { proxies.sample(&renderer, &key, source).await },
                 executor,
             );
         }
@@ -165,7 +151,7 @@ impl PhotoView {
         })
     }
 
-    pub(in crate::editor) fn pending_proxy(&self) -> Option<GpuProxy> {
+    pub(in crate::editor) fn pending_proxy(&self) -> Option<Arc<GpuSourceProxy>> {
         let visit = self.0.visit.borrow();
         visit
             .camera
@@ -185,7 +171,7 @@ impl PhotoView {
     }
 
     #[cfg(test)]
-    pub(in crate::editor) fn restore_cached(&self) -> GpuProxy {
+    pub(in crate::editor) fn restore_cached(&self) -> Arc<GpuSourceProxy> {
         let document = self.0.shared.reader.accepted().unwrap();
         let acquisition = self.0.shared.acquisition.borrow().clone().unwrap();
         let renderer = self.0.visit.borrow().preview.renderer().unwrap();

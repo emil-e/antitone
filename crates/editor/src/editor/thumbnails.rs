@@ -9,7 +9,7 @@ use crate::rendering::preview::{
 #[cfg(test)]
 pub(super) use crate::source::FileKey;
 #[cfg(test)]
-use crate::source::{SourceKey as NativeKey, camera_previews::disk};
+use crate::source::{SourceKey as NativeKey, source_proxies::disk};
 use crate::thumbnails::{
     ImageKey, Outcome, Processed, Product, Services, ThumbnailSourceKey, Version, Worker,
 };
@@ -25,7 +25,7 @@ mod worker_tests;
 #[cfg(test)]
 mod workflow_tests;
 #[cfg(test)]
-pub(super) use crate::scan::CameraPixels as Proxy;
+pub(super) use crate::scan::SourceProxy as Proxy;
 
 impl ImageKey {
     fn current_recipe(&self, document: &Document) -> bool {
@@ -73,10 +73,10 @@ pub(super) struct Thumbnails {
     // An upload can replace a visible camera before its first draw is ready.
     // Retain just the old texture through that handoff, not its working storage.
     handoffs: Vec<(std::sync::Weak<CameraCalculation>, Arc<DisplayTexture>)>,
+    #[cfg(test)]
     sources: Arc<crate::source::PixelCache>,
     #[cfg(test)]
-    seed_guard: Option<crate::source::ProxyProtection>,
-    visible_proxies: Option<crate::source::ProxyProtection>,
+    seed: Option<Arc<Proxy>>,
     card_limit: usize,
     pressure: memory::Pressure,
     #[cfg(test)]
@@ -103,11 +103,8 @@ impl Default for Thumbnails {
             handoffs: Vec::new(),
             #[cfg(test)]
             sources: Arc::new(crate::source::PixelCache::new(test_source_limit)),
-            #[cfg(not(test))]
-            sources: Arc::new(crate::source::PixelCache::new(0)),
             #[cfg(test)]
-            seed_guard: None,
-            visible_proxies: None,
+            seed: None,
             card_limit,
             pressure: memory::Pressure::Normal,
             #[cfg(test)]
@@ -156,13 +153,13 @@ impl Thumbnails {
 
     #[cfg(test)]
     fn seed_proxy(&mut self, key: NativeKey, proxy: Arc<Proxy>) {
-        self.seed_guard = Some(self.sources.protect_proxies(vec![key.clone()]));
-        self.sources.publish_proxy(key, proxy).unwrap();
+        self.sources.publish_proxy(key, proxy.clone()).unwrap();
+        self.seed = Some(proxy);
     }
 
     #[cfg(test)]
     fn release_seed(&mut self) {
-        self.seed_guard = None;
+        self.seed = None;
     }
 
     pub(super) fn clear_visible(&mut self) {
@@ -170,21 +167,10 @@ impl Thumbnails {
         self.composing.clear();
         self.handoffs.clear();
         self.embedded.request_visible(&[]);
-        self.protect_visible(&[]);
+        self.processed.protect_images(Vec::new());
     }
 
-    fn protect_visible(&mut self, wanted: &[ImageKey]) {
-        self.visible_proxies = (!wanted.is_empty()).then(|| {
-            self.sources.protect_proxies(
-                wanted
-                    .iter()
-                    .filter_map(|key| key.source.store_key())
-                    .collect(),
-            )
-        });
-        self.processed.protect_images(wanted.to_vec());
-    }
-
+    #[cfg(test)]
     pub(super) fn for_sources(sources: Arc<crate::source::PixelCache>) -> Self {
         Self {
             sources,
@@ -201,7 +187,6 @@ impl Thumbnails {
 
     #[cfg(test)]
     pub(super) fn set_sources(&mut self, sources: Arc<crate::source::PixelCache>) {
-        self.visible_proxies = None;
         self.sources = sources;
         if let Some(backend) = self.test_backend.clone() {
             self.set_backend(backend);
@@ -210,7 +195,7 @@ impl Thumbnails {
 
     pub(super) fn for_document(
         &self,
-        sources: Arc<crate::source::PixelCache>,
+        #[cfg(test)] sources: Arc<crate::source::PixelCache>,
         acquisition: Option<Acquisition>,
     ) -> Self {
         #[cfg(test)]
@@ -219,7 +204,7 @@ impl Thumbnails {
                 let disk = self
                     .acquisition
                     .as_ref()
-                    .and_then(|a| a.previews.disk())
+                    .and_then(|a| a.proxies.samples().disk())
                     .cloned();
                 Some(Acquisition::new(backend, sources.clone(), disk))
             }
@@ -229,6 +214,7 @@ impl Thumbnails {
             acquisition,
             #[cfg(test)]
             test_backend: self.test_backend.clone(),
+            #[cfg(test)]
             sources,
             card_limit: self.card_limit,
             pressure: self.pressure,
@@ -249,7 +235,7 @@ impl Thumbnails {
         let disk = self
             .acquisition
             .as_ref()
-            .and_then(|a| a.previews.disk())
+            .and_then(|a| a.proxies.samples().disk())
             .cloned();
         self.acquisition = Some(Acquisition::new(backend, self.sources.clone(), disk));
     }
@@ -296,7 +282,6 @@ impl Thumbnails {
 
     pub(super) fn new(
         gpu: Arc<PreviewRenderer>,
-        sources: Arc<crate::source::PixelCache>,
         acquisition: Acquisition,
         card_limit: usize,
     ) -> Self {
@@ -305,7 +290,8 @@ impl Thumbnails {
         processed.services = Some(Services::Production(Worker::new(gpu)));
         Self {
             card_limit,
-            sources,
+            #[cfg(test)]
+            sources: acquisition.cache.clone(),
             acquisition: Some(acquisition),
             processed,
             embedded: embedded::EmbeddedPreviews::new(),
@@ -373,7 +359,7 @@ impl Thumbnails {
     ) -> Self {
         let cache = Arc::new(crate::source::PixelCache::new(0));
         let acquisition = Acquisition::new(backend.clone(), cache.clone(), disk);
-        let mut state = Self::new(gpu, cache, acquisition, card_limit);
+        let mut state = Self::new(gpu, acquisition, card_limit);
         state.test_backend = Some(backend);
         state
     }
@@ -965,13 +951,6 @@ impl Editor {
                     return;
                 };
 
-                // A cold card's physical key may only have become known during acquisition.
-                // Keep its lease through the next visible-set update, even at zero budget.
-                let mut result = result;
-                let _pixels = result
-                    .as_mut()
-                    .ok()
-                    .and_then(|outcome| outcome.proxy.take());
                 let rendered = match result {
                     Ok(outcome) => {
                         let current = editor.document.effective_document();
@@ -1052,7 +1031,10 @@ impl Editor {
                 .processed
                 .reconcile(current, visible, eager, &protected);
         }
-        self.document.thumbnails.protect_visible(&protected);
+        self.document
+            .thumbnails
+            .processed
+            .protect_images(protected.clone());
         let processed = &mut self.document.thumbnails.processed;
         if processed.mark_unavailable(&protected)
             || pressure == memory::Pressure::Critical

@@ -259,7 +259,7 @@ fn camera_thumbnail_proxy(
     document: &Document,
     id: SourceId,
     acquisition: &crate::acquisition::Acquisition,
-) -> Arc<crate::source::CameraPixels> {
+) -> Arc<crate::source::SourceProxy> {
     let key = crate::thumbnails::ThumbnailSourceKey::for_document(
         document.project.source(id).unwrap(),
         document,

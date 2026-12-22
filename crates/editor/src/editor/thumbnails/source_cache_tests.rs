@@ -2,6 +2,7 @@ use super::*;
 use crate::editor::source::provider_fixture::ProviderFixture;
 use crate::raw_fixture;
 use crate::source::SourceKey;
+use futures_util::FutureExt;
 
 const BUDGET: u64 = 8 << 20;
 
@@ -75,7 +76,7 @@ fn discarding_a_candidate_snapshot_keeps_the_scope_cache_and_live_pixels() {
 }
 
 #[test]
-fn same_document_install_keeps_protected_proxies_at_zero_optional_budget() {
+fn same_document_install_preserves_live_leases_at_zero_optional_budget() {
     let file = raw_fixture::bayer_dng();
     let mut scope = document(file.path());
     let document = scope.accepted();
@@ -83,21 +84,79 @@ fn same_document_install_keeps_protected_proxies_at_zero_optional_budget() {
     let cache = scope.cache.clone();
     let key = key(&document);
     let scan = DevelopedSource::open(file.path(), wb(&document)).unwrap();
-    let proxy = Arc::new(crate::scan::CameraPixels::from_source(&scan).unwrap());
+    let proxy = Arc::new(crate::scan::SourceProxy::from_source(&scan).unwrap());
     cache.publish_source(key.clone(), scan.clone()).unwrap();
-    let _protection = cache.protect_proxies(vec![key.clone()]);
     cache.publish_proxy(key.clone(), proxy.clone()).unwrap();
     scope.install(scope.capture());
     assert!(Arc::ptr_eq(&scope.cache, &cache));
 
     assert_eq!(cache.charges().retained, 0);
-    assert_eq!(cache.protected_bytes(), proxy.retained_bytes());
+    assert_eq!(
+        cache.charges().leased_only,
+        proxy.retained_bytes() + scan.retained_bytes().unwrap()
+    );
     assert!(Arc::ptr_eq(&cache.get_proxy(&key).unwrap(), &proxy));
     assert!(Arc::ptr_eq(&cache.get(&key).unwrap(), &scan));
 }
 
 #[test]
-fn a_pending_preview_protects_its_own_pixels_alongside_the_latest_visible_cards() {
+fn visible_card_supplies_the_same_upload_to_selection_without_cpu_or_disk_retention() {
+    use crate::{
+        application::test_support::with_application,
+        editor::{canvas::preview::Display, editing::session::Editing, viewer::Browser},
+    };
+
+    let file = raw_fixture::bayer_dng();
+    let mut document = Document::default();
+    document.import(&[file.path().into()]).unwrap();
+    let editing = Editing::new(document).unwrap();
+    let document = editing.accepted();
+    let id = document.project.sources[0].id;
+    let native = document.source_key(id).unwrap();
+    let key = tests::key(&document, id);
+    let (device, queue) = pollster::block_on(gpu());
+    let renderer = crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue);
+    let loader = source_loading::SourceLoader::new();
+    let cache = Arc::new(crate::source::PixelCache::new(0));
+    let acquisition = Acquisition::new(loader.provider(None), cache.clone(), None);
+    let mut thumbnails = Thumbnails::new(renderer.clone(), acquisition.clone(), 0);
+    thumbnails.processed.protect_images(vec![key.clone()]);
+    let job = tests::service_job(key.clone(), file.path().into(), true);
+    tests::complete_service_request(&mut thumbnails, &document, job);
+    let upload = {
+        let card = thumbnails.processed.image(&key).unwrap().unwrap();
+        let Product::Camera(image) = card.product.as_ref() else {
+            panic!("expected an inspection card")
+        };
+        Arc::downgrade(image.source_proxy().unwrap())
+    };
+    assert!(cache.get_proxy(&native).is_none());
+    assert!(cache.get(&native).is_none());
+    let mut viewer = Browser::new(
+        editing.reader(),
+        Display::new(renderer).photo_preview(),
+        Some(acquisition.clone()),
+    );
+    with_application((), |app| {
+        viewer
+            .select(id, &app.access().executor(), |_| {
+                panic!("selection must not wait for native pixels")
+            })
+            .unwrap();
+        let selected = viewer.pending_proxy().expect("same-pass selection");
+        assert!(Arc::ptr_eq(&selected, &upload.upgrade().unwrap()));
+        assert!(cache.get_proxy(&native).is_none());
+        drop(selected);
+        drop(thumbnails);
+        assert!(upload.upgrade().is_some(), "the visit owns its own handle");
+        viewer.reset(None);
+        assert!(upload.upgrade().is_none(), "the provider is not an owner");
+    });
+    loader.close();
+}
+
+#[test]
+fn a_pending_disk_lookup_and_a_visible_card_own_independent_uploads() {
     use crate::{
         application::test_support::with_application,
         editor::{canvas::preview::Display, editing::session::Editing, viewer::Browser},
@@ -120,19 +179,20 @@ fn a_pending_preview_protects_its_own_pixels_alongside_the_latest_visible_cards(
         .camera_proxy()
         .unwrap();
     disk.store(&selected_key, &pixels).unwrap();
+    drop(pixels);
     let (device, queue) = pollster::block_on(gpu());
     let renderer = crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue);
     let loader = source_loading::SourceLoader::new();
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
     let cache = Arc::new(crate::source::PixelCache::new(0));
     let acquisition = Acquisition::new(provider, cache.clone(), Some(disk));
-    let mut thumbnails = Thumbnails::new(renderer.clone(), cache.clone(), acquisition.clone(), 0);
+    let mut thumbnails = Thumbnails::new(renderer.clone(), acquisition.clone(), 0);
     let editing = Editing::new(document).unwrap();
     let document = editing.accepted();
     let mut viewer = Browser::new(
         editing.reader(),
-        Display::new(renderer).photo_preview(),
-        Some(acquisition),
+        Display::new(renderer.clone()).photo_preview(),
+        Some(acquisition.clone()),
     );
     with_application((), |app| {
         let pause = crate::background::testing::pause();
@@ -143,25 +203,42 @@ fn a_pending_preview_protects_its_own_pixels_alongside_the_latest_visible_cards(
             .unwrap();
         let native = control.wait_in(app, Duration::from_secs(10));
         assert_eq!(viewer.lookup_finished(), Some(false));
-        thumbnails.protect_visible(&[tests::key(&document, visible)]);
-        let card = DevelopedSource::open(b.path(), wb(&document))
+        let key = tests::key(&document, visible);
+        thumbnails.processed.protect_images(vec![key.clone()]);
+        let samples = DevelopedSource::open(b.path(), wb(&document))
             .unwrap()
             .camera_proxy()
             .unwrap();
-        cache.publish_proxy(visible_key.clone(), card).unwrap();
+        cache
+            .publish_proxy(visible_key.clone(), samples.clone())
+            .unwrap();
         drop(pause);
+        let job = tests::service_job(key.clone(), b.path().into(), true);
+        tests::complete_service_request(&mut thumbnails, &document, job);
+        drop(samples);
+        let image = thumbnails.processed.image(&key).unwrap().unwrap();
+        let Product::Camera(image) = image.product.as_ref() else {
+            panic!("expected inspection")
+        };
+        let card = image.source_proxy().unwrap();
         app.run_until(Duration::from_secs(10), |_| {
             viewer.pending_proxy().is_some()
         });
-        assert_eq!(
-            cache.get_proxy(&selected_key).unwrap().encoded(),
-            pixels.encoded()
-        );
-        assert!(cache.get_proxy(&visible_key).is_some());
+        let selected_upload = Arc::downgrade(&viewer.pending_proxy().unwrap());
+        assert!(!card.same_source(&selected_upload.upgrade().unwrap()));
+        assert!(cache.get_proxy(&selected_key).is_none());
+        assert!(cache.get_proxy(&visible_key).is_none());
         viewer.reset(None);
         app.run_until(Duration::from_secs(10), |_| native.is_retired());
-        assert!(cache.get_proxy(&selected_key).is_none());
-        assert!(cache.get_proxy(&visible_key).is_some());
+        assert!(selected_upload.upgrade().is_none());
+        let again = acquisition
+            .proxies
+            .cached(&renderer, &visible_key)
+            .now_or_never()
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(Arc::ptr_eq(&again, card));
     });
 }
 
@@ -222,7 +299,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
             version: Version::Camera,
         };
         let scan = DevelopedSource::open(&path, wb(&document)).unwrap();
-        let seed = Arc::new(crate::scan::CameraPixels::from_source(&scan).unwrap());
+        let seed = Arc::new(crate::scan::SourceProxy::from_source(&scan).unwrap());
         thumbnails.seed(
             document.source_key(id).unwrap().development(),
             thumbnails::FileKey::new(&path),
@@ -236,7 +313,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
             "a seed is not yet a durable completed attempt"
         );
         thumbnails.release_seed();
-        let job = tests::service_job(&thumbnails, image_key.clone(), path.clone(), false);
+        let job = tests::service_job(image_key.clone(), path.clone(), false);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert!(thumbnails.processed.pending.is_none());
         assert!(
@@ -247,7 +324,10 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
         );
         assert!(thumbnails.processed.cache.entries.is_empty());
         assert_eq!(scope.cache.charges().retained, 0);
-        assert_eq!(scope.cache.protected_bytes(), 0);
+        assert!(
+            scope.cache.get_proxy(&key(&document)).is_some(),
+            "the seed is still leased"
+        );
         assert!(
             disk.load(&image_key.source.store_key().unwrap())
                 .unwrap()
@@ -255,13 +335,12 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
         );
         drop(seed);
         thumbnails.processed.cache.protect(vec![image_key.clone()]);
-        let _protection = scope.cache.protect_proxies(vec![key(&document)]);
-        let job = tests::service_job(&thumbnails, image_key.clone(), path, true);
+        let job = tests::service_job(image_key.clone(), path, true);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert!(thumbnails.processed.pending.is_none());
         assert!(thumbnails.processed.cache.get(&image_key).unwrap().is_ok());
         assert_eq!(scope.cache.charges().retained, 0);
-        assert!(scope.cache.protected_bytes() > 0);
+        assert!(scope.cache.get_proxy(&key(&document)).is_none());
     });
 }
 
@@ -292,7 +371,7 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
             version: Version::Camera,
         };
         // Exercise the same serial worker and publication path used by filmstrip demand.
-        let job = tests::service_job(&thumbnails, image_key, path, true);
+        let job = tests::service_job(image_key, path, true);
         let outcome = tests::run_service_request(&thumbnails, job).unwrap();
         assert!(outcome.image.unwrap().is_some());
         let native = scope.cache.get(&key(&document)).unwrap();
@@ -348,7 +427,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             target: OutputTarget::Srgb,
             version: Version::Camera,
         };
-        let job = tests::service_job(&thumbnails, key.clone(), path.clone(), true);
+        let job = tests::service_job(key.clone(), path.clone(), true);
         thumbnails.processed.pending = Some((job.ticket.clone(), job.key.clone()));
         crate::application::test_support::with_application(Vec::new(), |app| {
             let _task = tests::start_service_request(&thumbnails, job, &app.access());
@@ -425,7 +504,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
                 version: Version::Camera,
             }
         };
-        let job = tests::service_job(&thumbnails, image_key(0), path_a.clone(), false);
+        let job = tests::service_job(image_key(0), path_a.clone(), false);
         thumbnails.processed.pending = Some((job.ticket.clone(), job.key.clone()));
         crate::application::test_support::with_application(Vec::new(), |app| {
             let _eager = tests::start_service_request(&thumbnails, job, &app.access());
@@ -433,7 +512,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
             assert_eq!(background.priority, source_loading::Priority::Eager);
             assert_eq!(background.key.path(), path_a);
             thumbnails.processed.cancel();
-            let job = tests::service_job(&thumbnails, image_key(1), path_b.clone(), true);
+            let job = tests::service_job(image_key(1), path_b.clone(), true);
             let _visible = tests::start_service_request(&thumbnails, job, &app.access());
             let foreground = held.wait_in(app, Duration::from_secs(5));
             assert_eq!(foreground.priority, source_loading::Priority::Visible);

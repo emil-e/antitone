@@ -571,7 +571,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
     use crate::{
         photographic::graph::authoring::with_suffix,
         processing::InputSettings,
-        rendering::preview::{PreviewRenderer, readback::image_pixels},
+        rendering::preview::{GpuSourceProxy, PreviewRenderer, readback::image_pixels},
     };
 
     let (device, queue) = crate::gpu::test_device();
@@ -609,13 +609,13 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
             .image_recipe_for_native(id, &scan, Some(reference))
             .unwrap(),
     );
-    let area = scan.area();
-    let proxy = renderer
-        .camera_proxy(
-            &scan.camera_proxy().unwrap(),
-            [area.x, area.y, area.width, area.height],
-        )
-        .unwrap();
+    let proxy = GpuSourceProxy::fixture(
+        &device,
+        &queue,
+        &scan.camera_proxy().unwrap(),
+        scan.layout().unwrap().active_area,
+    )
+    .unwrap();
     let full = FrameRaster::full(recipe.composition).unwrap();
     let capture = PhotographRequest::Recipe(recipe);
     let target = OutputTarget::Srgb;

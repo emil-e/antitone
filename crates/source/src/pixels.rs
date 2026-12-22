@@ -36,7 +36,7 @@ type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone)]
 pub struct DevelopedSource {
     raw: Arc<FrozenRaw>,
-    proxy: Arc<Mutex<Weak<CameraPixels>>>,
+    proxy: Arc<Mutex<Weak<SourceProxy>>>,
     file: crate::FileKey,
     camera_to_ap1: DMat3,
     camera_model: String,
@@ -117,12 +117,12 @@ impl DevelopedSource {
 
     /// Join concurrent sampling of this development without retaining the result.
     /// Call on a worker: the first caller samples while others wait for its pixels.
-    pub fn camera_proxy(&self) -> Result<Arc<CameraPixels>> {
+    pub fn camera_proxy(&self) -> Result<Arc<SourceProxy>> {
         let mut current = self.proxy.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pixels) = current.upgrade() {
             return Ok(pixels);
         }
-        let pixels = Arc::new(CameraPixels::from_source(self)?);
+        let pixels = Arc::new(SourceProxy::from_source(self)?);
         *current = Arc::downgrade(&pixels);
         Ok(pixels)
     }
@@ -264,7 +264,7 @@ impl CameraGrid<'_> {
 /// Store binary16 bits relative to 2¹⁶ camera codes: a power-of-two scale keeps
 /// nominal white near one and leaves room for highlight and shading gains.
 #[derive(Clone)]
-pub struct CameraPixels {
+pub struct SourceProxy {
     identity: Option<CameraIdentity>,
     cached_file: Option<crate::FileKey>,
     width: u32,
@@ -293,7 +293,7 @@ impl ProxyStorageIdentity {
     }
 }
 
-impl CameraPixels {
+impl SourceProxy {
     pub const MAX_EDGE: u32 = 512;
     const SCALE: f32 = 65536.;
 

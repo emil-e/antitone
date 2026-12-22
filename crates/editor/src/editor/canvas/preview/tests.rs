@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     application::test_support::with_application,
     canvas::Zoom,
-    editor::tests::{developed_fixture, fixture_gpu},
+    editor::tests::{developed_fixture, fixture_gpu, fixture_proxy},
     exposure_reference::ReferenceExposure,
     photographic::stages::look::Looks,
     processing::InputSettings,
@@ -13,10 +13,16 @@ use egui_kittest::TestRenderer;
 use std::time::Duration;
 
 fn prepare(preview: &mut PhotoPreview, source: Arc<DevelopedSource>, executor: &Executor<'_>) {
-    let area = source.area();
+    use crate::source::{Development, DevelopmentWhiteBalance, SourceKey};
+
+    let renderer = preview.renderer().unwrap();
     preview.prepare_proxy(
-        [area.x, area.y, area.width, area.height],
-        async move { Ok(source.camera_proxy()?) },
+        async move {
+            let development =
+                Development::from_developed(&source, DevelopmentWhiteBalance::AsShot)?;
+            let key = SourceKey::new(source.path(), &development);
+            Ok(fixture_proxy(&renderer, source.camera_proxy()?, &key))
+        },
         executor,
     );
 }

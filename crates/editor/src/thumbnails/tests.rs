@@ -61,7 +61,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     let native_key =
         pollster::block_on(acquisition.photos.source_key(file.path(), &lookup, mode)).unwrap();
     assert!(
-        pollster::block_on(acquisition.previews.cached(&native_key))
+        pollster::block_on(acquisition.proxies.samples().cached(&native_key))
             .unwrap()
             .is_none()
     );
@@ -115,34 +115,52 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         .get_proxy(&native_key)
         .expect("source loader published camera samples");
     let resident = acquisition
-        .previews
+        .proxies
+        .samples()
         .cached(&native_key)
         .now_or_never()
         .expect("a memory hit must be drawable in the same pass")
         .unwrap()
         .unwrap();
     assert!(Arc::ptr_eq(&resident, &proxy));
-    let uploaded = renderer
-        .camera_proxy(&resident, native_key.development().layout.active_area)
+    let uploaded = acquisition
+        .proxies
+        .cached(&renderer, &native_key)
+        .now_or_never()
+        .unwrap()
+        .unwrap()
         .unwrap();
+    assert!(Arc::ptr_eq(&uploaded, camera.source_proxy().unwrap()));
     assert_eq!(uploaded.size(), proxy.dimensions());
 
     let other_cache = Arc::new(source_loading::PixelCache::new(0));
     let other = Acquisition::new(loader.provider(None), other_cache.clone(), None);
     assert!(other.photos.sources.known_viewing(&native_key).is_none());
     assert!(
-        pollster::block_on(other.previews.cached(&native_key))
+        pollster::block_on(other.proxies.samples().cached(&native_key))
             .unwrap()
             .is_none()
     );
-    let guard = other_cache.protect_proxies(vec![native_key.clone()]);
+    assert!(
+        other
+            .proxies
+            .cached(&renderer, &native_key)
+            .now_or_never()
+            .unwrap()
+            .unwrap()
+            .is_none()
+    );
     other_cache
         .publish_proxy(native_key.clone(), resident)
         .unwrap();
-    assert_eq!(other_cache.protected_bytes(), proxy.retained_bytes());
-    assert_eq!(cache.protected_bytes(), 0);
-    drop(guard);
-    assert_eq!(other_cache.protected_bytes(), 0);
+    let independent = other
+        .proxies
+        .cached(&renderer, &native_key)
+        .now_or_never()
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(!uploaded.same_source(&independent));
 
     assert_eq!(camera.texture().size(), proxy.dimensions());
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -180,6 +198,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
             key.version.recipe().unwrap().neutral.starting_exposure(),
             Some(resolved),
         );
+        assert!(Arc::ptr_eq(&uploaded, &frame.camera));
         assert_eq!(frame.texture.size(), proxy.dimensions());
         let pixels = image_pixels(&device, &queue, &frame.texture);
         assert!(

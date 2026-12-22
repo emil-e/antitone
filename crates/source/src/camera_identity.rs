@@ -68,7 +68,7 @@ impl DevelopedSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CameraPixels;
+    use crate::SourceProxy;
     use std::sync::Arc;
 
     fn fingerprint(identity: &CameraIdentity) -> u64 {
@@ -98,7 +98,7 @@ mod tests {
         let scan = DevelopedSource::open_fixture(file, Some([1.; 4])).unwrap();
         let identity = scan.identity();
         let native = Arc::downgrade(&scan.raw);
-        let proxy = CameraPixels::from_source(&scan).unwrap();
+        let proxy = SourceProxy::from_source(&scan).unwrap();
         assert!(proxy.identity() == Some(&identity));
         let reloaded = DevelopedSource::open_fixture(file, Some([1.; 4])).unwrap();
         let reloaded_identity = reloaded.identity();

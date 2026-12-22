@@ -1,4 +1,4 @@
-use crate::{CameraPixels, Development, FileKey, SourceKey, raw::DEVELOPMENT_REVISION};
+use crate::{Development, FileKey, SourceKey, SourceProxy, raw::DEVELOPMENT_REVISION};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -113,8 +113,8 @@ impl DiskCache {
         let identity = serde_json::to_vec(&(
             raw_revision,
             FORMAT_REVISION,
-            CameraPixels::MAX_EDGE,
-            CameraPixels::SAMPLING_VERSION,
+            SourceProxy::MAX_EDGE,
+            SourceProxy::SAMPLING_VERSION,
             key.file(),
             source,
         ))?;
@@ -123,7 +123,7 @@ impl DiskCache {
             .join(format!("{}.camera16", blake3::hash(&identity).to_hex())))
     }
 
-    pub fn load(&self, key: &SourceKey) -> io::Result<Option<Arc<CameraPixels>>> {
+    pub fn load(&self, key: &SourceKey) -> io::Result<Option<Arc<SourceProxy>>> {
         if self.budget() == 0 {
             return Ok(None);
         }
@@ -146,7 +146,7 @@ impl DiskCache {
         file.read_exact(&mut bytes)?;
         let header: Header = serde_json::from_slice(&bytes)?;
         let source = CachedDevelopment::from(key.development());
-        let dimensions = CameraPixels::dimensions_for(source.active_area.into())
+        let dimensions = SourceProxy::dimensions_for(source.active_area.into())
             .map_err(|error| invalid(&error.to_string()))?;
         if &header.file != key.file()
             || header.source != source
@@ -161,7 +161,7 @@ impl DiskCache {
         if file.read(&mut tail)? != 0 || checksum(bytes)? != header.checksum {
             return Err(invalid("camera preview cache pixel checksum/length"));
         }
-        let proxy = CameraPixels::from_verified_cache(
+        let proxy = SourceProxy::from_verified_cache(
             header.file,
             dimensions,
             pixels,
@@ -173,14 +173,14 @@ impl DiskCache {
         Ok(Some(Arc::new(proxy)))
     }
 
-    pub fn store_if_missing(&self, key: &SourceKey, proxy: &CameraPixels) -> io::Result<()> {
+    pub fn store_if_missing(&self, key: &SourceKey, proxy: &SourceProxy) -> io::Result<()> {
         if self.budget() != 0 && !self.path(key)?.exists() {
             self.store(key, proxy)?;
         }
         Ok(())
     }
 
-    pub fn store(&self, key: &SourceKey, proxy: &CameraPixels) -> io::Result<()> {
+    pub fn store(&self, key: &SourceKey, proxy: &SourceProxy) -> io::Result<()> {
         if !key.matches_proxy(proxy) || !proxy.matches_provenance(key.file(), key.development()) {
             return Err(invalid("camera preview differs from requested source"));
         }
@@ -310,7 +310,7 @@ mod tests {
         SourceKey::for_load(path, FileKey::from_locator(path), development)
     }
 
-    fn fixture() -> (SourceKey, CameraPixels) {
+    fn fixture() -> (SourceKey, SourceProxy) {
         let development = Development::synthetic(
             DevelopmentWhiteBalance::Unity,
             UNITY_WB,
@@ -318,7 +318,7 @@ mod tests {
             glam::DMat3::IDENTITY.to_cols_array_2d(),
         );
         let key = key_for("/fixture.ARW", &development);
-        let proxy = CameraPixels::from_cached(
+        let proxy = SourceProxy::from_cached(
             [2, 1],
             vec![
                 [1.25, 2.5, 3.75, 0.],
@@ -391,7 +391,7 @@ mod tests {
         cache.store(&key, &proxy).unwrap();
         // The preceding derivation identity had no camera-proxy sampling revision.
         let source = CachedDevelopment::from(key.development());
-        let legacy = serde_json::to_vec(&(3, CameraPixels::MAX_EDGE, key.file(), source)).unwrap();
+        let legacy = serde_json::to_vec(&(3, SourceProxy::MAX_EDGE, key.file(), source)).unwrap();
         let legacy_path = directory
             .path()
             .join(format!("{}.camera32", blake3::hash(&legacy).to_hex()));

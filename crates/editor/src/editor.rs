@@ -277,15 +277,14 @@ impl Editor {
         });
         editor.source_loader = Some(loader);
         let disk = crate::sys::cache_dir("antitone").map(|root| {
-            crate::source::camera_previews::disk::DiskCache::at(root.join("thumbnails-v5"))
+            crate::source::source_proxies::disk::DiskCache::at(root.join("thumbnails-v5"))
         });
         let cache = editor.document.cache.clone();
-        let acquisition =
-            crate::acquisition::Acquisition::new(sources.clone(), cache.clone(), disk);
+        let acquisition = crate::acquisition::Acquisition::new(sources.clone(), cache, disk);
         editor.source_backend = Some(sources);
         editor.document.set_acquisition(Some(acquisition.clone()));
         editor.document.thumbnails =
-            Thumbnails::new(display, cache, acquisition, hardware.thumbnail_bytes());
+            Thumbnails::new(display, acquisition, hardware.thumbnail_bytes());
         editor.set_cache_limits(hardware.defaults());
         editor.scopes = Scopes::new(device);
         editor
@@ -337,7 +336,7 @@ impl Editor {
     fn set_source_backend(
         &mut self,
         backend: Option<Arc<dyn source_loading::SourceProvider>>,
-        disk: Option<crate::source::camera_previews::disk::DiskCache>,
+        disk: Option<crate::source::source_proxies::disk::DiskCache>,
     ) {
         self.source_backend = backend.clone();
         let acquisition = backend.map(|backend| {

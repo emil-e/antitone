@@ -1,5 +1,8 @@
 //! Decode and render work with visible-before-eager GPU submission.
-use super::{ImageKey, Product, Proxy, Version};
+#[cfg(test)]
+use super::Proxy;
+use super::{ImageKey, Product, Version};
+use crate::rendering::preview::GpuSourceProxy;
 use crate::{
     Error, acquisition::Acquisition, rendering::preview::PreviewRenderer, source as source_loading,
 };
@@ -12,11 +15,9 @@ pub(crate) struct Job {
     pub(crate) locator: PathBuf,
     pub(crate) render: bool,
     pub(crate) priority: source_loading::Priority,
-    pub(crate) camera: Option<Arc<crate::rendering::preview::ThumbnailSource>>,
 }
 
 pub(crate) struct Outcome {
-    pub(crate) proxy: Option<Arc<Proxy>>,
     pub(crate) ticket: super::Ticket,
     pub(crate) key: ImageKey,
     pub(crate) image: Result<Option<Arc<Product>>, String>,
@@ -46,29 +47,9 @@ pub(crate) async fn prepare_proxy(
         .photos
         .proxy(locator, key.facts.clone(), key.mode, priority)
         .await?
-        .acquire(&acquisition.previews, recipe)
+        .acquire(acquisition.proxies.samples(), recipe)
         .await?;
     Ok(pixels)
-}
-
-fn make_image(
-    gpu: &PreviewRenderer,
-    job: &Job,
-    proxy: &Proxy,
-    active: &impl Fn() -> bool,
-    metrics: &mut ThumbnailMetrics,
-) -> Result<Option<Arc<Product>>, Error> {
-    if !active() {
-        return Ok(None);
-    }
-    let tick = std::time::Instant::now();
-    let image = gpu.resident_proxy(
-        proxy,
-        job.key.source.development()?.layout.active_area,
-        job.key.target,
-    )?;
-    metrics.image_seconds = tick.elapsed().as_secs_f64();
-    Ok(active().then(|| Product::camera(image)))
 }
 
 #[cfg(test)]
@@ -108,12 +89,9 @@ impl Services {
 }
 
 enum Input {
-    Proxy(Arc<Proxy>),
-    Retained,
-    Graded {
-        proxy: Option<Arc<Proxy>>,
-        calculation: Result<crate::rendering::preview::ThumbnailCalculation, Error>,
-    },
+    Proxy(Arc<GpuSourceProxy>),
+    Graded(Result<Box<crate::rendering::preview::ThumbnailCalculation>, Error>),
+    SamplesOnly,
     Retired,
 }
 
@@ -137,6 +115,7 @@ impl Worker {
     }
 
     async fn prepare_input(
+        &self,
         job: &mut Job,
         acquisition: Acquisition,
         metrics: &mut ThumbnailMetrics,
@@ -151,21 +130,35 @@ impl Worker {
                 job.priority,
             )
             .await?;
-        let recipe = match &mut job.key.version {
-            _ if !job.render => None,
-            Version::Unavailable(reason) => return Err(Error::Gpu(reason.clone())),
-            Version::Graded(recipe) if job.camera.is_some() => {
-                request.reuse(recipe).await?;
-                return Ok(Input::Retained);
-            }
-            Version::Graded(recipe) => Some(recipe),
-            Version::Camera => None,
+        let (input, lookup) = if job.render && self.active(job) {
+            let recipe = match &mut job.key.version {
+                Version::Unavailable(reason) => return Err(Error::Gpu(reason.clone())),
+                Version::Graded(recipe) => Some(recipe),
+                Version::Camera => None,
+            };
+            let (upload, lookup) = request
+                .prepare_gpu(&acquisition.proxies, &self.gpu, recipe)
+                .await?;
+            metrics.camera_reused = lookup.is_none();
+            let input = futures_lite::future::or(
+                async {
+                    job.ticket.0.wait().await;
+                    Ok(Input::SamplesOnly)
+                },
+                async { upload.await.map(Input::Proxy) },
+            )
+            .await?;
+            (input, lookup)
+        } else {
+            let (_, lookup) = request.acquire(acquisition.proxies.samples(), None).await?;
+            (Input::SamplesOnly, Some(lookup))
         };
-        let (pixels, lookup) = request.acquire(&acquisition.previews, recipe).await?;
-        metrics.source_hit = lookup.source_hit;
-        metrics.disk_hit = lookup.disk_hit;
-        metrics.disk_seconds = lookup.disk_seconds;
-        Ok(Input::Proxy(pixels))
+        if let Some(lookup) = lookup {
+            metrics.source_hit = lookup.source_hit;
+            metrics.disk_hit = lookup.disk_hit;
+            metrics.disk_seconds = lookup.disk_seconds;
+        }
+        Ok(input)
     }
 
     async fn compose(&self, work: &mut Work) {
@@ -178,10 +171,8 @@ impl Worker {
         else {
             return;
         };
-        let proxy = match &work.input {
-            Ok(Input::Retained) => None,
-            Ok(Input::Proxy(proxy)) => Some(proxy.clone()),
-            _ => return,
+        let Ok(Input::Proxy(proxy)) = &work.input else {
+            return;
         };
         let tick = std::time::Instant::now();
         let calculation = futures_lite::future::or(
@@ -189,68 +180,40 @@ impl Worker {
                 job.ticket.0.wait().await;
                 Err(Error::Cancelled)
             },
-            async {
-                if let Some(camera) = &job.camera {
-                    self.gpu
-                        .retained_thumbnail(camera.clone(), recipe.clone(), job.key.target)
-                        .await
-                } else {
-                    self.gpu
-                        .camera_thumbnail(
-                            proxy.as_ref().expect("new thumbnail requires a proxy"),
-                            recipe.clone(),
-                            job.key.target,
-                        )
-                        .await
-                }
-            },
+            self.gpu
+                .thumbnail(proxy.clone(), recipe.clone(), job.key.target),
         )
         .await;
         work.metrics.calculation_seconds = tick.elapsed().as_secs_f64();
-        work.metrics.camera_reused = job.camera.is_some();
-        work.input = Ok(Input::Graded { proxy, calculation });
+        work.input = Ok(Input::Graded(calculation.map(Box::new)));
     }
 
     fn finish(&self, mut work: Work) -> Outcome {
         let mut proper = false;
-        let mut produced = None;
         let job = &work.job;
         let image = (|| {
             if job.cancelled.is_cancelled() {
                 return Ok(None);
             }
-            let calculation = match work.input? {
-                Input::Graded { proxy, calculation } => {
-                    produced = proxy;
-                    Some(calculation)
-                }
-                Input::Proxy(proxy) => {
-                    produced = Some(proxy);
-                    None
-                }
-                Input::Retained | Input::Retired => return Ok(None),
-            };
-            // Camera acquisition completes for the document even if the GPU ticket retired.
-            proper = true;
-            if !job.render || !self.active(job) {
+            let input = work.input?;
+            proper = !matches!(input, Input::Retired);
+            if !self.active(job) {
                 return Ok(None);
             }
-            if let Some(calculation) = calculation {
-                let retired = || !self.active(job);
-                let tick = std::time::Instant::now();
-                let Some(view) = self.gpu.render_thumbnail(calculation?, &retired)? else {
-                    return Ok(None);
-                };
-                work.metrics.image_seconds = tick.elapsed().as_secs_f64();
-                return Ok(Some(Arc::new(Product::Graded(view))));
-            }
-            make_image(
-                &self.gpu,
-                job,
-                produced.as_ref().expect("inspection requires a proxy"),
-                &|| self.active(job),
-                &mut work.metrics,
-            )
+            let tick = std::time::Instant::now();
+            let product = match input {
+                Input::Graded(calculation) => self
+                    .gpu
+                    .render_thumbnail(*calculation?, &|| !self.active(job))?
+                    .map(|view| Arc::new(Product::Graded(view))),
+                Input::Proxy(proxy) => {
+                    let image = self.gpu.resident_proxy(proxy, job.key.target)?;
+                    self.active(job).then(|| Product::camera(image))
+                }
+                Input::SamplesOnly | Input::Retired => None,
+            };
+            work.metrics.image_seconds = tick.elapsed().as_secs_f64();
+            Ok(product)
         })()
         .map_err(|error: Error| error.to_string());
         log::debug!(
@@ -275,7 +238,6 @@ impl Worker {
             key: work.job.key,
             image,
             proper,
-            proxy: produced,
         }
     }
 }
@@ -316,7 +278,7 @@ impl Worker {
                 cancelled.wait().await;
                 Ok(Input::Retired)
             },
-            Self::prepare_input(&mut job, acquisition, &mut metrics),
+            self.prepare_input(&mut job, acquisition, &mut metrics),
         )
         .await;
         metrics.development_seconds = started.elapsed().as_secs_f64() - metrics.disk_seconds;

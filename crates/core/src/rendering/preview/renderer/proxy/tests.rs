@@ -1,7 +1,7 @@
 use super::*;
 use glam::DMat3;
 
-use crate::photographic::camera::SourceGeometry;
+use crate::photographic::camera::{ProcessingSource, SourceGeometry, identity::Identity};
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::test_inputs::AuthoredPhotograph;
@@ -13,18 +13,10 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 ))]
 use crate::render_fixture::RenderFixture;
 
-fn uploaded(
-    queue: &crate::gpu::submission::Queue,
-    size: [u32; 2],
-    source: ProcessingSource,
-) -> GpuProxy {
+fn uploaded(queue: &crate::gpu::submission::Queue, source: ProcessingSource) -> GpuSourceProxy {
     let source = Arc::new(source);
-    GpuProxy {
-        device: queue.device_id(),
-        identity: Identity::Resident(Arc::downgrade(&source)),
-        source,
-        size,
-    }
+    let identity = Identity::Resident(Arc::downgrade(&source));
+    GpuSourceProxy::from_source(queue, source, identity)
 }
 
 #[cfg(feature = "render")]
@@ -40,18 +32,22 @@ fn uploaded_samples_outlive_their_renderer_and_only_the_frame_needs_display_targ
         )
     };
     let area = [0, 0, 8, 8];
-    let pixels = Arc::new(
-        crate::scan::CameraPixels::from_cached(
-            [8, 8],
-            vec![[1100., 900., 750., 0.]; 64],
-            DMat3::IDENTITY,
-        )
-        .unwrap(),
-    );
+    let pixels = crate::scan::SourceProxy::from_cached(
+        [8, 8],
+        vec![[1100., 900., 750., 0.]; 64],
+        DMat3::IDENTITY,
+    )
+    .unwrap();
     let failure = Error::Gpu("controlled display initialization failure".into());
     let uploader = renderer().with_target_failure(failure.clone());
     let corrections = Arc::downgrade(uploader.corrections());
-    let proxy = uploader.camera_proxy(&pixels, area).unwrap();
+    let proxy = GpuSourceProxy::fixture(
+        uploader.evaluation().device(),
+        uploader.queue(),
+        &pixels,
+        area,
+    )
+    .unwrap();
     drop(uploader);
     assert!(
         corrections.upgrade().is_none(),
@@ -80,7 +76,9 @@ fn uploaded_samples_outlive_their_renderer_and_only_the_frame_needs_display_targ
     assert!(
         matches!(
             wrong_device.now_or_never(),
-            Some(Err(Error::InvalidParameter(_)))
+            Some(Err(Error::InvalidParameter(
+                "proxy belongs to a different GPU device"
+            )))
         ),
         "reject a foreign upload before consulting display resources"
     );
@@ -121,7 +119,6 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
     let size = [32, 16];
     let proxy = uploaded(
         &queue,
-        size,
         ProcessingSource::new(
             &device,
             &vec![[1000, 1200, 5000, 0]; (size[0] * size[1]) as usize],
@@ -224,7 +221,6 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
     let area = [120, 73, 23, 19];
     let proxy = uploaded(
         &queue,
-        size,
         ProcessingSource::new_continuous(
             &device,
             &[[32000., 22000., 16000., 0.]; 35],
@@ -348,7 +344,6 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
     );
     let proxy = uploaded(
         &queue,
-        [2, 2],
         ProcessingSource::new(
             &device,
             &[[32000, 22000, 16000, 0]; 4],
@@ -442,7 +437,6 @@ fn proxy_view_source_accepts_a_cropped_frame_output() {
         let size = [32, 16];
         let proxy = uploaded(
             &queue,
-            size,
             ProcessingSource::new_continuous(
                 &device,
                 &vec![[4000., 5000., 6000., 0.]; (size[0] * size[1]) as usize],

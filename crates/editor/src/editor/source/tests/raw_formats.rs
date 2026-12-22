@@ -190,17 +190,16 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             );
             assert!(pixels.windows(2).any(|p| p[0][..3] != p[1][..3]));
             bases.push(pixels);
-            let proxy = renderer
-                .camera_proxy(
-                    &scan.camera_proxy().unwrap(),
-                    developed.key.development().layout.active_area,
-                )
-                .unwrap();
+            let proxy = crate::editor::tests::fixture_proxy(
+                &renderer,
+                scan.camera_proxy().unwrap(),
+                &developed.key,
+            );
             assert!(
                 proxy
                     .size()
                     .into_iter()
-                    .all(|n| n > 0 && n <= crate::scan::CameraPixels::MAX_EDGE)
+                    .all(|n| n > 0 && n <= crate::scan::SourceProxy::MAX_EDGE)
             );
             let composition = Composition::new(
                 scan.area(),

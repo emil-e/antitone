@@ -427,30 +427,21 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
                     scan.camera_to_ap1(),
                 )
                 .unwrap();
-            let proxy = crate::scan::CameraPixels::from_source(&scan).unwrap();
-            let camera = crate::photographic::camera::ProcessingSource::new_continuous(
+            let proxy = crate::scan::SourceProxy::from_source(&scan).unwrap();
+            let camera = crate::rendering::preview::GpuSourceProxy::fixture(
                 &device,
-                &proxy.expand(),
-                proxy.camera_to_ap1(),
-                Some(
-                    crate::photographic::camera::SourceGeometry::new(
-                        [
-                            scan.area().x,
-                            scan.area().y,
-                            scan.area().width,
-                            scan.area().height,
-                        ],
-                        proxy.dimensions(),
-                    )
-                    .unwrap(),
-                ),
+                &queue,
+                &proxy,
+                scan.layout().unwrap().active_area,
             )
             .unwrap();
             let mut presentation = frame(&scan);
             presentation.output = proxy.dimensions();
-            let baseline = capture.proxy_prefix(&camera, None, presentation).unwrap();
+            let baseline = capture
+                .proxy_prefix(&camera.source, None, presentation)
+                .unwrap();
             let processed = capture
-                .proxy_processed(&device.limits(), &camera, None, presentation)
+                .proxy_processed(&device.limits(), &camera.source, None, presentation)
                 .unwrap();
             assert!(
                 processed

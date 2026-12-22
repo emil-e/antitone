@@ -13,15 +13,7 @@ fn controlled() -> (Thumbnails, mpsc::Receiver<Submission>) {
 pub(super) type ServiceResults = Vec<Result<Outcome, Stopped>>;
 
 // Standalone service input: no Editor command, continuation ownership or admission claim.
-pub(super) fn service_job(
-    thumbnails: &Thumbnails,
-    key: ImageKey,
-    locator: PathBuf,
-    render: bool,
-) -> Job {
-    let camera = render
-        .then(|| thumbnails.processed.camera_for(&key))
-        .flatten();
+pub(super) fn service_job(key: ImageKey, locator: PathBuf, render: bool) -> Job {
     Job {
         locator,
         cancelled: crate::cancellation::Cancellation::default(),
@@ -33,7 +25,6 @@ pub(super) fn service_job(
         } else {
             source_loading::Priority::Eager
         },
-        camera,
     }
 }
 
@@ -158,7 +149,6 @@ fn queued_thumbnail_results_do_not_install_after_source_development_changes() {
     document.project.input = InputSettings::Digital {};
     thumbnails.complete(
         Outcome {
-            proxy: None,
             ticket,
             key,
             image: Err("old outcome".into()),
@@ -280,7 +270,6 @@ fn repeated_failures_do_not_keep_obsolete_edits_alive() {
         let current = Arc::downgrade(key.version.recipe().unwrap());
         thumbnails.complete(
             Outcome {
-                proxy: None,
                 ticket,
                 key,
                 image: Err("failed grade".into()),
@@ -332,7 +321,6 @@ fn cancelled_gpu_ticket_retires_logical_authority_and_stale_results_do_not_insta
     let (replacement, replacement_key) = typed_ticket(&mut thumbnails, image_key);
     thumbnails.complete(
         Outcome {
-            proxy: None,
             ticket: old,
             key: old_key,
             image: Err("stale failure".into()),
@@ -348,7 +336,6 @@ fn cancelled_gpu_ticket_retires_logical_authority_and_stale_results_do_not_insta
     assert!(thumbnails.processed.cache.entries.is_empty());
     thumbnails.complete(
         Outcome {
-            proxy: None,
             ticket: replacement,
             key: replacement_key,
             image: Ok(None),
@@ -369,7 +356,6 @@ fn changed_document_identity_rejects_result_and_typed_worker_stop_clears_pending
     document.project.input = InputSettings::Digital {};
     thumbnails.complete(
         Outcome {
-            proxy: None,
             ticket,
             key: old_key,
             image: Err("old development".into()),
@@ -598,7 +584,6 @@ fn a_tool_photograph_applies_only_to_its_card_and_only_for_that_pass() {
         Outcome {
             ticket,
             key,
-            proxy: None,
             image: Err(message.into()),
             proper: true,
         }
@@ -1270,12 +1255,7 @@ fn worker_completion_wakes_an_awaiting_service_consumer_without_frame_polling() 
         let mut thumbnails = Thumbnails::with_disk(device, queue, renderers, None);
         let document = fixture();
         let id = document.project.sources[0].id;
-        let job = service_job(
-            &thumbnails,
-            key(&document, id),
-            document.source_path(id).unwrap(),
-            true,
-        );
+        let job = service_job(key(&document, id), document.source_path(id).unwrap(), true);
         complete_service_request(&mut thumbnails, &document, job);
         assert!(thumbnails.processed.pending.is_none());
         assert!(matches!(
@@ -1391,7 +1371,6 @@ fn finish_submission(
         submission
             .reply
             .send(Outcome {
-                proxy: None,
                 ticket: submission.job.ticket,
                 key: submission.job.key,
                 image,
@@ -2184,7 +2163,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
         let mut thumbnails =
             Thumbnails::with_disk(device.clone(), queue.clone(), renderers.clone(), Some(disk));
-        let job = service_job(&thumbnails, key(&document, id), path.clone(), true);
+        let job = service_job(key(&document, id), path.clone(), true);
         complete_service_request(&mut thumbnails, &document, job);
         assert_eq!(
             thumbnails.ready_count(&document, OutputTarget::DisplayP3),
@@ -2197,7 +2176,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
             renderers.clone(),
             Some(disk::DiskCache::at(directory.path().join("cache"))),
         );
-        let job = service_job(&positive, key(&document, id), path.clone(), true);
+        let job = service_job(key(&document, id), path.clone(), true);
         complete_service_request(&mut positive, &document, job);
         assert!(
             positive
@@ -2227,17 +2206,16 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
             .renderer
             .clone()
             .unwrap();
-        let image = {
-            let ready = editor.document.view().loaded().unwrap();
-            let pixels = Proxy::from_source(&ready.developed).unwrap();
-            renderer
-                .resident_proxy(
-                    &pixels,
-                    ready.key.development().layout.active_area,
-                    editor.document.target(),
-                )
-                .unwrap()
-        };
+        let proxy = editor
+            .document
+            .view()
+            .preview()
+            .developed_proxy()
+            .cloned()
+            .unwrap();
+        let image = renderer
+            .resident_proxy(proxy, editor.document.target())
+            .unwrap();
         let pixels = Arc::downgrade(&image);
         let product = Product::camera(image);
         let retained = Arc::downgrade(&product);

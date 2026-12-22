@@ -34,8 +34,6 @@ pub use development::{
 
 #[cfg(feature = "native")]
 mod cache;
-#[cfg(feature = "native")]
-pub mod camera_previews;
 #[cfg(all(test, feature = "dng-sdk"))]
 #[path = "../../../tests/support/dng_fixture.rs"]
 mod dng_fixture;
@@ -68,12 +66,12 @@ mod sony_fixture;
 #[cfg(feature = "native")]
 mod source_preview;
 #[cfg(feature = "native")]
+pub mod source_proxies;
+#[cfg(feature = "native")]
 mod transmission;
 
 #[cfg(feature = "native")]
-pub use cache::{Charges, PixelCache, ProxyProtection};
-#[cfg(feature = "native")]
-pub use camera_previews::CameraPreviews;
+pub use cache::{Charges, PixelCache};
 #[cfg(feature = "native")]
 pub use header::{InspectedHeader, InspectionRequest};
 #[cfg(feature = "native")]
@@ -81,11 +79,13 @@ pub use key::SourceKey;
 #[cfg(feature = "native")]
 pub use loader::{Priority, SourceLoader};
 #[cfg(feature = "native")]
-pub use pixels::{CameraGrid, CameraIdentity, CameraPixels, DevelopedSource, ProxyStorageIdentity};
+pub use pixels::{CameraGrid, CameraIdentity, DevelopedSource, ProxyStorageIdentity, SourceProxy};
 #[cfg(feature = "native")]
 use preview::PreviewLoader;
 #[cfg(feature = "native")]
 pub use source_preview::{SourcePreview, SourceWhiteBalance};
+#[cfg(feature = "native")]
+pub use source_proxies::SourceProxies;
 
 #[cfg(all(test, feature = "native"))]
 #[path = "../../../tests/support/preview_fixture.rs"]
@@ -100,14 +100,14 @@ pub type PreviewResult = Result<Option<std::sync::Arc<embedded_preview::Preview>
 /// another decode when optional retention is disabled. A cache hit needs no lease.
 #[cfg(feature = "native")]
 pub struct ProxyLoad {
-    pub lookup: camera_previews::Lookup,
-    pub pixels: std::sync::Arc<CameraPixels>,
+    pub lookup: source_proxies::Lookup,
+    pub pixels: std::sync::Arc<SourceProxy>,
     pub developed: Option<std::sync::Arc<DevelopedSource>>,
 }
 
 /// Acquire RAW headers, native pixels and embedded camera previews. Dropping a future
 /// retires that request; a native call in progress keeps its inputs until it finishes.
-/// [CameraPreviews] acquires sampled camera RGB separately from these source leases.
+/// [SourceProxies] acquires sampled camera RGB separately from these source leases.
 #[cfg(feature = "native")]
 pub trait SourceProvider: Send + Sync {
     fn inspect(

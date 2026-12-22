@@ -15,8 +15,7 @@ mod proxy;
 mod thumbnail;
 mod working;
 
-pub use proxy::GpuProxy;
-pub use thumbnail::{FinishedThumbnail, ThumbnailCalculation, ThumbnailSource};
+pub use thumbnail::{FinishedThumbnail, ThumbnailCalculation};
 pub use working::{PreparedView, ViewImages, ViewWork};
 
 pub struct PreviewRenderer {

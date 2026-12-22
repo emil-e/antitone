@@ -112,7 +112,7 @@ fn retain_preview(cache: &PixelCache, file: super::FileKey, result: &PreviewResu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CameraPreviews, DevelopedSource, Development};
+    use crate::{DevelopedSource, Development, SourceProxies};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Backend {
@@ -154,9 +154,9 @@ mod tests {
         let reused = load(scoped.as_ref()).unwrap();
         assert!(Arc::ptr_eq(&first, &reused));
         assert_eq!(backend.calls.load(Ordering::SeqCst), 1);
-        let previews = CameraPreviews::new(scoped.clone(), pixels, None);
+        let proxies = SourceProxies::new(scoped.clone(), pixels, None);
         let acquire = || {
-            futures_lite::future::block_on(previews.acquire(key.clone(), Priority::Foreground))
+            futures_lite::future::block_on(proxies.acquire(key.clone(), Priority::Foreground))
                 .unwrap()
         };
         let proxy = acquire();
@@ -171,7 +171,7 @@ mod tests {
             "proxy preparation reuses acquired native pixels"
         );
         let pixels = Arc::downgrade(&proxy);
-        drop((reused_proxy, previews, scoped));
+        drop((reused_proxy, proxies, scoped));
         assert!(
             owner.upgrade().is_none(),
             "pixel leases do not retain the cache"

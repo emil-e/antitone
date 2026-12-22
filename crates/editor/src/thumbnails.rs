@@ -1,14 +1,12 @@
 //! Processed thumbnails: image retention, preparation and worker execution.
 
-pub(crate) use crate::scan::CameraPixels as Proxy;
+pub(crate) use crate::scan::SourceProxy as Proxy;
 use crate::{
     Error,
     acquisition::Acquisition,
     project::SourceId,
     rendering::OutputTarget,
-    rendering::preview::{
-        CameraCalculation, DisplayTexture, FinishedThumbnail, PreviewRenderer, ThumbnailSource,
-    },
+    rendering::preview::{CameraCalculation, DisplayTexture, FinishedThumbnail, PreviewRenderer},
     source::{self as source_loading, SourceKey as NativeKey},
 };
 use std::{
@@ -101,7 +99,6 @@ impl Processed {
             return None;
         };
         let ticket = Ticket::default();
-        let camera = render.then(|| self.camera_for(&key)).flatten();
         let cancelled = crate::cancellation::Cancellation::default();
         let retire = cancelled.cancel_on_drop();
         let job = Job {
@@ -111,7 +108,6 @@ impl Processed {
             locator,
             render,
             priority,
-            camera,
         };
         self.pending = Some((ticket.clone(), key.clone()));
         Some((
@@ -217,16 +213,6 @@ impl Processed {
 
     pub(crate) fn can_retain(&self, key: &ImageKey) -> bool {
         self.cache.can_retain(key.estimated_product_bytes())
-    }
-
-    pub(crate) fn camera_for(&self, key: &ImageKey) -> Option<Arc<ThumbnailSource>> {
-        key.version.recipe()?;
-        self.cache.entries.iter().rev().find_map(|(old, product)| {
-            let finished = product.as_ref().ok()?.positive()?;
-            key.source
-                .same_pixels(&old.source)
-                .then(|| finished.camera.clone())
-        })
     }
 
     pub(crate) fn previous_product(&self, key: &ImageKey) -> Option<(&ImageKey, &Arc<Product>)> {

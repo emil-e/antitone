@@ -3,7 +3,7 @@ use crate::{
     application::{Executor, Task},
     frame_raster::FrameRaster,
     rendering::OutputTarget,
-    rendering::preview::{DisplayFrame, GpuProxy, PhotographRequest, PreviewRenderer},
+    rendering::preview::{DisplayFrame, GpuSourceProxy, PhotographRequest, PreviewRenderer},
 };
 use futures_util::FutureExt;
 use std::{panic::AssertUnwindSafe, sync::Arc};
@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 #[derive(Clone)]
 pub(in crate::editor) struct Demand {
-    pub proxy: GpuProxy,
+    pub proxy: Arc<GpuSourceProxy>,
     pub frame: FrameRaster,
     pub capture: PhotographRequest,
     pub target: OutputTarget,

@@ -106,7 +106,11 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
             flat.open(
                 path,
                 Some([96, 80, 192, 160].into()),
-                Some(loader.provider(None)),
+                Some(crate::acquisition::Acquisition::new(
+                    loader.provider(None),
+                    Arc::new(crate::source::PixelCache::new(0)),
+                    None,
+                )),
                 crate::editor::canvas::SourceView::new(&display),
                 &cx,
             )

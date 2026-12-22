@@ -218,7 +218,12 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 gpu_bytes: 0,
             })
         });
-        harness.read(|editor| assert!(editor.document.cache.protected_bytes() > 0));
+        wait_for(&mut harness, |editor| {
+            editor.document.view().preview().developed_proxy().is_some()
+        });
+        let upload = harness.read(|editor| {
+            std::sync::Arc::downgrade(editor.document.view().preview().developed_proxy().unwrap())
+        });
         request_removal(&mut harness, "photo-1.dng");
         harness.get_by_label("Remove photos").click();
         harness.step();
@@ -237,7 +242,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             let charges = e.document.cache.charges();
             charges.retained == 0 && charges.leased_only == 0
         });
-        harness.read(|editor| assert_eq!(editor.document.cache.protected_bytes(), 0));
+        wait_for(&mut harness, |_| upload.upgrade().is_none());
         save_capture(&harness.render().unwrap(), "roll-empty-offscreen");
         save_existing_project(&mut harness);
         native_file_action(&mut harness, crate::platform::menu::Action::New);

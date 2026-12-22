@@ -276,13 +276,11 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 &crate::source::SourceLoader::new(),
                 None,
             );
-            let proxy = cold
-                .renderer(preview.queue())
-                .camera_proxy(
-                    &uncorrected.developed.camera_proxy().unwrap(),
-                    uncorrected.key.development().layout.active_area,
-                )
-                .unwrap();
+            let proxy = crate::editor::tests::fixture_proxy(
+                &cold.renderer(preview.queue()),
+                uncorrected.developed.camera_proxy().unwrap(),
+                &uncorrected.key,
+            );
             (
                 e.document.accepted().project.input.clone(),
                 e.document.accepted().project.input.flat_field().cloned(),
@@ -407,7 +405,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
     fn proxy_pixels(
         e: &Editor,
         ready: &crate::editor::NativePhoto,
-        proxy: &crate::rendering::preview::GpuProxy,
+        proxy: &crate::rendering::preview::GpuSourceProxy,
         input: InputSettings,
     ) -> Vec<[f32; 4]> {
         use crate::rendering::preview::PhotographRequest;

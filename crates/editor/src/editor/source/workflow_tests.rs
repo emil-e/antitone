@@ -285,7 +285,7 @@ fn wait_selected(control: &HeldSources, app: &mut TestApplication<'_, Editor>) -
 
 #[test]
 fn a_cache_miss_does_not_request_more_pixels_and_native_delivery_retires_a_blocked_lookup() {
-    use crate::source::camera_previews::disk::DiskCache;
+    use crate::source::source_proxies::disk::DiskCache;
 
     let (provider, control) = held_provider();
     let mut editor = editor(provider);
@@ -319,7 +319,6 @@ fn a_cache_miss_does_not_request_more_pixels_and_native_delivery_retires_a_block
         assert!(abandoned.is_retired());
         app.read(|editor| {
             assert!(editor.document.view().pending_proxy().is_none());
-            assert_eq!(editor.document.cache.protected_bytes(), 0);
             assert!(editor.document.cache.get_proxy(&key).is_none());
         });
 

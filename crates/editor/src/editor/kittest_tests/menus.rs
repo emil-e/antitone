@@ -79,7 +79,7 @@ fn settings_close_discards_private_text_and_preserves_a_confirmed_cache_limit() 
 
 #[test]
 fn disk_limit_trims_the_shared_preview_directory_and_reset_restores_the_default() {
-    use crate::source::camera_previews::disk::DiskCache;
+    use crate::source::source_proxies::disk::DiskCache;
     use egui::accesskit::Role;
 
     editor_harness(|mut harness, _| {

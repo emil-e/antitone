@@ -72,12 +72,7 @@ fn complete(
 ) -> Result<Arc<Product>, String> {
     let id = key.source.id;
     thumbnails.processed.protect_images(vec![key.clone()]);
-    let job = tests::service_job(
-        thumbnails,
-        key.clone(),
-        document.source_path(id).unwrap(),
-        true,
-    );
+    let job = tests::service_job(key.clone(), document.source_path(id).unwrap(), true);
     tests::complete_service_request(thumbnails, document, job);
     thumbnails
         .processed
@@ -397,18 +392,15 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
     );
     let mut document = document();
     let id = document.project.sources[0].id;
-    let native = crate::scan::DevelopedSource::open(
-        &document.source_path(id).unwrap(),
-        document.project.acquisition_wb(),
-    )
-    .unwrap();
-    let proxy = Proxy::from_source(&native).unwrap();
-    let image = thumbnails
-        .processed
-        .gpu
-        .as_ref()
-        .unwrap()
-        .resident_proxy(&proxy, document.fixture_area(id), OutputTarget::DisplayP3)
+    let photo = prepare_source(&document, id, &source_loading::SourceLoader::new(), None);
+    let renderer = thumbnails.processed.gpu.as_ref().unwrap();
+    let proxy = crate::editor::tests::fixture_proxy(
+        renderer,
+        photo.developed.camera_proxy().unwrap(),
+        &photo.key,
+    );
+    let image = renderer
+        .resident_proxy(proxy, OutputTarget::DisplayP3)
         .unwrap();
     document.project.rendering.reproduction =
         Some(Selection::BlackAndWhitePrint(monochrome::Paper::default().into()).record());
@@ -484,7 +476,7 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
     // left should still reuse the warm process.
     let renderer = thumbnails.processed.gpu.as_ref().unwrap();
     let request = || {
-        renderer.retained_thumbnail(
+        renderer.thumbnail(
             worker.positive().unwrap().camera.clone(),
             key.version.recipe().unwrap().clone(),
             key.target,

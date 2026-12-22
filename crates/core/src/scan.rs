@@ -1,6 +1,6 @@
 //! Photographic interpretation and measurements over physical source pixels.
 use crate::{Error, raw::Rect};
-pub use antitone_source::{CameraIdentity, CameraPixels, DevelopedSource};
+pub use antitone_source::{CameraIdentity, DevelopedSource, SourceProxy};
 use glam::{DMat3, DVec3};
 use std::sync::Arc;
 

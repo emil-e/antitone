@@ -1,6 +1,6 @@
 use super::*;
 use crate::rendering::OutputTarget;
-use crate::rendering::preview::{PhotographRequest, ThumbnailSource};
+use crate::rendering::preview::{GpuSourceProxy, PhotographRequest};
 
 #[test]
 fn deferred_and_worker_rasters_release_pending_inputs_and_produce_identical_pixels() {
@@ -46,7 +46,7 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
     }
     let recipe = Arc::new(recipe);
     let size = [128_u32, 96_u32];
-    let proxy = crate::scan::CameraPixels::from_cached(
+    let proxy = crate::scan::SourceProxy::from_cached(
         size,
         vec![[20000., 30000., 40000., 0.]; (size[0] * size[1]) as usize],
         glam::DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1),
@@ -57,7 +57,8 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
         let (device, queue, renderer) = crate::photographic::test_support::render_context();
         renderer.evaluation().set_retention_limit(0);
 
-        let camera = ThumbnailSource::upload(&device, &queue, &proxy, area.into()).unwrap();
+        let camera = GpuSourceProxy::fixture(&device, &queue, &proxy, area).unwrap();
+        let spec = camera.thumbnail_request().unwrap();
         let definition = pollster::block_on(
             crate::photographic::graph::composition::preview::Preview {
                 limits: &device.limits(),
@@ -67,7 +68,7 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
                 looks: renderer.looks(),
                 target: renderer.drt(OutputTarget::Srgb),
             }
-            .thumbnail(&recipe, &camera.source, &camera.spec),
+            .thumbnail(&recipe, &camera.source, &spec),
         )
         .unwrap();
         let capture = PhotographRequest::Recipe(recipe.clone());
@@ -107,9 +108,7 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
             );
         }
         let region = definition.domain().finite().unwrap();
-        let image =
-            PreparedRaster::from_recorded(camera.spec.clone(), definition, region, recorded)
-                .unwrap();
+        let image = PreparedRaster::from_recorded(spec, definition, region, recorded).unwrap();
         let view =
             DisplayFrame::from_image(&device, image.clone(), capture, OutputTarget::Srgb).unwrap();
         view.ensure_submitted(&device, &queue, &|| {});

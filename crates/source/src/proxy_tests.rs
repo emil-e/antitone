@@ -23,7 +23,7 @@ fn camera_consumers_share_live_pixels_but_the_development_does_not_retain_them()
 
 #[test]
 fn packed_proxy_preserves_fractional_codes_white_and_highlights() {
-    let proxy = CameraPixels::from_cached(
+    let proxy = SourceProxy::from_cached(
         [2, 1],
         vec![[0.25, 1., 65535., 0.], [65536., 131072., 0., 0.]],
         DMat3::IDENTITY,
@@ -49,7 +49,7 @@ fn authored_scan() -> Arc<DevelopedSource> {
 #[test]
 fn minified_camera_proxy_averages_a_bounded_grid_in_continuous_camera_units() {
     let scan = authored_scan();
-    let proxy = CameraPixels::sample(&scan, 16).unwrap();
+    let proxy = SourceProxy::sample(&scan, 16).unwrap();
     let [width, height] = proxy.dimensions();
     let area = scan.area();
     let image = scan.camera_image().unwrap();
@@ -94,7 +94,7 @@ fn minified_camera_proxy_averages_a_bounded_grid_in_continuous_camera_units() {
 fn restored_proxy_identity_tracks_storage_without_retaining_samples() {
     let file = crate::FileKey::from_locator(Path::new("source.ARW"));
     let restore = || {
-        CameraPixels::from_verified_cache(file.clone(), [1, 1], vec![[0x3c00; 3]], DMat3::IDENTITY)
+        SourceProxy::from_verified_cache(file.clone(), [1, 1], vec![[0x3c00; 3]], DMat3::IDENTITY)
             .unwrap()
     };
 
@@ -114,8 +114,8 @@ fn known_proxy_provenance_checks_file_and_applied_gains() {
         crate::Development::from_developed(&scan, crate::DevelopmentWhiteBalance::AsShot).unwrap();
     let file = crate::FileKey::from_locator(scan.path());
     let other = crate::FileKey::from_locator(&scan.path().with_file_name("another.dng"));
-    let proxy = CameraPixels::from_source(&scan).unwrap();
-    let restored = CameraPixels::from_verified_cache(
+    let proxy = SourceProxy::from_source(&scan).unwrap();
+    let restored = SourceProxy::from_verified_cache(
         file.clone(),
         proxy.dimensions(),
         proxy.encoded().to_vec(),
@@ -135,7 +135,7 @@ fn known_proxy_provenance_checks_file_and_applied_gains() {
 #[test]
 fn native_sized_camera_proxy_rounds_each_sample_once_without_upscaling() {
     let scan = authored_scan();
-    let proxy = CameraPixels::from_source(&scan).unwrap();
+    let proxy = SourceProxy::from_source(&scan).unwrap();
     assert_eq!(proxy.dimensions(), [scan.area().width, scan.area().height]);
     let image = scan.camera_image().unwrap();
     let decoded = proxy.expand();
