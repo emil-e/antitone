@@ -1,17 +1,14 @@
-#[path = "support/negative_response.rs"]
-mod negative_response;
-
-use antitone::grade::GradeSettings;
 use antitone::{
-    color::{Balance, wb_matrix},
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerPipeline},
+    color::{Balance, neutral_wb, wb_matrix},
+    grade::{GradeSettings, GradingSnapshot},
     processing::{
-        Calibration, DEFAULT_GAMMA, FilmBaseline, InputSettings, Inversion, NegativeInput,
-        Pipeline, Response,
+        Calibration, Characteristic, FilmBaseline, Illumination, InputPipeline, NegativeInput,
+        Pipeline, corrected_densities,
     },
-    sampling::{film_neutral, mean},
+    sampling::white_balance,
 };
 use glam::{DMat3, DVec3};
-use negative_response::scan_for_positive;
 
 fn calibration() -> Calibration {
     Calibration {
@@ -20,35 +17,12 @@ fn calibration() -> Calibration {
 }
 
 fn matrix() -> DMat3 {
-    DMat3::from_cols(
-        DVec3::new(1.1, 0.03, -0.07),
-        DVec3::new(0.2, 0.8, -0.1),
-        DVec3::new(-0.03, 0.08, 1.3),
-    )
-}
-
-fn negative(cal: Calibration, response: Response, balance: Balance) -> NegativeInput {
-    NegativeInput {
-        calibration: cal,
-        response,
-        gamma: DEFAULT_GAMMA,
-        gamma_balance: balance,
-    }
-}
-
-fn input(negative: NegativeInput) -> InputSettings {
-    InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative {
-            dmin: Some(negative.calibration.dmin),
-            response: negative.response,
-            gamma: negative.gamma,
-            gamma_balance: negative.gamma_balance,
-        },
-        noise_reduction: Default::default(),
-        flat_field: None,
-        baseline: Default::default(),
-        scan_orientation: Default::default(),
-    }
+    DMat3::from_cols_array_2d(&[
+        [0.8767175580708746, 0.3018477786064227, -0.1785653305505068],
+        [-0.02715515093509285, 1.388610987488144, -0.3614556452257823],
+        [0.001892225308476811, -0.15268496171037918, 1.15079274266198],
+    ])
+    .transpose()
 }
 
 fn close(a: DVec3, b: DVec3) {
@@ -58,10 +32,18 @@ fn close(a: DVec3, b: DVec3) {
     );
 }
 
+// The scanner study's chromatic probe under 6500 K white light. Projecting
+// its corrected densities [0.854504820108, 0.504999428724, 0.355625218957]
+// through the K pair and default characteristic gives this ungraded AP1.
+const PROBE_AP1: DVec3 = DVec3::new(0.3003113805891471, 0.14188984974889735, 0.08972885852000606);
+
+fn probe() -> DVec3 {
+    calibration().dmin * DVec3::new(0.51, 0.44, 0.38).map(|d| 10_f64.powf(-d))
+}
+
 #[test]
-fn camera_matrix_follows_inversion_and_precedes_photographic_wb() {
+fn camera_characterizes_density_without_a_second_camera_matrix_before_wb() {
     let cal = calibration();
-    let interpretation = negative(cal, Response::film(), Balance::default());
     let roll = FilmBaseline {
         exposure: 1.25,
         wb: Balance {
@@ -77,56 +59,49 @@ fn camera_matrix_follows_inversion_and_precedes_photographic_wb() {
         },
         ..GradeSettings::default()
     };
-    let camera = DVec3::new(0.01, 0.1, 0.1);
-    let inverted = Inversion::new(interpretation)
+    let ungraded = InputPipeline::new(cal, matrix())
         .unwrap()
-        .apply(camera)
+        .apply(probe())
+        .unwrap()
+        .rgb;
+    close(ungraded, PROBE_AP1);
+    assert!((matrix() * ungraded - ungraded).abs().max_element() > 0.01);
+    let layers = GradingSnapshot::new(vec![AdjustmentLayer::global(photo)]).unwrap();
+    let actual = AdjustmentLayerPipeline::new(cal, roll, layers, matrix())
+        .unwrap()
+        .apply(probe(), [0, 0])
         .unwrap();
-    let actual = antitone::grade::GradingSnapshot::new(vec![
-        antitone::adjustment_layers::AdjustmentLayer::global(photo),
-    ])
-    .and_then(|layers| {
-        antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-            input(interpretation),
-            roll,
-            layers,
-            matrix(),
-        )
-    })
-    .unwrap()
-    .apply(camera, [0, 0])
-    .unwrap();
     close(
         actual.rgb,
-        wb_matrix(photo.wb).unwrap()
-            * wb_matrix(roll.wb).unwrap()
-            * matrix()
-            * inverted.rgb
-            * 0.75_f64.exp2(),
+        wb_matrix(photo.wb).unwrap() * wb_matrix(roll.wb).unwrap() * PROBE_AP1 * 0.75_f64.exp2(),
     );
-    let mixed_calibration = Calibration {
-        dmin: matrix() * cal.dmin,
+}
+
+#[test]
+fn gamma_balance_scales_corrected_densities_before_record_separation() {
+    let mut negative = NegativeInput::from(calibration());
+    negative.characteristic = Characteristic {
+        gamma: 0.68,
+        toe: 3.875,
+        shoulder: 0.02,
     };
-    let mixed = Inversion::new(negative(
-        mixed_calibration,
-        Response::film(),
-        Balance::default(),
-    ))
-    .unwrap()
-    .apply(matrix() * camera)
-    .unwrap()
-    .rgb;
-    assert!((mixed - matrix() * inverted.rgb).abs().max_element() > 0.01);
+    negative.set_gamma_balance(Balance {
+        warmth: 0.2,
+        tint: -0.1,
+    });
+    // Same study probe with log-opponent offsets removed from the corrected
+    // densities, then the K pair with the above non-default characteristic.
+    let expected = DVec3::new(0.17743041347642038, 0.0951313550002441, 0.08229541161147359);
+    for gains in [DVec3::ONE, DVec3::new(2., 0.75, 0.4)] {
+        let basis = matrix() * DMat3::from_diagonal(gains);
+        let pipeline = InputPipeline::new(negative, basis).unwrap();
+        close(pipeline.apply(probe()).unwrap().rgb, expected);
+    }
 }
 
 #[test]
 fn white_balance_is_a_replacement_residual_after_roll_wb_not_a_second_total_correction() {
-    let cal = calibration();
-    let total = Balance {
-        warmth: 0.3,
-        tint: -0.2,
-    };
-    let interpretation = negative(cal, Response::film(), Balance::default());
+    let total = neutral_wb(PROBE_AP1).unwrap();
     let roll = FilmBaseline {
         wb: Balance {
             warmth: 0.12,
@@ -134,169 +109,101 @@ fn white_balance_is_a_replacement_residual_after_roll_wb_not_a_second_total_corr
         },
         ..FilmBaseline::default()
     };
-    let cast = wb_matrix(total).unwrap().inverse() * DVec3::splat(0.2);
-    let scan = scan_for_positive(interpretation, matrix().inverse() * cast);
-    let before_photo = Pipeline::new(input(interpretation), roll, matrix())
+    let before_photo = Pipeline::new(calibration(), roll, matrix())
         .unwrap()
-        .apply(scan)
+        .apply(probe())
         .unwrap()
         .rgb;
-    let residual = antitone::sampling::white_balance(&[before_photo]).unwrap();
+    let residual = white_balance(&[before_photo]).unwrap();
     assert!((residual.warmth - (total.warmth - roll.wb.warmth)).abs() < 1e-11);
     assert!((residual.tint - (total.tint - roll.wb.tint)).abs() < 1e-11);
     let photo = GradeSettings {
         wb: residual,
         ..GradeSettings::default()
     };
-    close(
-        antitone::grade::GradingSnapshot::new(vec![
-            antitone::adjustment_layers::AdjustmentLayer::global(photo),
-        ])
-        .and_then(|layers| {
-            antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-                input(interpretation),
-                roll,
-                layers,
-                matrix(),
-            )
-        })
+    let layers = GradingSnapshot::new(vec![AdjustmentLayer::global(photo)]).unwrap();
+    let corrected = AdjustmentLayerPipeline::new(calibration(), roll, layers, matrix())
         .unwrap()
-        .apply(scan, [0, 0])
+        .apply(probe(), [0, 0])
         .unwrap()
-        .rgb,
-        DVec3::splat(0.2),
-    );
+        .rgb;
+    close(corrected, wb_matrix(total).unwrap() * PROBE_AP1);
+    close(corrected, DVec3::splat(corrected.y));
 }
 
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
-fn signed_working_values_and_zero_camera_light_stay_finite() {
-    let cal = calibration();
-    let interpretation = negative(cal, Response::film(), Balance::default());
-    let roll = FilmBaseline::default();
-    let camera = scan_for_positive(interpretation, DVec3::new(0., 0.5, 0.001));
-    let pipeline = Pipeline::new(input(interpretation), roll, matrix()).unwrap();
-    let positive = pipeline.apply(camera).unwrap();
-    assert!(positive.rgb.z < 0.);
-    assert!(
-        pipeline
-            .apply(DVec3::new(0., 0.05, 0.08))
-            .unwrap()
-            .rgb
-            .is_finite()
-    );
-}
+fn gamma_fit_recovers_corrected_spans_across_densities_not_camera_light_or_ap1() {
+    use antitone::roll_analysis::balance_from_spans;
+    use antitone::sampling::weighted_mean;
 
-#[test]
-fn roll_neutral_fits_actual_response_to_unequal_camera_white_not_equal_channels() {
+    // The narrowband projection is linear in measured density. Thus all
+    // densities along this ray have the same log-opponent coordinates.
+    let light = Illumination::NarrowbandRgb {};
     let cal = calibration();
-    let target = matrix().inverse() * DVec3::ONE;
-    assert!(target.min_element() > 0. && target.max_element() - target.min_element() > 0.1);
-    for response in [
-        Response::film(),
-        Response {
-            toe: 3.875,
-            shoulder: 0.02,
-        },
-    ] {
-        let truth = negative(
-            cal,
-            response,
-            Balance {
-                warmth: 0.2,
-                tint: -0.1,
-            },
-        );
-        let patch = [0.02, 0.05, 0.1, 0.25].map(|e| scan_for_positive(truth, target * e));
-        let initial = negative(cal, response, Balance::default());
-        let balance = film_neutral(initial, &patch, matrix()).unwrap();
-        assert!((balance.warmth - truth.gamma_balance.warmth).abs() < 1e-8);
-        assert!((balance.tint - truth.gamma_balance.tint).abs() < 1e-8);
-        let fitted = negative(cal, response, balance);
-        let values: Vec<_> = patch
-            .iter()
-            .map(|p| Inversion::new(fitted).unwrap().apply(*p).unwrap().rgb)
-            .collect();
-        let neutral = matrix() * mean(&values).unwrap();
-        assert!((neutral - DVec3::splat(0.105)).abs().max_element() < 1e-9);
-        assert_eq!(initial.gamma, truth.gamma);
-        assert_eq!(initial.response, truth.response);
+    let axis = DVec3::new(0.51, 0.44, 0.38);
+    let corrected = DVec3::new(0.5495649801074982, 0.44776227308078886, 0.35487935668730813);
+    let expected = balance_from_spans(corrected).unwrap().unwrap();
+    assert_ne!(expected, balance_from_spans(axis).unwrap().unwrap());
+    for strength in [0.025, 0.1, 0.5, 1., 2., 4.] {
+        let scan = cal.dmin * axis.map(|d| 10_f64.powf(-strength * d));
+        let span = corrected_densities(scan, cal, light, matrix()).unwrap();
+        close(span, corrected * strength);
+        let fitted = balance_from_spans(span).unwrap().unwrap();
+        assert!((fitted.warmth - expected.warmth).abs() < 1e-10);
+        assert!((fitted.tint - expected.tint).abs() < 1e-10);
+        let balanced = span / fitted.offsets().unwrap().exp();
+        close(balanced, DVec3::splat(balanced.y));
     }
-}
 
-#[test]
-fn roll_neutral_recovers_the_same_balance_across_dark_middle_and_light_patches() {
-    let cal = Calibration {
-        dmin: DVec3::new(0.14, 0.098, 0.094),
-    };
-    let truth = negative(
-        cal,
-        Response::film(),
-        Balance {
-            warmth: -0.56,
-            tint: -0.03,
-        },
+    // The picker measures the weighted camera patch before taking logarithms.
+    let delta = probe() * DVec3::new(0.1, -0.2, 0.25);
+    let patch = [(probe() + delta, 0.5), (probe() - delta * 0.5, 1.)];
+    let span = corrected_densities(weighted_mean(&patch).unwrap(), cal, light, matrix()).unwrap();
+    close(span, corrected);
+    let per_site = patch.map(|(p, w)| (corrected_densities(p, cal, light, matrix()).unwrap(), w));
+    assert!(
+        (weighted_mean(&per_site).unwrap() - span)
+            .abs()
+            .max_element()
+            > 0.001
     );
-    let initial = negative(cal, Response::film(), Balance::default());
-    let target = matrix().inverse() * DVec3::ONE;
-    let inverse = Inversion::new(truth).unwrap();
-    let points: [_; 90] = std::array::from_fn(|i| {
-        let y = 2_f64.powf(-7. + i as f64 / 89. * 6.8);
-        let p = scan_for_positive(truth, target * y);
-        assert!(p.min_element() > 0.);
-        assert!(
-            (matrix() * inverse.apply(p).unwrap().rgb - DVec3::splat(y))
-                .abs()
-                .max_element()
-                < 1e-11
-        );
-        p
-    });
-    for patch in [
-        points.as_slice(),
-        &points[..30],
-        &points[30..60],
-        &points[60..],
-    ] {
-        let fitted = film_neutral(initial, patch, matrix()).unwrap();
-        assert!((fitted.warmth - truth.gamma_balance.warmth).abs() < 1e-8);
-        assert!((fitted.tint - truth.gamma_balance.tint).abs() < 1e-8);
+    for scan in [cal.dmin, cal.dmin * 1.1] {
+        let span = corrected_densities(scan, cal, light, matrix()).unwrap();
+        assert!(balance_from_spans(span).is_err());
     }
 }
 
 #[cfg(feature = "gpu")]
 #[test]
 fn gpu_parameter_admission_does_not_require_a_range_proof_for_all_camera_samples() {
+    use antitone::photographic::stages::interpretation::InputTransform;
     let cal = Calibration {
         dmin: DVec3::splat(0.001),
     };
-    let result = antitone::photographic::parameters::ProcessingParameters::positive(
-        negative(
-            cal,
-            Response {
-                toe: 1.,
-                shoulder: 0.,
-            },
-            Balance::default(),
-        ),
-        FilmBaseline::default(),
-        // Representable matrix coefficients, even though transforming the
-        // brightest possible inversion output would overflow f32.
-        DMat3::from_diagonal(DVec3::splat(3e35)),
-    );
-    result.unwrap();
+    // A large representable camera gain is normalized by characterization.
+    InputTransform::new(cal, DMat3::from_diagonal(DVec3::splat(3e35))).unwrap();
 }
 
 #[test]
-fn invalid_matrix_or_nonpositive_camera_neutral_is_rejected() {
+fn invalid_camera_basis_and_nonfinite_measurements_reject() {
     for invalid in [DMat3::ZERO, DMat3::from_diagonal(DVec3::splat(f64::NAN))] {
         assert!(Pipeline::new(calibration(), FilmBaseline::default(), invalid).is_err());
-        assert!(film_neutral(calibration(), &[DVec3::splat(0.05)], invalid).is_err());
+        assert!(
+            corrected_densities(probe(), calibration(), Illumination::default(), invalid).is_err()
+        );
     }
     assert!(
-        film_neutral(
+        corrected_densities(
+            DVec3::splat(f64::NAN),
             calibration(),
-            &[DVec3::splat(0.05)],
-            DMat3::from_diagonal(DVec3::new(1., -1., 1.))
+            Illumination::default(),
+            matrix()
         )
         .is_err()
     );

@@ -14,6 +14,7 @@ struct BakeProbes {
 
 #[derive(Deserialize)]
 struct PaperProbes {
+    paper_log_h: Vec<DVec3>,
     encoded_ap1: Vec<DVec3>,
     #[cfg(all(feature = "gpu", feature = "render"))]
     display_p3_lab: Vec<DVec3>,
@@ -35,7 +36,7 @@ fn production_cube_matches_the_independently_sampled_paper_look() {
     assert_eq!(probes.papers.len(), Paper::all().len());
     assert!(!probes.linear_ap1.is_empty());
     for paper in Paper::all() {
-        let expected = &probes.papers[paper.id()].encoded_ap1;
+        let expected = &probes.papers[paper.id()];
         let model = Model::new(
             Selection {
                 negative: None,
@@ -47,10 +48,18 @@ fn production_cube_matches_the_independently_sampled_paper_look() {
         let asset = model
             .bake(crate::colour_treatments::authoring::DEFAULT_GRID, &cancel)
             .unwrap();
-        assert_eq!(expected.len(), probes.linear_ap1.len());
-        for (&rgb, &expected) in probes.linear_ap1.iter().zip(expected) {
-            let input = rgb.as_vec3().as_dvec3().map(encode);
-            let actual = asset.lut().sample_encoded(input).unwrap();
+        assert_eq!(expected.paper_log_h.len(), probes.linear_ap1.len());
+        assert_eq!(expected.encoded_ap1.len(), probes.linear_ap1.len());
+        for (i, rgb) in probes.linear_ap1.iter().enumerate() {
+            let input = rgb.as_vec3().as_dvec3();
+            let h = model.paper_exposure(input);
+            assert!(
+                (h - expected.paper_log_h[i]).abs().max_element() < 1e-12,
+                "{} {rgb:?}: log exposure {h:?}",
+                paper.id(),
+            );
+            let actual = asset.lut().sample_encoded(input.map(encode)).unwrap();
+            let expected = expected.encoded_ap1[i];
             // Numerical agreement of independent implementations of the same cube.
             assert!(
                 (actual - expected).abs().max_element() < 2e-6,
@@ -198,7 +207,7 @@ fn exr_formation_separates_highlights_then_rolls_off_before_the_table_ends() {
 }
 
 #[test]
-fn every_media_reference_preserves_gray_and_allows_colour_dependent_luminance() {
+fn equal_luminance_inputs_can_have_different_printed_brightness() {
     for paper in Paper::all() {
         let model = Model::new(
             Selection {
@@ -209,8 +218,6 @@ fn every_media_reference_preserves_gray_and_allows_colour_dependent_luminance() 
         )
         .unwrap();
         let luminance = crate::color::AP1_TO_XYZ.row(1);
-        let gray = model.paper_exposure(DVec3::splat(0.18));
-        assert!((gray - model.paper.positive_gray_log_h).abs().max_element() < 2e-12);
         for colour in [DVec3::new(0.32, 0.16, 0.10), DVec3::new(0.05, 0.18, 0.30)] {
             let neutral_input = DVec3::splat(luminance.dot(colour));
             let neutral = model.paper_exposure(neutral_input);

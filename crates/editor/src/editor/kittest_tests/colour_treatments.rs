@@ -77,7 +77,7 @@ fn selected_reproduction(
 fn applied_reproduction(editor: &Editor) -> crate::colour_treatments::LutId {
     let working = &editor.document.viewer.preview().working;
     let view = working.displayed.as_ref().unwrap();
-    let treatments = &view.capture().recipe().unwrap().luts;
+    let treatments = &view.capture().recipe().unwrap().treatments;
     assert!(treatments.reproduction.is_some());
     let applied = view.look_resources();
     if let Some(imported) = &treatments.lut {
@@ -576,7 +576,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                     "colour choices must retain physical detail"
                 );
                 assert_eq!(
-                    view.capture().recipe().unwrap().luts.reproduction,
+                    view.capture().recipe().unwrap().treatments.reproduction,
                     editor.document.accepted().project.rendering.reproduction
                 );
             });
@@ -1073,8 +1073,8 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                     });
                     std::fs::remove_file(file).unwrap();
                 }
-                let choices =
-                    harness.read(|editor| editor.document.accepted().project.rendering.luts());
+                let choices = harness
+                    .read(|editor| editor.document.accepted().project.rendering.treatments());
                 let path = directory.path().join(if imported {
                     "imported.antitone.json"
                 } else {
@@ -1092,7 +1092,10 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                 });
                 reopened.read(|editor| assert!(!editor.dialogs.is_open()));
                 reopened.read(|editor| {
-                    assert_eq!(editor.document.accepted().project.rendering.luts(), choices)
+                    assert_eq!(
+                        editor.document.accepted().project.rendering.treatments(),
+                        choices
+                    )
                 });
                 reopened.read(|editor| assert!(editor.document.lut.pending.is_none()));
                 reopened.read(|editor| assert!(!editor.document.dirty()));

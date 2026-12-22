@@ -1,8 +1,8 @@
 //! GPU sampling and photographic response for roll analysis.
 
-use super::{ForwardModel, FrameSamples, Proposal};
+use super::{FrameSamples, MAX_SAMPLES_PER_FRAME};
 use crate::{Error, evaluation, processing::NegativeInput};
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 use std::{
     cell::{Cell, RefCell},
     sync::Arc,
@@ -17,45 +17,27 @@ pub use sampling::CameraSampler;
 #[cfg(test)]
 mod tests;
 
-pub struct ResponseModel<'a> {
-    context: &'a evaluation::Context,
-    queue: &'a crate::gpu::submission::Queue,
+// Camera samples and their pointwise responses share an index grid, not a
+// reconstructed image. Physical support is selected before gathering the sites.
+const BUDGET: evaluation::Tiling = evaluation::Tiling { tile: [1, 8192] };
+
+fn site_domain(count: usize) -> Result<evaluation::Domain, Error> {
+    let count = u32::try_from(count)
+        .ok()
+        .filter(|v| *v > 0)
+        .ok_or(Error::InvalidParameter("invalid camera sample batch"))?;
+    Ok(evaluation::Domain {
+        bounds: Some(evaluation::CellRegion::new([0, 0], [1, count])),
+        grid: evaluation::Grid::axis_aligned([0.; 2], [1.; 2]),
+    })
 }
 
-impl<'a> ResponseModel<'a> {
-    pub fn new(context: &'a evaluation::Context, gpu: &'a crate::gpu::submission::Queue) -> Self {
-        Self {
-            context,
-            queue: gpu,
-        }
-    }
-
-    pub fn prepare_baseline(
-        &mut self,
-        frames: &[FrameSamples<'_>],
-        negative: NegativeInput,
-        wb: Option<crate::color::Balance>,
-        cancelled: &mut impl FnMut() -> bool,
-    ) -> Result<Option<Proposal>, Error> {
-        super::anchor_spans::prepare_baseline(frames, negative, wb, self, cancelled)
-    }
-
-    pub fn meter_baseline(
-        &mut self,
-        proposal: &mut Proposal,
-        frames: &[FrameSamples<'_>],
-        cancelled: &mut impl FnMut() -> bool,
-    ) -> Result<bool, Error> {
-        super::anchor_spans::meter_baseline(proposal, frames, self, cancelled)
-    }
-}
-
-struct CameraSamples {
+struct CorrectedSites {
     domain: evaluation::Domain,
-    points: Arc<[DVec3]>,
+    points: Vec<DVec3>,
 }
 
-impl evaluation::Source for CameraSamples {
+impl evaluation::Source for CorrectedSites {
     fn domain(&self) -> evaluation::Domain {
         self.domain
     }
@@ -65,103 +47,124 @@ impl evaluation::Source for CameraSamples {
         region: evaluation::CellRegion,
     ) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         let region = crate::geometry::source_region(region)?;
-        let mut pixels = Vec::with_capacity((region.width * region.height) as usize);
+        let mut pixels = Vec::with_capacity(region.height as usize);
         for y in region.y..region.y + region.height {
-            for x in region.x..region.x + region.width {
-                let index =
-                    (u64::from(y) * u64::from(self.domain.finite()?.width) + u64::from(x)) as usize;
-                let point = self.points.get(index).copied().unwrap_or_default();
-                let rgb = point.as_vec3();
-                // These vectors already include residual correction; the developed-source
-                // ceiling no longer describes them. Require their actual f32 representation.
-                if !rgb.is_finite() || point.min_element() < 0. {
-                    return Err(Error::InvalidParameter(
-                        "analysis corrected camera samples exceed the f32 domain",
-                    )
-                    .into());
-                }
-                pixels.push([rgb.x, rgb.y, rgb.z, 0.]);
+            let point = self.points[y as usize];
+            let rgb = point.as_vec3();
+            // The field-corrected samples can exceed the development ceiling.
+            if !rgb.is_finite() || point.min_element() < 0. {
+                return Err(Error::InvalidParameter(
+                    "analysis corrected camera samples exceed the f32 domain",
+                )
+                .into());
             }
+            pixels.push([rgb.x, rgb.y, rgb.z, 0.]);
         }
         Ok(pixels)
     }
 }
 
-impl ForwardModel for ResponseModel<'_> {
-    fn read(
-        &mut self,
-        negative: NegativeInput,
-        points: &[DVec3],
-        cancelled: &mut dyn FnMut() -> bool,
-        consume: &mut dyn FnMut(usize, DVec3) -> Result<(), Error>,
-    ) -> Result<bool, Error> {
-        if cancelled() {
-            return Ok(false);
+struct ResponseModel<'a> {
+    context: &'a evaluation::Context,
+    queue: &'a crate::gpu::submission::Queue,
+}
+
+impl<'a> ResponseModel<'a> {
+    fn new(context: &'a evaluation::Context, queue: &'a crate::gpu::submission::Queue) -> Self {
+        Self { context, queue }
+    }
+
+    fn measure(
+        &self,
+        frames: &[FrameSamples<'_>],
+        cancelled: &impl Fn() -> bool,
+        response: impl Fn(evaluation::Value, DMat3) -> Result<evaluation::Value, Error>,
+    ) -> Result<Option<Vec<Vec<DVec3>>>, Error> {
+        let mut measured = Vec::with_capacity(frames.len());
+        for frame in frames {
+            if cancelled() {
+                return Ok(None);
+            }
+            if frame.picture.is_empty() {
+                measured.push(Vec::new());
+                continue;
+            }
+            if frame.picture.len() > MAX_SAMPLES_PER_FRAME {
+                return Err(Error::InvalidParameter(
+                    "roll analysis sample budget exceeded",
+                ));
+            }
+            let camera = evaluation::source(Arc::new(CorrectedSites {
+                domain: site_domain(frame.picture.len())?,
+                points: frame.picture.to_vec(),
+            }));
+            let image = response(camera, frame.camera_to_ap1)?;
+            let Some(values) = self.read_rgb(image, &mut || cancelled())? else {
+                return Ok(None);
+            };
+            measured.push(values);
         }
-        if points.is_empty() {
-            return Ok(true);
-        }
-        let width = points.len().min(4096) as u32;
-        let height = u32::try_from(points.len().div_ceil(width as usize))
-            .map_err(|_| Error::InvalidParameter("analysis response batch is too large"))?;
-        // This is an index grid over captured camera vectors, not a reconstructed photograph.
-        // Only pointwise interpretation runs here; physical source support was selected earlier.
-        let domain = evaluation::Domain {
-            bounds: Some(crate::evaluation::CellRegion::new([0, 0], [width, height])),
-            grid: evaluation::Grid::axis_aligned([0.; 2], [1.; 2]),
-        };
-        let camera = evaluation::source(Arc::new(CameraSamples {
-            domain,
-            points: points.to_vec().into(),
-        }));
-        let readout = crate::photographic::graph::camera_response::normalized(camera, negative)?;
+        Ok(Some(measured))
+    }
+
+    fn read_rgb(
+        &self,
+        image: evaluation::Value,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<Option<Vec<DVec3>>, Error> {
+        let domain = image.domain();
+        let bounds = domain.finite()?;
+        let count = bounds.height as usize;
         let request = self.context.request(
-            readout.clone(),
+            image,
             evaluation::Region {
-                bounds: domain.finite()?,
+                bounds,
                 grid: domain.grid,
             },
-            evaluation::Tiling { tile: [width, 16] },
+            BUDGET,
         )?;
         let cancelled = RefCell::new(cancelled);
         let interrupted = Cell::new(false);
-
+        let mut output = Vec::with_capacity(count);
         let result = self.context.read(
             self.queue,
             &request,
-            || {
-                let mut predicate = cancelled.borrow_mut();
-                interrupted.get() || (**predicate)()
-            },
+            || interrupted.get() || (**cancelled.borrow_mut())(),
             |block, pixels| {
                 let block = crate::geometry::source_region(block)?;
-                for (index, pixel) in pixels.iter().enumerate() {
-                    let mut predicate = cancelled.borrow_mut();
-                    if (**predicate)() {
+                if block.x != 0
+                    || block.width != 1
+                    || block.y as usize != output.len()
+                    || pixels.len() != block.height as usize
+                {
+                    return Err(
+                        Error::InvalidParameter("camera sample response changed order").into(),
+                    );
+                }
+                for pixel in pixels {
+                    if (**cancelled.borrow_mut())() {
                         interrupted.set(true);
                         return Ok(());
                     }
-                    drop(predicate);
-                    let x = block.x + index as u32 % block.width;
-                    let y = block.y + index as u32 / block.width;
-                    let index = (u64::from(y) * u64::from(width) + u64::from(x)) as usize;
-                    if index >= points.len() {
-                        continue;
-                    }
-                    if !pixel.iter().all(|value| value.is_finite()) || pixel[3] < 0. {
-                        return Err(Error::NumericalOverflow.into());
-                    }
-                    let positive = DVec3::new(
+                    let rgb = DVec3::new(
                         f64::from(pixel[0]),
                         f64::from(pixel[1]),
                         f64::from(pixel[2]),
                     );
-                    consume(index, positive)?;
+                    if !rgb.is_finite() || !pixel[3].is_finite() || pixel[3] < 0. {
+                        return Err(Error::NumericalOverflow.into());
+                    }
+                    output.push(rgb);
                 }
                 Ok(())
             },
         )?;
-
-        Ok(result.is_some())
+        if result.is_none() || interrupted.get() {
+            return Ok(None);
+        }
+        if output.len() != count {
+            return Err(Error::InvalidParameter("camera response omitted samples"));
+        }
+        Ok(Some(output))
     }
 }

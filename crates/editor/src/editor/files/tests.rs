@@ -720,7 +720,7 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
             &editor.document.viewer.loaded().unwrap().developed
         ));
         assert_eq!(
-            expected.recipe.neutral.input.calibration().unwrap(),
+            expected.recipe.neutral.input().calibration().unwrap(),
             editor.calibration().unwrap()
         );
         assert_eq!(

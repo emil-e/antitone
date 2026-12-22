@@ -6,7 +6,7 @@ use crate::{
     flat_field::FlatField,
     geometry::Orientation,
     gpu::submission::Queue,
-    processing::{FilmInterpretation, InputInterpretation, Inversion, NegativeInput},
+    processing::{Calibration, InputInterpretation, Negative, NegativeInput},
     project::SourceId,
     source::SourceKey,
     spatial_metadata::Metadata,
@@ -26,7 +26,7 @@ type SourceKeys = Vec<(SourceId, Option<SourceKey>)>;
 
 #[derive(Clone, PartialEq)]
 struct Basis {
-    interpretation: FilmInterpretation,
+    interpretation: Negative<Option<Calibration>>,
     scan: Orientation,
     field: Option<Arc<FlatField>>,
     sources: SourceKeys,
@@ -36,7 +36,7 @@ struct Basis {
 impl Basis {
     fn new(document: &Document) -> Option<Self> {
         let input = &document.project.input;
-        let InputInterpretation::Film(interpretation) = input.interpretation() else {
+        let InputInterpretation::Negative(interpretation) = input.interpretation() else {
             return None;
         };
         let mut sources: Vec<_> = document
@@ -56,20 +56,13 @@ impl Basis {
 
     fn with_fit(&self, negative: NegativeInput) -> Self {
         let mut basis = self.clone();
-        let FilmInterpretation::Negative {
-            dmin,
-            gamma_balance,
-            ..
-        } = &mut basis.interpretation;
-        *dmin = Some(negative.calibration.dmin);
-        *gamma_balance = negative.gamma_balance;
+        basis.interpretation.kind = negative.kind;
         basis
     }
 
     fn for_fit(mut self) -> Self {
-        // Fit always measures film base from rebate; the installed value is not a prior.
-        let FilmInterpretation::Negative { dmin, .. } = &mut self.interpretation;
-        *dmin = None;
+        // The fit measures a fresh reference, independent of the installed base.
+        self.interpretation.calibration = None;
         self
     }
 }
@@ -221,7 +214,7 @@ impl Access {
         if let Some((known, estimate)) = &state.ready
             && known.areas == input.areas
             && (known.basis == input.basis
-                || known.basis.with_fit(estimate.negative()).for_fit() == input.basis)
+                || known.basis.with_fit(estimate.negative()) == input.basis)
         {
             return Rc::new(Flight {
                 work: futures_util::future::ready(Ok(Some(estimate.clone())))
@@ -291,7 +284,7 @@ impl Editor {
             .project
             .input
             .negative_input()
-            .filter(|&negative| Inversion::new(negative).is_ok())
+            .filter(|negative| negative.validate().is_ok())
     }
 
     pub(super) fn prepare_photo_turns(

@@ -1,10 +1,25 @@
 # Conversion controls
 
 Choose **Film negative** for RAW scans that need inversion and **Digital** for
-photographs taken with a digital camera.
+photographs taken with a digital camera. For film, choose **Colour** or **B&W**
+before calibration. B&W combines the scan channels into a neutral positive, so
+Scan light, Gamma Balance, Chroma noise reduction and Film white balance are hidden.
+You can still tint the result in Photo or Project.
+
+Switching between Colour and B&W resets Gamma, Gamma Balance, Toe and Shoulder.
+It keeps the measured film base and exposure. Returning to Colour also restores
+the stored scan light and Film white balance.
 
 Switching to Digital asks before discarding authored Film settings. Individual photo
 edits stay in place. Use **Undo** to restore the previous mode and Film settings.
+
+## Scan light
+
+For colour negatives, choose the light you used to scan the roll. For **White light**,
+set the light’s colour temperature in kelvin (default 6500 K). Choose **Narrowband RGB**
+for a source with separate narrow red, green and blue bands. Changing the light
+reinterprets the scan without updating the calibration. Rerun Analyze before grading
+if you want a fresh starting point.
 
 ## Flat-field correction
 
@@ -15,7 +30,7 @@ area inside the illuminated part of the frame that includes the centre and exclu
 the holder. Click **Apply**.
 
 Set up correction before calibration. Changing it preserves the film base and gamma
-balance; rerun Analyze or pick the film base and gamma balance again for the new setup.
+balance; rerun Analyze or repeat your manual measurements for the new setup.
 **Enabled** toggles the saved correction; the section reset removes it so you can
 choose a different reference. The project saves the correction itself.
 
@@ -75,7 +90,7 @@ export; Analyze leaves it alone.
 
 ## White balance and exposure
 
-Conversion's **White balance** and **Exposure** establish the starting point for
-all film scans before any [Photo adjustments](grading.md). Exposure's slider covers
+Conversion's **Exposure** and, for colour, **White balance** establish the starting
+point for all scans before any [Photo adjustments](grading.md). Exposure's slider covers
 ±3 EV; you can type values up to ±16 EV. Use Photo to adjust an individual scan or
 digital photograph.

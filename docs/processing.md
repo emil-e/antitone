@@ -6,12 +6,13 @@ The processing pipeline is:
 
 ```text
 developed camera RGB
-  → Negative: optional scan-illumination correction, per-channel inversion, black cutoff
-    Digital: scene-referred positive
-  → camera-to-AP1 conversion, including fixed Digital brightness normalization
+  → Film: optional flat-field correction, then
+      Colour negative: scanner densities → balanced records → exposures → AP1
+      B&W negative: combined transmission → one density → neutral AP1
+    Digital: camera-to-AP1 conversion with fixed starting exposure
   → normalized, ungraded working positive → optional repairs
   → Film scan: optional noise reduction
-  → Film scan: baseline exposure and photographic white balance
+  → Film scan: baseline exposure and, for colour, photographic white balance
   → Photo: ordered adjustment layers
   → Project: shared whole-image grade
   → optional emulation: image MTF → halation → grain
@@ -24,13 +25,13 @@ developed camera RGB
 
 LibRaw interprets and develops non-DNG RAWs, using [RawSpeed for compatible unpacking](native-development.md#raw-unpacking) with its original decoder as fallback; the editor routes supported DNGs through Adobe's SDK. Both produce linear camera RGB, not sRGB or three isolated film dyes. Negative chooses unity WB, so the scanner's as-shot setting cannot change the inversion basis; Digital uses each RAW's as-shot WB at acquisition. The native developer still enforces its supported sensor domain.
 
-Negative shares RGB calibration across the roll; both stages use each photograph's own camera conversion. Input intent is accepted independently of source availability. [Photographic acquisition](../crates/core/src/photo_acquisition/native.rs) associates the physical source and camera conversion with the photo's starting exposure. Recipes retain that captured development so consumers use the same decoder facts. [Source interpretation](projects.md#source-interpretation-and-identity) owns persistence and stage switching.
+Film shares calibration across the roll. For colour negatives the camera matrix informs the scanner model; only Digital and Source inspection apply the matrix directly to camera light. Input intent is accepted independently of source availability. [Photographic acquisition](../crates/core/src/photo_acquisition/native.rs) associates the physical source and camera conversion with the photo's starting exposure. Recipes retain that captured development so consumers use the same decoder facts. [Source interpretation](projects.md#source-interpretation-and-identity) owns persistence and stage switching.
 
 LibRaw supplies three-channel camera RGB from both CFA and non-CFA RAWs, including reduced-size Sony YCbCr. Standard Bayer sources use DHT's ratio-based reconstruction, reducing green-texture transfer into weak channels in unbalanced scans. The [GPU formulation](../crates/raw/native/dht/README.md) reads fixed snapshots during refinement. [Development fails](native-development.md#bayer-gpu-development) if it cannot run, because LibRaw’s sequential refinements can give different samples. X-Trans retains three-pass interpolation (quality 3); other CFA layouts use LibRaw's fallback, and already-interpolated sources bypass demosaicing. Requested WB and the camera basis remain unchanged. Admission requires three camera colour channels and usable interpretation metadata, rather than a CFA pattern.
 
 LibRaw undoes any declared capture-time WB before applying the requested balance. Its highlight-safe development divides the resulting effective gains by their maximum; for pre-balanced sources, the unused fourth RGB slot shares effective green. [Immutable source reads](../crates/core/src/scan.rs) restore `max(effective WB) / green(effective WB)` in floating point before camera conversion, retaining above-one headroom. CPU sampling, proxies, GPU views, repairs and exports share these samples. Direct SDK DNG keeps its own scale. This decoder correction leaves photographic exposure controls and deliberate capture exposure differences intact; camera/ISO exposure-reference calibration is a separate concern.
 
-Negative inverts before the camera-to-working-space matrix: a matrix mixes channels, while inversion applies a different nonlinear response to each channel. An optional [flat-field map](flat-field.md) corrects scan illumination in these camera coordinates before inversion.
+An optional [flat-field map](flat-field.md) corrects scan illumination at the original camera coordinates, before interpretation. Source inspection sees the same correction.
 
 ### Direct DNG development
 
@@ -78,13 +79,28 @@ The [estimator](../crates/core/src/photo_acquisition/starting_exposure.rs) sampl
 
 ## Film base and nominal exposure
 
-**Dmin** is a positive, linear camera-RGB reference for film base, not an optical density. It sets zero in each channel. Denser samples produce more light in the positive, with headroom above one. If any inverted camera channel is negative, the entire pixel maps to black before camera conversion so film-base overshoot cannot become false colour in the grade or paper look. Analysis and gamma fitting use the signed response. The dense-tail statistic used in [Analyze](roll-analysis.md#2-measure-film-base-and-the-dense-tail) informs gamma balance; it does not set the exposure scale.
+**Dmin** is the roll’s film base measured as positive linear scan RGB. A transmission ratio `T` gives optical density `−log10(T)`, limited to 0–38. Light above base clips that measurement to zero; nonpositive light takes the dense endpoint. [Analyze](roll-analysis.md#2-measure-film-base) can raise the whole reference to accommodate supported picture shadows. Rendering uses the accepted reference as supplied.
 
-For camera transmission `s`, base `B`, channel gamma `g`, toe `t` and `h = Shoulder / ln(10)`, let `l = ln(B/s)` and `q = t*l/(g-h*l)`. The unscaled response is `sign(q) * abs(expm1(q))^(1/t)`. Toe 1 with no shoulder reduces this to `(B/s)^(1/g) - 1`. New grades and gamma resets start at **0.60**, a shared response prior rather than a measured film slope.
+For **B&W**, divide the sum of the three corrected scan readings by the sum of the base readings **before** taking the logarithm. Invert that one density and give all AP1 channels the same exposure. Scan light, gamma balance, baseline WB and chroma noise reduction do not participate. Photo and Project grading can still tone the photograph.
 
-### One shared exposure divisor
+For **Colour**, measure transmission and limit optical density separately in each channel before mixing. The [scanner model](../crates/core/src/photographic/stages/interpretation/scanner.rs) estimates common RGB densities from the source camera matrix and the selected light. Its neutral reference is a representative simulated ramp, independent of the picture and gamma balance. White light uses nominal slope 0.50 and narrowband RGB uses 0.60, both mapped to 0.60. The white-light inverse uses a tangent near density 0.8 and a bounded chromatic correction that vanishes on the neutral ramp. [Model data](../assets/scan/README.md) describes the fit and its limits.
 
-The model evaluates the unscaled response at **0.15 optical density above base** (`l = 0.15 * ln(10)`), representing the [ISO 5800](https://www.iso.org/standard/11948.html) speed point. With reflected-meter constant 12.5 and an ideal on-axis lens, nominal metered gray receives about **6.94 times** the speed-point exposure. Multiplying the speed-point response by 6.94 and dividing by 0.18 gives the normalization divisor. The default response gives **61.54**. Global gamma, toe and shoulder determine this one divisor for all channels; relative gamma balance only affects the channel curves. This is a nominal starting exposure, not a stock or scanner calibration.
+After [gamma balance](#curve-balance-is-not-white-balance), a fixed [density matrix](../crates/core/src/photographic/stages/interpretation/model.rs) separates the three film records. Floor negative record densities at zero, invert each with the same characteristic, then convert the exposures to AP1 with the paired linear matrix. This representative still-film fit leaves colour differences between stocks; it does not infer a film type from the picture. Keep signed and above-one AP1 values.
+
+For record density `D`, Gamma `g`, Toe `t` and Shoulder `s`, let `q = t ln(10) D / (g − sD)`. The unscaled response is `expm1(q)^(1/t)`. Toe 1 without shoulder reduces this to `10^(D/g) − 1`. Both materials start at Toe 2.5 without shoulder. Gamma starts at **0.60** for Colour and **0.65** for B&W.
+
+### Metered grey and the reference negative
+
+For film speed `S`, a reflected meter with constant 12.5 and an ideal on-axis lens place grey at `(π/4) × 12.5/S` lux·s. The [characteristic](../crates/core/src/processing/characteristic.rs) uses a representative speed point for each material:
+
+| Material | Density above base | Exposure (lux·s) | Grey / speed exposure |
+| --- | ---: | ---: | ---: |
+| [Colour](https://www.iso.org/standard/11948.html) | 0.15 | √2/S | 6.94 |
+| [B&W](https://www.iso.org/standard/3868.html) | 0.10 | 0.8/S | 12.27 |
+
+The divisor is the unscaled response at the speed point times the exposure ratio divided by 0.18. All records use the same divisor. Editing the shape preserves the speed point. [Analyze](roll-analysis.md) meters the resulting photograph separately.
+
+With **Simulated negative: None**, reproduction runs the receiving process’s default material characteristic forward on the graded positive. It uses the same placement as default inversion, independent of the roll’s controls. The [authoring parameters](../assets/looks/reference-negative.json) mirror these defaults for offline calculations.
 
 ### Finite continuation at zero transmission
 
@@ -92,19 +108,19 @@ At a normalized response of `2^16`, inversion switches to the tangent in transmi
 
 ## Curve balance is not white balance
 
-Gamma balance changes the **relative shapes** of the three native-channel curves while preserving their geometric-mean gamma. Its colour effect depends on negative density, so it can correct a colour trend that differs between shadows and highlights.
+Gamma balance divides the characterized RGB densities by three relative factors before record separation. Exponentiating zero-sum log offsets keeps their geometric mean at one. Zero balance trusts the scanner estimate. Changing balance can correct a colour trend across densities without changing the scanner or the characteristic.
 
 Photographic WB instead acts on the interpreted positive. Antitone uses Bradford adaptation: AP1 is converted to a cone-response basis, adjusted, and converted back; warmth/tint are coordinates for that operation, not Kelvin measurements.
 
 | Adjustment | Role |
 | --- | --- |
 | Development WB | Acquired per source: unity for Negative, as-shot for Digital |
-| Gamma balance | Changes the native-channel inversion curves |
+| Gamma balance | Adjusts relative colour densities |
 | Film baseline WB | Shared photographic colour balance before Photo grading |
 | Layer WB | Photographic colour balance at that layer's position, after any Film baseline |
 | Project WB | Shared colour balance after all Photo layers, before Project tone and saturation |
 
-The **Pick Gamma Balance** eyedropper fits relative channel gammas from the log attenuation of the area's mean corrected camera light relative to Dmin. The patch supplies a density span, not a white reference. The picker changes gamma balance only; use the Film white balance picker separately to neutralize a patch.
+The **Pick Gamma Balance** eyedropper characterizes the density of the area’s mean corrected scan light relative to Dmin and balances its three spans. The patch supplies a density span, not a white reference. The picker changes gamma balance only; use the Film white balance picker separately to neutralize a patch.
 
 Standalone WB picks estimate a replacement at their own scope. The Photo pick measures after preceding layers and fits the selected layer's WB before its tone and saturation controls, accounting for coverage, inversion, strength and exposure. An uncovered patch or correction outside the control range rejects. The Conversion WB pick bypasses layer grading and the existing Film white balance.
 
@@ -114,15 +130,15 @@ Standalone WB picks estimate a replacement at their own scope. The Photo pick me
 
 Each gesture samples the selected photo's crop, already-detected picture bounds, or active raster inset by 5% per side, in that order. The pivot does not start detection. From up to 4096 original samples it retains corrected camera RGB for the middle luminance half of usable ungraded positives. The evidence and camera matrix stay fixed for the gesture.
 
-Each proposed gamma inverts the frozen originals through the shared GPU response before positive averaging. Camera-to-AP1 and Bradford conversion give log-cone opponents; the difference between starting and proposed chromaticity is added to the Film white balance. The edit requires defined chromaticity and compensation within the control range. A continuous gesture references its starting gamma/WB pair, allowing an exact return with no net edit.
+Each proposed gamma inverts the frozen originals through the shared GPU response before positive averaging. Bradford conversion of the mean AP1 gives log-cone opponents; the difference between starting and proposed chromaticity is added to the Film white balance. The edit requires defined chromaticity and compensation within the control range. A continuous gesture references its starting gamma/WB pair, allowing an exact return with no net edit.
 
 ## Grade in a common working space
 
-After input interpretation, each source's metadata-derived camera matrix maps the positive to AP1/ACEScg with a D60 white. This gives grading and rendering a common basis — a pragmatic colour conversion, not proof that the original scene's spectra or film dyes have been recovered. Converted working values can still be signed. Photographic exposures use stops.
+All interpretations supply an exposure-like AP1/ACEScg photograph with a D60 white. Photographic exposures use stops.
 
 ### Ungraded positive and repair placement
 
-The ungraded positive is full-resolution signed/HDR AP1 after input interpretation and camera conversion, including fixed Digital brightness normalization, but before the Film baseline or adjustment layers. Production repair inputs evaluate this composition on the original grid, with correction and interpretation resolved for the captured source.
+The ungraded positive is full-resolution signed/HDR AP1 after interpretation, including fixed Digital brightness normalization, but before the Film baseline or adjustment layers. Production repair inputs evaluate this composition on the original grid, with correction and interpretation resolved for the captured source.
 
 Repairs from [Repair and Find dust](editor.md#repair-and-find-dust) share the same healing stage. Changes to calibration, response, correction or development require reevaluation; downstream grading does not. Every independent repair reads the same unrepaired input and preserves signed/HDR values. The [healing stage](../crates/core/src/photographic/stages/healing.rs) declares target and donor rectangles. Evaluation assembles those inputs independently of upstream tiling. The stage masks unused target cells before validation, solves each repair on the CPU, and replaces marked cells on the GPU only where healing succeeds. Completed units can be reused as ordinary images across downstream grades.
 
@@ -142,7 +158,7 @@ Staggered, tapered windows estimate grain power after subtracting a plane. The e
 
 ### One complete image recipe
 
-An [image recipe](../crates/core/src/image_recipe.rs) binds a snapshot of photographic edits to a concrete source development and composition. Export captures accepted edits before waiting for a source, then binds them to the acquired geometry and starting exposure. The live editor can instead capture working edits and unfinished repair instructions. Already-developed inputs can supply their camera basis and geometry directly.
+An [image recipe](../crates/core/src/image_recipe.rs) binds photographic edits to a concrete development and composition. Its neutral source captures either Digital starting exposure or scan correction and effective negative interpretation. Film baseline and colour treatments are downstream, so changing them leaves the repair source identity intact. Export captures accepted edits before waiting for a source, then binds them to the acquired geometry and starting exposure. The live editor can instead capture working edits and unfinished repair instructions. Already-developed inputs can supply their camera basis and geometry directly.
 
 Camera-preview loading and [starting-exposure preparation](../crates/core/src/photo_acquisition/starting_exposure.rs) happen before graph authoring. A file-bound Digital recipe awaiting exposure is not ready to render; an explicit unavailable result means zero starting EV. The graph validates samples and derives device resources from the recipe without reopening the RAW or filling in shared photo state. Rendering a positive validates calibration. Scene-linear export bypasses both colour assets. Donor search reads the same unrepaired prefix through the [repair source adapter](../crates/core/src/repair/image_source.rs).
 
@@ -234,7 +250,7 @@ Filtering before nonlinear grading does **not** commute with original-sample gra
 
 ## Important boundaries
 
-Negative inversion requires finite, positive Dmin in every camera channel. Both stages use each source's captured development and camera matrix; Digital has no calibration.
+Inversion requires finite, positive Dmin in every camera channel. Inspection can use an uncalibrated scan. [Analyze](roll-analysis.md) evaluates the same graph up to the quantity it needs: changing the characteristic cannot change the measured densities.
 
 ## Working on this area
 

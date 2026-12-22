@@ -63,7 +63,7 @@ pub(crate) fn photograph(
         ));
     }
     let grading = grading.for_grid(0).with_camera_coordinates(geometry);
-    validate_camera_range(program.matrix(), field.as_deref(), source.continuous)?;
+    program.validate_range(field.as_deref(), source.continuous)?;
     let mapping = Mapping::Resident(geometry);
     let corrected = camera_image(camera, field, mapping);
     composition::graded_source(corrected, program, mapping, &grading, repairs)

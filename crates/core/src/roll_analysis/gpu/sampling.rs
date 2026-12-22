@@ -1,9 +1,6 @@
 //! Original-coordinate camera samples from the shared, source-owned analysis raster.
 use super::*;
-use crate::{
-    photographic::stages::flat_field::GpuFlatField, roll_analysis::MAX_SAMPLES_PER_FRAME,
-    scan::AnalysisInput,
-};
+use crate::{photographic::stages::flat_field::GpuFlatField, scan::AnalysisInput};
 
 #[cfg(test)]
 use crate::scan::DevelopedSource;
@@ -11,12 +8,9 @@ use crate::scan::DevelopedSource;
 #[cfg(test)]
 mod tests;
 
-const BUDGET: evaluation::Tiling = evaluation::Tiling { tile: [1, 8192] };
-
 pub struct CameraSampler<'a> {
     input: Arc<AnalysisInput>,
-    context: &'a evaluation::Context,
-    queue: &'a crate::gpu::submission::Queue,
+    model: ResponseModel<'a>,
     field: Option<Arc<GpuFlatField>>,
 }
 
@@ -80,25 +74,17 @@ impl<'a> CameraSampler<'a> {
         }
         Ok(Self {
             input,
-            context,
-            queue: gpu,
+            model: ResponseModel::new(context, gpu),
             field,
         })
     }
 
     fn gathered(&self, indices: Vec<usize>) -> Result<evaluation::Value, Error> {
-        let count = u32::try_from(indices.len())
-            .ok()
-            .filter(|v| *v > 0)
-            .ok_or(Error::InvalidParameter("invalid camera sample batch"))?;
+        let domain = site_domain(indices.len())?;
         let positions = indices
             .iter()
             .map(|&i| self.input.position(i))
             .collect::<Result<Vec<_>, _>>()?;
-        let domain = evaluation::Domain {
-            bounds: Some(evaluation::CellRegion::new([0, 0], [1, count])),
-            grid: evaluation::Grid::axis_aligned([0.; 2], [1.; 2]),
-        };
         let codes = evaluation::source(Arc::new(CameraSites {
             input: self.input.clone(),
             indices: indices.into(),
@@ -152,7 +138,7 @@ impl<'a> CameraSampler<'a> {
         let camera = self.gathered((0..width * height).collect())?;
         let positive =
             crate::photographic::graph::camera_response::positive(camera, negative, camera_to_ap1)?;
-        self.read_rgb(positive, cancelled)
+        self.model.read_rgb(positive, cancelled)
     }
 
     fn read_centres(
@@ -164,67 +150,6 @@ impl<'a> CameraSampler<'a> {
             return Ok(Some(Vec::new()));
         }
         let image = self.gathered(indices)?;
-        self.read_rgb(image, cancelled)
-    }
-
-    fn read_rgb(
-        &self,
-        image: evaluation::Value,
-        cancelled: &mut impl FnMut() -> bool,
-    ) -> Result<Option<Vec<DVec3>>, Error> {
-        let domain = image.domain();
-        let bounds = domain.finite()?;
-        let count = bounds.height as usize;
-        let request = self.context.request(
-            image,
-            evaluation::Region {
-                bounds,
-                grid: domain.grid,
-            },
-            BUDGET,
-        )?;
-        let cancelled = RefCell::new(cancelled);
-        let interrupted = Cell::new(false);
-        let mut output = Vec::with_capacity(count);
-        let result = self.context.read(
-            self.queue,
-            &request,
-            || interrupted.get() || (**cancelled.borrow_mut())(),
-            |block, pixels| {
-                let block = crate::geometry::source_region(block)?;
-                if block.x != 0
-                    || block.width != 1
-                    || block.y as usize != output.len()
-                    || pixels.len() != block.height as usize
-                {
-                    return Err(
-                        Error::InvalidParameter("camera sample response changed order").into(),
-                    );
-                }
-                for pixel in pixels {
-                    if (**cancelled.borrow_mut())() {
-                        interrupted.set(true);
-                        return Ok(());
-                    }
-                    let rgb = DVec3::new(
-                        f64::from(pixel[0]),
-                        f64::from(pixel[1]),
-                        f64::from(pixel[2]),
-                    );
-                    if !rgb.is_finite() || pixel[3] < 0. {
-                        return Err(Error::NumericalOverflow.into());
-                    }
-                    output.push(rgb);
-                }
-                Ok(())
-            },
-        )?;
-        if result.is_none() || interrupted.get() {
-            return Ok(None);
-        }
-        if output.len() != count {
-            return Err(Error::InvalidParameter("camera response omitted samples"));
-        }
-        Ok(Some(output))
+        self.model.read_rgb(image, cancelled)
     }
 }

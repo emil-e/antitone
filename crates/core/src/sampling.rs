@@ -1,8 +1,7 @@
-use glam::{DMat2, DMat3, DVec2, DVec3};
+use glam::{DMat2, DVec2, DVec3};
 
 use crate::Error;
 use crate::color::{Balance, ap1_to_cones, neutral_wb, opponent_coordinates};
-use crate::processing::{Inversion, NegativeInput};
 
 pub const FIT_RESIDUAL_TOLERANCE: f64 = 1e-9;
 const DERIVATIVE_STEP: f64 = 1e-5;
@@ -124,7 +123,7 @@ pub fn fit_white_balance_model(
     initial: Balance,
     residual_floor: f64,
 ) -> Result<Balance, Error> {
-    fit_balance(residual, initial, Conditioning::Relative, residual_floor)
+    fit_balance(residual, initial, residual_floor)
 }
 
 pub fn white_balance_weighted(pixels: &[(DVec3, f64)]) -> Result<Balance, Error> {
@@ -136,123 +135,15 @@ pub fn white_balance(pixels_before_wb: &[DVec3]) -> Result<Balance, Error> {
     neutral_wb(mean(pixels_before_wb)?)
 }
 
-pub fn film_neutral(
-    negative: impl Into<NegativeInput>,
-    scan_patch: &[DVec3],
-    camera_to_ap1: DMat3,
-) -> Result<Balance, Error> {
-    fit_roll_neutral(
-        negative.into(),
-        scan_patch.iter().map(|&p| (p, 1.)),
-        camera_to_ap1,
-    )
-}
-
-pub fn film_neutral_weighted(
-    negative: impl Into<NegativeInput>,
-    scan_patch: &[(DVec3, f64)],
-    camera_to_ap1: DMat3,
-) -> Result<Balance, Error> {
-    fit_roll_neutral(negative.into(), scan_patch.iter().copied(), camera_to_ap1)
-}
-
-fn fit_roll_neutral(
-    negative: NegativeInput,
-    scan_patch: impl Iterator<Item = (DVec3, f64)> + Clone,
-    camera_to_ap1: DMat3,
-) -> Result<Balance, Error> {
-    let fit = GammaNeutral::new(negative, camera_to_ap1)?;
-    weighted_mean_iter(scan_patch.clone().map(Ok))?;
-    let total = scan_patch.clone().map(|(_, w)| w).sum::<f64>();
-    fit.fit(
-        |candidate| {
-            let inversion = Inversion::new(candidate)?;
-            let mut sum = DVec3::ZERO;
-            for (scan, weight) in scan_patch.clone() {
-                sum += inversion.apply(scan)?.rgb * weight;
-            }
-            Ok(sum / total)
-        },
-        0.,
-    )
-}
-
-/// Gamma-neutral target and solver, independent of the supplied forward-image evaluator.
-pub(crate) struct GammaNeutral {
-    negative: NegativeInput,
-    target: DVec3,
-}
-
-impl GammaNeutral {
-    pub(crate) fn new(negative: NegativeInput, camera_to_ap1: DMat3) -> Result<Self, Error> {
-        crate::source::validate_camera_matrix(camera_to_ap1)?;
-        let target = camera_to_ap1.inverse() * DVec3::ONE;
-        if !target.is_finite() || target.min_element() <= 0. {
-            return Err(Error::UnusableSample(
-                "neutral AP1 is not positive in camera RGB",
-            ));
-        }
-        negative.calibration.validate()?;
-        negative.channel_gammas()?;
-
-        Ok(Self { negative, target })
-    }
-
-    /// The callback returns the patch's positive native-camera mean for a captured candidate.
-    pub(crate) fn fit(
-        &self,
-        forward: impl Fn(NegativeInput) -> Result<DVec3, Error>,
-        residual_floor: f64,
-    ) -> Result<Balance, Error> {
-        let residual = |coordinates: DVec2| {
-            let positive = forward(NegativeInput {
-                gamma_balance: Balance {
-                    warmth: coordinates.x,
-                    tint: coordinates.y,
-                },
-                ..self.negative
-            })?;
-            if !positive.is_finite() || positive.min_element() <= 0. {
-                return Err(Error::UnusableSample(
-                    "gamma patch must have finite, positive mean RGB",
-                ));
-            }
-            let log_ratio = positive.ln() - self.target.ln();
-            Ok(DVec2::new(
-                log_ratio.x - log_ratio.y,
-                log_ratio.z - log_ratio.y,
-            ))
-        };
-
-        fit_balance(
-            residual,
-            self.negative.gamma_balance,
-            Conditioning::Absolute,
-            residual_floor,
-        )
-    }
-}
-
-// Gamma fitting rejects weak anchor information; layer WB can have a small,
-// well-conditioned Jacobian solely because coverage attenuates every sample.
-enum Conditioning {
-    Absolute,
-    Relative,
-}
-
 fn fit_balance(
     residual: impl Fn(DVec2) -> Result<DVec2, Error>,
     initial: Balance,
-    conditioning: Conditioning,
     numerical_floor: f64,
 ) -> Result<Balance, Error> {
     let mut x = DVec2::new(initial.warmth, initial.tint);
     for _ in 0..32 {
         let r = residual(x)?;
-        if matches!(conditioning, Conditioning::Relative)
-            && numerical_floor != 0.
-            && r.length() <= numerical_floor
-        {
+        if numerical_floor != 0. && r.length() <= numerical_floor {
             return Ok(Balance {
                 warmth: x.x,
                 tint: x.y,
@@ -266,14 +157,12 @@ fn fit_balance(
             hi[axis] = (x[axis] + DERIVATIVE_STEP).min(1.0);
             *jacobian.col_mut(axis) = (residual(hi)? - residual(lo)?) / (hi[axis] - lo[axis]);
         }
-        let scale = match conditioning {
-            Conditioning::Absolute => 1.,
-            Conditioning::Relative => jacobian
-                .to_cols_array()
-                .into_iter()
-                .map(f64::abs)
-                .fold(0., f64::max),
-        };
+        // Small but well-conditioned responses are normal near the edge of a layer mask.
+        let scale = jacobian
+            .to_cols_array()
+            .into_iter()
+            .map(f64::abs)
+            .fold(0., f64::max);
         if !scale.is_finite() || scale == 0. {
             return Err(Error::UnusableSample(
                 "neutral patch has insufficient correction information",
@@ -315,49 +204,4 @@ fn fit_balance(
         }
     }
     Err(Error::UnusableSample("neutral fit did not converge"))
-}
-
-#[cfg(test)]
-mod model_tests {
-    use super::*;
-
-    #[test]
-    fn gamma_model_requires_anchor_information_even_inside_the_forward_model_resolution() {
-        let negative = NegativeInput::from(crate::processing::Calibration {
-            dmin: DVec3::splat(0.2),
-        });
-        let matrix = DMat3::from_diagonal(DVec3::new(0.8, 1.1, 0.9));
-        let fit = GammaNeutral::new(negative, matrix).unwrap();
-        let floor = 16. * f64::from(f32::EPSILON);
-
-        // A neutral result alone is insufficient: a constant model provides no gamma information.
-        assert!(matches!(
-            fit.fit(|_| Ok(fit.target * 0.2), floor),
-            Err(Error::UnusableSample(_))
-        ));
-
-        let truth = Balance {
-            warmth: 0.2,
-            tint: -0.1,
-        };
-        let actual = fit
-            .fit(
-                |candidate| {
-                    assert_eq!(candidate.calibration, negative.calibration);
-                    assert_eq!(candidate.gamma, negative.gamma);
-                    assert_eq!(candidate.response, negative.response);
-                    Ok(fit.target
-                        * 0.2
-                        * DVec3::new(
-                            (candidate.gamma_balance.warmth - truth.warmth).exp(),
-                            1.,
-                            (candidate.gamma_balance.tint - truth.tint).exp(),
-                        ))
-                },
-                floor,
-            )
-            .unwrap();
-        assert!((actual.warmth - truth.warmth).abs() < 1e-8);
-        assert!((actual.tint - truth.tint).abs() < 1e-8);
-    }
 }

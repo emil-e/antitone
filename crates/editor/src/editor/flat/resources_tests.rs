@@ -158,7 +158,7 @@ fn cancelling_before_authoring_does_not_cancel_another_corrected_export() {
     let map = resources.map().unwrap().clone();
     services.before_write = Some(Arc::new(move |photo| {
         assert!(Arc::ptr_eq(
-            photo.recipe.neutral.correction.as_ref().unwrap(),
+            photo.recipe.neutral.correction().unwrap(),
             &map
         ));
         Ok(())

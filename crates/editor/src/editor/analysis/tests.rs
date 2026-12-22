@@ -61,7 +61,10 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         );
         assert_eq!(editor.document.viewer.id(), selected);
         assert_eq!(editor.gamma(), 0.7);
-        assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
+        assert_eq!(
+            Some(editor.characteristic()),
+            Editor::characteristic_of(&before.input)
+        );
         assert_eq!(
             editor.document.accepted().project.input.scan_orientation(),
             before.input.scan_orientation()
@@ -333,17 +336,17 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
 
 #[test]
 fn a_late_fit_cannot_replace_newer_film_or_photo_edits() {
-    for film in [false, true] {
+    use crate::processing::{Illumination, Material};
+    for change in 0..4 {
         let mut editor = state();
         let request = capture_request(&editor);
         let fitted = outcome(&request.document);
         let mut edit = editor.edit_project("Later edit").unwrap();
-        edit.update(|project| {
-            if film {
-                *project.input.film_baseline_mut().unwrap() = Default::default();
-            } else {
-                project.sources[0].adjustment_layers = None;
-            }
+        edit.update(|project| match change {
+            0 => *project.input.film_baseline_mut().unwrap() = Default::default(),
+            1 => project.sources[0].adjustment_layers = None,
+            2 => project.input.set_material(Material::BlackAndWhite {}),
+            _ => project.input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {},
         })
         .unwrap();
         editor.commit_project(edit).unwrap();
@@ -459,7 +462,10 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         0.6
     );
     assert_eq!(editor.gamma(), before.input.gamma());
-    assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
+    assert_eq!(
+        Some(editor.characteristic()),
+        Editor::characteristic_of(&before.input)
+    );
     assert_eq!(
         editor.document.accepted().project.input.film_baseline().wb,
         expected.input.film_baseline().wb
@@ -809,7 +815,10 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             editor.status
         );
         assert_eq!(editor.gamma(), before.input.gamma());
-        assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
+        assert_eq!(
+            Some(editor.characteristic()),
+            Editor::characteristic_of(&before.input)
+        );
         for (mut after, prior) in editor
             .document
             .accepted()

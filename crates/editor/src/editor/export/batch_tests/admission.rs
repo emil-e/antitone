@@ -196,7 +196,7 @@ fn unavailable_reproduction_blocks_display_but_not_scene_linear_export() {
         scene
             .photos
             .iter()
-            .all(|photo| { photo.test_recipe().unwrap().luts.reproduction == selection })
+            .all(|photo| { photo.test_recipe().unwrap().treatments.reproduction == selection })
     );
 
     editor.document.fixture().project.rendering.reproduction = None;

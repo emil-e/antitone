@@ -9,18 +9,9 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
         .join("tests/fixtures/raw/patches.dng");
 
     let mut project = Project {
-        input: antitone::processing::InputSettings::Film {
-            interpretation: antitone::processing::FilmInterpretation::Negative {
-                dmin: Some(glam::DVec3::splat(3000. / 4031.)),
-                response: antitone::processing::Response::film(),
-                gamma: antitone::processing::DEFAULT_GAMMA,
-                gamma_balance: Default::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        },
+        input: antitone::processing::InputSettings::negative(antitone::processing::Calibration {
+            dmin: glam::DVec3::splat(3000. / 4031.),
+        }),
         ..Default::default()
     };
     project.add_source(Source {

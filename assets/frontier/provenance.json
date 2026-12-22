@@ -4,20 +4,46 @@
     "sha256": "63eb501f0626cf169a3c60c7f4ba91cfad1dccf0bf7e77bdfe671b87f5eddcf1",
     "bank_mapping": "Antitone Standard and Soft correspond to the first and second negative banks (A and B in the extraction notes), respectively. These are descriptive names, not Fujifilm mode labels.",
     "native_cube_offsets_hex": [
-      "0x3c000",
-      "0x84000"
+      "0xc000",
+      "0x54000"
     ],
     "native_cube_shape": [
       32,
       32,
       32
     ],
-    "numeric_order": "Original source RGB8 planar cubes and GRB shaper banks; only smoothed formed-code/AP1 response tables are current catalogue assets."
+    "numeric_order": "Original printer-drive RGB8 planar cubes and GRB shaper banks; only reconstructed formed-code/AP1 response tables are included.",
+    "scanner_correction": {
+      "file": "ez171scnsc-nega.dat",
+      "sha256": "fb19f25c76c0e0bd27bbd847a074566ce30a05928bfa3817c01fd6be635eec69",
+      "use": "Leading 3x3 terms of three 10-double rows at byte 128, composed into the estimated positive-input observation."
+    },
+    "printer_decode": {
+      "file": "Dpen2SrgbV4.3dp",
+      "sha256": "e53f8d1529f84a51fa348f4489f8df5c4af164d7076efe6938193780aad7235d"
+    },
+    "print_chart": {
+      "profile": "Fuji Photo Film (Europe) GmbH / LOGO, Frontier Print PD V1.0, 2002. SpectroScan D50, 2 degree, absolute, no filter.",
+      "source": "http://pehache.free.fr/TEMP/FF_Frontier_Print_PD_V1.0.icc",
+      "data": "918 DevD and CIED patch rows, 36 spectral samples from 380 to 730 nm. The regular 9x9x9 subset drives the reconstruction.",
+      "device_sha256": "80e90a1b8bdce3b1b6e47a6f0b66a438b20103ba2b5c832df98d061e3e6d13e7",
+      "spectra_sha256": "e662fc107df07f819457f49522f94288510d7c6a6ce32e939a9160d5a455d977"
+    },
+    "observer": {
+      "source": "https://files.cie.co.at/CIE_xyz_1931_2deg.csv",
+      "credit": "International Commission on Illumination (CIE), CIE 1931 colour-matching functions, 2 degree observer. https://doi.org/10.25039/CIE.DS.xvudnb9b, CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. Sampled at 5 nm to integrate the chart spectra.",
+      "sha256": "fa663e3535a7e0763a745993a1f0a192eb0275ac46ad2d1befd7626841e713c1"
+    },
+    "illumination": {
+      "source": "https://files.cie.co.at/Publications-datasets/CIE_illum_FLs.csv",
+      "sha256": "24303adacbfee5e19b2123ea2c3208a993577a054abaf55ea7e19517f98e4d55",
+      "column": "F8"
+    }
   },
   "default_contract": "acescct-ap1-d60-tetrahedral-v1",
   "prepared_grid": 65,
-  "source_contract": "frontier-density65-ap1-d60-v1",
-  "rights": "Derived numeric inputs from Fujifilm Frontier350/370 parameter data. Source availability is not redistribution permission; public asset clearance remains separate from local application verification.",
+  "source_contract": "frontier-print-density65-ap1-d60-v2",
+  "rights": "Derived numeric inputs from Fujifilm Frontier350/370 parameters, Frontier Print PD measurements and CIE data. Source availability is not redistribution permission; public asset clearance remains separate from local application verification.",
   "runtime_definitions": {
     "shared_native_readout": "readout.json",
     "already_positive": "positive.json",
@@ -26,10 +52,11 @@
   },
   "positive_input": {
     "source_model": "crates/core/src/colour_treatments/frontier/positive.rs",
-    "basis": "Fixed standard AP1/D60 to floating-point linear Rec.709/sRGB D65, Bradford adaptation. No sRGB transfer encoding or input clipping.",
-    "encoding": "Radial mixed-drive compression -> reference soft-log shape with per-channel knees -> native codes anchored at black and grey.",
-    "colour_fitting": false,
-    "neutral_calibration": "Diagonal slopes from neutral exposures with a soft baseline-brightness penalty. Native black coordinates solved independently per bank for neutral sRGB 4/255 through the authored response and reference ACES output.",
+    "basis": "Adjusted Academy reconstruction, normalized to unit white for Frontier. Each record below 6% of the peak enters a reciprocal continuation.",
+    "encoding": "Apply the default colour characteristic to the protected records. Mix density differences from metered grey with the corrected observation matrix, then scale about each bank’s native grey.",
+    "observation": "Estimated SP-2000 effective bands, not recovered factory curves. Conditional means 635.5 / 525.6 / 448.5 nm. Band fit relative to an inferred GFX and Scanlight observation, using adjusted dye Jacobians across nine stocks at three density levels and the software correction.",
+    "density_rows": "Average corrected scanner Jacobian times inverse Academy printing-density Jacobian times diagonal relative gamma, row-normalized and composed with the adjusted Academy density transform.",
+    "neutral_calibration": "Diagonal slopes from neutral exposures with a soft baseline-brightness penalty. The black coordinates follow from the grey density and the calibrated slopes. The reconstructed print has its own output tint and floor.",
     "neutral_artifact_sha256": "934aba72614242c793c95b6f3fe4f1517bee9d27aa3e95c69f9e8286ef177213"
   },
   "stock_input": {
@@ -38,17 +65,17 @@
     "formation": "Nominal, paper-independent Spektrafilm exposure/development and source dye/base spectra.",
     "readout": "Base-relative spectral scanner OD, centred at nominal scene grey; mean(Dgrey)/Dgrey channel balance retains density strength. Identity cross-channel mixing and per-bank diagonal neutral slopes.",
     "colour_fitting": false,
-    "neutral_calibration": "One shared three-channel slope vector per bank, calibrated jointly across all16 stocks with a soft own-baseline brightness penalty; no per-stock normalization.",
+    "neutral_calibration": "One shared three-channel slope vector per bank, calibrated jointly across 16 stocks with a soft own-baseline brightness penalty; no per-stock normalization.",
     "neutral_artifact_sha256": "3b2701d9b815c6cd224e39e02c5f682c2aa2e8aabd391dda0e0e9bb40f479f19",
     "sensor_file": "sensor.json",
     "sensor_sha256": "320246fe85e6d653434ed3d762db689bf1035e85fca4b77ba6ef021ec53903ef",
     "sensor_status": "Approximate digitization of attributed SP3000 illumination, original measurement provenance unverified; detector/optics treated constant within each band"
   },
   "tone_reference": {
-    "stock_scale": "Generic-reference Frontier Standard neutral exposure curve aligned to Fuji Crystal Archive TypeII/None over33 exposures from-5to+3EV. Selected stocks inherit the density readout, not individually fitted tone curves.",
-    "positive_scale": "Shared 1.30 times the Crystal Archive-aligned positive scale. Chosen using paired white-light captures and Frontier scans of 18 Gold 200 and ColorPlus 200 frames, with exposure and white balance adjusted per frame. Neither factory settings nor the scanner operator grade are known.",
+    "stock_scale": "Generic-reference Frontier Standard neutral exposure curve aligned to Fuji Crystal Archive Type II/None over 33 exposures from -5 to +3 EV. Selected stocks inherit the density readout, not individually fitted tone curves.",
+    "positive_scale": "Shared 1.15 times the Crystal Archive-aligned positive scale: 116.67894523918643 codes per unit of natural log exposure on the straight line, multiplied by ln(10)/0.60 for codes per OD. Calibrated against paired captures and Frontier scans with exposure and white balance adjusted per frame. Neither factory settings nor the scanner operator grade are known.",
     "stock_scale_artifact_sha256": "2b29dfd19b5de44df8fc9dcb89c4f91edc4c26927ef081f4c53ff8bc7b17d5aa",
-    "rendering": "Shared native response after formation, without output gamma or pedestal subtraction. Grey anchors fix scene 18% grey. Stock floors and colour-brightness coupling follow from formed codes rather than stock-specific correction."
+    "rendering": "Shared native response after formation, without output gamma or pedestal subtraction. Grey anchors place scene 18% grey at each bank's native coordinates. Stock floors and colour-brightness coupling follow from formed codes rather than stock-specific correction."
   },
   "response_derivation": {
     "input_domain_RGB": [
@@ -78,10 +105,9 @@
         485.5754511774941
       ]
     ],
-    "cube_coordinate_factor": "(33/32)*31",
-    "upper_encoded_continuation_width": 0.0009765625,
-    "lower_encoded_landing": "identity, including exact black",
-    "inverse_reference": "Pinned OCIO2.6.0 sRGB100nit ACES inverse to AP1 before response smoothing",
+    "cube_coordinate_factor": "formed shaper ordinate divided by 32",
+    "print_reconstruction": "Interpolate printer-drive chart log XYZ under F8 with Bradford-adapted paper white. In Oklab, fit a neutral track and locally weighted chroma terms to the decoded and rendered printer drive; continue to the Display P3 boundary with a smooth radial shoulder.",
+    "inverse_reference": "Pinned OCIO 2.6.0 Display P3 100 nit ACES inverse to AP1 before response smoothing",
     "dense_grid": 129,
     "Gaussian": {
       "sigma_dense_grid_steps": 0.5,
@@ -93,14 +119,14 @@
     "downsampling": "even nodes",
     "preparation_interpolation": "trilinear",
     "spatial_blur": false,
-    "generator": "antitone-frontier-bake; user-supplied ColorData.dat and ez171autoc-nega.dat",
+    "generator": "scripts/frontier/bake.py; caller-supplied parameter files, PD chart and CIE data",
     "asset_sha256": {
-      "density-standard.f32.z": "4b9f02cd22ad3ab902c3b125c36f5a12843a89431beb4bb6e40b8f80988340ac",
-      "density-soft.f32.z": "419941d72f1482e410c30dc616a5778bea965944c7baf6d3c0d9e444ccf4c0a5"
+      "density-standard.f32.z": "7fdf0f5f513c6ddf6f5964b9ce77424416dcf82e2dfc89a27ea00e9d2cf3ac8c",
+      "density-soft.f32.z": "135e0bcc1274d5ed13d9faa2840773e97ca966fb9a56a8fac6d190250ae774f3"
     },
     "raw_samples_sha256": {
-      "standard": "e5da8e73f8bd17e78b4ba964e6bf415052ae6528ce68af390ad3254ea4f74d56",
-      "soft": "8584c0243743e0ab6c310150ed726f80290b27a4f2184cf2f9b6258e2304ae10"
+      "standard": "dd5328c4c8ef94dee14466f551dda2ed47c1aff7c559f78e2dd7d0f76d3478fe",
+      "soft": "6a64ed168d15d3fc7215ff60c4d08f3574fd11b5b22189cf7757be8bb267aed0"
     }
   }
 }

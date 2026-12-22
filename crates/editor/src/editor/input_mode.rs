@@ -81,8 +81,7 @@ impl Editor {
     }
 
     pub(super) fn retire_input_mode(&mut self) {
-        self.document.auto_orient = None;
-        self.document.gamma_pivot.retire_gesture();
+        self.retire_film_measurements();
         self.cancel_spatial();
         self.document.tools.end();
     }

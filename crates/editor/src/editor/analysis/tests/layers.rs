@@ -84,25 +84,28 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         };
         noise_reduction.chroma = 0.7;
     }
-    editor.set_gamma(0.83);
-    editor.set_response(crate::processing::Response {
+    editor.set_characteristic(crate::processing::Characteristic {
+        gamma: 0.83,
         toe: 1.4,
-        ..crate::processing::Response::film()
+        ..crate::processing::Characteristic::colour()
     });
     let document = editor.document.accepted();
     let before = document.project.clone();
     let mut analyzed = proposal(&document);
     analyzed.baseline.exposure = 0.5;
-    analyzed.negative.gamma_balance.warmth = 0.21;
+    analyzed.negative.set_gamma_balance(Balance {
+        warmth: 0.21,
+        tint: 0.,
+    });
     let fitted = analyzed.negative;
     let candidate = proposed_document(&document, analyzed).unwrap();
     assert_eq!(editor.document.accepted().project, before);
     assert_eq!(candidate.project.input.film_baseline().exposure, 0.5);
     let negative = candidate.project.input.negative_input().unwrap();
     assert_eq!(negative.calibration, fitted.calibration);
-    assert_eq!(negative.gamma_balance, fitted.gamma_balance);
-    assert_eq!(negative.gamma, 0.83);
-    assert_eq!(negative.response.toe, 1.4);
+    assert_eq!(negative.gamma_balance(), fitted.gamma_balance());
+    assert_eq!(negative.characteristic.gamma, 0.83);
+    assert_eq!(negative.characteristic.toe, 1.4);
     assert_eq!(
         candidate.project.input.noise_reduction().unwrap().chroma,
         0.7

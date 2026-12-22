@@ -144,7 +144,7 @@ pub(super) async fn render(
             )?;
             slot.insert(
                 renderer
-                    .display_output(normalized, &recipe.luts, target)
+                    .display_output(normalized, &recipe.treatments, target)
                     .await?,
             );
         }

@@ -56,8 +56,8 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
         angle: 0.13,
     });
     let mut recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
-    recipe.neutral.correction = Some(field);
-    let input = recipe.neutral.input;
+    recipe.neutral.set_correction(Some(field));
+    let input = recipe.neutral.input();
     let scalar = AdjustmentLayerPipeline::new(
         input,
         recipe.baseline,

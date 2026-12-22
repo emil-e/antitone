@@ -32,7 +32,7 @@ fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
         ui::ControlResponse::action(egui::Id::new("authoring-response"), true),
         |response| response.toe = 1.1,
     );
-    assert_eq!(editor.response().toe, 1.1, "{}", editor.status);
+    assert_eq!(editor.characteristic().toe, 1.1, "{}", editor.status);
     let balance = Balance {
         warmth: 0.15,
         tint: -0.08,

@@ -286,24 +286,26 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             (
                 e.document.accepted().project.input.clone(),
                 e.document.accepted().project.input.flat_field().cloned(),
-                digital_proxy_pixels(e, &uncorrected, &proxy, None),
+                proxy_pixels(e, &uncorrected, &proxy, InputSettings::Digital {}),
             )
         });
-        // The fixture really exercises an active GPU correction, not just saved settings.
-        let corrected_pixels = app.read(|e| {
-            digital_proxy_pixels(
-                e,
-                &e.document.viewer.loaded().unwrap(),
-                e.document.viewer.preview().developed_proxy().unwrap(),
-                e.correction().prepared().cloned(),
-            )
+        // Only a scan can carry correction. Compare identical film recipes
+        // before checking that switching to Digital drops the live map.
+        app.read(|e| {
+            let ready = e.document.viewer.loaded().unwrap();
+            let preview = e.document.viewer.preview();
+            let proxy = preview.developed_proxy().unwrap();
+            let corrected = proxy_pixels(e, &ready, proxy, negative.clone());
+            let mut bypass = negative.clone();
+            *bypass.flat_field_mut().unwrap() = None;
+            let uncorrected = proxy_pixels(e, &ready, proxy, bypass);
+            assert!(
+                corrected
+                    .iter()
+                    .zip(&uncorrected)
+                    .any(|(a, b)| (a[0] - b[0]).abs() > 0.01)
+            );
         });
-        assert!(
-            corrected_pixels
-                .iter()
-                .zip(&expected_pixels)
-                .any(|(a, b)| (a[0] - b[0]).abs() > 0.01)
-        );
         app.enter(|e, cx| {
             e.request_input(InputSettings::Digital {}, cx);
             assert_eq!(e.document.accepted().project.input, negative);
@@ -339,11 +341,11 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 e.history_label(history::Direction::Undo),
                 Some("Input stage")
             );
-            let actual = digital_proxy_pixels(
+            let actual = proxy_pixels(
                 e,
                 &e.document.viewer.loaded().unwrap(),
                 e.document.viewer.preview().developed_proxy().unwrap(),
-                e.correction().prepared().cloned(),
+                e.document.accepted().project.input.clone(),
             );
             assert_eq!(actual.len(), expected_pixels.len());
             for (a, b) in actual.iter().zip(&expected_pixels) {
@@ -402,11 +404,11 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
     });
     scheduler.close();
 
-    fn digital_proxy_pixels(
+    fn proxy_pixels(
         e: &Editor,
         ready: &crate::editor::NativePhoto,
         proxy: &crate::rendering::preview::GpuProxy,
-        field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
+        input: InputSettings,
     ) -> Vec<[f32; 4]> {
         use crate::rendering::preview::PhotographRequest;
 
@@ -419,7 +421,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         frame.output = proxy.size();
 
         let mut project = crate::project::Project {
-            input: InputSettings::Digital {},
+            input,
             ..Default::default()
         };
         project.rendering.grain.enabled = false;
@@ -429,7 +431,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             .project
             .source(e.document.viewer.id().unwrap())
             .unwrap();
-        let mut recipe = project
+        let recipe = project
             .image_recipe_with_reference(
                 source,
                 crate::image_recipe::SourceBinding::from_file(
@@ -444,7 +446,6 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 document.photo_facts(source).initial_orientation(),
             )
             .unwrap();
-        recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());
         let view = pollster::block_on(preview.request_frame(
             proxy,
             frame,

@@ -35,18 +35,9 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
     let a = scan.area();
 
     let mut project = Project {
-        input: crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative {
-                dmin: Some(DVec3::splat(0.8)),
-                response: crate::processing::Response::film(),
-                gamma: crate::processing::DEFAULT_GAMMA,
-                gamma_balance: Default::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        },
+        input: crate::processing::InputSettings::negative(crate::processing::Calibration {
+            dmin: DVec3::splat(0.8),
+        }),
         ..Default::default()
     };
     let id = project
@@ -134,10 +125,10 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
         .unwrap()
         .unwrap();
     assert!(applied_luts(&linear.definition).is_empty());
-    assert!(PreviewRenderer::display_issue(Some(&renderer), &recipe.luts).is_none());
+    assert!(PreviewRenderer::display_issue(Some(&renderer), &recipe.treatments).is_none());
     let mut export = Box::pin(display().calculation(&source, &recipe));
     assert!(export.as_mut().now_or_never().is_none());
-    assert!(PreviewRenderer::display_issue(Some(&renderer), &recipe.luts).is_none());
+    assert!(PreviewRenderer::display_issue(Some(&renderer), &recipe.treatments).is_none());
     project.rendering.reproduction = None;
     let plain = project.image_recipe_for_native(id, &source, None).unwrap();
     let unlooked = display()
@@ -149,7 +140,7 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
     drop(pause);
     let rendered = pollster::block_on(export).unwrap();
     let preview = renderer
-        .display_output(linear.definition, &recipe.luts, target)
+        .display_output(linear.definition, &recipe.treatments, target)
         .now_or_never()
         .unwrap()
         .unwrap();
@@ -163,14 +154,14 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
         paper: "retired".into(),
     });
     let missing = project.image_recipe_for_native(id, &source, None).unwrap();
-    let issue = PreviewRenderer::display_issue(None, &missing.luts).unwrap();
+    let issue = PreviewRenderer::display_issue(None, &missing.treatments).unwrap();
     let failure = pollster::block_on(display().calculation(&source, &missing))
         .err()
         .unwrap();
     assert_eq!(&failure, issue.cause());
     let fallback = pollster::block_on(renderer.display_output(
         renderer.processed_originals(&source, &missing).unwrap(),
-        &missing.luts,
+        &missing.treatments,
         target,
     ))
     .unwrap();
@@ -196,7 +187,11 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
         dmin: DVec3::splat(0.7),
     });
     if let InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+        interpretation:
+            crate::processing::FilmInterpretation::Negative {
+                characteristic: crate::processing::Characteristic { gamma, .. },
+                ..
+            },
         ..
     } = &mut project.input
     {
@@ -204,8 +199,8 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
     }
     project.input.film_baseline_mut().unwrap().exposure = 0.5;
     let mut recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
-    recipe.neutral.correction = scan_field.clone();
-    let input = recipe.neutral.input;
+    recipe.neutral.set_correction(scan_field.clone());
+    let input = recipe.neutral.input();
     let matrix = input.positive_matrix(scan.camera_to_ap1(), None).unwrap();
     assert!(
         AuthoredPhotograph::new(
@@ -365,7 +360,7 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
     assert_eq!(recipe.repairs.len(), 2);
     assert!(
         crate::repair_source::evaluate(
-            &crate::scan::ImageSource::new(&scan, recipe.neutral.input, None, None).unwrap(),
+            &crate::scan::ImageSource::new(&scan, recipe.neutral.input(), None, None).unwrap(),
             &recipe.repairs[1]
         )
         .is_err(),

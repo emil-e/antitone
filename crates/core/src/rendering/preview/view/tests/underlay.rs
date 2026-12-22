@@ -1,7 +1,7 @@
 use super::*;
 use crate::grade::GradeSettings;
 use crate::photographic::stages::flat_field::GpuFlatField;
-use crate::processing::{NegativeInput, Response};
+use crate::processing::NegativeInput;
 
 fn source(
     device: &wgpu::Device,
@@ -171,9 +171,11 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
         let cal = calibration();
         let input = NegativeInput {
             calibration: cal,
-            response: Response::film(),
-            gamma: 0.75,
-            gamma_balance: Balance::default(),
+            characteristic: crate::processing::Characteristic {
+                gamma: 0.75,
+                ..Default::default()
+            },
+            kind: Default::default(),
         };
         let roll = FilmBaseline::default();
         let mut full = frame(&scan);
@@ -427,9 +429,11 @@ fn physical_view_underlay_constant_signed_hdr_charts_have_no_tone_or_colour_seam
         let cal = calibration();
         let input = NegativeInput {
             calibration: cal,
-            response: Response::film(),
-            gamma: 0.75,
-            gamma_balance: Balance::default(),
+            characteristic: crate::processing::Characteristic {
+                gamma: 0.75,
+                ..Default::default()
+            },
+            kind: Default::default(),
         };
         let roll = FilmBaseline::default();
         let mut full = frame(&scan);

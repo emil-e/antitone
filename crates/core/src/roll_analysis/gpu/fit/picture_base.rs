@@ -152,16 +152,26 @@ mod tests {
                 measurements,
             };
             let input = NegativeInput::from(Calibration { dmin: DVec3::ONE });
-            fit_inversion(&[frame], input.into(), Some(&field), &|| false)
+            fit_inversion(
+                renderer.evaluation(),
+                &queue,
+                &[frame],
+                input.into(),
+                Some(&field),
+                &|| false,
+            )
         };
 
         let (negative, source) = fit(&measurements, &areas).unwrap().unwrap();
         assert_eq!(source, BaseSource::PictureShadows);
         let shadow = gains * (24000. / 65535.);
-        // The guard leaves a small common margin above the shadow plateau.
+        // The plateau is uniform up to rounding of the gathered samples
+        // and interpolated field. Only a strictly brighter majority adds the margin.
         let ratio = negative.calibration.dmin / shadow;
         assert!(
-            ratio.min_element() > 1. && ratio.max_element() < 1.001,
+            [1., 1.0005]
+                .into_iter()
+                .any(|scale| { ratio.abs_diff_eq(DVec3::splat(scale), f64::from(f32::EPSILON)) }),
             "{ratio}"
         );
 

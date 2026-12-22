@@ -46,7 +46,7 @@ async fn calculation(
         Some(Display { looks, target }) => {
             composition::display(
                 image,
-                &recipe.luts,
+                &recipe.treatments,
                 looks,
                 target,
                 composition::Fidelity::RequireAll,

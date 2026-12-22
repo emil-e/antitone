@@ -243,7 +243,10 @@ fn exercise_analyze(
         editor.set_gamma(0.7);
         {
             let input = &mut editor.document.fixture().project.input;
-            input.film_baseline_mut().unwrap().exposure = -0.75;
+            let baseline = input.film_baseline_mut().unwrap();
+            baseline.exposure = -0.75;
+            // Deliberately outside the range of a photo vote, but valid Film WB.
+            baseline.wb.warmth = 1.25;
             let crate::processing::InputSettings::Film {
                 interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                 ..
@@ -388,8 +391,8 @@ fn exercise_analyze(
         );
         assert_eq!(after.input.gamma(), before.input.gamma());
         assert_eq!(
-            Editor::response_of(&after.input),
-            Editor::response_of(&before.input)
+            Editor::characteristic_of(&after.input),
+            Editor::characteristic_of(&before.input)
         );
         assert_eq!(
             after.input.scan_orientation(),
@@ -446,15 +449,13 @@ fn exercise_analyze(
                     .all(|value| (value - 3000. / 4031.).abs() <= 2. / 65535.)
             );
             assert!(
-                editor
-                    .status
-                    .get()
-                    .contains("little measured colour variation"),
-                "the authored neutral ramp should use the low-chroma fallback: {}",
+                !editor.status.get().contains("statistical white balance"),
+                "the colour roll should retain photo votes even for a neutral ramp: {}",
                 editor.status,
             );
             let wb = after.input.film_baseline().wb;
-            assert!(wb.warmth.hypot(wb.tint) < 0.02, "neutral ramp WB: {wb:?}");
+            assert_ne!(wb, before.input.film_baseline().wb);
+            wb.validate().expect("shared WB within photo vote range");
         }
     });
     settled_targets(harness, case);

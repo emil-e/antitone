@@ -1,76 +1,96 @@
-//! Scalar camera response and working-light conversion.
+//! Film density, response coefficients and scalar measurements.
 
+use super::scanner::Scanner;
 use crate::{
     Error,
-    processing::{InputInterpretation, NegativeInput, Response, negative_response_controls},
+    processing::{
+        Calibration, Illumination, InputInterpretation, NegativeKind,
+        characteristic::{Curve, Reference},
+    },
     source::validate_camera_matrix,
 };
 use glam::{DMat3, DVec3};
-use std::f64::consts::{LN_10, PI, SQRT_2};
+use std::f64::consts::LN_10;
 
-// Model the ISO 5800 speed point with one representative curve. A reflected
-// meter calibrated at K=12.5 and an ideal on-axis lens put a metered patch at
-// (pi/4)*K/S lux·s, versus sqrt(2)/S at the speed point.
-const SPEED_POINT_DENSITY: f64 = 0.15 * LN_10;
-const GRAY_TO_SPEED_EXPOSURE: f64 = (PI / 4.) * 12.5 / SQRT_2;
-const SCENE_MIDDLE_GRAY: f64 = 0.18;
+// The still-film fit pairs the density basis of the three records with the
+// linear transform from their independent exposures to AP1.
+pub(super) const K_DENSITY: DMat3 = DMat3::from_cols(
+    DVec3::new(0.755262436540, 0.070687164205, 0.087060952176),
+    DVec3::new(0.211843677639, 0.941641958692, 0.152757013177),
+    DVec3::new(0.032893885821, -0.012329122897, 0.760182034646),
+);
+pub(super) const K_TO_AP1: DMat3 = DMat3::from_cols(
+    DVec3::new(0.978322306662, 0.093509193624, 0.027558107403),
+    DVec3::new(0.006519741918, 0.915666496029, 0.049209006107),
+    DVec3::new(0.015160100580, -0.009174692846, 0.923222909375),
+);
 
-/// Validated coefficients used to prepare the GPU response.
-#[derive(Debug, Clone)]
-pub(crate) struct NegativeParameters {
-    pub(crate) base: DVec3,
-    pub(crate) gammas: DVec3,
-    pub(crate) log_divisor: f64,
-    pub(crate) shape: Response,
-    pub(crate) tail: [[f64; 3]; 3],
+/// Extend the material curve in transmission before its inverse reaches a pole.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Inversion {
+    pub curve: Curve,
+    pub join: f64,
+    pub slope: f64,
 }
 
-fn response_exponent(density: f64, gamma: f64, toe: f64, shoulder: f64) -> f64 {
-    toe * density / (gamma - shoulder * density / LN_10)
-}
+impl Inversion {
+    pub const TAIL_VALUE: f64 = 65536.;
 
-impl NegativeInput {
-    pub(crate) fn parameters(self) -> Result<NegativeParameters, Error> {
-        let negative = self;
-        let calibration = negative.calibration;
-        calibration.validate()?;
-        let (shape, gammas) =
-            negative_response_controls(negative.response, negative.gamma, negative.gamma_balance)?;
-        let Response { toe, shoulder } = shape;
-        let speed_point = response_exponent(SPEED_POINT_DENSITY, negative.gamma, toe, shoulder);
-        let log_divisor =
-            log_abs_expm1(speed_point) / toe + (GRAY_TO_SPEED_EXPOSURE / SCENE_MIDDLE_GRAY).ln();
-        let tail = std::array::from_fn(|c| {
-            // Above sixteen stops relative to unit working light, continue along
-            // the tangent in camera transmission so the response is finite at zero.
-            let log_numerator = toe * (log_divisor + 16. * std::f64::consts::LN_2);
-            let exponent = if log_numerator > 50. {
-                log_numerator
-            } else {
-                log_numerator.exp().ln_1p()
-            };
-            let h = shoulder / LN_10;
-            // Invert the rational response to locate the tail before the shoulder's pole.
-            let density = gammas[c] * exponent / (toe + h * exponent);
-            let exponent = response_exponent(density, gammas[c], toe, shoulder);
-            let value = (log_abs_expm1(exponent) / toe - log_divisor).exp();
-            let denominator = gammas[c] - h * density;
-            let derivative = gammas[c] / (denominator * denominator);
-            [density, value, value * derivative / -(-exponent).exp_m1()]
-        });
-        Ok(NegativeParameters {
-            base: calibration.dmin,
-            gammas,
-            log_divisor,
-            shape,
-            tail,
-        })
+    fn new(curve: Curve) -> Self {
+        let join = curve.density(Self::TAIL_VALUE);
+        let shape = curve.shape;
+        let denominator = shape.gamma - shape.shoulder * join;
+        let z = shape.toe * (curve.log_divisor + Self::TAIL_VALUE.ln());
+        let slope = Self::TAIL_VALUE * shape.gamma * (1. + (-z).exp()) / denominator.powi(2);
+        Self { curve, join, slope }
+    }
+
+    fn exposure(self, density: f64) -> f64 {
+        if density >= self.join {
+            return Self::TAIL_VALUE - self.slope * ((self.join - density) * LN_10).exp_m1();
+        }
+        self.curve.exposure(density)
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct Inversion {
-    parameters: NegativeParameters,
+fn density(scan: f64, base: f64) -> f64 {
+    if scan <= 0. {
+        return 38.;
+    }
+    if scan >= base {
+        return 0.;
+    }
+    let relative = (base - scan) / scan;
+    (relative.ln_1p() / LN_10).min(38.)
+}
+
+fn measured(scan: DVec3, calibration: Calibration) -> DVec3 {
+    DVec3::from_array(std::array::from_fn(|c| {
+        density(scan[c], calibration.dmin[c])
+    }))
+}
+
+fn check_sample(scan: DVec3) -> Result<(), Error> {
+    for (channel, light) in scan.to_array().into_iter().enumerate() {
+        if !light.is_finite() {
+            return Err(Error::NonFinitePixel { channel });
+        }
+    }
+    Ok(())
+}
+
+/// Scanner-corrected colour densities of a camera-light measurement, before
+/// applying the roll's gamma balance or separating the film records.
+pub fn corrected_densities(
+    camera: DVec3,
+    calibration: Calibration,
+    illumination: Illumination,
+    camera_to_ap1: DMat3,
+) -> Result<DVec3, Error> {
+    check_sample(camera)?;
+    validate_camera_matrix(camera_to_ap1)?;
+    let scanner = Scanner::new(illumination, camera_to_ap1)?;
+    Ok(scanner.apply(measured(camera, calibration.validate()?)))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,133 +98,100 @@ pub struct InvertedPixel {
     pub rgb: DVec3,
 }
 
-/// The input stage: source sample → scene-referred native-camera positive.
-/// Everything after this is grading and is blind to which stage ran.
 #[derive(Debug, Clone)]
-enum Interpretation {
-    Negative(Box<Inversion>),
-    Digital,
+pub(super) enum Conversion {
+    Digital(DMat3),
+    BlackAndWhite {
+        calibration: Calibration,
+        inversion: Inversion,
+    },
+    Colour {
+        calibration: Calibration,
+        #[cfg(feature = "gpu")]
+        illumination: Illumination,
+        scanner: Box<Scanner>,
+        slopes: DVec3,
+        inversion: Inversion,
+    },
 }
 
-impl Interpretation {
-    fn interpret(&self, scan: DVec3) -> Result<InvertedPixel, Error> {
-        match self {
-            Self::Negative(inversion) => {
-                let mut positive = inversion.apply(scan)?;
-                if positive.rgb.min_element() < 0. {
-                    positive.rgb = DVec3::ZERO;
-                }
-                Ok(positive)
-            }
-            // A digital source is already a scene-referred positive; no polarity
-            // flip or film response.
-            Self::Digital => {
-                for c in 0..3 {
-                    if !scan[c].is_finite() {
-                        return Err(Error::NonFinitePixel { channel: c });
-                    }
-                }
-                Ok(InvertedPixel { rgb: scan })
-            }
+impl Conversion {
+    pub(super) fn new(input: InputInterpretation, camera_to_ap1: DMat3) -> Result<Self, Error> {
+        if !input.is_black_and_white() {
+            validate_camera_matrix(camera_to_ap1)?;
         }
-    }
-}
-
-impl Inversion {
-    pub fn new(negative: impl Into<NegativeInput>) -> Result<Self, Error> {
-        Ok(Self {
-            parameters: negative.into().parameters()?,
+        let InputInterpretation::Negative(negative) = input else {
+            return Ok(Self::Digital(camera_to_ap1));
+        };
+        let calibration = negative
+            .calibration
+            .ok_or(Error::InvalidCalibration {
+                channel: 0,
+                reason: "measure Dmin",
+            })?
+            .validate()?;
+        let shape = negative.characteristic.validate()?;
+        Ok(match negative.kind {
+            NegativeKind::BlackAndWhite => Self::BlackAndWhite {
+                calibration,
+                inversion: Inversion::new(Reference::BLACK_AND_WHITE.with_shape(shape)),
+            },
+            NegativeKind::Colour {
+                illumination,
+                gamma_balance,
+            } => Self::Colour {
+                calibration,
+                #[cfg(feature = "gpu")]
+                illumination,
+                scanner: Box::new(Scanner::new(illumination, camera_to_ap1)?),
+                slopes: gamma_balance.offsets()?.exp(),
+                inversion: Inversion::new(Reference::COLOUR.with_shape(shape)),
+            },
         })
     }
-
-    /// Evaluate the signed response in native-camera RGB.
-    pub fn apply(&self, scan: DVec3) -> Result<InvertedPixel, Error> {
-        let mut rgb = DVec3::ZERO;
-        let parameters = &self.parameters;
-        let Response { toe, shoulder } = parameters.shape;
-        for c in 0..3 {
-            if !scan[c].is_finite() {
-                return Err(Error::NonFinitePixel { channel: c });
-            }
-            let [join, value, slope] = parameters.tail[c];
-            if scan[c] <= 0. {
-                rgb[c] = value + slope;
-                continue;
-            }
-            let l = log_ratio(parameters.base[c], scan[c]);
-            if l >= join {
-                rgb[c] = value + slope * (1. - (join - l).exp());
-                continue;
-            }
-            let exponent = response_exponent(l, parameters.gammas[c], toe, shoulder);
-            rgb[c] = if exponent == 0. {
-                0.
-            } else {
-                // The signed response retains film-base noise and reference overshoots.
-                exponent.signum() * (log_abs_expm1(exponent) / toe - parameters.log_divisor).exp()
-            };
-            if !rgb[c].is_finite() {
-                return Err(Error::NumericalOverflow);
-            }
-        }
-        Ok(InvertedPixel { rgb })
-    }
 }
 
-/// Input interpretation and conversion to the working positive, before photographic grading.
+/// Input interpretation to the ungraded, signed AP1 positive.
 #[derive(Debug, Clone)]
-pub struct InputPipeline {
-    interpretation: Interpretation,
-    camera_to_working: DMat3,
-}
+pub struct InputPipeline(Conversion);
 
 impl InputPipeline {
-    pub fn new(
-        input: impl Into<InputInterpretation>,
-        camera_to_working: DMat3,
-    ) -> Result<Self, Error> {
-        validate_camera_matrix(camera_to_working)?;
-        let interpretation = match input.into() {
-            InputInterpretation::Digital => Interpretation::Digital,
-            input @ crate::processing::InputInterpretation::Film(
-                crate::processing::FilmInterpretation::Negative { .. },
-            ) => {
-                let negative = input.negative_input().ok_or(Error::InvalidCalibration {
-                    channel: 0,
-                    reason: "measure Dmin",
-                })?;
-                Interpretation::Negative(Box::new(Inversion::new(negative)?))
-            }
-        };
-        Ok(Self {
-            interpretation,
-            camera_to_working,
-        })
+    pub fn new(input: impl Into<InputInterpretation>, camera_to_ap1: DMat3) -> Result<Self, Error> {
+        Ok(Self(Conversion::new(input.into(), camera_to_ap1)?))
     }
 
     pub fn apply(&self, scan: DVec3) -> Result<InvertedPixel, Error> {
-        let mut pixel = self.interpretation.interpret(scan)?;
-        pixel.rgb = self.camera_to_working * pixel.rgb;
-        if !pixel.rgb.is_finite() {
+        check_sample(scan)?;
+        let rgb = match &self.0 {
+            Conversion::Digital(matrix) => *matrix * scan,
+            Conversion::BlackAndWhite {
+                calibration,
+                inversion,
+            } => {
+                let base = calibration.dmin;
+                // Combine the measured light, not the three logarithms.
+                let d = if scan.abs().max_element().max(base.max_element()) > f64::MAX / 4. {
+                    density((scan * 0.25).element_sum(), (base * 0.25).element_sum())
+                } else {
+                    density(scan.element_sum(), base.element_sum())
+                };
+                DVec3::splat(inversion.exposure(d))
+            }
+            Conversion::Colour {
+                calibration,
+                scanner,
+                slopes,
+                inversion,
+                ..
+            } => {
+                let corrected = scanner.apply(measured(scan, *calibration));
+                let records = (K_DENSITY * (corrected / *slopes)).max(DVec3::ZERO);
+                K_TO_AP1 * records.map(|d| inversion.exposure(d))
+            }
+        };
+        if !rgb.is_finite() {
             return Err(Error::NumericalOverflow);
         }
-        Ok(pixel)
-    }
-}
-
-fn log_abs_expm1(a: f64) -> f64 {
-    if a > 0.0 {
-        a + (-(-a).exp_m1()).ln()
-    } else {
-        (-a.exp_m1()).ln()
-    }
-}
-
-pub fn log_ratio(a: f64, b: f64) -> f64 {
-    let relative = (a - b) / b;
-    if relative.abs() < 0.5 {
-        relative.ln_1p()
-    } else {
-        a.ln() - b.ln()
+        Ok(InvertedPixel { rgb })
     }
 }

@@ -87,19 +87,14 @@ fn calibration() -> Calibration {
 }
 
 pub(super) fn negative(gamma: f64) -> InputSettings {
-    let calibration = calibration();
-    InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative {
-            dmin: Some(calibration.dmin),
-            response: crate::processing::Response::film(),
+    crate::processing::NegativeInput {
+        characteristic: crate::processing::Characteristic {
             gamma,
-            gamma_balance: crate::color::Balance::default(),
+            ..Default::default()
         },
-        noise_reduction: Default::default(),
-        flat_field: None,
-        baseline: Default::default(),
-        scan_orientation: Default::default(),
+        ..calibration().into()
     }
+    .into()
 }
 
 fn frame(scan: &DevelopedSource) -> FrameRaster {
@@ -206,7 +201,11 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
         assert!(original.same_definition(&native(&scan, frame, &settings, None)));
         let mut gamma_changed = settings.clone();
         if let InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+            interpretation:
+                crate::processing::FilmInterpretation::Negative {
+                    characteristic: crate::processing::Characteristic { gamma, .. },
+                    ..
+                },
             ..
         } = &mut gamma_changed
         {

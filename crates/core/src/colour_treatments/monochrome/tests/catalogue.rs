@@ -65,7 +65,7 @@ fn all_source_materials_and_pairs_match_executed_projection_development_and_read
         }
         assert_eq!(count, case.log_h.len());
         assert_eq!(count, case.density.len());
-        if let Some(film) = &model.film {
+        if let Film::Stock(film) = &model.film {
             let raw = case.raw.as_ref().unwrap();
             let log_h = case.film_log_h.as_ref().unwrap();
             let density = case.film_density.as_ref().unwrap();
@@ -145,18 +145,18 @@ fn spectral_negatives_remain_scalar_exposures_and_supported_pairings_are_structu
 
 #[test]
 fn paper_only_gray_calibration_and_neutral_negative_attenuation_share_the_reference_curve() {
-    let curve = crate::colour_treatments::characteristic::reference();
+    let curve = Reference::BLACK_AND_WHITE.curve();
     for paper in Paper::all() {
         let model = Model::new(paper);
-        let gray = model.exposure(DVec3::splat(curve.gray));
+        let gray = model.exposure(DVec3::splat(0.18));
         assert!((gray - model.paper.positive.gray_log_h).abs() < 1e-15);
         let black = model.exposure(DVec3::ZERO);
-        assert!((black - gray - curve.density(curve.gray)).abs() < 1e-15);
+        assert!((black - gray - curve.density(0.18)).abs() < 1e-15);
         // In the straight-line region, a decade of positive exposure increases
         // neutral negative density by gamma and reduces paper log exposure by it.
-        let a = model.exposure(DVec3::splat(curve.knee * 1e6));
-        let b = model.exposure(DVec3::splat(curve.knee * 1e7));
-        assert!((a - b - curve.gamma).abs() < 2e-15);
+        let a = model.exposure(DVec3::splat(1e4));
+        let b = model.exposure(DVec3::splat(1e5));
+        assert!((a - b - 0.65).abs() < 2e-15);
     }
 }
 

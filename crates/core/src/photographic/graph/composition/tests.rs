@@ -115,34 +115,33 @@ fn project(input: crate::processing::InputSettings) -> (Project, SourceId) {
     (project, id)
 }
 
+fn silver_negative() -> crate::processing::InputSettings {
+    use crate::processing::{Calibration, Characteristic, NegativeInput, NegativeKind};
+
+    NegativeInput {
+        calibration: Calibration { dmin: DVec3::ONE },
+        characteristic: Characteristic {
+            gamma: 1.,
+            toe: 1.,
+            shoulder: 0.,
+        },
+        kind: NegativeKind::BlackAndWhite,
+    }
+    .into()
+}
+
 #[test]
 fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(Default::default());
-    project.input = crate::processing::InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative {
-            dmin: Some(DVec3::ONE),
-            response: crate::processing::Response {
-                toe: 1.,
-                shoulder: 0.,
-            },
-            gamma: 1.,
-            gamma_balance: Default::default(),
-        },
-        noise_reduction: Default::default(),
-        flat_field: None,
-        baseline: Default::default(),
-        scan_orientation: Default::default(),
-    };
+    let (project, id) = project(silver_negative());
     let captured = Arc::new(fixture_recipe(&project, id));
     let mut question = (*captured).clone();
-    if let crate::processing::InputInterpretation::Film(
-        crate::processing::FilmInterpretation::Negative { gamma, .. },
-    ) = &mut question.neutral.input
-    {
-        *gamma = 2.;
-    }
-    assert_eq!(captured.neutral.input.gamma(), 1.);
+    let crate::image_recipe::SourceInput::Scan { interpretation, .. } = &mut question.neutral.input
+    else {
+        panic!("expected a negative scan");
+    };
+    interpretation.characteristic.gamma = 2.;
+    assert_eq!(captured.neutral.input().gamma(), 1.);
     let codes = evaluation::source(Arc::new(CameraCodes));
     let graph =
         |recipe| processed_originals(&device.limits(), codes.clone(), None, recipe).unwrap();
@@ -150,15 +149,10 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
     let second = graph(&question);
     assert!(!first.same_definition(&second));
     for (image, gamma) in [(first, 1_f64), (second, 2_f64)] {
-        let divisor = (10_f64.powf(0.15 / gamma) - 1.) * 6.942004590872447 / 0.18;
-        let native =
-            [0.25_f64, 0.5, 0.75].map(|sample| ((1. / sample).powf(1. / gamma) - 1.) / divisor);
-        let expected = [native[0] * 1.2, native[1] * 0.8, native[2] * 0.4];
-        for pixel in read(&renderer, &queue, image) {
-            for channel in 0..3 {
-                assert!((f64::from(pixel[channel]) - expected[channel]).abs() < 2e-6);
-            }
-        }
+        let divisor = crate::photographic::test_inputs::silver_divisor(gamma);
+        // The three channels together transmit half the film-base light.
+        let expected = (2_f64.powf(1. / gamma) - 1.) / divisor;
+        near(&read(&renderer, &queue, image), DVec3::splat(expected));
     }
 }
 
@@ -175,19 +169,7 @@ fn a_film_baseline_prefix_does_not_admit_or_author_later_layers() {
         grade::{GradeSettings, GradingSnapshot},
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    use crate::processing::{Calibration, NegativeInput, Response};
-    let (mut project, id) = project(
-        NegativeInput {
-            calibration: Calibration { dmin: DVec3::ONE },
-            gamma: 1.,
-            response: Response {
-                toe: 1.,
-                shoulder: 0.,
-            },
-            gamma_balance: Default::default(),
-        }
-        .into(),
-    );
+    let (mut project, id) = project(silver_negative());
     project.input.film_baseline_mut().unwrap().exposure = 1.;
     let mut recipe = fixture_recipe(&project, id);
     recipe.grade = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
@@ -203,10 +185,9 @@ fn a_film_baseline_prefix_does_not_admit_or_author_later_layers() {
         measured_grade(&constrained, codes.clone(), None, &recipe).is_err(),
         "the control must expose layer admission"
     );
-    // At unit gamma and toe, inversion of [0.25, 0.5, 0.75] gives [3, 1, 1/3]
-    // before ISO normalization. Apply the diagonal camera matrix and baseline +1 EV.
-    let divisor = (10_f64.powf(0.15) - 1.) * 6.942004590872447 / 0.18;
-    let baseline = DVec3::new(3. * 1.2, 0.8, 0.4 / 3.) * (2. / divisor);
+    // Half transmission gives unit light before normalization. Baseline adds one stop.
+    let divisor = crate::photographic::test_inputs::silver_divisor(1.);
+    let baseline = DVec3::splat(2. / divisor);
     near(&read(&renderer, &queue, roll.clone()), baseline);
     let graded = measured_grade(&device.limits(), codes, None, &recipe).unwrap();
     assert!(
@@ -311,7 +292,7 @@ fn near(pixels: &[[f32; 4]], expected: DVec3) {
 #[test]
 fn camera_codes_do_not_require_resources_for_a_later_corrected_prefix() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (project, id) = project(crate::processing::InputSettings::Digital {});
+    let (project, id) = project(Default::default());
     let correction = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [0, 0, 3, 1],
@@ -321,7 +302,7 @@ fn camera_codes_do_not_require_resources_for_a_later_corrected_prefix() {
         .unwrap(),
     );
     let mut recipe = fixture_recipe(&project, id);
-    recipe.neutral.correction = Some(correction.clone());
+    recipe.neutral.set_correction(Some(correction.clone()));
     let codes = evaluation::source(Arc::new(CameraCodes));
     assert_eq!(
         read(&renderer, &queue, codes.clone()),
@@ -337,9 +318,11 @@ fn camera_codes_do_not_require_resources_for_a_later_corrected_prefix() {
 }
 
 #[test]
-fn camera_admission_rejects_the_overflowing_combination_of_matrix_and_correction() {
+fn matrix_range_is_required_only_for_paths_that_apply_it_to_camera_light() {
     let (device, _, _) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::default());
+    let (mut project, id) = project(crate::processing::InputSettings::negative(
+        crate::processing::Calibration { dmin: DVec3::ONE },
+    ));
     let codes = evaluation::source(Arc::new(CameraCodes));
 
     let correction = |project: &mut Project, gain| {
@@ -370,23 +353,31 @@ fn camera_admission_rejects_the_overflowing_combination_of_matrix_and_correction
         .into();
         recipe
     };
-    let small = correction(&mut project, 1.);
-    assert!(original_camera(codes.clone(), small, &recipe(&project, 1e15)).is_ok());
-
     let large = correction(&mut project, 1e30);
+    let scan = recipe(&project, 1e15);
+    assert!(original_camera(codes.clone(), large.clone(), &scan).is_ok());
+    assert!(original_unrepaired(codes.clone(), large.clone(), &scan).is_ok());
+    let view = InspectionView::new(DMat3::IDENTITY, 0.).unwrap();
     assert!(matches!(
-        original_camera(codes.clone(), large.clone(), &recipe(&project, 1e15)),
+        inspection_original(codes.clone(), large.clone(), recipe_basis(&scan), view),
         Err(Error::Gpu(_))
     ));
+    assert!(inspection_original(codes.clone(), large, DMat3::IDENTITY, view).is_ok());
 
-    assert!(original_camera(codes, large, &recipe(&project, 1.)).is_ok());
+    // Correction itself still runs in f32, even with no matrix multiplication.
+    let excessive = correction(&mut project, 1e37);
+    let scan = recipe(&project, 1.);
+    assert!(matches!(
+        original_unrepaired(codes, excessive, &scan),
+        Err(Error::Gpu(_))
+    ));
 }
 
 #[test]
 fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let recipe = recipe();
-    assert!(!recipe.neutral.input.ready());
+    assert!(!recipe.neutral.input().ready());
     let source = evaluation::source(Arc::new(CameraCodes));
     let camera = original_camera(source.clone(), None, &recipe).unwrap();
     near(
@@ -396,7 +387,7 @@ fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive(
     let inspection = inspection_original(
         source.clone(),
         None,
-        recipe_basis(&recipe).unwrap(),
+        recipe_basis(&recipe),
         InspectionView::new(DMat3::from_diagonal(DVec3::new(0.5, 1.1, 1.4)), 1.).unwrap(),
     )
     .unwrap();
@@ -416,9 +407,34 @@ fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive(
 }
 
 #[test]
-fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposure_is_not() {
+fn recorded_digital_exposure_applies_only_to_the_positive() {
+    let (_, queue, renderer) = crate::photographic::test_support::render_context();
+    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
+    project.source_mut(id).unwrap().starting_ev = Some(1.);
+    let recipe = fixture_recipe(&project, id);
+    let source = evaluation::source(Arc::new(CameraCodes));
+    let positive = original_unrepaired(source.clone(), None, &recipe).unwrap();
+    let inspection = inspection_original(
+        source,
+        None,
+        recipe_basis(&recipe),
+        InspectionView::new(DMat3::IDENTITY, 0.).unwrap(),
+    )
+    .unwrap();
+    near(
+        &read(&renderer, &queue, positive),
+        DVec3::new(0.6, 0.8, 0.6),
+    );
+    near(
+        &read(&renderer, &queue, inspection),
+        DVec3::new(0.3, 0.4, 0.3),
+    );
+}
+
+#[test]
+fn scan_correction_is_shared_upstream_of_positive_and_inspection() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (project, id) = project(crate::processing::InputSettings::Digital {});
+    let (project, id) = project(silver_negative());
     let correction = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [0, 0, 3, 1],
@@ -428,14 +444,7 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
         .unwrap(),
     );
     let mut recipe = fixture_recipe(&project, id);
-    recipe.neutral.reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
-        crate::exposure_reference::StartingExposure {
-            ev: 1.,
-            samples: 128,
-            spread: 0.,
-        },
-    ));
-    recipe.neutral.correction = Some(correction.clone());
+    recipe.neutral.set_correction(Some(correction.clone()));
     let field = Arc::new(GpuFlatField::new(&device, correction).unwrap());
     let source = evaluation::source(Arc::new(CameraCodes));
     let camera = original_camera(source.clone(), Some(field.clone()), &recipe).unwrap();
@@ -443,7 +452,7 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
     let inspection = inspection_original(
         source.clone(),
         Some(field),
-        recipe_basis(&recipe).unwrap(),
+        recipe_basis(&recipe),
         InspectionView::new(DMat3::IDENTITY, 0.).unwrap(),
     )
     .unwrap();
@@ -451,9 +460,10 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
         &read(&renderer, &queue, camera.clone()),
         DVec3::new(0.5, 0.25, 0.9375),
     );
+    let divisor = crate::photographic::test_inputs::silver_divisor(1.);
     near(
         &read(&renderer, &queue, positive.clone()),
-        DVec3::new(1.2, 0.4, 0.75),
+        DVec3::splat((3. / (0.5 + 0.25 + 0.9375) - 1.) / divisor),
     );
     near(
         &read(&renderer, &queue, inspection.clone()),

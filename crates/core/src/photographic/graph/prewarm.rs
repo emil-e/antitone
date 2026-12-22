@@ -11,8 +11,11 @@ use crate::photographic::stages::{
     interpretation::{InputTransform, InspectionView, inspect_filtered},
     look,
 };
-use crate::{Error, processing::InputSettings};
-use glam::DMat3;
+use crate::{
+    Error,
+    processing::{Calibration, InputInterpretation, NegativeInput},
+};
+use glam::{DMat3, DVec3};
 
 /// Warm direct and LUT-treated display output and copying to a texture.
 pub fn output(context: &Context, targets: &[&Target]) -> Result<(), Error> {
@@ -61,21 +64,30 @@ pub fn resident_camera(context: &Context, targets: &[&Target]) -> Result<(), Err
         None,
         InspectionView::new(DMat3::IDENTITY, 0.)?,
     )?;
-    let positive = resident::photograph(
-        camera,
-        &source,
-        None,
-        InputTransform::new(InputSettings::Digital {}, DMat3::IDENTITY)?,
-        Grading::new(
-            &device.limits(),
-            Default::default(),
-            GradingSnapshot::new(vec![])?,
-            [0, 0, 1, 1].into(),
-        )?,
-        &[],
+    let mut images = vec![inspection];
+    let calibration = Calibration { dmin: DVec3::ONE };
+    let grading = Grading::new(
+        &device.limits(),
+        Default::default(),
+        GradingSnapshot::new(vec![])?,
+        [0, 0, 1, 1].into(),
     )?;
+    for input in [
+        InputInterpretation::Digital,
+        NegativeInput::from(calibration).into(),
+        NegativeInput::black_and_white(calibration).into(),
+    ] {
+        images.push(resident::photograph(
+            camera.clone(),
+            &source,
+            None,
+            InputTransform::new(input, DMat3::IDENTITY)?,
+            grading.clone(),
+            &[],
+        )?);
+    }
 
-    images_and_output(context, targets, [inspection, positive])
+    images_and_output(context, targets, images)
 }
 
 fn images_and_output(

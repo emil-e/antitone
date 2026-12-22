@@ -82,8 +82,7 @@ impl CameraFixture {
         }
     }
 
-    /// Exercise the photographic operations with packed primitive-test constants.
-    /// Whole-photograph tests use captured interpretation/grading through encode_grade instead.
+    /// Inspect corrected light; positives use the full capture through encode_grade.
     pub fn encode(
         &self,
         device: &wgpu::Device,
@@ -122,9 +121,11 @@ impl CameraFixture {
         let matrix = source.camera_matrix();
         validate_camera_range(matrix, field.as_deref(), source.continuous).unwrap();
         let corrected = camera_image(camera, field, Mapping::Resident(source.geometry()));
-        let image =
-            composition::interpret_camera(corrected, Interpretation::Packed(parameters), matrix)
-                .unwrap();
+        let view = crate::photographic::stages::interpretation::InspectionView::from_parameters(
+            parameters,
+        )
+        .unwrap();
+        let image = view.inspect(corrected, matrix).unwrap();
         self.record(device, encoder, output, image).unwrap();
     }
 

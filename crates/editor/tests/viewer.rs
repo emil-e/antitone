@@ -18,7 +18,9 @@ use antitone::{
     photographic::camera::SourceGeometry,
     photographic::parameters::ProcessingParameters,
     photographic::stages::flat_field::GpuFlatField,
-    processing::{Calibration, DEFAULT_GAMMA, FilmBaseline, InputSettings, Pipeline, Response},
+    processing::{
+        Calibration, Characteristic, FilmBaseline, InputSettings, NegativeInput, Pipeline,
+    },
     rendering::OutputTarget,
     rendering::preview::{CameraCalculation, DisplayTexture},
 };
@@ -84,25 +86,18 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
             calculation::inspection_with_field(ProcessingParameters::source(), Some(gpu.clone())),
             scans.iter().map(|p| matrix * p).collect::<Vec<_>>(),
         )];
-        for response in [
-            Response::film(),
-            Response {
+        for characteristic in [
+            Characteristic::colour(),
+            Characteristic {
                 toe: 3.5,
                 shoulder: 0.01,
+                ..Characteristic::colour()
             },
         ] {
-            let input = InputSettings::Film {
-                interpretation: antitone::processing::FilmInterpretation::Negative {
-                    dmin: Some(calibration.dmin),
-                    response,
-                    gamma: DEFAULT_GAMMA,
-                    gamma_balance: Balance::default(),
-                },
-                noise_reduction: Default::default(),
-                flat_field: None,
-                baseline: Default::default(),
-                scan_orientation: Default::default(),
-            };
+            let input = InputSettings::from(NegativeInput {
+                characteristic,
+                ..calibration.into()
+            });
             let roll = FilmBaseline {
                 exposure: -2.,
                 ..FilmBaseline::default()
@@ -176,6 +171,29 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
     });
 }
 
+fn matches_presentation(actual: f32, linear: f64) -> bool {
+    let a = linear.abs();
+    let expected = linear.signum()
+        * if a <= 0.0031308 {
+            12.92 * a
+        } else {
+            1.055 * a.powf(1. / 2.4) - 0.055
+        };
+    if expected.abs() < 2. {
+        return (f64::from(actual) - expected).abs() < 0.0015;
+    }
+
+    // At 2, RGBA16Float steps grow to 1/512. Metal attachment writes can
+    // round toward zero. Accept only that representation or round-to-nearest.
+    let nearest = half::f16::from_f64(expected);
+    let toward_zero = if nearest.to_f64().abs() > expected.abs() {
+        half::f16::from_bits(nearest.to_bits() - 1)
+    } else {
+        nearest
+    };
+    actual == nearest.to_f32() || actual == toward_zero.to_f32()
+}
+
 #[test]
 fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
     pollster::block_on(async {
@@ -225,21 +243,13 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
         let calibration = Calibration {
             dmin: DVec3::new(0.2, 0.15, 0.1),
         };
-        let input = InputSettings::Film {
-            interpretation: antitone::processing::FilmInterpretation::Negative {
-                dmin: Some(calibration.dmin),
-                response: Response::film(),
-                gamma: 0.65,
-                gamma_balance: Balance {
-                    warmth: 0.2,
-                    tint: -0.1,
-                },
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        };
+        let mut negative = NegativeInput::from(calibration);
+        negative.characteristic.gamma = 0.65;
+        negative.set_gamma_balance(Balance {
+            warmth: 0.2,
+            tint: -0.1,
+        });
+        let input = InputSettings::from(negative);
         let roll = FilmBaseline {
             exposure: -2.,
             ..FilmBaseline::default()
@@ -271,28 +281,18 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
             .map(|p| pipeline.apply(*p, [0, 0]).unwrap().rgb)
             .collect();
         let films: Vec<_> = [
-            Response::film(),
-            Response {
+            negative.characteristic,
+            Characteristic {
                 toe: 3.875,
                 shoulder: 0.02,
+                ..negative.characteristic
             },
         ]
-        .map(|response| {
-            let settings = InputSettings::Film {
-                interpretation: antitone::processing::FilmInterpretation::Negative {
-                    dmin: Some(calibration.dmin),
-                    response,
-                    gamma: 0.65,
-                    gamma_balance: Balance {
-                        warmth: 0.2,
-                        tint: -0.1,
-                    },
-                },
-                noise_reduction: Default::default(),
-                flat_field: None,
-                baseline: Default::default(),
-                scan_orientation: Default::default(),
-            };
+        .map(|characteristic| {
+            let settings = InputSettings::from(NegativeInput {
+                characteristic,
+                ..negative
+            });
             let pipeline = antitone::grade::GradingSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(photo),
             ])
@@ -441,16 +441,8 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                         let linear = expected[index];
                         let srgb = target.linear_to_srgb() * linear.as_dvec3();
                         for c in 0..3 {
-                            let x = srgb[c];
-                            let a = x.abs();
-                            let expected = x.signum()
-                                * if a <= 0.0031308 {
-                                    12.92 * a
-                                } else {
-                                    1.055 * a.powf(1. / 2.4) - 0.055
-                                };
                             assert!(
-                                (f64::from(actual[c]) - expected).abs() < 0.0015,
+                                matches_presentation(actual[c], srgb[c]),
                                 "{target:?} {actual:?} {srgb:?}"
                             );
                         }
@@ -643,21 +635,12 @@ fn oriented_presentation_matches_exact_source_pixel_mapping() {
                                                         f64::from(sample[2]),
                                                     );
                                                 for channel in 0..3 {
-                                                    let value = expected[channel];
-                                                    let a = value.abs();
-                                                    let encoded = value.signum()
-                                                        * if a <= 0.0031308 {
-                                                            12.92 * a
-                                                        } else {
-                                                            1.055 * a.powf(1. / 2.4) - 0.055
-                                                        };
+                                                    let pixel = actual[(y * width + x) as usize];
                                                     assert!(
-                                                        (f64::from(
-                                                            actual[(y * width + x) as usize]
-                                                                [channel]
-                                                        ) - encoded)
-                                                            .abs()
-                                                            < 0.0015,
+                                                        matches_presentation(
+                                                            pixel[channel],
+                                                            expected[channel]
+                                                        ),
                                                         "{composition:?} {x},{y}"
                                                     );
                                                 }

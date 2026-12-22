@@ -7,44 +7,9 @@ use crate::colour_treatments::{
 use std::sync::atomic::AtomicBool;
 
 #[test]
-fn compression_preserves_strong_records_and_releases_weak_records_from_the_toe() {
-    let c = calibration();
-    let unaffected = DVec3::new(1., c.knee_ratio, 0.6);
-    assert_eq!(c.compress(unaffected), unaffected);
-    let black = DVec3::new(-0.2, -1., 0.);
-    assert_eq!(c.compress(black), black);
-
-    let records = DVec3::new(1., 0., -0.1);
-    let compressed = c.compress(records);
-    assert_eq!(compressed.x, 1.);
-    assert!(c.floor_ratio < compressed.z && compressed.z < compressed.y);
-    assert!(compressed.y < c.knee_ratio);
-    assert!((c.compress(records * 8.) - compressed * 8.).length() < 1e-12);
-
-    let step = 1e-6;
-    let just_below = c.compress(DVec3::new(1., c.knee_ratio - step, 0.6));
-    assert!(((c.knee_ratio - just_below.y) / step - 1.).abs() < 1e-5);
-}
-
-#[test]
-fn paper_exposure_mixes_signed_offsets_after_compression_and_the_toe() {
-    let driver = Driver::new(DVec3::new(-0.09, 0.12, 0.17));
-    // Scalar evaluations using the recorded coefficients, a nonneutral paper
-    // anchor, and inputs on the compression shoulder, above grey, and at black.
-    let samples = [
-        ([-0.0026, 0.0418, 0.07097], [0.784588, 0.427419, 0.374192]),
-        ([0.256, 0.387, 0.8], [-0.192591, -0.071474, -0.271385]),
-        ([-0.04, -0.03, -0.03], [0.874394, 1.084394, 1.134394]),
-    ];
-    for (input, log_h) in samples {
-        let actual = driver.expose(DVec3::from_array(input));
-        assert!((actual - DVec3::from_array(log_h)).abs().max_element() < 0.000002);
-    }
-}
-
-#[test]
 fn signed_and_hdr_records_keep_a_finite_response_and_a_monotone_neutral() {
-    let driver = Driver::new(DVec3::ZERO);
+    let paper = &super::super::data::catalog().paper[Paper::default().0];
+    let driver = Driver::new(paper);
     let black = driver.expose(DVec3::ZERO);
     assert_eq!(driver.expose(DVec3::splat(-1.)), black);
     assert!((driver.expose(DVec3::splat(1e-10)) - black).length() < 1e-12);
@@ -73,9 +38,8 @@ fn selecting_paper_only_bakes_the_direct_driver_with_a_neutral_pivot() {
             paper,
         };
         let model = Model::new(selection, &cancel).unwrap();
-        let gray = DVec3::splat(reference().gray);
-        let h = model.paper_exposure(gray);
-        assert!((h - model.paper.positive_gray_log_h).abs().max_element() < 1e-12);
+        let gray = DVec3::splat(0.18);
+        let curve = Reference::COLOUR.curve();
         let asset = model.bake(authoring::DEFAULT_GRID, &cancel).unwrap();
         let Provenance::Photochemical {
             generator,
@@ -85,24 +49,33 @@ fn selecting_paper_only_bakes_the_direct_driver_with_a_neutral_pivot() {
         else {
             panic!("expected a paper-only asset");
         };
-        assert!(generator.starts_with("spektrafilm-direct-paper-a-v1:"));
+        assert!(generator.starts_with("spektrafilm-direct-paper-apd-v2:"));
 
         for level in [0.001, 0.01, 0.09, 0.18, 0.36, 1., 4.] {
             let neutral = DVec3::splat(level);
-            let density = reference().density(reference().gray) - reference().density(level);
+            let density = curve.density(0.18) - curve.density(level);
             let expected = model.paper.positive_gray_log_h + DVec3::splat(density);
-            assert!((model.paper_exposure(neutral) - expected).length() < 1e-12);
+            // The fitted paper records retain a small channel-dependent
+            // white residual, measured separately in the log-exposure probes.
+            assert!(
+                (model.paper_exposure(neutral) - expected)
+                    .abs()
+                    .max_element()
+                    < 6e-6
+            );
         }
-        // A saturated emitter should render brighter than the mixed edge.
-        let edge = DVec3::new(0.45, 0.30, 0.34);
+        // Vary exposure alone. The fixture separately follows the varying
+        // chromaticity from the mixed edge to this red emitter.
         let core = DVec3::new(2.35, 0.36, 0.34);
         let y = crate::color::AP1_TO_XYZ.row(1);
         let render = |input| y.dot(asset.lut().apply(input).unwrap());
-        let core_y = render(core);
-        for step in 0..16 {
-            let mixed = edge.lerp(core, f64::from(step) / 16.);
-            assert!(core_y > render(mixed), "{} at step {step}", paper.id());
-        }
+        let ramp = (0..=16).map(|step| render(core * (0.25 + 0.75 * f64::from(step) / 16.)));
+        let levels: Vec<_> = ramp.collect();
+        assert!(
+            levels.windows(2).all(|pair| pair[0] < pair[1]),
+            "{}",
+            paper.id()
+        );
         assert!(
             (asset.lut().apply(gray).unwrap() - gray)
                 .abs()

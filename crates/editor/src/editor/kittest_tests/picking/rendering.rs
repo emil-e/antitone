@@ -95,18 +95,18 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
 #[test]
 fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
     use crate::editor::history::Direction;
-    use crate::processing::{DEFAULT_GAMMA, FilmInterpretation, Response};
+    use crate::processing::{Characteristic, DEFAULT_GAMMA, FilmInterpretation, Material};
     use egui::accesskit::Role;
 
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Conversion");
         let before = h.update(|editor| {
-            editor.set_gamma(0.9);
             editor.set_balance(crate::color::Balance {
                 warmth: 0.1,
                 tint: -0.05,
             });
-            editor.set_response(Response {
+            editor.set_characteristic(Characteristic {
+                gamma: 0.9,
                 toe: 1.1,
                 shoulder: 0.01,
             });
@@ -121,15 +121,14 @@ fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
         let mut expected = before.clone();
         let Some(FilmInterpretation::Negative {
             dmin,
-            gamma,
-            gamma_balance,
-            ..
+            characteristic,
+            material: Material::Colour { gamma_balance },
         }) = expected.input.film_interpretation_mut()
         else {
             panic!("test requires a calibrated negative");
         };
         *dmin = None;
-        *gamma = DEFAULT_GAMMA;
+        characteristic.gamma = DEFAULT_GAMMA;
         *gamma_balance = Default::default();
 
         let gate = crate::editor::measurement::testing::Gate::after_work();

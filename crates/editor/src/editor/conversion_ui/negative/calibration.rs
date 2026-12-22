@@ -3,7 +3,7 @@ use crate::{
     color::Balance,
     coverage::Coverage,
     editor::{Editor, measurement, picking::Display, source, ui},
-    processing::FilmInterpretation,
+    processing::{FilmInterpretation, Material},
 };
 use glam::DVec3;
 
@@ -49,6 +49,11 @@ impl Editor {
             (
                 "Close review",
                 "Exit analysis without applying the proposal.",
+            )
+        } else if self.input().is_black_and_white() {
+            (
+                "Analyze roll…",
+                "Set film base and exposure from the roll. If clear film is scarce, estimate Dmin from picture shadows.",
             )
         } else {
             (
@@ -157,7 +162,7 @@ pub(in crate::editor) async fn pick_dmin(cx: UiContext<'_, Editor>) {
     let Some((region, captured)) = picker.pick(&ui, DMIN, move || source.capture()).await else {
         return;
     };
-    let Some(value) = measure_reference(&cx, &ui, DMIN, region, captured).await else {
+    let Some((value, _)) = measure_reference(&cx, &ui, DMIN, region, captured).await else {
         return;
     };
     cx.update(|editor| {
@@ -179,30 +184,33 @@ pub(in crate::editor) async fn pick_gamma(cx: UiContext<'_, Editor>) {
     let Some((region, captured)) = picker
         .pick(&ui, GAMMA, move || {
             let project = reader.effective().map_err(|error| error.to_string())?;
-            let calibration = project
+            let negative = project
                 .input
-                .calibration()
+                .negative_input()
                 .ok_or("Measure Dmin before picking gamma balance")?;
-            Ok::<_, String>((source.capture()?, calibration.dmin))
+            let light = negative
+                .illumination()
+                .ok_or("Gamma balance requires a colour negative")?;
+            Ok::<_, String>((source.capture()?, negative.calibration, light))
         })
         .await
     else {
         return;
     };
-    let (source, dmin) = match captured {
+    let (source, calibration, light) = match captured {
         Ok(input) => input,
         Err(error) => {
             ui.status(error);
             return;
         }
     };
-    let Some(patch) = measure_reference(&cx, &ui, GAMMA, region, Ok(source)).await else {
+    let Some((patch, matrix)) = measure_reference(&cx, &ui, GAMMA, region, Ok(source)).await else {
         return;
     };
     cx.update(|editor| {
-        let result = query::span_balance(dmin, patch)
+        let result = query::span_balance(patch, calibration, light, matrix)
             .map_err(|error| error.to_string())
-            .and_then(|balance| set_gamma_balance(editor, dmin, balance));
+            .and_then(|balance| set_gamma_balance(editor, calibration.dmin, balance));
         if let Err(error) = result {
             editor.status.set(format!("Pick rejected: {error}"));
         }
@@ -215,7 +223,7 @@ async fn measure_reference(
     display: Display,
     region: Coverage,
     captured: Result<impl Future<Output = Result<source::Context, String>>, String>,
-) -> Option<DVec3> {
+) -> Option<(DVec3, glam::DMat3)> {
     let source = match captured {
         Ok(source) => source,
         Err(error) => {
@@ -240,6 +248,7 @@ async fn measure_reference(
                 query::reference(gpu, &context.source, field, region, &|| {
                     cancelled.is_cancelled()
                 })
+                .map(|sample| (sample, context.source.camera_to_ap1()))
             },
         )
         .await
@@ -254,7 +263,7 @@ fn set_gamma_balance(editor: &mut Editor, dmin: DVec3, balance: Balance) -> Resu
     edit.try_update(|project| {
         let Some(FilmInterpretation::Negative {
             dmin: Some(current_dmin),
-            gamma_balance,
+            material: Material::Colour { gamma_balance },
             ..
         }) = project.input.film_interpretation_mut()
         else {

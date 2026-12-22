@@ -70,7 +70,7 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
     });
     assert_eq!(editor.document.accepted().project, before);
     let draft = editor.document.photograph_for(reference).unwrap();
-    assert!(draft.neutral.correction.is_some());
+    assert!(draft.neutral.correction().is_some());
     assert!(editor.document.accepted().image_recipe(reference).is_err());
     std::fs::remove_file(&path).unwrap();
     editor.commit_document(edit).unwrap();

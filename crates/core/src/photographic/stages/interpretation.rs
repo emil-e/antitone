@@ -1,8 +1,8 @@
 //! Camera response, conversion to working light, and source inspection.
 
 mod model;
-pub use model::log_ratio;
-pub use model::{InputPipeline, Inversion, InvertedPixel};
+mod scanner;
+pub use model::{InputPipeline, InvertedPixel, corrected_densities};
 
 #[cfg(feature = "gpu")]
 pub(crate) mod operation;

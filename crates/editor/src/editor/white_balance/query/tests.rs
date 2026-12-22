@@ -186,18 +186,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
     });
     let path = file.path().to_str().unwrap();
     let dmin = DVec3::splat(0.5);
-    let negative = InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative {
-            dmin: Some(dmin),
-            response: crate::processing::Response::film(),
-            gamma: crate::processing::DEFAULT_GAMMA,
-            gamma_balance: Balance::default(),
-        },
-        noise_reduction: Default::default(),
-        flat_field: None,
-        baseline: Default::default(),
-        scan_orientation: Default::default(),
-    };
+    let negative = InputSettings::negative(crate::processing::Calibration { dmin });
 
     for input in [InputSettings::Digital {}, negative] {
         let editor = crate::editor::tests::authored_fixture(&[path]);
@@ -321,7 +310,9 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
             );
         }
         let mut recipe = editor.document.photograph().unwrap();
-        recipe.neutral.reference = scan_reference.clone();
+        recipe.neutral.input = crate::image_recipe::SourceInput::Digital {
+            reference: scan_reference.clone(),
+        };
         let roll_balance = baseline(
             gpu,
             &scan,

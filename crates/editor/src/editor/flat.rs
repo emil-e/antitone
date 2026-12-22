@@ -98,7 +98,7 @@ impl<T: ?Sized + tool::Surface> FlatField<T> {
         if self.bypasses(request.correction_map()) {
             match request {
                 PhotographRequest::Recipe(recipe) => {
-                    Arc::make_mut(recipe).neutral.correction = None
+                    Arc::make_mut(recipe).neutral.set_correction(None)
                 }
                 PhotographRequest::Inspection(_, correction) => *correction = None,
             }

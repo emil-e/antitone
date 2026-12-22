@@ -8,7 +8,7 @@ use {
     crate::photographic::camera::ProcessingSource,
     api::{
         color::Balance,
-        processing::{DEFAULT_GAMMA, FilmBaseline, InputSettings, Response},
+        processing::{FilmBaseline, NegativeInput},
     },
 };
 
@@ -21,21 +21,11 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
         exposure: 0.5,
         ..FilmBaseline::default()
     };
-    let input = InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative {
-            dmin: Some(cal.dmin),
-            response: Response::film(),
-            gamma: DEFAULT_GAMMA,
-            gamma_balance: Balance {
-                warmth: 0.17,
-                tint: -0.11,
-            },
-        },
-        noise_reduction: Default::default(),
-        flat_field: None,
-        baseline: Default::default(),
-        scan_orientation: Default::default(),
-    };
+    let mut input = NegativeInput::from(cal);
+    input.set_gamma_balance(Balance {
+        warmth: 0.17,
+        tint: -0.11,
+    });
     let photo = GradeSettings {
         exposure: 0.25,
         wb: Balance {
@@ -49,7 +39,7 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
     ])
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-            &input,
+            input,
             roll,
             layers,
             train.camera_to_ap1(),

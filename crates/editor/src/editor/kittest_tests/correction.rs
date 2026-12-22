@@ -14,10 +14,11 @@ fn show_bypass(harness: &mut Harness<'_, Editor>) {
 }
 
 fn pick_patch(harness: &mut Harness<'_, Editor>, action: &str, area: Rect) {
-    harness.get_by_label(action).scroll_to_me();
-    harness.try_run_realtime().unwrap();
-    harness.get_by_label(action).click();
+    let role = egui::accesskit::Role::Button;
+    scroll_to_control(harness, role, action);
+    harness.get_by_role_and_label(role, action).click();
     harness.step();
+    wait_for(harness, |editor| editor.test_pick().is_some());
     draw_region(harness, area);
     harness.get_by_label("Apply").click();
     harness.step();
@@ -147,7 +148,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
                 .photograph_for(saved.project.sources[1].id)
                 .unwrap();
             assert_eq!(
-                recipe.neutral.correction,
+                recipe.neutral.correction().cloned(),
                 saved
                     .project
                     .input
@@ -352,7 +353,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
                 .capture_output_photo(id, directory.path().join("photo.tif"))
                 .unwrap();
             assert_eq!(
-                output.test_recipe().unwrap().neutral.correction.as_ref(),
+                output.test_recipe().unwrap().neutral.correction(),
                 Some(&map)
             );
         });
@@ -1038,21 +1039,27 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             let actual = editor.dmin().expect("measured corrected camera RGB");
             assert!((actual - dmin.1).abs().max_element() / dmin.1.abs().max_element() < 2e-6);
         });
-        let (base, before_gamma) = harness.read(|editor| {
+        let (negative, before_gamma) = harness.read(|editor| {
             (
-                editor.dmin().unwrap(),
+                editor.input().negative_input().unwrap(),
                 editor.document.accepted().project.input.film_baseline(),
             )
         });
-        let (region, expected_gammas) = patches
+        let (region, expected_ratios) = patches
             .iter()
             .find_map(|(region, rgb)| {
-                let spans = (base / *rgb).ln();
+                let spans = crate::processing::corrected_densities(
+                    *rgb,
+                    negative.calibration,
+                    negative.illumination().unwrap(),
+                    scan.camera_to_ap1(),
+                )
+                .unwrap();
                 if spans.min_element() < 0.5 || spans.max_element() > 2. * spans.min_element() {
                     return None;
                 }
                 let depth = (spans.x * spans.y * spans.z).cbrt();
-                Some((*region, spans / depth * crate::processing::DEFAULT_GAMMA))
+                Some((*region, spans / depth))
             })
             .expect("usable corrected span patch");
         harness
@@ -1067,14 +1074,14 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         pick_patch(&mut harness, calibration::GAMMA_PICK_LABEL, region);
         harness.read(|editor| {
             let negative = editor.input().negative_input().unwrap();
-            let actual = negative.channel_gammas().unwrap();
+            let actual = negative.gamma_balance().offsets().unwrap().exp();
             assert_eq!(
                 editor.document.accepted().project.input.film_baseline(),
                 before_gamma
             );
             assert!(
-                (actual - expected_gammas).abs().max_element() < 2e-6,
-                "{actual:?} != {expected_gammas:?}"
+                (actual - expected_ratios).abs().max_element() < 2e-6,
+                "{actual:?} != {expected_ratios:?}"
             );
         });
         // Give the layer pick a real upstream cast, independent of gamma-fit rounding residuals.
@@ -1107,7 +1114,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         .unwrap();
         let (region, balance) = patches
             .iter()
-            .find_map(|(r, _)| {
+            .filter_map(|(r, _)| {
                 // The selected layer is global, so a uniform exposure cancels
                 // from the neutral balance of the coverage-weighted mean.
                 let samples = Coverage::rectangle(*r).pixels(scan.area()).unwrap();
@@ -1124,8 +1131,8 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                     .ok()
                     .map(|balance| (*r, balance))
             })
-            .expect("usable corrected photo-neutral patch");
-        assert!((balance.warmth - photo.wb.warmth).hypot(balance.tint - photo.wb.tint) > 0.05);
+            .find(|(_, wb)| (wb.warmth - photo.wb.warmth).hypot(wb.tint - photo.wb.tint) > 0.05)
+            .expect("corrected patch requiring a visible change to photo WB");
         stage(&mut harness, "Photo");
         pick_patch(&mut harness, "Pick neutral for white balance", region);
         harness.read(|editor| {

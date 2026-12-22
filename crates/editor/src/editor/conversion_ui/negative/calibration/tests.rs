@@ -166,11 +166,23 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
     let mut editor = setup(file.path().to_str().unwrap());
     let region = patch(&editor);
     let camera = measured_reference(&editor, region);
-    // Geometric mean of these density spans is one. Balanced channel gammas
-    // are therefore the authored common gamma multiplied by the spans.
-    let spans = DVec3::new(0.8, 1., 1.25);
-    let dmin = camera * spans.exp();
+    let raw = DVec3::new(0.8, 1., 1.25);
+    let dmin = camera * raw.exp();
     editor.load_input(Calibration { dmin }.into());
+    let light = crate::processing::Illumination::NarrowbandRgb {};
+    editor
+        .document
+        .fixture()
+        .project
+        .input
+        .scan_mut()
+        .unwrap()
+        .illumination = light;
+    let matrix = editor.source_context().unwrap().source.camera_to_ap1();
+    let spans = crate::processing::corrected_densities(camera, Calibration { dmin }, light, matrix)
+        .unwrap();
+    let expected = spans / (spans.x * spans.y * spans.z).cbrt();
+    assert!((expected - raw).abs().max_element() > 0.001);
     editor.set_gamma(0.92);
     {
         let mut fixture = editor.document.fixture();
@@ -205,18 +217,20 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
         let after = app.read(|editor| {
             let negative = editor.input().negative_input().unwrap();
             assert!(
-                (negative.channel_gammas().unwrap() - spans * 0.92)
+                (negative.gamma_balance().offsets().unwrap().exp() - expected)
                     .abs()
                     .max_element()
                     < 1e-12
             );
             let mut expected = before.as_ref().clone();
-            let Some(FilmInterpretation::Negative { gamma_balance, .. }) =
-                expected.input.film_interpretation_mut()
+            let Some(FilmInterpretation::Negative {
+                material: Material::Colour { gamma_balance },
+                ..
+            }) = expected.input.film_interpretation_mut()
             else {
                 unreachable!();
             };
-            *gamma_balance = negative.gamma_balance;
+            *gamma_balance = negative.gamma_balance();
             assert_eq!(*editor.document.accepted().project, expected);
             assert_eq!(editor.status.get(), "Gamma balance set");
             assert_eq!(
@@ -239,12 +253,22 @@ fn gamma_picker_rejects_lighter_patches_and_out_of_range_balance_without_editing
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     for (spans, reason) in [
         (DVec3::splat(-0.001), "denser than film base"),
-        (DVec3::new(0.1, 1., 4.), "outside the supported range"),
+        // Keep the corrected spans positive but with a red/blue ratio beyond
+        // the balance limit. A more extreme camera cast can erase a span.
+        (DVec3::new(0.45, 1.2, 2.4), "outside the supported range"),
     ] {
         let mut editor = setup(file.path().to_str().unwrap());
         let region = patch(&editor);
         let dmin = measured_reference(&editor, region) * spans.exp();
         editor.load_input(Calibration { dmin }.into());
+        editor
+            .document
+            .fixture()
+            .project
+            .input
+            .scan_mut()
+            .unwrap()
+            .illumination = crate::processing::Illumination::NarrowbandRgb {};
         editor
             .document
             .fixture()

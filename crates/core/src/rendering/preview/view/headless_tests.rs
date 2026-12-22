@@ -321,7 +321,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
 
     use crate::colour_treatments::{Lut3D, LutAsset};
     let mut recipe = (*recipe).clone();
-    recipe.luts.lut = Some(Arc::new(LutAsset::new(
+    recipe.treatments.lut = Some(Arc::new(LutAsset::new(
         "thumbnail".into(),
         Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4; 3]; 8]).unwrap()),
     )));

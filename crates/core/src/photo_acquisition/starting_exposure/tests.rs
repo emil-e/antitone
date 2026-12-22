@@ -180,7 +180,7 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
         let (input, matrix) = bound.neutral.processing_transform().unwrap();
         assert_eq!(input, InputInterpretation::Digital);
         assert_eq!(matrix, developed.camera_to_ap1() * expected_ev.exp2());
-        assert_eq!(authored.neutral.reference, recorded);
+        assert_eq!(authored.neutral.starting_exposure().cloned(), recorded);
         assert_eq!(available.ev(), -2.);
     }
 }

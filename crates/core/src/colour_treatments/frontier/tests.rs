@@ -104,7 +104,7 @@ fn preparation_uses_shared_grid_and_explicit_encoded_ap1_output() {
 
 #[cfg(feature = "ocio-reference")]
 #[test]
-fn positive_banks_share_neutral_black_and_grey_but_keep_distinct_midtone_contrast() {
+fn positive_banks_match_printed_neutrals_and_keep_distinct_midtone_contrast() {
     use crate::{ocio::CpuRenderer, rendering::OutputTarget};
 
     let assets = [Variant::Standard, Variant::Soft].map(|variant| {
@@ -115,19 +115,28 @@ fn positive_banks_share_neutral_black_and_grey_but_keep_distinct_midtone_contras
         .prepare(&AtomicBool::new(false))
         .unwrap()
     });
-    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/frontier/positive-controls.json"
+    ))
+    .unwrap();
+    for (target, key) in [
+        (OutputTarget::Srgb, "srgb"),
+        (OutputTarget::DisplayP3, "display_p3"),
+    ] {
         let renderer = CpuRenderer::new(target).unwrap();
         let [standard, soft] = assets.each_ref().map(|asset| {
             let inputs =
                 [0., 0.09, 0.18, 0.36].map(|x| asset.lut().apply(DVec3::splat(x)).unwrap());
             let rendered = renderer.render(&inputs).unwrap();
-            let codes = target.encode_u16(&rendered).unwrap();
-            for channel in codes[0] {
-                assert!(channel.abs_diff(4 * 257) < 10, "{target:?}: {codes:?}");
-            }
-            codes
+            target.encode_u16(&rendered).unwrap()
         });
-        assert_eq!(standard[2], soft[2]);
+        for (bank, codes) in [(Variant::Standard, &standard), (Variant::Soft, &soft)] {
+            let expected: [[u16; 3]; 4] =
+                serde_json::from_value(fixture["outputs"][bank.id()][key].clone()).unwrap();
+            for (&actual, reference) in codes.iter().flatten().zip(expected.into_iter().flatten()) {
+                assert!(actual.abs_diff(reference) < 10, "{target:?}: {codes:?}");
+            }
+        }
         for channel in 0..3 {
             assert!(standard[1][channel] < soft[1][channel]);
             assert!(standard[3][channel] > soft[3][channel]);
@@ -176,12 +185,12 @@ fn frontier_standard_preserves_shadow_separation_on_positive_input() {
 
     const FIRST: i32 = -550;
     let fur = DVec3::new(0.01751902, 0.02497499, 0.02721024);
-    for (name, ray, max_dip) in [
-        // Allow less than half a code of lost separation across the half-stop window.
-        ("neutral", DVec3::ONE, 1.),
-        ("cool", fur, 0.65),
-        ("warm", DVec3::new(2.4, 1.05, 0.62), 3.),
-        ("saturated red", DVec3::new(3., 0.56, 0.23), 4.5),
+    // Independent sampled print response in Display P3, in 8-bit codes/stop.
+    for (name, ray, reference_dip) in [
+        ("neutral", DVec3::ONE, 4.29),
+        ("cool", fur, 2.03),
+        ("warm", DVec3::new(2.4, 1.05, 0.62), 3.64),
+        ("saturated red", DVec3::new(3., 0.56, 0.23), 5.27),
     ] {
         let scale = 0.18 / (AP1_TO_XYZ * ray).y;
         let inputs: Vec<_> = (FIRST..=-110)
@@ -197,12 +206,17 @@ fn frontier_standard_preserves_shadow_separation_on_positive_input() {
             })
             .collect();
         let dip = peak_to_trough(&contrast);
-        assert!(dip < max_dip, "{name}: {dip} grey codes per stop");
+        assert!(
+            (dip - reference_dip).abs() < 0.05,
+            "{name}: {dip} grey codes per stop"
+        );
         assert!(peak_to_trough(&codes) < 0.04, "{name}: brightness reversal");
         if ray == DVec3::ONE {
             let at = |step| codes[(step - FIRST) as usize];
-            assert!((at(-250) - 10.58).abs() < 0.35, "shadow level at −2.5 EV");
-            assert!(at(-350) > 4.9, "keep separation above the lifted black");
+            assert!((at(-250) - 10.47).abs() < 0.05, "shadow level at −2.5 EV");
+            assert!((at(-350) - 2.19).abs() < 0.05, "shadow level at −3.5 EV");
+            let black = render_codes(&[DVec3::ZERO])[0];
+            assert!(at(-350) - black > 1., "keep a full code above black");
         }
     }
     let signed = DVec3::new(-0.010289, 0.01379815, 0.02189772);
@@ -227,14 +241,7 @@ fn formation_selects_the_native_bank_without_an_output_black_override() {
             };
             let black = model.ap1(DVec3::ZERO).unwrap();
             assert_eq!(black, density::load(variant).unwrap().sample(codes));
-            if variant == Variant::Standard && negative.is_none() {
-                assert_eq!(
-                    density::load(variant).unwrap().sample(DVec3::ZERO),
-                    DVec3::ZERO
-                );
-            } else if variant == Variant::Soft {
-                assert!(black.min_element() > 0.);
-            }
+            assert!(black.min_element() > 0.);
         }
     }
 }

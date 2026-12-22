@@ -1,10 +1,12 @@
 //! Film inversion and baseline fitting from captured source evidence.
 
-use super::CameraSampler;
+use super::{CameraSampler, ResponseModel};
 use crate::{
-    Error,
+    Error, evaluation,
     flat_field::FlatField,
-    processing::{InputInterpretation, NegativeInput},
+    gpu::submission::Queue,
+    photographic::graph::camera_response,
+    processing::{Calibration, InputInterpretation, NegativeInput},
     raw::Rect,
     roll_analysis::{self, FrameSamples, MAX_SAMPLES_PER_FRAME},
     scan::AnalysisInput,
@@ -119,11 +121,16 @@ pub enum BaseSource {
 
 /// The cancellation check can run concurrently while measuring picture shadows.
 pub fn fit_inversion(
+    evaluation: &evaluation::Context,
+    queue: &Queue,
     frames: &[InversionFrame<'_>],
     interpretation: InputInterpretation,
     field: Option<&FlatField>,
     cancelled: &(impl Fn() -> bool + Sync),
 ) -> Result<Option<(NegativeInput, BaseSource)>, Error> {
+    if cancelled() {
+        return Ok(None);
+    }
     let samples = supported_frames(frames.iter().map(|frame| FrameSamples {
         camera_to_ap1: frame.measurements.camera_to_ap1,
         picture: &frame.measurements.picture,
@@ -141,12 +148,31 @@ pub fn fit_inversion(
         };
         (base, BaseSource::PictureShadows)
     };
-    let Some(negative) =
-        roll_analysis::estimate_anchors(&samples, interpretation, film_base, &mut || cancelled())?
+    let negative = interpretation
+        .with_calibration(Calibration { dmin: film_base })
+        .negative_input()
+        .ok_or(Error::InvalidParameter(
+            "roll analysis requires a negative input",
+        ))?
+        .validate()?;
+    let Some(negative) = guard_shadows(frames, field, negative, cancelled)? else {
+        return Ok(None);
+    };
+    let negative = negative.validate()?;
+    let Some(illumination) = negative.illumination() else {
+        return Ok(Some((negative, source)));
+    };
+    let model = ResponseModel::new(evaluation, queue);
+    let Some(densities) = model.measure(&samples, cancelled, |camera, matrix| {
+        camera_response::corrected_densities(camera, negative.calibration, illumination, matrix)
+    })?
     else {
         return Ok(None);
     };
-    Ok(guard_shadows(frames, field, negative, cancelled)?.map(|negative| (negative, source)))
+    Ok(
+        roll_analysis::anchor_spans::fit_gamma(&densities, negative, cancelled)?
+            .map(|negative| (negative, source)),
+    )
 }
 
 fn guard_shadows(
@@ -155,7 +181,7 @@ fn guard_shadows(
     mut negative: NegativeInput,
     cancelled: &(impl Fn() -> bool + Sync),
 ) -> Result<Option<NegativeInput>, Error> {
-    // All frames test the same unguarded inversion. Collect in source order so
+    // All frames test the same original base. Collect in source order so
     // worker completion order cannot decide which error or cancellation wins.
     let measure = |frame: &InversionFrame<'_>| {
         if cancelled() {
@@ -165,14 +191,7 @@ fn guard_shadows(
             return Ok(Some(1.));
         }
         let support = SamplingEligibility::new(frame.grid.area(), frame.areas, frame.regions)?;
-        shadows::frame_scale(
-            frame.grid,
-            frame.measurements.camera_to_ap1,
-            field,
-            &support,
-            negative,
-            cancelled,
-        )
+        shadows::frame_scale(frame.grid, field, &support, negative, cancelled)
     };
     let scales: Vec<_> = frames.par_iter().map(measure).collect();
     let mut scale = 1.;
@@ -192,7 +211,6 @@ mod tests {
     use super::*;
     use crate::{
         coverage::Coverage,
-        processing::Calibration,
         project::SourceId,
         scan::DevelopedSource,
         source::{Development, DevelopmentWhiteBalance, UNITY_WB},
@@ -298,9 +316,16 @@ mod tests {
         };
         let input = NegativeInput::from(Calibration { dmin: DVec3::ONE });
         let fit = |frames: &[InversionFrame<'_>]| {
-            fit_inversion(frames, input.into(), None, &|| false)
-                .unwrap()
-                .unwrap()
+            fit_inversion(
+                renderer.evaluation(),
+                &queue,
+                frames,
+                input.into(),
+                None,
+                &|| false,
+            )
+            .unwrap()
+            .unwrap()
         };
         let (negative, source) = fit(std::slice::from_ref(&frame));
         assert_eq!(source, BaseSource::Rebate);
@@ -321,6 +346,79 @@ mod tests {
         };
         let (negative, _) = fit(&[frame, other]);
         assert!((negative.calibration.dmin - expected).abs().max_element() < 1. / 65535.);
+    }
+
+    #[test]
+    fn fit_measures_marginal_densities_at_the_guarded_base_in_each_camera_basis() {
+        use crate::processing::{Illumination, NegativeKind, corrected_densities};
+        let (scan, _, areas) = review_fixture();
+        let grid = AnalysisInput::capture(&scan, || false).unwrap().unwrap();
+        let (_device, queue, renderer) = crate::photographic::test_support::render_context();
+        // Roll-0's picture ramp reaches 2048 codes above black. Supply a
+        // lower reference so a supported shadow must raise it before the fit.
+        let base = DVec3::splat(1800. / 4031.);
+        let first = FrameMeasurements {
+            camera_to_ap1: scan.camera_to_ap1(),
+            rebate: vec![base; 80],
+            picture: vec![base * DVec3::new(0.25, 0.38, 0.43); 512],
+        };
+        let second = FrameMeasurements {
+            camera_to_ap1: DMat3::IDENTITY,
+            rebate: vec![],
+            picture: vec![base * DVec3::new(0.44, 0.31, 0.26); 1024],
+        };
+        let frames = [&first, &second].map(|measurements| InversionFrame {
+            grid: &grid,
+            areas: &areas,
+            regions: None,
+            measurements,
+        });
+        for illumination in [Illumination::default(), Illumination::NarrowbandRgb {}] {
+            let input = NegativeInput {
+                calibration: Calibration { dmin: DVec3::ONE },
+                kind: NegativeKind::Colour {
+                    illumination,
+                    gamma_balance: Default::default(),
+                },
+                characteristic: Default::default(),
+            };
+            let (fitted, source) = fit_inversion(
+                renderer.evaluation(),
+                &queue,
+                &frames,
+                input.into(),
+                None,
+                &|| false,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(source, BaseSource::Rebate);
+            assert!(fitted.calibration.dmin.min_element() > base.x * 1.05);
+            let density = |frame: &FrameMeasurements, calibration| {
+                corrected_densities(
+                    frame.picture[0],
+                    calibration,
+                    illumination,
+                    frame.camera_to_ap1,
+                )
+                .unwrap()
+            };
+            // Both plateaus exceed 0.5% support. Each channel therefore
+            // takes the larger of their two individually corrected densities.
+            let spans =
+                |calibration| density(&first, calibration).max(density(&second, calibration));
+            let expected = spans(fitted.calibration);
+            assert_ne!(expected, density(&first, fitted.calibration));
+            assert_ne!(expected, density(&second, fitted.calibration));
+            let slopes = fitted.gamma_balance().offsets().unwrap().exp();
+            let uniform = expected / slopes;
+            assert!(
+                uniform.max_element() - uniform.min_element() < 2e-5,
+                "{uniform}"
+            );
+            let stale = spans(Calibration { dmin: base }) / slopes;
+            assert!(stale.max_element() - stale.min_element() > 1e-4);
+        }
     }
 
     #[test]

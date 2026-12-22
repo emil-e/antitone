@@ -192,7 +192,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
     {
         use antitone::{
             flat_field::FlatFieldSettings,
-            processing::{DEFAULT_GAMMA, InputSettings, Response},
+            processing::InputSettings,
             project::{Project, Save, Source, SourceId},
             source::Development,
         };
@@ -202,18 +202,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         assert_eq!(development.layout.dimensions, [384, 320]);
         assert_eq!(development.layout.active_area, [8, 8, 368, 304]);
         let mut project = Project {
-            input: InputSettings::Film {
-                interpretation: antitone::processing::FilmInterpretation::Negative {
-                    dmin: Some(calibration.dmin),
-                    response: Response::film(),
-                    gamma: DEFAULT_GAMMA,
-                    gamma_balance: Default::default(),
-                },
-                noise_reduction: Default::default(),
-                flat_field: None,
-                baseline: Default::default(),
-                scan_orientation: Default::default(),
-            },
+            input: InputSettings::negative(calibration),
             ..Project::default()
         };
         let mut reference_id = None;

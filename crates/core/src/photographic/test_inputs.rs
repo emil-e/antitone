@@ -13,6 +13,14 @@ use crate::{
 use glam::{DMat3, DVec3};
 use std::sync::Arc;
 
+/// B&W meter placement at Dmin + 0.10 for an ideal lens and K = 12.5.
+pub(crate) const SILVER_SPEED_LIGHT: f64 = 0.18 * 0.8 / (std::f64::consts::FRAC_PI_4 * 12.5);
+
+/// Inverse response scale for the unit-toe, zero-shoulder silver fixtures.
+pub(crate) fn silver_divisor(gamma: f64) -> f64 {
+    (10_f64.powf(0.10 / gamma) - 1.) / SILVER_SPEED_LIGHT
+}
+
 /// Deterministic broadband texture, independent of tile traversal.
 pub(crate) fn noise(x: i32, y: i32) -> f32 {
     let mut hash = (x as u32).wrapping_add((y as u32).wrapping_mul(0x9e37_79b9));
@@ -143,41 +151,12 @@ impl AuthoredPhotograph {
 
 impl AuthoredPhotograph {
     /// Capture all photographic components and source interpretation from one recipe.
-    #[cfg(all(
-        feature = "project",
-        feature = "render",
-        any(
-            feature = "raw",
-            all(
-                feature = "gpu",
-                feature = "raw",
-                feature = "project",
-                feature = "render"
-            )
-        ),
-        any(
-            all(
-                feature = "gpu",
-                feature = "raw",
-                feature = "project",
-                feature = "render"
-            ),
-            test
-        )
-    ))]
+    #[cfg(all(feature = "project", feature = "render", feature = "raw"))]
     pub(crate) fn from_recipe(
         limits: &wgpu::Limits,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<Self, Error> {
-        let input = recipe.neutral.input;
-        let matrix = input.positive_matrix(
-            DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1),
-            recipe
-                .neutral
-                .reference
-                .as_ref()
-                .map(|reference| reference.ev()),
-        )?;
+        let (input, matrix) = recipe.neutral.processing_transform()?;
         let mut authored = Self::new(
             limits,
             input,
@@ -192,7 +171,7 @@ impl AuthoredPhotograph {
                 .active_area
                 .into(),
         )?
-        .with_luts(recipe.luts.lut.clone())
+        .with_luts(recipe.treatments.lut.clone())
         .with_definition({
             let mut definition = crate::photographic::graph::authoring::Assembly::default();
             definition.resolve_source_scale(recipe)?;
@@ -452,7 +431,7 @@ mod tests {
         );
         assert_ne!(recipe.baseline, FilmBaseline::default());
         assert!(recipe.grade.layers().iter().any(|layer| layer.is_active()));
-        assert_eq!(captured.input_transform().input(), recipe.neutral.input);
+        assert_eq!(captured.input_transform().input(), recipe.neutral.input());
         assert_eq!(captured.grade().unwrap().film_baseline(), recipe.baseline);
         assert_eq!(captured.snapshot(), &recipe.grade);
         let pipeline = captured.definition();
@@ -462,7 +441,7 @@ mod tests {
         assert_eq!(pipeline.seed, id.0);
         assert_eq!(
             captured.luts().id(),
-            recipe.luts.lut.as_ref().map(|asset| asset.id())
+            recipe.treatments.lut.as_ref().map(|asset| asset.id())
         );
         let override_view = captured.clone().with_definition(Default::default());
         assert!(override_view.definition().is_empty());
@@ -502,14 +481,15 @@ mod tests {
     }
 
     fn positive_fixture() -> AuthoredPhotograph {
-        AuthoredPhotograph::from(
-            ProcessingParameters::interpret(
-                crate::processing::InputInterpretation::Digital,
-                Default::default(),
-                glam::DMat3::IDENTITY,
-            )
-            .unwrap(),
+        AuthoredPhotograph::new(
+            &wgpu::Limits::default(),
+            InputInterpretation::Digital,
+            FilmBaseline::default(),
+            GradingSnapshot::new(vec![]).unwrap(),
+            DMat3::IDENTITY,
+            [0, 0, 6000, 4000].into(),
         )
+        .unwrap()
     }
 
     #[test]
@@ -569,24 +549,14 @@ mod tests {
         assert_ne!(film, capture(42));
     }
 
-    fn base() -> AuthoredPhotograph {
-        AuthoredPhotograph::from(
-            ProcessingParameters::interpret(
-                crate::processing::InputSettings::Digital {},
-                Default::default(),
-                glam::DMat3::IDENTITY,
-            )
-            .unwrap(),
-        )
-    }
-
     fn capture(halo: HalationSettings, frame: [u32; 2]) -> AuthoredPhotograph {
-        base().with_definition(Assembly::emulation(Default::default(), halo, frame, 0).unwrap())
+        positive_fixture()
+            .with_definition(Assembly::emulation(Default::default(), halo, frame, 0).unwrap())
     }
 
     #[test]
     fn active_halation_invalidates_photographic_content_and_tracks_crop_size() {
-        let clean = base();
+        let clean = positive_fixture();
         let settings = HalationSettings {
             enabled: true,
             ..Default::default()
@@ -618,7 +588,7 @@ mod tests {
 
     #[test]
     fn disabled_custom_halation_and_zero_strength_do_not_change_content_identity() {
-        let clean = base();
+        let clean = positive_fixture();
         for halo in [
             HalationSettings {
                 enabled: false,

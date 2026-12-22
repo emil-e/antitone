@@ -84,8 +84,8 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
                 .recipe()
                 .unwrap()
                 .neutral
-                .reference
-                .clone()
+                .starting_exposure()
+                .cloned()
                 .unwrap();
             assert_eq!(document.exposure_slot(id).get(), Some(&reference));
             // A second consumer may have captured its recipe before the first finished.
@@ -96,8 +96,7 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
                     .recipe()
                     .unwrap()
                     .neutral
-                    .reference
-                    .as_ref(),
+                    .starting_exposure(),
                 Some(&reference)
             );
             reference
@@ -156,7 +155,7 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
                 .recipe()
                 .unwrap()
                 .neutral
-                .reference
+                .starting_exposure()
                 .is_none()
         );
         let reference = crate::exposure_reference::ReferenceExposure::Matched(
@@ -180,7 +179,7 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
             .version
             .recipe()
             .expect("captured photographic recipe");
-        assert_eq!(recipe.neutral.reference.as_ref(), Some(&reference));
+        assert_eq!(recipe.neutral.starting_exposure(), Some(&reference));
         assert_eq!(
             recipe.neutral.processing_transform().unwrap().1,
             crate::raw::RawFile::open(&source.path)
@@ -266,7 +265,7 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
     let outcome = super::tests::run_service_request(&thumbnails, digital).unwrap();
     assert!(outcome.image.unwrap().unwrap().positive().is_some());
     let recipe = outcome.key.version.recipe().unwrap();
-    assert!(!recipe.neutral.input.is_negative());
+    assert!(!recipe.neutral.input().is_negative());
     assert!(recipe.neutral.starting_exposure().is_some());
     loader.close();
 }

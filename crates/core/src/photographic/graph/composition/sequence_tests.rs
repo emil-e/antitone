@@ -1,6 +1,5 @@
 use super::*;
 use crate::adjustment_layers::AdjustmentLayer;
-use crate::color::Balance;
 use crate::grade::GradeSettings;
 use crate::grade::GradingSnapshot;
 use crate::photographic::graph::authoring::{Assembly, SourceImages};
@@ -9,61 +8,8 @@ use crate::photographic::stages::interpretation::InputTransform;
 use crate::processing::Calibration;
 use crate::processing::InputInterpretation;
 use crate::processing::NegativeInput;
-use crate::processing::{FilmBaseline, Response};
+use crate::processing::{Characteristic, FilmBaseline};
 use glam::{DMat3, DVec3};
-
-#[test]
-fn native_and_working_identity_use_captured_values_not_uniform_packing() {
-    let input = crate::processing::InputInterpretation::Film(
-        crate::processing::FilmInterpretation::Negative {
-            dmin: Some(DVec3::splat(0.8)),
-            response: Response::film(),
-            gamma: 0.75,
-            gamma_balance: Default::default(),
-        },
-    );
-    let capture =
-        |input| Interpretation::Program(InputTransform::new(input, DMat3::IDENTITY).unwrap());
-    let original = capture(input);
-    let mut changed = input;
-    if let crate::processing::InputInterpretation::Film(
-        crate::processing::FilmInterpretation::Negative { gamma, .. },
-    ) = &mut changed
-    {
-        *gamma = gamma.next_up();
-    }
-    let a = Native::signed(original.clone()).unwrap();
-    let b = Native::signed(capture(changed)).unwrap();
-    assert!(
-        a.function().bindings == b.function().bindings,
-        "control must collide in packed native constants"
-    );
-    assert_ne!(a.key(), b.key());
-    assert_eq!(a.key(), Native::signed(capture(input)).unwrap().key());
-
-    let matrix = DMat3::IDENTITY;
-    let other_matrix = DMat3::from_diagonal(DVec3::new(1.2, 1., 1.));
-    let other_program = Interpretation::Program(InputTransform::new(input, other_matrix).unwrap());
-    let rendered = Native::for_rendering(original.clone()).unwrap();
-    let other_camera = Native::for_rendering(other_program.clone()).unwrap();
-    assert_ne!(a.key(), rendered.key());
-    assert_eq!(rendered.key(), other_camera.key());
-    assert_ne!(
-        Working::new(original.clone(), matrix).unwrap().key(),
-        Working::new(other_program, other_matrix).unwrap().key(),
-    );
-
-    let mut changed = matrix;
-    changed.x_axis.x = changed.x_axis.x.next_up();
-    let a = Working::new(original.clone(), matrix).unwrap();
-    let b = Working::new(original, changed).unwrap();
-    assert!(
-        a.function().bindings == b.function().bindings,
-        "control must collide in packed camera constants"
-    );
-    assert_ne!(a.key(), b.key());
-    assert_eq!(a.key(), Working::new(capture(input), matrix).unwrap().key());
-}
 
 #[test]
 fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpretations() {
@@ -85,12 +31,7 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
     let program = InputTransform::new(InputInterpretation::Digital, DMat3::IDENTITY).unwrap();
     let neutral = |program: &InputTransform| {
         let camera = camera_image(source.clone(), None, Mapping::Originals);
-        interpret_camera(
-            camera,
-            Interpretation::Program(program.clone()),
-            program.matrix(),
-        )
-        .unwrap()
+        program.positive(camera).unwrap()
     };
     let base = neutral(&program);
     let support = RepairMask::new([30, 30], [3, 3], vec![true; 9]).unwrap();
@@ -319,23 +260,16 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
             .map(|p| (*p * 65535.).as_vec3().extend(0.).to_array())
             .collect(),
     }));
-    let normalized = source(Arc::new(Pixels {
-        domain,
-        values: camera
-            .iter()
-            .map(|p| p.as_vec3().extend(0.).to_array())
-            .collect(),
-    }));
     let negative = NegativeInput {
         calibration: Calibration {
             dmin: DVec3::new(0.7, 0.6, 0.5),
         },
-        gamma: 1.,
-        gamma_balance: Balance::default(),
-        response: Response {
+        characteristic: Characteristic {
+            gamma: 1.,
             toe: 1.,
             shoulder: 0.,
         },
+        kind: crate::processing::NegativeKind::BlackAndWhite,
     };
     let matrix = DMat3::from_cols_array(&[1.2, 0.1, -0.1, 0.05, 0.9, 0.05, -0.1, 0.1, 1.1]);
     let program = InputTransform::new(negative, matrix).unwrap();
@@ -349,21 +283,12 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
     })])
     .unwrap();
     let grade = Arc::new(Grading::new(&device.limits(), roll, layers.clone(), area).unwrap());
-    let images = SourceImages::from_codes(
-        codes,
-        None,
-        Mapping::Originals,
-        matrix,
-        true,
-        Interpretation::Program(program.clone()),
-    )
-    .unwrap();
+    let images = SourceImages::from_codes(codes, None, Mapping::Originals, true, &program).unwrap();
 
     // Gamma-one, unshaped inversion reduces to a ratio, and the two exposures give 2 × ¼.
     // This fixture checks operation placement without a second photographic evaluator.
-    let divisor = (10_f64.powf(0.15) - 1.) * 6.942004590872447 / 0.18;
-    let native_response =
-        |sensor: DVec3| (negative.calibration.dmin / sensor - DVec3::ONE) / divisor;
+    let divisor = crate::photographic::test_inputs::silver_divisor(1.);
+    let base = negative.calibration.dmin.element_sum();
     let grade_gain = 0.5;
     let scale = Scale(DVec3::new(0.75, 1.25, 0.9));
     let effects = {
@@ -383,25 +308,15 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
     };
     let prefix = images.unrepaired.clone();
     let graph = fixture.photograph(images, Mapping::Originals).unwrap();
-    let native = native_image(normalized, Interpretation::Program(program)).unwrap();
     let actual = read(context, &queue, graph.processed);
     let neutral = read(context, &queue, prefix);
-    let native = read(context, &queue, native);
     let mut sensitivity: f64 = 0.;
-    let mut saw_black_cutoff = false;
     for (index, input) in camera.into_iter().enumerate() {
-        let signed_response = native_response(input);
-        let working = if signed_response.min_element() < 0. {
-            saw_black_cutoff |= signed_response.max_element() > 0.;
-            DVec3::ZERO
-        } else {
-            matrix * signed_response
-        };
+        let working = DVec3::splat((base / input.element_sum() - 1.).max(0.) / divisor);
         let graded = working * grade_gain;
         let expected = graded * graded * scale.0;
         close(actual[index], expected);
         close(neutral[index], working);
-        close(native[index], native_response(input));
         sensitivity = sensitivity.max(
             (expected - working * working * grade_gain * scale.0)
                 .abs()
@@ -409,8 +324,13 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
         );
     }
     assert!(
-        saw_black_cutoff,
-        "the fixture must exercise below-black input"
+        neutral[1].min_element() > 0.,
+        "only one channel exceeded its base"
+    );
+    assert_eq!(
+        neutral[3],
+        DVec3::ZERO,
+        "transmission exceeded the combined base"
     );
     assert!(
         sensitivity > 0.05,

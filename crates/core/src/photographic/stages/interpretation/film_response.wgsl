@@ -1,50 +1,33 @@
-const STAGE_SOURCE: u32 = 0u;
-const STAGE_NEGATIVE: u32 = 1u;
-const STAGE_DIGITAL: u32 = 2u;
-
-fn invert_negative(scan: vec3f) -> vec3f {
-    var rgb: vec3f;
-    for(var c = 0u; c < 3u; c++) {
-        if scan[c] <= 0.0 {
-            rgb[c] = parameters.tail[c].y + parameters.tail[c].z;
-        } else {
-            let ratio = scan[c] / parameters.dmin[c];
-            var density: f32;
-            if ratio > 0.0 && ratio <= 3.4028234663852886e+38 {
-                density = -log(ratio);
-            } else {
-                // The ratio can underflow or overflow while its logarithm is finite.
-                density = log(parameters.dmin[c]) - log(scan[c]);
-            }
-            rgb[c] = invert_film(density, c);
-        }
-    }
-    return rgb;
+struct Characteristic {
+    gamma: f32,
+    toe: f32,
+    shoulder: f32,
+    log_divisor: f32,
+    join: f32,
+    value: f32,
+    slope: f32,
 }
 
-// Ordinary f32 evaluation, including the continuous continuation beyond film base.
-fn response_log_abs_expm1(x: f32) -> f32 {
-    // log(exp(x) - 1) rounds to x here without risking exponential overflow.
-    if x > 50.0 {
-        return x;
-    }
-    return log(abs(exp(x) - 1.0));
-}
+@group(0) @binding(0)
+var<uniform> silver: Characteristic;
 
-fn invert_film(density: f32, c: u32) -> f32 {
-    let tail = parameters.tail[c];
-    if density >= tail.x {
-        return tail.y + tail.z * (1.0 - exp(tail.x - density));
+fn exposure(density: f32, curve: Characteristic) -> f32 {
+    let ln10 = 2.302585092994046;
+    if density >= curve.join {
+        return curve.value + curve.slope * (1.0 - exp((curve.join - density) * ln10));
     }
-    let beta = parameters.shape.x;
-    let gamma = parameters.gamma[c];
-    let h = parameters.shape.y / 2.302585092994046;
-    let a = beta * density / (gamma - h * density);
-    if a == 0.0 {
+    if density == 0.0 {
         return 0.0;
     }
-    let log_divisor = parameters.shape.z;
-    return sign(a) * photographic_exp(
-            response_log_abs_expm1(a) / beta - log_divisor + parameters.log_roll_gain,
-        );
+    let q = curve.toe * ln10 * density / (curve.gamma - curve.shoulder * density);
+    // Avoid cancellation near film base: exp(q) may round to one.
+    var numerator = exp(q) - 1.0;
+    if q < 0.01 {
+        numerator = q * (1.0 + q * (0.5 + q / 6.0));
+    }
+    return exp(log(numerator) / curve.toe - curve.log_divisor);
+}
+
+fn silver_positive(pixel: vec4f, position: vec2f) -> vec4f {
+    return vec4f(vec3f(exposure(pixel.r, silver)), pixel.w);
 }

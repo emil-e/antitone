@@ -6,7 +6,7 @@ pub(crate) trait ProjectFixture {
     fn dmin(&self) -> Option<[f64; 3]>;
     fn set_dmin(&mut self, value: Option<[f64; 3]>);
     fn set_gamma(&mut self, value: f64);
-    fn set_response(&mut self, value: crate::processing::Response);
+    fn set_characteristic(&mut self, value: crate::processing::Characteristic);
 }
 
 impl ProjectFixture for Project {
@@ -35,21 +35,21 @@ impl ProjectFixture for Project {
 
     fn set_gamma(&mut self, value: f64) {
         if let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+            interpretation: crate::processing::FilmInterpretation::Negative { characteristic, .. },
             ..
         } = negative_mut(self)
         {
-            *gamma = value;
+            characteristic.gamma = value;
         }
     }
 
-    fn set_response(&mut self, value: crate::processing::Response) {
+    fn set_characteristic(&mut self, value: crate::processing::Characteristic) {
         if let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
+            interpretation: crate::processing::FilmInterpretation::Negative { characteristic, .. },
             ..
         } = negative_mut(self)
         {
-            *response = value;
+            *characteristic = value;
         }
     }
 }
@@ -58,17 +58,6 @@ fn negative_mut(project: &mut Project) -> &mut crate::processing::InputSettings 
     if project.input.is_negative() {
         return &mut project.input;
     }
-    project.input = crate::processing::InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative {
-            dmin: None,
-            response: crate::processing::Response::film(),
-            gamma: crate::processing::DEFAULT_GAMMA,
-            gamma_balance: crate::color::Balance::default(),
-        },
-        noise_reduction: Default::default(),
-        flat_field: None,
-        baseline: Default::default(),
-        scan_orientation: Default::default(),
-    };
+    project.input = crate::processing::InputSettings::default();
     &mut project.input
 }

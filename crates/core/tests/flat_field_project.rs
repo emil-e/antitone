@@ -3,7 +3,7 @@
 mod recipe_fixture;
 use antitone::{
     flat_field::{FlatField, FlatFieldSettings},
-    processing::{DEFAULT_GAMMA, InputSettings, NegativeInput, Response},
+    processing::{Characteristic, InputSettings, NegativeInput},
     project::{Project, Save, Source, SourceId},
 };
 use glam::DVec3;
@@ -12,18 +12,9 @@ use std::sync::Arc;
 
 fn fixture() -> Project {
     let mut project = Project {
-        input: InputSettings::Film {
-            interpretation: antitone::processing::FilmInterpretation::Negative {
-                dmin: Some(DVec3::splat(0.2)),
-                response: Response::film(),
-                gamma: DEFAULT_GAMMA,
-                gamma_balance: Default::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        },
+        input: InputSettings::negative(antitone::processing::Calibration {
+            dmin: DVec3::splat(0.2),
+        }),
         ..Project::default()
     };
     let source = Source {
@@ -113,19 +104,19 @@ fn map_roundtrip_is_exact_and_does_not_require_reference_file_or_resample_rgb() 
     assert_eq!(reopened.calibration().unwrap(), calibration);
     let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(stored.get("flat_field").is_none());
-    let saved = &stored["input"]["flat_field"];
+    let saved = &stored["input"]["scan"]["flat_field"];
     assert_eq!(
         *saved,
         serde_json::to_value(correction.as_ref().unwrap()).unwrap()
     );
 
     let mut obsolete = stored.clone();
-    obsolete["input"]["flat_field"]["enabled"] = serde_json::json!(false);
+    obsolete["input"]["scan"]["flat_field"]["enabled"] = serde_json::json!(false);
     std::fs::write(&path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
 
     let mut top_level = stored;
-    let field = top_level["input"]
+    let field = top_level["input"]["scan"]
         .as_object_mut()
         .unwrap()
         .remove("flat_field")
@@ -173,25 +164,25 @@ fn map_survives_changes_to_source_records() {
     changed.add_source(other).unwrap();
     changed.save(&path, Save::Replace).unwrap();
     let mut json = serde_json::to_value(&project).unwrap();
-    json["input"]["flat_field"]["map"]["size"] = serde_json::json!([0, 2]);
+    json["input"]["scan"]["flat_field"]["map"]["size"] = serde_json::json!([0, 2]);
     assert!(serde_json::from_value::<Project>(json).is_err());
 }
 
 #[test]
 fn project_correction_does_not_change_the_saved_film_base_or_response() {
-    use antitone::processing::{Calibration, Inversion};
+    use antitone::processing::{Calibration, InputPipeline};
 
     let directory = tempfile::tempdir().unwrap();
     let negative = NegativeInput {
         calibration: Calibration {
             dmin: DVec3::splat(2.),
         },
-        gamma: 0.1,
-        response: Response {
+        characteristic: Characteristic {
+            gamma: 0.1,
             toe: 1.,
             shoulder: 0.02,
         },
-        gamma_balance: Default::default(),
+        kind: Default::default(),
     };
     for (index, flat_gain) in [None, Some(1.1), Some(2. * std::f64::consts::SQRT_2)]
         .into_iter()
@@ -213,9 +204,8 @@ fn project_correction_does_not_change_the_saved_film_base_or_response() {
         };
         *interpretation = antitone::processing::FilmInterpretation::Negative {
             dmin: Some(negative.calibration.dmin),
-            gamma: negative.gamma,
-            response: negative.response,
-            gamma_balance: negative.gamma_balance,
+            characteristic: negative.characteristic,
+            material: Default::default(),
         };
 
         let path = directory.path().join(format!("film-base-{index}.antitone"));
@@ -224,7 +214,7 @@ fn project_correction_does_not_change_the_saved_film_base_or_response() {
         assert_eq!(restored, project);
         let restored_negative = restored.input.negative_input().unwrap();
         assert_eq!(restored_negative, negative);
-        let dark = Inversion::new(restored_negative)
+        let dark = InputPipeline::new(restored_negative, glam::DMat3::IDENTITY)
             .unwrap()
             .apply(DVec3::ZERO)
             .unwrap();
@@ -258,7 +248,7 @@ fn digital_roundtrips_without_correction_and_rejects_a_flat_field_key() {
             .fixture_recipe(reopened.sources[0].id, [12, 12, 800, 600].into())
             .unwrap()
             .neutral
-            .correction
+            .correction()
             .is_none()
     );
 
@@ -288,7 +278,8 @@ fn film_recipes_capture_the_same_map_for_independent_active_areas() {
             .fixture_recipe(id, area.into())
             .unwrap()
             .neutral
-            .correction
+            .correction()
+            .cloned()
             .unwrap();
         assert!(Arc::ptr_eq(&correction, map));
     }

@@ -90,8 +90,8 @@ impl Selection {
                 for source in [
                     include_bytes!("frontier/positive.rs").as_slice(),
                     positive::DEFINITION,
-                    include_bytes!("characteristic.rs").as_slice(),
-                    super::characteristic::DEFINITION,
+                    include_bytes!("records.rs").as_slice(),
+                    include_bytes!("../processing/characteristic.rs").as_slice(),
                 ] {
                     hash.update(source);
                 }
@@ -104,10 +104,10 @@ impl Selection {
         let input = if self.negative.is_some() {
             "Nominal colour-negative formation, spectral scanner OD and diagonal neutral readout"
         } else {
-            "Already-positive AP1, fixed linear Rec.709/D65 basis and neutral-calibrated soft-log readout"
+            "Positive AP1, adjusted Academy records and estimated SP-2000 observation with software density correction"
         };
         let mut attribution = format!(
-            "Smoothed AP1 response derived from Fujifilm Frontier350/370 parameter data. {input}; native response with shared grey anchors. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",
+            "AP1 response reconstructed from Fujifilm Frontier350/370 printer data and Frontier Print PD measurements. {input}; shared native grey coordinates. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",
             spektrafilm::ATTRIBUTION
         );
         if let Some(source) = self.negative.and_then(spektrafilm::Negative::source) {

@@ -44,6 +44,7 @@ impl evaluation::Source for Pixels {
 /// Corrected, normalized camera light: no gamma, positive conversion or photographic WB baked in.
 pub(super) struct Evidence {
     camera: Value,
+    camera_to_ap1: DMat3,
     weights: Vec<f64>,
 }
 
@@ -139,18 +140,14 @@ fn rgb(pixel: [f32; 4]) -> DVec3 {
     DVec3::new(pixel[0] as f64, pixel[1] as f64, pixel[2] as f64)
 }
 
-fn midtones(
-    samples: Vec<Sample>,
-    positives: Vec<[f32; 4]>,
-    camera_to_ap1: DMat3,
-) -> Result<Vec<Sample>, Error> {
-    let cone_from_camera = ap1_to_cones() * camera_to_ap1;
-    let y_from_camera = (AP1_TO_XYZ * camera_to_ap1).row(1);
+fn midtones(samples: Vec<Sample>, positives: Vec<[f32; 4]>) -> Result<Vec<Sample>, Error> {
+    let cones_from_ap1 = ap1_to_cones();
+    let luminance = AP1_TO_XYZ.row(1);
     let mut eligible = Vec::new();
     for (sample, positive) in samples.into_iter().zip(positives) {
         let rgb = rgb(positive);
-        let cones = cone_from_camera * rgb;
-        let y = y_from_camera.dot(rgb);
+        let cones = cones_from_ap1 * rgb;
+        let y = luminance.dot(rgb);
         if y.is_finite() && y > 0. && cones.is_finite() && cones.min_element() > 0. {
             eligible.push((y, sample));
         }
@@ -173,10 +170,11 @@ fn midtones(
 }
 
 impl Evidence {
-    fn from_samples(samples: impl IntoIterator<Item = Sample>) -> Self {
+    fn from_samples(samples: impl IntoIterator<Item = Sample>, camera_to_ap1: DMat3) -> Self {
         let (pixels, weights) = samples.into_iter().unzip();
         Self {
             camera: evaluation::source(Arc::new(Pixels { pixels })),
+            camera_to_ap1,
             weights,
         }
     }
@@ -192,12 +190,12 @@ impl Evidence {
         let samples = camera_samples(gpu, developed, field, coverage, cancelled)?;
         let pixels = samples.iter().map(|(pixel, _)| *pixel).collect();
         let camera = evaluation::source(Arc::new(Pixels { pixels }));
-        let positives = positive_samples(gpu, camera, negative, cancelled)?;
-        Ok(Self::from_samples(midtones(
-            samples,
-            positives,
-            developed.camera_to_ap1(),
-        )?))
+        let camera_to_ap1 = developed.camera_to_ap1();
+        let positives = positive_samples(gpu, camera, negative, camera_to_ap1, cancelled)?;
+        Ok(Self::from_samples(
+            midtones(samples, positives)?,
+            camera_to_ap1,
+        ))
     }
 
     fn mean(
@@ -206,7 +204,13 @@ impl Evidence {
         negative: NegativeInput,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<DVec3, Error> {
-        let pixels = positive_samples(gpu, self.camera.clone(), negative, cancelled)?;
+        let pixels = positive_samples(
+            gpu,
+            self.camera.clone(),
+            negative,
+            self.camera_to_ap1,
+            cancelled,
+        )?;
         let mut sum = DVec3::ZERO;
         let mut total = 0.;
         for (pixel, weight) in pixels.into_iter().zip(&self.weights) {
@@ -225,15 +229,14 @@ impl Evidence {
         gpu: &GpuHandles,
         from: NegativeInput,
         to: NegativeInput,
-        matrix: DMat3,
         wb: Balance,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Balance, Error> {
-        let before = chromaticity(matrix * self.mean(gpu, from, cancelled)?)?;
+        let before = chromaticity(self.mean(gpu, from, cancelled)?)?;
         if from == to {
             return Ok(wb);
         }
-        let after = chromaticity(matrix * self.mean(gpu, to, cancelled)?)?;
+        let after = chromaticity(self.mean(gpu, to, cancelled)?)?;
         let correction = before - after;
         let wb = wb.effective_film();
         Balance {
@@ -249,9 +252,11 @@ fn positive_samples(
     gpu: &GpuHandles,
     camera: Value,
     negative: NegativeInput,
+    camera_to_ap1: DMat3,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<[f32; 4]>, Error> {
-    let readout = crate::photographic::graph::camera_response::normalized(camera, negative)?;
+    let readout =
+        crate::photographic::graph::camera_response::positive(camera, negative, camera_to_ap1)?;
     read(gpu, readout, cancelled)
 }
 

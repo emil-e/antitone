@@ -30,33 +30,21 @@ Each fitted curve sums three normal cumulative distributions per dye, as in Spek
 
 The paper charts include shoulders, so their fits can vary each layer independently. Fujiflex uses laser-exposure sensitometry as an approximation for optical printing; Pro Image II uses the sheet's 0.5-second RA-4 Status A traces. Both use D50 viewing and model colour, not surface gloss or texture. Pairs involving a reconstruction fit neutral lamp filtration and print time with the shared enlarger. The provenance records fit residuals and pair calibrations.
 
-## Direct-paper calibration target
+## Positive input records
 
-The [direct driver](../../crates/core/src/colour_treatments/spektrafilm/direct_paper.rs) uses two shared matrices. **A** maps linear AP1 to exposure records. Weak records are compressed relative to the strongest record before the [reference-negative curve](../../crates/core/src/colour_treatments/characteristic.rs): the knee is 18% of the peak and the asymptotic floor is 10%. Subtract the resulting densities from the reference grey density, then apply **B** to those signed log-exposure offsets. Add the paper's layer-specific grey log exposures before developing its curves. Negative offsets mean less exposure than grey. Mixing offsets rather than the absolute log exposures preserves the paper's grey anchor.
+With **Simulated negative: None**, the [direct driver](../../crates/core/src/colour_treatments/spektrafilm/direct_paper.rs) starts from graded AP1, independently of how the positive was acquired. The [exposure transform](../../crates/core/src/colour_treatments/records.rs) reconstructs three effective records. They are a printing convention, not a recovery of the original negative’s spectrum.
 
-### Reference and eligibility
+The matrix pair starts from the inverse Academy exposure and density transforms. In the independent film-record basis, remove negative contributions from the linear matrix and restore each row’s original white. Compensate on the density side: if `A` becomes `A′`, replace `C` with `C × A × inverse(A′)`. This preserves the matrix product while changing which records enter the nonlinear characteristic. Paper retains the fitted white, including small channel residuals. [Frontier](../frontier/README.md#positive-input) uses unit-white rows and its own receiver calibration.
 
-For each paper, sample its equal-channel lightness ramp and invert the ACES neutral response to find the scalar curve that matches it. Apply that curve to each AP1 channel before ACES. The resulting 100-nit Display P3 CIELAB supplies all three targets: lightness, chroma and hue. Matching the neutral contrast does not transfer the paper's neutral tint.
+For a positive peak, leave records at or above 6% of that peak alone. For weaker records with ratio `r = record / peak`, use `peak × 0.06² / (0.12 − r)`. The continuation meets the identity with unit slope and approaches zero for increasingly negative inputs. An all-nonpositive triplet maps to black. This protects weak records without moving stronger ones or clipping upstream AP1.
 
-The [benchmark](../looks/direct-paper-calibration.json) defines synthetic colours; scans are not inputs to the fit. Each anchor supplies a colour path from equal-luminance grey toward its AP1 ratios, scaled to the recorded `Y`, and an exposure path covering one stop either side of `center_ev`. The latter can use a separate `exposure_chroma_fraction` of the way from grey to the anchor. Skip the invariant grey endpoint of the colour path. Dark colours also sample the equal-luminance plane beyond the first zero AP1 channel, so the fit sees signed inputs with positive luminance. Separate anchors and papers probe generalization.
+## Paper exposure
 
-To decide whether a reference lightness and chroma are feasible together, vary the three paper densities independently across the modeled ranges. The search compares only `L*` and `C*`, so a target can be admitted if those are reachable at another hue. Keep each eligible point's original ACES colour, including hue. The reported counts describe the numerical gamut search, not an exact boundary of printable colours.
+The [default colour characteristic](../../docs/processing.md#metered-grey-and-the-reference-negative) converts the protected records to densities. Subtract them from reference grey density, mix the signed differences with the [medium’s density matrix](../looks/direct-paper.json), then add its layer-specific grey log exposures before developing the print curves. Increased density means less light at the paper.
 
-### Score and interpretation
+The matrices combine the adjusted density transform with the receiving medium’s response to [Academy Printing Density](NOTICE-Academy-APD.txt). The nine reference stocks are Fujifilm C200, Pro 400H and X-TRA 400; Kodak Ektar 100, Gold 200, Portra 160/400/800 and Ultramax 400. For each, linearize the medium’s filtered transmission and APD at film grey. Multiply the paper density Jacobian by the inverse APD Jacobian and diagonal relative gamma, then average the resulting maps and normalize their rows. Each medium has its own response; the selected-stock path instead performs spectral projection for that specific stock/medium pair.
 
-Fit A and B together with row sums of one to preserve neutrals at every exposure. The loss is the mean of `4 ΔL*² + ΔC*² + 0.25 × 2 C*fit C*ref (1 − cos Δh)`. The last term weights hue less than chroma and naturally goes to zero at grey. Average points within each paper/family, then papers within a family, then families equally. A deterministic multistart search runs from identity and seeded perturbations without starting from the recorded fit. Report fitting and holdout errors and coverage separately. Verify the baked response on off-grid and signed input independently of the point score.
-
-### Regenerate the matrices
-
-In a Python 3.12 virtual environment, install the [pinned calibration dependencies](../../scripts/spektrafilm/direct-paper-requirements.txt) and run:
-
-```sh
-python -m pip install -r scripts/spektrafilm/direct-paper-requirements.txt
-python scripts/spektrafilm/calibrate_direct.py --check
-python scripts/spektrafilm/calibrate_direct.py --output .cache/direct-paper-candidate
-```
-
-`--check` compares the regenerated matrices against the recorded coefficients and checks the independent 65³ bake probes. `--output` writes candidate parameters, fitting and holdout scores, neutral contrast errors, input digests, and sampled output for the [bake conformance fixture](../../tests/fixtures/spektrafilm/README.md). Review the candidate's baked appearance before promoting its parameters and probes together. The fitter uses the checked-in paper tables and runs independently of Cargo or an upstream checkout.
+The [independent controls](../../tests/fixtures/spektrafilm/README.md) check log exposures, the interpolated AP1 carrier and the viewed result. When evaluating saturated lights, distinguish increasing exposure at fixed chromaticity from mixing the core with a different edge colour. The latter can darken as saturation rises.
 
 ## Regeneration
 

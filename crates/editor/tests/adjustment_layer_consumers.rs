@@ -618,10 +618,15 @@ fn scopes_share_local_preparation_and_do_not_label_held_bins_as_the_new_grade() 
         layers[0].grade.exposure = 2.;
         layers[1].grade.exposure = -2.;
         layers[1].grade.wb.warmth = 0.5;
-        let first = input(&device, calibration(), layers.clone(), None);
+        // Keep the region where the masks overlap out of display white. With
+        // these low camera codes a bright film base hides the ordering signal.
+        let base = Calibration {
+            dmin: DVec3::new(0.08, 0.07, 0.09),
+        };
+        let first = input(&device, base, layers.clone(), None);
         let mut reversed = layers.clone();
         reversed.reverse();
-        let latest = input(&device, calibration(), reversed, None);
+        let latest = input(&device, base, reversed, None);
         let frame = FrameRaster::new(
             Composition::new(AREA, Default::default(), Default::default()).unwrap(),
             antitone::geometry::FramePoint([0., 0.]),
@@ -694,7 +699,7 @@ fn scopes_share_local_preparation_and_do_not_label_held_bins_as_the_new_grade() 
         let duplicate = {
             let mut a = layers.clone();
             a.reverse();
-            input(&device, calibration(), a, None)
+            input(&device, base, a, None)
         };
         let mut encoder = device.create_command_encoder(&Default::default());
         paint(duplicate).prepare_frame(&device, &mut encoder);

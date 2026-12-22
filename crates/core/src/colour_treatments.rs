@@ -11,13 +11,13 @@ pub use chain::Treatments;
 #[cfg(feature = "project")]
 pub mod authoring;
 #[cfg(feature = "project")]
-mod characteristic;
-#[cfg(feature = "project")]
 pub mod frontier;
 #[cfg(feature = "project")]
 mod lookup;
 #[cfg(feature = "project")]
 pub mod monochrome;
+#[cfg(feature = "project")]
+mod records;
 #[cfg(feature = "project")]
 pub mod reproduction;
 #[cfg(feature = "project")]

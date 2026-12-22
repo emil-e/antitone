@@ -61,14 +61,29 @@ pub(crate) mod resident;
 mod tests;
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod view_source;
-use crate::photographic::stages::interpretation::operation::Interpretation;
-#[cfg(all(test, feature = "render", feature = "raw", feature = "project"))]
-use crate::photographic::stages::interpretation::operation::NativeIdentity;
+use crate::photographic::stages::interpretation::InputTransform;
 use operations::{ResidentCamera, validate_camera_range};
 #[cfg(feature = "render")]
 pub mod prewarm;
 #[cfg(test)]
 pub mod test_support;
+
+impl InputTransform {
+    /// Check the corrected camera-light range and any linear camera conversion.
+    /// Film uses the camera basis only to prepare scanner coefficients in f64.
+    pub fn validate_range(
+        &self,
+        field: Option<&GpuFlatField>,
+        continuous: bool,
+    ) -> Result<(), Error> {
+        let matrix = if self.input().is_negative() {
+            glam::DMat3::IDENTITY
+        } else {
+            self.matrix()
+        };
+        validate_camera_range(matrix, field, continuous)
+    }
+}
 
 #[cfg(all(test, feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn resident_camera_buffers(image: &Value) -> Vec<wgpu::Buffer> {
@@ -89,9 +104,7 @@ pub(crate) fn input_transform(
 ) -> Result<Option<crate::photographic::stages::interpretation::InputTransform>, Error> {
     let mut captured = None;
     for node in image.ancestors() {
-        if let Some(native) = node.parameters::<NativeIdentity>()
-            && let Interpretation::Program(program) = &native.interpretation
-        {
+        if let Some(program) = node.parameters::<InputTransform>() {
             if captured.as_ref().is_some_and(|prior| prior != program) {
                 return Err(Error::InvalidParameter(
                     "calculation mixes source interpretations",

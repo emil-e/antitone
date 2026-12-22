@@ -88,12 +88,12 @@ impl ProxyRequest<'_> {
         recipe: &mut Arc<ImageRecipe>,
         developed: Option<Arc<crate::scan::DevelopedSource>>,
     ) -> Result<(), Error> {
-        if !recipe.neutral.input.is_negative() && recipe.neutral.starting_exposure().is_none() {
+        if !recipe.neutral.input().is_negative() && recipe.neutral.starting_exposure().is_none() {
             let value = self
                 .photos
                 .starting_exposure(&self.key, self.facts.clone(), developed, self.priority)
                 .await?;
-            Arc::make_mut(recipe).neutral.reference = Some(value);
+            Arc::make_mut(recipe).neutral.supply_reference(Some(&value));
         }
         Ok(())
     }

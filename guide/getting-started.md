@@ -17,8 +17,9 @@ stores your edits; the RAW files stay separate and unchanged.
 
 ## 2. Check the scan setup
 
-In **Conversion** (the film-frame tab), select **Film negative**. Expand **Scan geometry**
-and use its turn and flip buttons to orient the scans.
+In **Conversion** (the film-frame tab), select **Film negative**, then **Colour** or
+**B&W**. For colour, check [Scan light](conversion.md#scan-light) against your light source.
+Expand **Scan geometry** and use its turn and flip buttons to orient the scans.
 If you photographed a bare-light reference to correct uneven lighting, set up
 [Flat-field correction](conversion.md#flat-field-correction) before calibrating.
 
@@ -36,7 +37,7 @@ adjustment layers. Antitone asks before replacing existing Photo edits.
 
 Select a frame in the filmstrip and open **Photo**. Try **Exposure** on that frame,
 or use [Crop & straighten](grading.md#crop-and-straighten) if you want to trim the border.
-Use **Conversion** to correct the starting exposure or white balance of the roll.
+Use **Conversion** to adjust the roll's exposure or, for colour, white balance.
 For a shared look after individual edits, try **Contrast** and **Saturation** in
 [Project](grading.md#grading-controls). Save the project when you're happy with the grade.
 

@@ -239,6 +239,63 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
 }
 
 #[test]
+fn black_and_white_analyze_skips_inference_but_auto_orient_can_read_the_fitted_positive() {
+    use crate::processing::{Illumination, Material};
+
+    let (mut editor, loader, loads, _directory) = cacheless_editor();
+    editor
+        .document
+        .fixture()
+        .project
+        .input
+        .set_material(Material::BlackAndWhite {});
+    let (request, fit) = pollster::block_on(estimate(&editor));
+    assert!(!fit.negative().is_colour());
+    let outcome = Outcome::from_estimate(&request, &fit, || false)
+        .unwrap()
+        .unwrap();
+    let project = outcome.project(&request.document.project);
+    assert_eq!(forwards(&editor), 0);
+    editor.document.fixture().project.input = project.input;
+    let turns = pollster::block_on(
+        editor
+            .prepare_photo_turns(Cancellation::default(), None)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(turns.poses.len(), 2);
+    assert!(editor.photo_turns_current(&turns));
+    assert_eq!(forwards(&editor), 2);
+
+    editor
+        .document
+        .fixture()
+        .project
+        .input
+        .set_material(Material::default());
+    assert!(!editor.photo_turns_current(&turns));
+    let (_, colour) = pollster::block_on(estimate(&editor));
+    assert!(colour.negative().is_colour());
+    assert_eq!(forwards(&editor), 4);
+    editor
+        .document
+        .fixture()
+        .project
+        .input
+        .scan_mut()
+        .unwrap()
+        .illumination = Illumination::NarrowbandRgb {};
+    let (_, rgb) = pollster::block_on(estimate(&editor));
+    assert_eq!(
+        rgb.negative().illumination(),
+        Some(Illumination::NarrowbandRgb {})
+    );
+    assert_eq!(forwards(&editor), 6);
+    assert_eq!(loads.load(Ordering::Relaxed), 2);
+    loader.close();
+}
+
+#[test]
 fn an_installed_inversion_can_orient_a_roll_without_clear_rebate() {
     let (mut editor, loader, loads, _directory) = cacheless_editor();
     let mut metadata = (*editor.document.spatial.ready()).clone();

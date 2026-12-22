@@ -390,9 +390,12 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             let prepared_recipe = recipe
                 .with_acquired_reference(&context.source, context.reference.as_ref())
                 .unwrap();
-            assert_eq!(prepared_recipe.neutral.reference, context.reference);
             assert_eq!(
-                prepared_recipe.neutral.correction.as_ref(),
+                prepared_recipe.neutral.starting_exposure(),
+                context.reference.as_ref()
+            );
+            assert_eq!(
+                prepared_recipe.neutral.correction(),
                 context.correction.map()
             );
             assert!(prepared_recipe.repairs.is_empty());

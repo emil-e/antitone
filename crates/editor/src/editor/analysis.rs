@@ -124,7 +124,7 @@ impl Grade {
             .collect::<Result<_, Error>>()?;
         Ok(Self {
             calibration: proposal.negative.calibration,
-            gamma_balance: proposal.negative.gamma_balance,
+            gamma_balance: proposal.negative.gamma_balance(),
             baseline: proposal.baseline,
             layers,
         })
@@ -135,27 +135,24 @@ impl Grade {
             return Err(Error::UnusableSample("analysis photo count changed"));
         }
 
-        let interpretation =
-            project
-                .input
-                .film_interpretation_mut()
-                .ok_or(Error::InvalidParameter(
-                    "roll analysis requires a film input",
-                ))?;
-        let crate::processing::FilmInterpretation::Negative {
-            dmin,
-            gamma_balance,
+        use crate::processing::{FilmInterpretation, InputSettings, Material};
+        let InputSettings::Film {
+            interpretation: FilmInterpretation::Negative { dmin, material, .. },
+            baseline,
             ..
-        } = interpretation;
-        *dmin = Some(self.calibration.dmin);
-        *gamma_balance = self.gamma_balance;
-        let baseline = project
-            .input
-            .film_baseline_mut()
-            .ok_or(Error::InvalidParameter(
+        } = &mut project.input
+        else {
+            return Err(Error::InvalidParameter(
                 "roll analysis requires a film input",
-            ))?;
-        *baseline = self.baseline;
+            ));
+        };
+        *dmin = Some(self.calibration.dmin);
+        baseline.exposure = self.baseline.exposure;
+        // A B&W meter uses no adaptation. Keep the saved Film WB for a return to colour.
+        if let Material::Colour { gamma_balance } = material {
+            *gamma_balance = self.gamma_balance;
+            baseline.wb = self.baseline.wb;
+        }
         for (id, layers) in &self.layers {
             project.source_mut(*id)?.adjustment_layers = Some(layers.clone());
         }
@@ -260,8 +257,6 @@ impl Outcome {
         let unit = if self.frames == 1 { "frame" } else { "frames" };
         let mut status = format!("Analyzed {} {unit}. {calibration}", self.frames);
         match self.balance_source {
-            BalanceSource::LowChromaSpread => status
-                .push_str(" Used statistical white balance; little measured colour variation."),
             BalanceSource::NoPhotoVotes => {
                 status.push_str(" Used statistical white balance; no photo votes.")
             }
@@ -271,7 +266,7 @@ impl Outcome {
                     self.frames
                 ));
             }
-            BalanceSource::PhotoVotes(_) => {}
+            BalanceSource::PhotoVotes(_) | BalanceSource::BlackAndWhite => {}
         }
         status
     }

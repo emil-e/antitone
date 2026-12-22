@@ -63,7 +63,7 @@ impl Editor {
     pub(super) fn project_display_issue(&self) -> Option<crate::rendering::preview::DisplayIssue> {
         crate::rendering::preview::PreviewRenderer::display_issue(
             self.display.renderer.as_deref(),
-            &self.document.project_snapshot().rendering.luts(),
+            &self.document.project_snapshot().rendering.treatments(),
         )
     }
 

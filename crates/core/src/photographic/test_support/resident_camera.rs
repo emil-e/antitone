@@ -108,6 +108,13 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
         for continuous in [false, true] {
             let integer: Vec<[u16; 4]> = (0..size[0] * size[1])
                 .map(|i| {
+                    // Bright red and green with very little blue give signed
+                    // AP1 in both interpretations: the Digital matrix subtracts
+                    // red from blue, while the dense blue film record drives
+                    // green negative. Keep the probe outside the repair.
+                    if i == 0 {
+                        return [65535, 65535, 16, 0];
+                    }
                     let base = [0u16, 1200, 10000, 30000, 60000][i as usize % 5];
                     [
                         base,

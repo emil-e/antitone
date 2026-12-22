@@ -1,6 +1,6 @@
 //! Read independent white-balance and orientation proposals from one photo encoding.
 
-use crate::{Error, geometry::QuarterTurns, roll_analysis::PhotoBalance};
+use crate::{Error, geometry::QuarterTurns};
 use antitone_dinov2::Encoder;
 use burn::tensor::{Tensor, TensorData};
 use glam::{DVec2, Vec3};
@@ -15,8 +15,14 @@ mod expected_colour {
     include!(concat!(env!("OUT_DIR"), "/inference/expected-colour.rs"));
 }
 
+pub enum Heads {
+    Orientation,
+    Both,
+}
+
 pub struct PhotoAnalysis {
-    pub balance: PhotoBalance,
+    /// Proposed correction in Bradford log-cone warmth/tint coordinates.
+    pub vote: Option<DVec2>,
     /// Residual clockwise quarter-turn in the input's presented pose.
     pub turn: Option<QuarterTurns>,
 }
@@ -35,13 +41,14 @@ impl Predictor {
         }
     }
 
-    /// Propose white balance and orientation from a scene-linear AP1 positive and its support.
+    /// Read the requested heads from a scene-linear AP1 positive and its support.
     /// Both slices are row-major; no supported chroma evidence yields no proposal.
     pub fn analyze(
         &self,
         [width, height]: [usize; 2],
         positive: &[Vec3],
         support: &[bool],
+        heads: Heads,
     ) -> Result<Option<PhotoAnalysis>, Error> {
         if width.checked_mul(height) != Some(positive.len()) || positive.len() != support.len() {
             return Err(runtime_error(
@@ -53,13 +60,15 @@ impl Predictor {
             grid,
             mask,
             measured,
-            chroma_spread,
         }) = Photo::new([width, height], positive, support)
         else {
             return Ok(None);
         };
         let tokens = self.encoder.photo(pixels);
-        let wb = self.balance(tokens.clone(), grid, mask, &measured);
+        let wb = match heads {
+            Heads::Orientation => Ok(None),
+            Heads::Both => self.balance(tokens.clone(), grid, mask, &measured),
+        };
         let turn = orientation::turn(tokens);
 
         // A readout can fail independently of the encoding and the other readout.
@@ -75,13 +84,7 @@ impl Predictor {
             }
             (Err(error), Err(_)) | (Ok(None), Err(error)) => return Err(error),
         };
-        Ok(Some(PhotoAnalysis {
-            balance: PhotoBalance {
-                chroma_spread,
-                vote,
-            },
-            turn,
-        }))
+        Ok(Some(PhotoAnalysis { vote, turn }))
     }
 
     fn balance(
@@ -112,11 +115,11 @@ impl Predictor {
     pub fn check_runtime(&self) -> Result<(), Error> {
         let (size, pixels, support) = fixture();
         let actual = self
-            .analyze(size, &pixels, &support)?
+            .analyze(size, &pixels, &support, Heads::Both)?
             .ok_or_else(|| runtime_error("synthetic fixture abstained"))?;
         // Independent Centred RGB WB reference and tuned orientation head on the trial encoder.
         let expected_wb = DVec2::new(0.025619778071897997, 0.3095374740151485);
-        let vote = actual.balance.vote;
+        let vote = actual.vote;
         if actual.turn != Some(QuarterTurns::Three)
             || !vote.is_some_and(|wb| (wb - expected_wb).abs().max_element() < 0.001)
         {

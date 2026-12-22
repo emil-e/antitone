@@ -28,12 +28,6 @@ fn source(values: impl Iterator<Item = DVec3>) -> Value {
 }
 
 #[derive(Deserialize)]
-struct Benchmark {
-    fitting_anchors: std::collections::BTreeMap<String, Vec<Anchor>>,
-    holdout_anchors: std::collections::BTreeMap<String, Vec<Anchor>>,
-}
-
-#[derive(Deserialize)]
 struct Anchor {
     ap1_ratios: DVec3,
     #[serde(rename = "Y")]
@@ -42,28 +36,23 @@ struct Anchor {
 
 #[test]
 fn direct_paper_gpu_output_matches_the_accepted_bake() {
-    let authored: Benchmark = serde_json::from_str(include_str!(
-        "../../../../../../../assets/looks/direct-paper-calibration.json"
+    let authored: Vec<Anchor> = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/spektrafilm/paper-ramps.json"
     ))
     .unwrap();
     let probes = bake_probes();
     let probe_count = probes.linear_ap1.len();
     assert!(probe_count > 0);
-    let paths = authored
-        .fitting_anchors
-        .values()
-        .chain(authored.holdout_anchors.values())
-        .flatten()
-        .flat_map(|anchor| {
-            let y = crate::color::AP1_TO_XYZ.row(1);
-            let grey = DVec3::splat(anchor.luminance);
-            let colour = anchor.ap1_ratios * (anchor.luminance / y.dot(anchor.ap1_ratios));
-            [0.17, 0.43, 0.81].into_iter().flat_map(move |chroma| {
-                [-0.83, -0.32, 0.13, 0.67].into_iter().map(move |ev: f64| {
-                    (grey.lerp(colour, chroma) * ev.exp2()).as_vec3().as_dvec3()
-                })
-            })
-        });
+    let paths = authored.iter().flat_map(|anchor| {
+        let y = crate::color::AP1_TO_XYZ.row(1);
+        let grey = DVec3::splat(anchor.luminance);
+        let colour = anchor.ap1_ratios * (anchor.luminance / y.dot(anchor.ap1_ratios));
+        [0.17, 0.43, 0.81].into_iter().flat_map(move |chroma| {
+            [-0.83, -0.32, 0.13, 0.67]
+                .into_iter()
+                .map(move |ev: f64| (grey.lerp(colour, chroma) * ev.exp2()).as_vec3().as_dvec3())
+        })
+    });
     let points: Vec<_> = probes
         .linear_ap1
         .iter()

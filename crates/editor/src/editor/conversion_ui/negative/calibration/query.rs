@@ -6,7 +6,8 @@ use crate::{
     Error,
     coverage::Coverage,
     editor::{GpuHandles, measurement::query::Samples},
-    roll_analysis::balance_from_anchors,
+    processing::{Calibration, Illumination, corrected_densities},
+    roll_analysis::balance_from_spans,
     scan::DevelopedSource,
 };
 use std::sync::Arc;
@@ -29,8 +30,14 @@ pub(super) fn reference(
     Ok(mean)
 }
 
-pub(super) fn span_balance(dmin: DVec3, patch: DVec3) -> Result<Balance, Error> {
-    balance_from_anchors(dmin, patch)
+pub(super) fn span_balance(
+    patch: DVec3,
+    calibration: Calibration,
+    light: Illumination,
+    camera_to_ap1: glam::DMat3,
+) -> Result<Balance, Error> {
+    let spans = corrected_densities(patch, calibration, light, camera_to_ap1)?;
+    balance_from_spans(spans)
         .map_err(|_| {
             Error::UnusableSample(
                 "choose a patch distinctly denser than film base in every channel",

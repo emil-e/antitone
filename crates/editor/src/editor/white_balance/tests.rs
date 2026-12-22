@@ -917,9 +917,11 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     let captured_image = editor.source_context().unwrap();
     let zero_image = editor.source_context().unwrap().source;
     let mut control = LayerInput::capture(&editor).unwrap();
-    control.recipe.neutral.reference = Some(ReferenceExposure::Unavailable(
-        crate::exposure_reference::UnavailableReference::NoUsablePreview,
-    ));
+    control.recipe.neutral.input = crate::image_recipe::SourceInput::Digital {
+        reference: Some(ReferenceExposure::Unavailable(
+            crate::exposure_reference::UnavailableReference::NoUsablePreview,
+        )),
+    };
     let control = control
         .measure(
             &zero_image,

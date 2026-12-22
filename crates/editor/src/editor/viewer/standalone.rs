@@ -297,22 +297,29 @@ fn a_warm_digital_preview_cannot_supply_another_registrations_starting_exposure(
         let original = control.wait_in(app, WAIT);
         assert!(right.pending_proxy().is_none());
         assert!(right.handle().drawable_composition().is_none());
-        assert!(right.photograph().unwrap().neutral.reference.is_none());
+        assert!(
+            right
+                .photograph()
+                .unwrap()
+                .neutral
+                .starting_exposure()
+                .is_none()
+        );
         assert!(original.resume());
         app.run_until(WAIT, |_| !right.loading());
         let reference = right.loaded().unwrap().reference.unwrap();
         assert_eq!(
-            right.photograph().unwrap().neutral.reference,
-            Some(reference)
+            right.photograph().unwrap().neutral.starting_exposure(),
+            Some(&reference)
         );
         assert_ne!(
-            right.photograph().unwrap().neutral.reference,
+            right.photograph().unwrap().neutral.starting_exposure(),
             recorded
                 .accepted()
                 .image_recipe(a)
                 .unwrap()
                 .neutral
-                .reference
+                .starting_exposure()
         );
     });
     loader.close();

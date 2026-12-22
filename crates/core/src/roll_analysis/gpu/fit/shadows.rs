@@ -1,13 +1,8 @@
 use super::SamplingEligibility;
 use crate::{
-    Error,
-    color::AP1_TO_XYZ,
-    flat_field::FlatField,
-    processing::{Inversion, NegativeInput},
-    raw::Rect,
-    scan::AnalysisInput,
+    Error, flat_field::FlatField, processing::NegativeInput, raw::Rect, scan::AnalysisInput,
 };
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 
 // A narrow rebate need not occupy much of a sampled frame, but a handful
 // of sites is not a useful basis for replacing the roll's pooled estimate.
@@ -50,7 +45,7 @@ impl PictureGrid<'_> {
         Ok(light * gain)
     }
 
-    pub fn patch(&self, indices: [usize; PATCH]) -> Result<Option<[DVec3; PATCH]>, Error> {
+    fn eligible(&self, indices: [usize; PATCH]) -> Result<bool, Error> {
         let [x, y] = self.input.position(indices[0])?;
         let [right, bottom] = self.input.position(indices[PATCH - 1])?;
         let footprint = Rect {
@@ -59,7 +54,11 @@ impl PictureGrid<'_> {
             width: right - x + 1,
             height: bottom - y + 1,
         };
-        if !self.support.picture(footprint) {
+        Ok(self.support.picture(footprint))
+    }
+
+    pub fn patch(&self, indices: [usize; PATCH]) -> Result<Option<[DVec3; PATCH]>, Error> {
+        if !self.eligible(indices)? {
             return Ok(None);
         }
         let mut light = [DVec3::ZERO; PATCH];
@@ -74,9 +73,19 @@ pub(super) fn patch_sites(x: usize, y: usize, width: usize) -> [usize; PATCH] {
     std::array::from_fn(|i| (y + i / SIDE) * width + x + i % SIDE)
 }
 
+// Protect the transmission used by each material before separation or
+// the characteristic can change what appears dark.
+fn transmission(scan: DVec3, negative: NegativeInput) -> f64 {
+    let base = negative.calibration.dmin;
+    if negative.is_colour() {
+        (scan / base).max_element()
+    } else {
+        scan.element_sum() / base.element_sum()
+    }
+}
+
 pub(super) fn frame_scale(
     input: &AnalysisInput,
-    camera_to_ap1: DMat3,
     field: Option<&FlatField>,
     support: &SamplingEligibility<'_>,
     negative: NegativeInput,
@@ -84,104 +93,56 @@ pub(super) fn frame_scale(
 ) -> Result<Option<f64>, Error> {
     let dimensions = input.size().map(|n| n as usize);
     let [width, height] = dimensions;
-    let weights = camera_to_ap1.transpose() * AP1_TO_XYZ.row(1);
-    let original = Inversion::new(negative)?;
     let grid = PictureGrid {
         input,
         field,
         support,
     };
-    let mut clipped = vec![false; width * height];
+    let mut ratios = Vec::with_capacity(width * height);
     for y in 0..height {
         if cancelled() {
             return Ok(None);
         }
         for x in 0..width {
             let index = y * width + x;
-            let position @ [x, y] = input.position(index)?;
-            let camera = grid.corrected(index, position)?;
-            if weights.min_element() >= 0. && camera.cmplt(negative.calibration.dmin).all() {
-                continue;
-            }
-            let footprint = Rect {
-                x,
-                y,
-                width: 1,
-                height: 1,
-            };
-            clipped[index] =
-                support.picture(footprint) && weights.dot(original.apply(camera)?.rgb) <= 0.;
+            let scan = grid.corrected(index, input.position(index)?)?;
+            ratios.push(transmission(scan, negative));
         }
     }
-    if !clipped.iter().any(|&p| p) {
+    if !ratios.iter().any(|&r| r > 1.) {
         return Ok((!cancelled()).then_some(1.));
     }
-    supported_scale(
-        dimensions,
-        &clipped,
-        negative,
-        weights,
-        |sites| grid.patch(sites),
-        cancelled,
-    )
+    supported_scale(dimensions, &ratios, |sites| grid.eligible(sites), cancelled)
 }
 
 fn supported_scale(
     [width, height]: [usize; 2],
-    clipped: &[bool],
-    negative: NegativeInput,
-    weights: DVec3,
-    read: impl Fn([usize; PATCH]) -> Result<Option<[DVec3; PATCH]>, Error>,
+    ratios: &[f64],
+    eligible: impl Fn([usize; PATCH]) -> Result<bool, Error>,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Option<f64>, Error> {
-    let median_above_black = |inverse: &Inversion, patch: &[DVec3; PATCH]| -> Result<bool, Error> {
-        let mut bright = 0;
-        for &camera in patch {
-            if weights.dot(inverse.apply(camera)?.rgb) > 0. {
-                bright += 1;
-            }
-        }
-        Ok(bright > PATCH / 2)
-    };
-    let at = |scale| {
-        let mut effective = negative;
-        effective.calibration.dmin *= scale;
-        Inversion::new(effective)
-    };
     let mut scale = 1.;
-    let mut effective = at(scale)?;
-    let limit = at(MAX_SCALE)?;
-    // Use overlapping patches so a narrow two-site shadow does not have to
-    // align with a tile boundary. A speck or one-site-wide line cannot vote.
+    // Overlap patches so a narrow two-site shadow need not align with a tile.
+    // Requiring a majority also excludes isolated specks and one-site scratches.
     for y in 0..height.saturating_sub(SIDE - 1) {
         if cancelled() {
             return Ok(None);
         }
         for x in 0..width.saturating_sub(SIDE - 1) {
             let sites = patch_sites(x, y, width);
-            if sites.iter().filter(|&&i| clipped[i]).count() <= PATCH / 2 {
+            if sites.iter().filter(|&&i| ratios[i] > scale).count() <= PATCH / 2 {
                 continue;
             }
-            let Some(patch) = read(sites)? else {
-                continue;
-            };
-            if median_above_black(&effective, &patch)? || !median_above_black(&limit, &patch)? {
-                continue;
+            let mut patch = sites.map(|i| ratios[i]);
+            let (_, &mut median, _) = patch.select_nth_unstable_by(PATCH / 2, f64::total_cmp);
+            if median <= MAX_SCALE && eligible(sites)? {
+                scale = median;
             }
-            let mut lo = scale;
-            let mut hi = MAX_SCALE;
-            while hi - lo > 0.0001 {
-                let mid = (lo + hi) * 0.5;
-                if median_above_black(&at(mid)?, &patch)? {
-                    hi = mid;
-                } else {
-                    lo = mid;
-                }
-            }
-            // Leave room for f32 response and flat-field evaluation at the join.
-            scale = (hi + 0.0005).min(MAX_SCALE);
-            effective = at(scale)?;
         }
+    }
+    // Leave room for f32 response and flat-field evaluation at the join.
+    if scale > 1. {
+        scale = (scale + 0.0005).min(MAX_SCALE);
     }
     Ok((!cancelled()).then_some(scale))
 }
@@ -189,7 +150,7 @@ fn supported_scale(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::processing::{Calibration, InputPipeline};
+    use crate::processing::Calibration;
 
     #[test]
     fn rebate_median_ignores_both_bright_and_dense_contamination() {
@@ -228,7 +189,7 @@ mod tests {
         let input = AnalysisInput::capture(&scan, || false).unwrap().unwrap();
         let matrix = scan.camera_to_ap1();
 
-        // Uncorrected, the lower-left neutral patch is above base in measured luma.
+        // Uncorrected, the lower-left neutral patch transmits more light than base.
         // Put the reference just beyond its nominal transmission (3000 sensor codes).
         let mut areas = Areas::default();
         areas.edit_picture(Coverage::rectangle([28, 284, 8, 8].into()));
@@ -237,7 +198,7 @@ mod tests {
             dmin: DVec3::splat(1.005 * 3000. / 4031.),
         });
         let scale = |map| {
-            frame_scale(&input, matrix, map, &support, negative, &|| false)
+            frame_scale(&input, map, &support, negative, &|| false)
                 .unwrap()
                 .unwrap()
         };
@@ -248,7 +209,7 @@ mod tests {
         assert_eq!(scale(Some(&field)), 1.);
 
         // A roll uses the strongest individual guard, not a running adjustment
-        // to the inversion used for subsequent photos.
+        // to the base used for subsequent photos.
         let measurements = FrameMeasurements {
             camera_to_ap1: matrix,
             rebate: vec![],
@@ -300,18 +261,11 @@ mod tests {
             pixels[y * 16 + 12..y * 16 + 15].fill(base * 1.2);
         }
         let guard = |pixels: &[DVec3; 256]| {
-            // Every sample is a fixed ratio of base in each channel. Its sign
-            // is therefore known independently of the inversion code.
-            let clipped = pixels.map(|p| p.x >= base.x);
-            let read = |sites: [usize; PATCH]| {
-                Ok((sites[PATCH - 1] % 16 < 12).then(|| sites.map(|i| pixels[i])))
-            };
+            let ratios = pixels.map(|p| transmission(p, negative));
             supported_scale(
                 dimensions,
-                &clipped,
-                negative,
-                AP1_TO_XYZ.row(1),
-                read,
+                &ratios,
+                |sites| Ok(sites[PATCH - 1] % 16 < 12),
                 &|| false,
             )
             .unwrap()
@@ -324,10 +278,46 @@ mod tests {
         }
         let scale = guard(&pixels);
         assert!(scale > 1.04 && scale < 1.041, "scale was {scale}");
-        let mut effective = negative;
-        effective.calibration.dmin *= scale;
-        let pipe = InputPipeline::new(effective, DMat3::IDENTITY).unwrap();
-        assert!(pipe.apply(base * 1.04).unwrap().rgb.min_element() > 0.);
-        assert_eq!(pipe.apply(base * 1.18).unwrap().rgb, DVec3::ZERO);
+        assert!(transmission(base * 1.04, negative) < scale);
+        assert!(transmission(base * 1.18, negative) > scale);
+    }
+
+    #[test]
+    fn colour_guards_the_worst_channel_per_site_and_bw_guards_summed_light() {
+        let calibration = Calibration {
+            dmin: DVec3::new(0.5, 0.25, 0.125),
+        };
+        let colour = NegativeInput::from(calibration);
+        let bw = NegativeInput::black_and_white(calibration);
+        let measure = |negative| {
+            let ratios = std::array::from_fn::<_, PATCH, _>(|i| {
+                let mut scan = calibration.dmin * 0.5;
+                scan[i % 3] = 1.125 * calibration.dmin[i % 3];
+                transmission(scan, negative)
+            });
+            supported_scale([3, 3], &ratios, |_| Ok(true), &|| false)
+                .unwrap()
+                .unwrap()
+        };
+        // No individual channel has a majority above base, but every site does.
+        assert_eq!(measure(colour), 1.1255);
+        assert_eq!(measure(bw), 1.);
+        let scan = DVec3::new(0.625, 0.25, 0.0625);
+        assert_eq!(transmission(scan, bw), 15. / 14.);
+    }
+
+    #[test]
+    fn guard_moves_only_for_supported_medians_within_the_limit() {
+        let scale = |ratio| {
+            let mut ratios = [1.; PATCH];
+            ratios[..5].fill(ratio);
+            supported_scale([3, 3], &ratios, |_| Ok(true), &|| false)
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(scale(1.), 1.);
+        assert_eq!(scale(1.2499), 1.25);
+        assert_eq!(scale(1.25), 1.25);
+        assert_eq!(scale(1.2501), 1.);
     }
 }

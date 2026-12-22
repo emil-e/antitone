@@ -5,6 +5,15 @@ use crate::rendering::preview::{PhotographRequest, ThumbnailSource};
 
 #[test]
 fn deferred_and_worker_rasters_release_pending_inputs_and_produce_identical_pixels() {
+    let uncorrected = compare_thumbnail_delivery(false);
+    let corrected = compare_thumbnail_delivery(true);
+    assert!(
+        uncorrected != corrected,
+        "flat-field correction must reach the thumbnail"
+    );
+}
+
+fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
     let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
     let (header, development) = crate::source::Development::read_header(
@@ -25,14 +34,18 @@ fn deferred_and_worker_rasters_release_pending_inputs_and_produce_identical_pixe
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
-    let recipe = Arc::new(project.image_recipe(id, development.into()).unwrap());
-    let area: crate::raw::Rect = recipe
-        .neutral
-        .binding
-        .development()
-        .layout
-        .active_area
-        .into();
+    let mut recipe = project.image_recipe(id, development.into()).unwrap();
+    let area = recipe.neutral.binding.development().layout.active_area;
+    if corrected {
+        let field = crate::flat_field::FlatField::from_nodes(
+            area,
+            [2, 2],
+            vec![DVec3::new(1.15, 0.9, 1.05); 4],
+        )
+        .unwrap();
+        recipe.neutral.set_correction(Some(Arc::new(field)));
+    }
+    let recipe = Arc::new(recipe);
     let size = [128_u32, 96_u32];
     let proxy = crate::scan::CameraPixels::from_cached(
         size,
@@ -45,7 +58,7 @@ fn deferred_and_worker_rasters_release_pending_inputs_and_produce_identical_pixe
         let (device, queue, renderer) = crate::photographic::test_support::render_context();
         renderer.evaluation().set_retention_limit(0);
 
-        let camera = ThumbnailSource::upload(&device, &queue, &proxy, area).unwrap();
+        let camera = ThumbnailSource::upload(&device, &queue, &proxy, area.into()).unwrap();
         let definition = pollster::block_on(
             crate::photographic::graph::composition::preview::Preview {
                 limits: &device.limits(),
@@ -117,4 +130,5 @@ fn deferred_and_worker_rasters_release_pending_inputs_and_produce_identical_pixe
         }
         assert_eq!(renderer.evaluation().retained_bytes(), 0);
     }
+    expected.unwrap()
 }

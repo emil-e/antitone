@@ -587,7 +587,7 @@ fn open_keeps_catalogue_intent_and_only_warns_for_unavailable_records_before_ren
             app.read(|e| {
                 assert_eq!(e.document.accepted().project, project);
                 assert!(!e.document.accepted().dirty());
-                let captured = e.document.accepted().project.rendering.luts();
+                let captured = e.document.accepted().project.rendering.treatments();
                 assert_eq!(captured.lut.as_ref(), Some(&imported));
                 assert_eq!(captured.reproduction.as_ref(), Some(&record));
                 if available {
@@ -737,7 +737,7 @@ fn positive_input_adopts_look_but_source_inspection_cannot() {
     let look = identity_asset();
     editor.document.fixture().project.rendering.lut = Some(look.clone());
     let looked = capture(&editor);
-    assert_eq!(looked.luts.lut.as_ref(), Some(&look));
+    assert_eq!(looked.treatments.lut.as_ref(), Some(&look));
     assert_eq!(unlooked.neutral, looked.neutral);
     assert_eq!(unlooked.baseline, looked.baseline);
     assert_eq!(unlooked.grade, looked.grade);

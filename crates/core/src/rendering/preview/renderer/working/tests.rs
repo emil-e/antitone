@@ -209,7 +209,10 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
         dmin: DVec3::splat(0.75),
     };
     project.input = NegativeInput {
-        gamma: 0.72,
+        characteristic: crate::processing::Characteristic {
+            gamma: 0.72,
+            ..Default::default()
+        },
         ..calibration.into()
     }
     .into();

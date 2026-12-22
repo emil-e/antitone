@@ -4,7 +4,7 @@ use crate::{
 };
 
 #[test]
-#[ignore = "Set ANTITONE_PAPER_REFERENCE_ASSETS to the accepted calibration's eight65 JSON assets"]
+#[ignore = "Set ANTITONE_PAPER_REFERENCE_ASSETS to the accepted 65³ paper assets in JSON"]
 fn production_paper_bakes_preserve_the_accepted_calibration() {
     let folder = std::path::PathBuf::from(
         std::env::var_os("ANTITONE_PAPER_REFERENCE_ASSETS").expect("accepted calibration assets"),

@@ -14,23 +14,23 @@ pub(crate) fn apply(source: Value, field: Option<Arc<GpuFlatField>>, mapping: Ma
     Value::from_operation(
         source.domain(),
         Some(source),
-        CameraCorrection { field, mapping },
+        ScanCorrection { field, mapping },
     )
 }
 
-pub(crate) struct CameraCorrection {
+pub(crate) struct ScanCorrection {
     pub field: Option<Arc<GpuFlatField>>,
     pub mapping: Mapping,
 }
 
 #[derive(Debug, PartialEq)]
-pub(crate) struct CameraIdentity {
+pub(crate) struct CorrectionIdentity {
     pub field: Option<Arc<crate::flat_field::FlatField>>,
     original_mapping: bool,
     geometry: Option<SourceGeometry>,
 }
 
-impl Hash for CameraIdentity {
+impl Hash for CorrectionIdentity {
     fn hash<H: Hasher>(&self, state: &mut H) {
         // Map dimensions locate candidates without reading the gain table.
         self.field
@@ -42,20 +42,20 @@ impl Hash for CameraIdentity {
     }
 }
 
-impl CameraCorrection {
-    fn identity(&self) -> CameraIdentity {
+impl ScanCorrection {
+    fn identity(&self) -> CorrectionIdentity {
         let (original_mapping, geometry) = match self.mapping {
             Mapping::Originals => (true, None),
             Mapping::Resident(geometry) => (false, geometry),
         };
-        CameraIdentity {
+        CorrectionIdentity {
             field: self.field.as_ref().map(|field| field.field().clone()),
             original_mapping,
             geometry,
         }
     }
 }
-impl Operation for CameraCorrection {
+impl Operation for ScanCorrection {
     fn key(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new(self.identity()))
     }

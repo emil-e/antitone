@@ -8,7 +8,7 @@ use crate::{
     processing::NegativeInput,
     project::SourceId,
     roll_analysis::{
-        self, PhotoBalance,
+        self,
         gpu::{
             CameraSampler,
             film_photo::{PhotoEvidence, PhotoPrediction, predict_photo},
@@ -54,7 +54,7 @@ pub(super) struct Estimate {
 #[derive(Default)]
 pub(super) struct PhotoPredictions {
     pub poses: HashMap<SourceId, Orientation>,
-    balances: HashMap<SourceId, PhotoBalance>,
+    balances: HashMap<SourceId, glam::DVec2>,
 }
 
 impl Estimate {
@@ -273,7 +273,7 @@ impl CapturedRoll {
             }
             progress(index, total);
             let Some(picture) = self.reviewed_areas(index).picture else {
-                log::debug!(source = id.0, reason = "no reviewed picture support"; "analysis_wb_abstained");
+                log::debug!(source = id.0, reason = "no reviewed picture support"; "photo_analysis_abstained");
                 continue;
             };
             let basis = PhotoBasis {
@@ -301,12 +301,12 @@ impl CapturedRoll {
                         negative,
                     },
                     cancelled,
-                    |size, picture, support| {
+                    |size, picture, support, heads| {
                         #[cfg(test)]
                         cache
                             .forwards
                             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        crate::inference::photo_predictor().analyze(size, picture, support)
+                        crate::inference::photo_predictor().analyze(size, picture, support, heads)
                     },
                 )?;
                 Ok(prediction.map(|result| result.map_err(|error| error.to_string())))
@@ -316,11 +316,14 @@ impl CapturedRoll {
             };
             let reason = match result {
                 Ok(Some(photo)) => {
-                    photos.balances.insert(id, photo.balance);
                     if let Some(pose) = photo.pose {
                         photos.poses.insert(id, pose);
                     }
-                    if photo.balance.vote.is_some() {
+                    if let Some(vote) = photo.vote {
+                        photos.balances.insert(id, vote);
+                        continue;
+                    }
+                    if !negative.is_colour() {
                         continue;
                     }
                     "no usable photo white balance vote".into()
@@ -328,7 +331,7 @@ impl CapturedRoll {
                 Ok(None) => "no usable photo model input".into(),
                 Err(error) => error,
             };
-            log::debug!(source = id.0, reason = reason.as_str(); "analysis_wb_abstained");
+            log::debug!(source = id.0, reason = reason.as_str(); "photo_analysis_abstained");
         }
         progress(total, total);
         Ok((!cancelled()).then_some(photos))
@@ -464,6 +467,8 @@ impl Fit {
             .as_ref()
             .map(|correction| correction.field().as_ref());
         let Some((negative, base_source)) = fit::fit_inversion(
+            &self.capture.evaluation,
+            &self.capture.queue,
             &frames,
             self.capture.request.document.project.input.interpretation(),
             field,
@@ -472,11 +477,16 @@ impl Fit {
         else {
             return Ok(None);
         };
-        let Some(photos) = self
-            .capture
-            .predict_photos(cache, negative, &cancelled, |_, _| {})?
-        else {
-            return Ok(None);
+        let photos = if negative.is_colour() {
+            let Some(photos) =
+                self.capture
+                    .predict_photos(cache, negative, &cancelled, |_, _| {})?
+            else {
+                return Ok(None);
+            };
+            photos
+        } else {
+            PhotoPredictions::default()
         };
         verify(&self.capture.request)?;
 
@@ -493,7 +503,7 @@ impl Fit {
                 .map(|(id, (frame, measured))| BaselineFrame {
                     domain: frame.domain(),
                     picture: measured.picture,
-                    photo_balance: photos.balances.get(&id).copied().unwrap_or_default(),
+                    photo_balance: photos.balances.get(&id).copied(),
                 })
                 .collect(),
         );

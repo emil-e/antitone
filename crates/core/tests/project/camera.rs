@@ -1,6 +1,6 @@
 use crate::recipe_fixture::RecipeFixture;
 use antitone::{
-    processing::{DEFAULT_GAMMA, InputSettings, Response},
+    processing::{Calibration, Characteristic, DEFAULT_GAMMA, InputSettings},
     project::{Project, Save, Source, SourceId},
 };
 use glam::{DMat3, DVec3};
@@ -21,18 +21,9 @@ fn source() -> Source {
 
 fn project() -> Project {
     let mut project = Project {
-        input: InputSettings::Film {
-            interpretation: antitone::processing::FilmInterpretation::Negative {
-                dmin: Some(DVec3::splat(0.2)),
-                response: Response::film(),
-                gamma: DEFAULT_GAMMA,
-                gamma_balance: Default::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        },
+        input: InputSettings::negative(Calibration {
+            dmin: DVec3::splat(0.2),
+        }),
         ..Default::default()
     };
     project.add_source(source()).unwrap();
@@ -41,39 +32,26 @@ fn project() -> Project {
 
 #[test]
 fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default() {
-    assert_eq!(
-        match Project::default().input {
-            InputSettings::Film {
-                interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
-                ..
-            } => gamma,
-            InputSettings::Digital {} => DEFAULT_GAMMA,
-        },
-        DEFAULT_GAMMA
-    );
+    assert_eq!(Project::default().input.gamma(), DEFAULT_GAMMA);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone.json");
-    for response in [
-        Response::film(),
-        Response {
+    for characteristic in [
+        Characteristic {
+            gamma: 0.65,
+            ..Default::default()
+        },
+        Characteristic {
+            gamma: 0.65,
             toe: 3.25,
             shoulder: 0.004,
         },
     ] {
         let mut p = project();
-        if let InputSettings::Film {
-            interpretation:
-                antitone::processing::FilmInterpretation::Negative {
-                    gamma,
-                    response: selected,
-                    ..
-                },
+        let antitone::processing::FilmInterpretation::Negative {
+            characteristic: selected,
             ..
-        } = &mut p.input
-        {
-            *gamma = 0.65;
-            *selected = response;
-        }
+        } = p.input.film_interpretation_mut().unwrap();
+        *selected = characteristic;
         let positive = |p: &Project| {
             antitone::grade::GradingSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(
@@ -102,7 +80,7 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
         assert_eq!(restored, p);
         assert_eq!(positive(&restored), before);
         let mut missing = serde_json::to_value(&p).unwrap();
-        missing["input"]["interpretation"]
+        missing["input"]["interpretation"]["characteristic"]
             .as_object_mut()
             .unwrap()
             .remove("gamma");
