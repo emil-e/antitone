@@ -1,8 +1,8 @@
 //! Deterministic reconstruction from an accepted source-coordinate donor offset.
 
 #[cfg(feature = "gpu")]
-use crate::dust_repair::context::target_region;
-use crate::dust_repair::{
+use crate::repair::context::target_region;
+use crate::repair::{
     Ap1, BaseImage, DonorMatch, Execution, Repair, RepairId, RepairMask, RepairOrigin,
     context::{MaskProximity, SearchTarget, build_search_target, describe_donor, fetch_crop},
     validate_offset,

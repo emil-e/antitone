@@ -131,7 +131,7 @@ fn unrelated_features_leave_the_tool_alive_until_its_moved_host_drops() {
             assert!(!scope.visit.crop.installation.dismiss());
             scope.dismiss_flat();
             assert!(!scope.analysis.is_active());
-            scope.clear_dust();
+            scope.dismiss_repair();
             assert!(scope.visit.tools.owns_current());
         });
         app.pump();

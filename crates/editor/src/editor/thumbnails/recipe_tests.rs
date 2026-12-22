@@ -1,6 +1,6 @@
 use super::*;
-use crate::dust_repair::{RepairMask, RepairOrigin, nearest_offset};
 use crate::photographic::parameters::ProcessingParameters;
+use crate::repair::{RepairMask, RepairOrigin, nearest_offset};
 
 #[cfg(target_os = "macos")]
 mod pixel_tests;
@@ -263,7 +263,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
 }
 
 #[test]
-fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
+fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_repairs() {
     use crate::colour_treatments::{Lut3D, LutAsset};
     let (device, queue) = gpu();
     let mut thumbnails = Thumbnails::with_disk(

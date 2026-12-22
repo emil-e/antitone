@@ -19,6 +19,6 @@
 | Select a range | Shift-click | Shift-click |
 | Select only the active photo | Shift+Command+A | Ctrl+Shift+A |
 | Resize a crop from its centre | Option-drag a handle | Alt-drag a handle |
-| Subtract from a selected dust repair | Option-drag | Alt-drag |
+| Subtract from the selected repair mask | Option-drag | Alt-drag |
 
 **Viewer help** lists additional gestures for the current tool.

@@ -789,7 +789,7 @@ fn batch_review_allows_import_and_removal_without_applying_or_ending_its_proposa
                 e.document.crop_edit().is_none()
                     && e.test_pick().is_none()
                     && e.document.flat_edit().is_none()
-                    && !e.dusting()
+                    && !e.repairing()
                     && !e.dialogs.is_open()
             );
             assert!(e.document.auto_crop.reviewing());

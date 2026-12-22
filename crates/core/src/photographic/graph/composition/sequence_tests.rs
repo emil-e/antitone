@@ -67,7 +67,7 @@ fn native_and_working_identity_use_captured_values_not_uniform_packing() {
 
 #[test]
 fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpretations() {
-    use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
+    use crate::repair::{Repair, RepairId, RepairMask, RepairOrigin};
     use crate::{evaluation as e, photographic::stages::healing::operation as definition};
     struct Unread;
     impl e::Source for Unread {

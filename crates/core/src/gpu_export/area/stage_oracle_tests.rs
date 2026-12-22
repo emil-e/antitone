@@ -3,9 +3,9 @@ use crate::gpu_export::authored::{Request, write};
 use crate::grade::GradeSettings;
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline},
-    dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
     geometry::SourcePoint,
     processing::{Calibration, InvertedPixel},
+    repair::{Repair, RepairId, RepairMask, RepairOrigin},
 };
 
 #[test]

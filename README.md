@@ -34,7 +34,8 @@ The release includes a `SHA256SUMS` file for checking the download.
   Support can vary by camera and recording mode.
 - For film, use one project per roll and scanning setup. Antitone has no catalog;
   [the Lightroom Classic plug-in](guide/lightroom.md) can open RAW originals and return TIFFs.
-- Dust repair is manual.
+- Use [Repair](guide/grading.md#repair) to paint over blemishes on film or digital photos.
+  On film negatives, [Find dust](guide/grading.md#find-dust) can also suggest spots to repair.
 
 ## License
 

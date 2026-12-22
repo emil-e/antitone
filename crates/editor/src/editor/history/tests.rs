@@ -54,7 +54,7 @@ fn round_trip(mut editor: Editor, before: &ProjectVersion, after: &ProjectVersio
 }
 
 #[test]
-fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumers_prepare() {
+fn authored_history_restores_import_crop_repair_local_and_analysis_before_consumers_prepare() {
     use crate::{
         adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
         geometry::SourcePoint,
@@ -117,16 +117,16 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
     let cropped = editor.document.accepted().project.clone();
     editor = round_trip(editor, &before_crop, &cropped);
 
-    editor.begin_dust_cleanup();
+    editor.begin_repair();
     let active = editor.document.viewer.loaded().unwrap().area();
     let geometry = editor.document.viewer.viewport_mut().layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
         Composition::new(active, Default::default(), Default::default()).unwrap(),
         1.,
     );
-    editor.begin_dust_mask(None);
-    editor.begin_dust_stroke();
-    editor.paint_dust_stroke(
+    editor.begin_repair_mask(None);
+    editor.begin_repair_stroke();
+    editor.paint_repair_stroke(
         geometry,
         geometry.screen_point(egui::pos2(200., 200.)),
         false,
@@ -140,14 +140,14 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
     {
         let mut app = crate::application::test_support::TestApplication::new(&owner, || {});
         app.enter(|e, cx| {
-            e.commit_dust_mask(cx);
+            e.commit_repair_mask(cx);
             assert_eq!(
                 e.document.accepted().project,
                 cropped,
                 "search is still a proposal"
             );
         });
-        app.run_until(Duration::from_secs(30), |e| !e.dust_search_pending());
+        app.run_until(Duration::from_secs(30), |e| !e.donor_search_pending());
         app.close_execution();
     }
     let mut editor = owner.into_inner().unwrap();
@@ -156,14 +156,14 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
     assert_eq!(repaired.source(id).unwrap().repairs.repairs().len(), 1);
     editor = round_trip(editor, &cropped, &repaired);
     assert!(
-        editor.dusting(),
+        editor.repairing(),
         "undo/redo between strokes must keep the tool usable"
     );
-    editor.delete_selected_dust_repair();
+    editor.delete_selected_repair();
     let deleted = editor.document.accepted().project.clone();
     assert!(deleted.source(id).unwrap().repairs.repairs().is_empty());
     editor = round_trip(editor, &repaired, &deleted);
-    editor.finish_dust_cleanup();
+    editor.finish_repair();
 
     editor
         .edit_adjustment_layers(|layers| {

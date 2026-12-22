@@ -3,8 +3,8 @@
 use crate::strand::{self, BATCH, CONTEXT_SIDE, LOCAL_FEATURES, LOCAL_SIDE, Predictor};
 use crate::{CALIBRATED_SCORE, Candidate, Suggestion, candidates, rank};
 use antitone::{
-    dust_repair::{RepairMask, fit_defect_mask},
     geometry::{Composition, SourceRegion},
+    repair::{RepairMask, fit_defect_mask},
     scan::DevelopedSource,
 };
 use antitone_dinov2::Encoder;

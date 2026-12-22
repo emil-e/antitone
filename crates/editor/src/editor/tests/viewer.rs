@@ -1249,7 +1249,7 @@ fn photo_toolbar_keeps_replacement_tools_available_during_a_crop() {
     assert!(
         !nodes
             .iter()
-            .find(|(_, node)| node.label() == Some("Dust repair"))
+            .find(|(_, node)| node.label() == Some("Repair"))
             .unwrap()
             .1
             .is_disabled()

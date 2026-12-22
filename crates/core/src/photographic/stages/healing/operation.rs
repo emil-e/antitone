@@ -2,8 +2,8 @@
 use crate::evaluation::*;
 use crate::{
     Error,
-    dust_repair::{Ap1, BaseImage, Execution, Repair, RepairMask},
     geometry::SourceRegion,
+    repair::{Ap1, BaseImage, Execution, Repair, RepairMask},
 };
 use std::sync::Arc;
 
@@ -62,7 +62,7 @@ pub(crate) fn compose_images(
 }
 
 /// Failed healing is a finite image with a negative fourth component. Composition
-/// keeps the underlying pixels; Dust can inspect the same result for its failure cue.
+/// keeps the underlying pixels; the Repair tool can inspect the same result for its failure cue.
 pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Error> {
     if base.domain().grid != Grid::axis_aligned([0.; 2], [1.; 2]) {
         return Err(Error::InvalidParameter(
@@ -353,7 +353,7 @@ fn masked_replacement_declares_only_its_requested_original_cells_without_reading
         bounds: Some(e::CellRegion::new([16, 24], [16, 16])),
         ..domain
     })));
-    let mask = crate::dust_repair::RepairMask::new([16, 24], [16, 16], vec![true; 256]).unwrap();
+    let mask = crate::repair::RepairMask::new([16, 24], [16, 16], vec![true; 256]).unwrap();
     let root = crate::photographic::stages::healing::operation::compose_images(
         base.clone(),
         vec![(mask, replacement.clone())],

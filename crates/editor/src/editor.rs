@@ -107,8 +107,9 @@ pub fn check_dust_runtime() -> Result<(), String> {
     crate::inference::find_dust().check_runtime()
 }
 mod correction;
-mod dust;
+mod find_dust;
 mod flat;
+mod repair;
 mod source_sampling;
 mod spatial;
 

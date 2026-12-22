@@ -41,7 +41,7 @@ pub(crate) struct OriginalControls<'a> {
     pub input: InputSettings,
     pub baseline: FilmBaseline,
     pub grade: GradingSnapshot,
-    pub repairs: &'a [crate::dust_repair::Repair],
+    pub repairs: &'a [crate::repair::Repair],
     pub composition: Composition,
     pub stages: Assembly,
     pub output: OutputReference,

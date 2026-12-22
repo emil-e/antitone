@@ -173,13 +173,9 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                     .unwrap()
                     .repairs
                     .insert(
-                        crate::dust_repair::RepairMask::new(
-                            [10, 10],
-                            [13, 13],
-                            vec![true; 13 * 13],
-                        )
-                        .unwrap(),
-                        crate::dust_repair::RepairOrigin::Manual,
+                        crate::repair::RepairMask::new([10, 10], [13, 13], vec![true; 13 * 13])
+                            .unwrap(),
+                        crate::repair::RepairOrigin::Manual,
                         [31, 31],
                     )
                     .unwrap();

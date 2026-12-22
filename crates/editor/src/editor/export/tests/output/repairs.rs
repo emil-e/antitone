@@ -1,5 +1,5 @@
 use super::*;
-use crate::dust_repair::{RepairMask, RepairOrigin};
+use crate::repair::{RepairMask, RepairOrigin};
 use crate::working_precision;
 
 fn exr_pixels(path: &std::path::Path, precision: ExrPrecision) -> Vec<[f64; 3]> {
@@ -354,7 +354,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             .source_mut(id)
             .unwrap()
             .repairs
-            .remove(crate::dust_repair::RepairId(1))
+            .remove(crate::repair::RepairId(1))
             .unwrap();
         let plain = directory.path().join("plain.tif");
         editor = wait(editor, |editor, cx| {

@@ -40,7 +40,7 @@ pub(crate) fn photograph(
     field: Option<Arc<GpuFlatField>>,
     program: InputTransform,
     grading: Grading,
-    repairs: &[crate::dust_repair::Repair],
+    repairs: &[crate::repair::Repair],
 ) -> Result<Value, Error> {
     let geometry = source.geometry();
     grading.require_geometry(geometry)?;

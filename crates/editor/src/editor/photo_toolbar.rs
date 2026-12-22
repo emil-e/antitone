@@ -12,7 +12,7 @@ pub(super) enum Action {
     FlipHorizontal,
     FlipVertical,
     Crop,
-    Dust,
+    Repair,
     FindDust,
 }
 
@@ -61,12 +61,30 @@ const ORIENTATION_COMMANDS: [(Action, ui::Icon, &str, &str); 4] = [
 ];
 
 impl Editor {
+    pub(super) fn repairing(&self) -> bool {
+        self.document.visit.repair.active()
+    }
+
+    pub(super) fn begin_repair(&mut self) {
+        let source = self.source_capture();
+        let installed = self.document.visit.repair.install(
+            self.document.repair_selection.clone(),
+            source,
+            self.gpu.clone(),
+            self.workspace_input.clone(),
+        );
+        if installed.is_some() {
+            self.enter_tool_view();
+            self.document.viewer.set_source(false);
+        }
+    }
+
     pub(super) fn photo_toolbar(&self, ui: &mut egui::Ui, layout: Layout) -> Option<Action> {
         use ui::ToolButton;
         use ui::icons::Icon;
 
         let cropping = self.cropping();
-        let dusting = self.dusting();
+        let repairing = self.repairing();
         let finding_dust = self.finding_dust();
         let tool_active = self.has_hosted_tool();
         let ready = !self.interaction_blocked() && self.document.viewer.area().is_some();
@@ -74,13 +92,14 @@ impl Editor {
         let tool_ready = self.tool_start_available() && self.document.viewer.area().is_some();
         let crop_enabled = cropping || tool_ready;
         let document = self.document.accepted();
-        let dust_enabled = dusting || tool_ready && document.project.input.ready();
+        let repair_enabled =
+            repairing || self.tool_start_available() && self.document.visit.repair.available();
         let repairs_changed = self
             .document
             .viewer
             .id()
-            .and_then(|source| document.dust_repairs(source))
-            .is_some_and(|set| !set.repairs().is_empty());
+            .and_then(|source| document.repairs(source))
+            .is_some();
         let mut action = None;
 
         ToolBar::VIEWER.show(ui, |ui| {
@@ -131,27 +150,35 @@ impl Editor {
             {
                 action = Some(Action::Crop);
             }
-            if ToolButton::tool(
-                Icon::Dust,
-                "Dust repair",
-                if dusting {
-                    "Finish dust cleanup."
+            let repair = ToolButton::tool(
+                Icon::Repair,
+                "Repair",
+                if repairing {
+                    "Close Repair and keep completed repairs."
                 } else {
-                    "Open continuing dust cleanup for this photo."
+                    "Repair: paint over a blemish or edit an existing repair."
                 },
-                dusting,
+                repairing,
             )
-            .enabled(dust_enabled)
+            .enabled(repair_enabled)
             .changed(repairs_changed)
-            .show(ui)
-            .clicked()
-            {
-                action = Some(Action::Dust);
+            .show(ui);
+            let needs_calibration = document.project.input.is_negative()
+                && !document.project.input.ready()
+                && self.document.viewer.area().is_some();
+            if repair.clicked() {
+                action = Some(Action::Repair);
+            } else if needs_calibration {
+                repair.on_disabled_hover_text("Measure the film base before using Repair.");
             }
             let find = ToolButton::tool(
                 Icon::FindDust,
                 "Find dust",
-                "Review dust suggestions on this negative.",
+                if finding_dust {
+                    "Close Find dust without creating repairs."
+                } else {
+                    "Find dust and review suggestions on this negative."
+                },
                 finding_dust,
             )
             .enabled(finding_dust || self.can_start_find_dust())
@@ -160,8 +187,10 @@ impl Editor {
                 action = Some(Action::FindDust);
             } else if !self.find_dust_supported() {
                 find.on_disabled_hover_text(
-                    "For film negatives only. Use Dust repair on Digital photos.",
+                    "Find dust is for film negatives. Use Repair to paint over blemishes.",
                 );
+            } else if needs_calibration {
+                find.on_disabled_hover_text("Measure the film base before using Find dust.");
             }
         });
 
@@ -184,11 +213,11 @@ impl Editor {
                     self.begin_find_dust(cx);
                 }
             }
-            Action::Dust => {
-                if self.dusting() {
+            Action::Repair => {
+                if self.repairing() {
                     self.dispatch_tool(tool::Action::Dismiss, cx);
                 } else {
-                    self.begin_dust_cleanup();
+                    self.begin_repair();
                 }
             }
             _ => {

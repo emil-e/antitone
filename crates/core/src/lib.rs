@@ -36,7 +36,6 @@ pub mod crop;
 #[cfg(all(test, feature = "raw"))]
 #[path = "../../../tests/support/dng_fixture.rs"]
 mod dng_fixture;
-pub mod dust_repair;
 #[cfg(feature = "gpu")]
 pub use antitone_evaluation::evaluation;
 #[cfg(all(feature = "raw", feature = "project"))]
@@ -116,6 +115,7 @@ pub mod raw;
 mod refinement;
 #[cfg(feature = "render")]
 pub mod rendering;
+pub mod repair;
 #[cfg(feature = "raw")]
 pub mod repair_source;
 #[cfg(any(

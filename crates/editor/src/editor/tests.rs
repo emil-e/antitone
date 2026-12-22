@@ -173,7 +173,7 @@ impl Editor {
                 &self.document.accepted().photo_facts(&source),
             );
         }
-        self.document.dust_preview()
+        self.document.repair_preview()
     }
 }
 

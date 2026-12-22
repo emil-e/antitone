@@ -2,7 +2,7 @@ use super::*;
 mod callable;
 mod dusty;
 mod regional;
-use crate::dust_repair::{RepairId, RepairOrigin};
+use crate::repair::{RepairId, RepairOrigin};
 use std::sync::Mutex;
 
 struct Plate(Arc<Mutex<Vec<CellRegion>>>);

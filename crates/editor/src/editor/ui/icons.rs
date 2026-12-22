@@ -43,7 +43,7 @@ pub(in crate::editor) enum Icon {
     AddRadialGradient,
     Pick,
     Pin { active: bool, filled: bool },
-    Dust,
+    Repair,
     FindDust,
     Swap,
     FlatField,
@@ -484,7 +484,7 @@ impl Icon {
                 line(&[[8., 3.], [13., 8.]]);
                 line(&[[10., 4.], [12., 2.], [14., 4.], [12., 6.]]);
             }
-            Self::Dust => {
+            Self::Repair => {
                 ui.painter().circle_stroke(point(5., 10.), 3., stroke);
                 ui.painter().circle_stroke(point(11., 6.), 3., stroke);
                 line(&[[7., 8.], [9., 7.]]);

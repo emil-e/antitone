@@ -268,7 +268,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
 }
 
 #[test]
-fn creation_popup_escape_and_dust_keep_canvas_ownership_unambiguous() {
+fn creation_popup_escape_and_repair_keep_canvas_ownership_unambiguous() {
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         let before = harness.read(|editor| editor.document.accepted().project.clone());
         arm(&mut harness, false);
@@ -280,8 +280,8 @@ fn creation_popup_escape_and_dust_keep_canvas_ownership_unambiguous() {
         harness.step();
         harness.read(|editor| assert!(!editor.masking()));
         harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
-        click(&mut harness, "Dust repair");
-        harness.read(|editor| assert!(editor.dusting()));
+        click(&mut harness, "Repair");
+        harness.read(|editor| assert!(editor.repairing()));
         assert!(
             !harness
                 .get_by_role_and_label(egui::accesskit::Role::Button, "Add linear")
@@ -291,7 +291,7 @@ fn creation_popup_escape_and_dust_keep_canvas_ownership_unambiguous() {
         harness.read(|editor| assert!(!editor.masking()));
         click(&mut harness, "Add linear");
         harness.read(|editor| {
-            assert!(!editor.dusting());
+            assert!(!editor.repairing());
             assert!(editor.creating_mask());
             assert_eq!(editor.document.accepted().project, before);
         });

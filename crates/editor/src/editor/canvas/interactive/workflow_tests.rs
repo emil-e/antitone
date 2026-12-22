@@ -460,8 +460,8 @@ fn authored_donor_change_replaces_the_rendered_repair() {
         .unwrap()
         .repairs
         .insert(
-            crate::dust_repair::RepairMask::new([38, 38], [20, 20], vec![true; 400]).unwrap(),
-            crate::dust_repair::RepairOrigin::Manual,
+            crate::repair::RepairMask::new([38, 38], [20, 20], vec![true; 400]).unwrap(),
+            crate::repair::RepairOrigin::Manual,
             [0, 32],
         )
         .unwrap();
@@ -855,8 +855,8 @@ fn repaired_previews_preserve_constant_light_across_pans_between_repairs() {
                 .unwrap()
                 .repairs
                 .insert(
-                    crate::dust_repair::RepairMask::new([x, 70], [2, 2], vec![true; 4]).unwrap(),
-                    crate::dust_repair::RepairOrigin::Manual,
+                    crate::repair::RepairMask::new([x, 70], [2, 2], vec![true; 4]).unwrap(),
+                    crate::repair::RepairOrigin::Manual,
                     [32, 32],
                 )
                 .unwrap();
@@ -970,8 +970,8 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
                 .unwrap()
                 .repairs
                 .insert(
-                    crate::dust_repair::RepairMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
-                    crate::dust_repair::RepairOrigin::Manual,
+                    crate::repair::RepairMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
+                    crate::repair::RepairOrigin::Manual,
                     [-40, 0],
                 )
                 .unwrap();

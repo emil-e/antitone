@@ -1,5 +1,26 @@
 use egui::{CursorIcon, Pos2, Rect};
 
+pub(in crate::editor) fn screen_source_point(
+    geometry: crate::viewport::CanvasLayout,
+    point: [f64; 2],
+) -> Pos2 {
+    geometry.screen_frame_point(
+        geometry
+            .composition
+            .source_to_frame(crate::geometry::SourcePoint(point)),
+    )
+}
+
+pub(in crate::editor) fn distance_to_segment(point: Pos2, start: Pos2, end: Pos2) -> f32 {
+    let segment = end - start;
+    let length_squared = segment.length_sq();
+    if length_squared == 0. {
+        return point.distance(start);
+    }
+    let along = ((point - start).dot(segment) / length_squared).clamp(0., 1.);
+    point.distance(start + along * segment)
+}
+
 pub(in crate::editor) fn corners(rect: Rect) -> [Pos2; 4] {
     [rect.min, rect.right_top(), rect.max, rect.left_bottom()]
 }

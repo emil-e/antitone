@@ -2,10 +2,10 @@ use super::*;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::{
-    dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
     grade::GradingSnapshot,
     photographic::stages::grain::{GrainPreset, GrainSettings},
     processing::InputPipeline,
+    repair::{Repair, RepairId, RepairMask, RepairOrigin},
 };
 
 fn capture(
@@ -277,8 +277,7 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
                 mask: RepairMask::new(point, [3, 3], vec![true; 9]).unwrap(),
             };
             let evaluated = Arc::new(
-                crate::dust_repair::evaluate(&repair, scan.area(), |_| Ok([1.5, -0.2, 0.3]))
-                    .unwrap(),
+                crate::repair::evaluate(&repair, scan.area(), |_| Ok([1.5, -0.2, 0.3])).unwrap(),
             );
             let patches = crate::photographic::stages::healing::fixtures::replacements(
                 std::slice::from_ref(&evaluated),

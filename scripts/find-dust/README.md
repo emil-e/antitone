@@ -1,6 +1,6 @@
 # Training the dust detector
 
-The [detector](../../crates/dust-detection/src/lib.rs) ranks possible defects in unhealed, scene-linear AP1 transmission before inversion or grading. [Find dust](../../crates/dust-detection/src/search.rs) supplies native rows and the crop from the developed source, then returns grouped suggestions for the editor's [review and approval](../../docs/editor.md#provisional-dust-cleanup). A suggestion does not choose a donor or commit a repair.
+The [detector](../../crates/dust-detection/src/lib.rs) ranks possible defects in unhealed, scene-linear AP1 transmission before inversion or grading. [Find dust](../../crates/dust-detection/src/search.rs) supplies native rows and the crop from the developed source, then returns grouped suggestions for the editor's [review and approval](../../docs/editor.md#repair-and-find-dust). A suggestion does not choose a donor or commit a repair.
 
 Find dust combines this spot classifier with a separate [strand classifier](#learning-to-recognize-strands). The refit commands below are for spots only.
 

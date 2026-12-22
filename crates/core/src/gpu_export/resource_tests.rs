@@ -561,7 +561,7 @@ fn write_reference(
     let repairs = repairs
         .iter()
         .map(|repair| {
-            crate::dust_repair::evaluate(repair, source.area(), |p| {
+            crate::repair::evaluate(repair, source.area(), |p| {
                 Ok(neutral.apply(camera(p)?)?.rgb.as_vec3().to_array())
             })
         })

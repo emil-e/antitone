@@ -690,13 +690,13 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
                 .unwrap()
                 .repairs
                 .insert(
-                    crate::dust_repair::RepairMask::new(
+                    crate::repair::RepairMask::new(
                         [area.x + 64, area.y + 64],
                         [3, 3],
                         vec![true; 9],
                     )
                     .unwrap(),
-                    crate::dust_repair::RepairOrigin::Manual,
+                    crate::repair::RepairOrigin::Manual,
                     [-32, 0],
                 )
                 .unwrap()
@@ -709,7 +709,10 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
         };
         let ready = |editor: &Editor| {
             positive_ready(editor)
-                && editor.dust_images().iter().any(|image| image.id == repair)
+                && editor
+                    .repair_images()
+                    .iter()
+                    .any(|image| image.id == repair)
                 && editor
                     .document
                     .thumbnails
@@ -722,7 +725,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
         };
         paint_until(&mut harness, ready);
         let before = pixels(&harness, &capture);
-        let evaluated = harness.read(|editor| editor.dust_images()[0].clone());
+        let evaluated = harness.read(|editor| editor.repair_images()[0].clone());
         let graded = harness.read(|editor| {
             editor
                 .document
@@ -756,7 +759,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
         std::fs::write(&file, cube).unwrap();
         harness.enter(|editor, cx| editor.select_treatment(treatments::Source::Imported(file), cx));
         paint_until(&mut harness, ready);
-        harness.read(|editor| assert!(evaluated.same_definition(&editor.dust_images()[0])));
+        harness.read(|editor| assert!(evaluated.same_definition(&editor.repair_images()[0])));
         harness.read(|editor| {
             let working = &editor.document.viewer.preview().working;
             let view = working.displayed.as_ref().unwrap();

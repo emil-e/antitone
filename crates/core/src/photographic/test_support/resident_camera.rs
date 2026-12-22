@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 #[test]
 fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundaries() {
-    use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
+    use crate::repair::{Repair, RepairId, RepairMask, RepairOrigin};
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let context = renderer.evaluation();
     context.set_retention_limit(0);
@@ -91,7 +91,7 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
             };
             Arc::new(
                 // Donor support belongs to the captured source, beyond this processing tile.
-                crate::dust_repair::evaluate(
+                crate::repair::evaluate(
                     &repair,
                     [
                         region.x - 8,

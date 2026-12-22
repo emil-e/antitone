@@ -34,7 +34,7 @@ Where each area's implementation lives — navigation, not specification. Follow
 | RAW source | [development package](../crates/raw/src/lib.rs), [source acquisition](../crates/source/src/lib.rs), [photographic preparation](../crates/core/src/photo_acquisition/mod.rs) | Native decode and immutable camera RGB, source identity and consumer leases |
 | DNG backend | [adapter](../crates/dng-sdk/src/lib.rs), [native owner](../crates/dng-sdk/native/dng_bridge.cpp) | Direct SDK development and decode-free inspection in the shared source model |
 | Scan correction | [flat-field model](../crates/core/src/flat_field.rs), [correction stage](../crates/core/src/photographic/stages/flat_field.rs) | Source-coordinate illumination gains |
-| Image recipe and repairs | [captured recipe](../crates/core/src/image_recipe.rs), [repair model](../crates/core/src/dust_repair.rs), [interaction/search](../crates/editor/src/editor/dust.rs), [healing stage](../crates/core/src/photographic/stages/healing.rs) | Captured intent, donor search, fixed-donor healing |
+| Image recipe and repairs | [captured recipe](../crates/core/src/image_recipe.rs), [repair model](../crates/core/src/repair.rs), [Repair](../crates/editor/src/editor/repair.rs), [Find dust](../crates/editor/src/editor/find_dust.rs), [healing stage](../crates/core/src/photographic/stages/healing.rs) | Captured intent, donor search, fixed-donor healing |
 | Roll analysis | [spatial support](../crates/core/src/scan_regions.rs), [Film fit and baseline](../crates/core/src/roll_analysis/gpu/fit.rs), [photo heads](../crates/core/src/photo_inference.rs) | Source-owned sampling hypotheses, sample-derived starting settings |
 | GPU | [runtime](../crates/gpu/src/lib.rs), [submission](../crates/gpu/src/submission.rs), [photographic limits](../crates/core/src/gpu.rs) | Native device setup, guarded queue and consumer-selected device limits |
 | Image evaluation | [framework](../crates/evaluation/src/evaluation.rs), [operations and values](../crates/evaluation/src/evaluation/value.rs) | Graph planning, bounded execution and reuse |
@@ -58,4 +58,4 @@ Use the [development guide](development.md) for engineering standards, the norma
 
 The supported platforms are macOS on Apple Silicon and Windows 11 on x64. Local RAWs and generated photographic outputs are private, ignored inputs/products—not contributor prerequisites or repository fixtures to upload.
 
-For Dust repair and Find dust, see the [editor workflow](editor.md#provisional-dust-cleanup). The [detector training guide](../scripts/find-dust/README.md) explains how source-space suggestions are ranked and how to refit the embedded model.
+For Repair and Find dust, see the [editor workflow](editor.md#repair-and-find-dust). The [detector training guide](../scripts/find-dust/README.md) explains how source-space suggestions are ranked and how to refit the embedded model.

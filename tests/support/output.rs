@@ -3,7 +3,6 @@
 use antitone::photographic::graph::{display_output, original_image};
 use antitone::{
     Error,
-    dust_repair::Repair,
     evaluation::Value,
     export::{FileFormat, FloatPrecision, Overwrite, Plan, RenderTarget},
     geometry::Composition,
@@ -13,6 +12,7 @@ use antitone::{
     photographic::stages::grading::Grading,
     processing::{FilmBaseline, InputSettings},
     rendering::OutputTarget,
+    repair::Repair,
     scan::{DevelopedSource, ImageSource},
 };
 use std::{path::Path, sync::Arc};

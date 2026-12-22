@@ -202,13 +202,13 @@ fn fullscreen_entry_and_escape_keep_crop_and_picker_drafts() {
 
 #[test]
 fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_interaction() {
-    for dust in [false, true] {
+    for repairing in [false, true] {
         let mut editor = ready();
         editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let context = egui::Context::default();
-        if dust {
-            editor.begin_dust_cleanup();
-            assert!(editor.dusting());
+        if repairing {
+            editor.begin_repair();
+            assert!(editor.repairing());
         }
         frame(&mut editor, &context, Some(false), vec![]);
         editor.document.viewer.viewport_mut().zoom = Some(2.);
@@ -240,7 +240,7 @@ fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_intera
         for axis in 0..2 {
             assert!(
                 (actual.0[axis] - anchor.0[axis]).abs() < 1e-3,
-                "fullscreen moved the source anchor: {anchor:?} -> {actual:?}, Dust={dust}"
+                "fullscreen moved the source anchor: {anchor:?} -> {actual:?}, Repair={repairing}"
             );
         }
         frame(&mut editor, &context, Some(true), key(egui::Key::Escape));
@@ -254,7 +254,7 @@ fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_intera
                 .distance(before.source_point(before.canvas.center()))
                 < 1e-3
         );
-        assert_eq!(editor.dusting(), dust);
+        assert_eq!(editor.repairing(), repairing);
     }
 }
 

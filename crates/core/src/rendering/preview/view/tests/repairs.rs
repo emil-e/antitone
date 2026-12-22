@@ -4,15 +4,13 @@ use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::{
     color::{Balance, wb_matrix},
-    dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
     grade::GradingSnapshot,
     photographic::stages::healing::fixtures::{self, Replacement},
     processing::{NegativeInput, Response},
+    repair::{Repair, RepairId, RepairMask, RepairOrigin},
 };
 
-fn repaired(
-    scan: &DevelopedSource,
-) -> (Vec<Replacement>, Arc<crate::dust_repair::EvaluatedRepair>) {
+fn repaired(scan: &DevelopedSource) -> (Vec<Replacement>, Arc<crate::repair::EvaluatedRepair>) {
     let roll = FilmBaseline::default();
     let scalar =
         crate::processing::Pipeline::new(calibration(), roll, scan.camera_to_ap1()).unwrap();
@@ -25,7 +23,7 @@ fn repaired(
         mask: support,
     };
     let evaluated = Arc::new(
-        crate::dust_repair::evaluate(&repair, scan.area(), |p| {
+        crate::repair::evaluate(&repair, scan.area(), |p| {
             Ok(scalar
                 .apply(scan.pixel(p[0], p[1])?)?
                 .rgb
@@ -311,7 +309,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
             mask: support,
         };
         let evaluated = Arc::new(
-            crate::dust_repair::evaluate(&repair, area, |p| {
+            crate::repair::evaluate(&repair, area, |p| {
                 let v = values[((p[1] - area.y) * area.width + p[0] - area.x) as usize];
                 Ok([v[0], v[1], v[2]])
             })
@@ -674,7 +672,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
         let without_first = build(vec![second.clone()], false).unwrap().unwrap();
         let scalar =
             crate::processing::InputPipeline::new(calibration(), scan.camera_to_ap1()).unwrap();
-        let second_values = crate::dust_repair::evaluate(&second, scan.area(), |point| {
+        let second_values = crate::repair::evaluate(&second, scan.area(), |point| {
             Ok(scalar
                 .apply(scan.pixel(point[0], point[1])?)?
                 .rgb
@@ -734,7 +732,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
         shrunk.mask = RepairMask::new([135, 46], [1, 1], vec![true]).unwrap();
         let updated = build(vec![shrunk.clone()], false).unwrap().unwrap();
         let actual = read(&device, &queue, updated.pixels());
-        let evaluated = crate::dust_repair::evaluate(&shrunk, scan.area(), |point| {
+        let evaluated = crate::repair::evaluate(&shrunk, scan.area(), |point| {
             Ok(scalar
                 .apply(scan.pixel(point[0], point[1])?)?
                 .rgb

@@ -9,7 +9,7 @@ developed camera RGB
   → Negative: optional scan-illumination correction, per-channel inversion, black cutoff
     Digital: scene-referred positive
   → camera-to-AP1 conversion, including fixed Digital brightness normalization
-  → normalized, ungraded working positive → optional dust repair
+  → normalized, ungraded working positive → optional repairs
   → Film scan: optional noise reduction
   → Film scan: baseline exposure and photographic white balance
   → Photo: ordered adjustment layers
@@ -124,9 +124,9 @@ After input interpretation, each source's metadata-derived camera matrix maps th
 
 The ungraded positive is full-resolution signed/HDR AP1 after input interpretation and camera conversion, including fixed Digital brightness normalization, but before the Film baseline or adjustment layers. Production repair inputs evaluate this composition on the original grid, with correction and interpretation resolved for the captured source.
 
-The provisional Dust tool heals here. RAW-development WB, gamma balance and fixed Digital normalization are upstream; the Film baseline and adjustment layers are downstream. Calibration, response, correction or development changes legitimately require asynchronous reevaluation; downstream grading does not. Every independent repair reads the same unrepaired input and preserves signed/HDR values. The [healing stage](../crates/core/src/photographic/stages/healing.rs) declares target and donor rectangles. Evaluation assembles those inputs independently of upstream tiling. The stage masks unused target cells before validation, solves each repair on the CPU, and replaces marked cells on the GPU only where healing succeeds. Completed units can be reused as ordinary images across downstream grades.
+Repairs from [Repair and Find dust](editor.md#repair-and-find-dust) share the same healing stage. Changes to calibration, response, correction or development require reevaluation; downstream grading does not. Every independent repair reads the same unrepaired input and preserves signed/HDR values. The [healing stage](../crates/core/src/photographic/stages/healing.rs) declares target and donor rectangles. Evaluation assembles those inputs independently of upstream tiling. The stage masks unused target cells before validation, solves each repair on the CPU, and replaces marked cells on the GPU only where healing succeeds. Completed units can be reused as ordinary images across downstream grades.
 
-[Donor matching](../crates/core/src/dust_repair/matching.rs) uses unmarked input context. Consistent structure can guide translations and gradient weighting, while full-detail colour matching remains active. The selected translation is stored separately from deterministic reconstruction.
+[Donor matching](../crates/core/src/repair/matching.rs) uses unmarked input context. Consistent structure can guide translations and gradient weighting, while full-detail colour matching remains active. The selected translation is stored separately from deterministic reconstruction.
 
 Healing and nonlinear grading do not commute, so pre-grade donor matching can differ from matching graded input. Full-resolution repair composition precedes view filtering. Viewer and export consume those repairs; [navigation thumbnails](editor.md#positive-thumbnail-reuse) and measurement inputs omit them.
 
@@ -144,7 +144,7 @@ Staggered, tapered windows estimate grain power after subtracting a plane. The e
 
 An [image recipe](../crates/core/src/image_recipe.rs) binds a snapshot of photographic edits to a concrete source development and composition. Export captures accepted edits before waiting for a source, then binds them to the acquired geometry and starting exposure. The live editor can instead capture working edits and unfinished repair instructions. Already-developed inputs can supply their camera basis and geometry directly.
 
-Camera-preview loading and [starting-exposure preparation](../crates/core/src/photo_acquisition/starting_exposure.rs) happen before graph authoring. A file-bound Digital recipe awaiting exposure is not ready to render; an explicit unavailable result means zero starting EV. The graph validates samples and derives device resources from the recipe without reopening the RAW or filling in shared photo state. Rendering a positive validates calibration. Scene-linear export bypasses both colour assets. Dust donor search reads the same unrepaired prefix through a [Dust source adapter](../crates/core/src/dust_repair/image_source.rs).
+Camera-preview loading and [starting-exposure preparation](../crates/core/src/photo_acquisition/starting_exposure.rs) happen before graph authoring. A file-bound Digital recipe awaiting exposure is not ready to render; an explicit unavailable result means zero starting EV. The graph validates samples and derives device resources from the recipe without reopening the RAW or filling in shared photo state. Rendering a positive validates calibration. Scene-linear export bypasses both colour assets. Donor search reads the same unrepaired prefix through the [repair source adapter](../crates/core/src/repair/image_source.rs).
 
 The recipe describes intent. [Composition](../crates/core/src/photographic/graph/composition.rs) acquires resources for the requested endpoint and returns a complete `Value`. A ready calculation can finish on the first poll during paint. If composition suspends, the consumer retains the future while the request is live. The stage owns expensive work and sharing; consumers need no effect-specific preparation sequence.
 

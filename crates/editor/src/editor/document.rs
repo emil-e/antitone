@@ -297,6 +297,11 @@ impl Document {
         }
     }
 
+    pub(super) fn repairs(&self, id: SourceId) -> Option<&crate::repair::RepairSet> {
+        let repairs = &self.project.source(id).ok()?.repairs;
+        (!repairs.repairs().is_empty()).then_some(repairs)
+    }
+
     pub(super) fn image_recipe(&self, id: SourceId) -> Result<crate::image_recipe::ImageRecipe> {
         self.image_recipe_in(&self.project, id)
     }

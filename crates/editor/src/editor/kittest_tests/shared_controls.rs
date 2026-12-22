@@ -197,12 +197,7 @@ fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retiremen
                     !enabled
                 )
             });
-            for tool in [
-                "Crop & straighten",
-                "Dust repair",
-                "Add linear",
-                "Add radial",
-            ] {
+            for tool in ["Crop & straighten", "Repair", "Add linear", "Add radial"] {
                 stage(&mut h, "Photo");
                 click(&mut h, tool);
                 let before = h.read(|editor| editor.document.accepted().project.clone());
@@ -232,14 +227,7 @@ fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retiremen
                         tool.replace(' ', "-").to_lowercase()
                     ),
                 );
-                click(
-                    &mut h,
-                    if tool == "Dust repair" {
-                        "Done"
-                    } else {
-                        "Cancel"
-                    },
-                );
+                click(&mut h, if tool == "Repair" { "Done" } else { "Cancel" });
                 h.read(|editor| {
                     assert!(!editor.has_hosted_tool());
                     assert_eq!(editor.document.accepted().project, graded);
@@ -283,7 +271,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
         control_state(&mut h, true);
         for tool in [
             "Crop & straighten",
-            "Dust repair",
+            "Repair",
             "Auto-crop roll",
             analyze::MANUAL,
             "Pick Dmin (film base)",
@@ -338,7 +326,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
                     "{tool}: can replace with {replacement}"
                 );
             }
-            if matches!(tool, "Dust repair" | "Auto-crop roll" | "Flat-field") {
+            if matches!(tool, "Repair" | "Auto-crop roll" | "Flat-field") {
                 save_capture(
                     &h.render().unwrap(),
                     &format!(
@@ -348,7 +336,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
                 );
             }
             stage(&mut h, "Photo");
-            for replacement in ["Crop & straighten", "Dust repair", "Add radial"] {
+            for replacement in ["Crop & straighten", "Repair", "Add radial"] {
                 h.get_by_role_and_label(egui::accesskit::Role::Button, replacement)
                     .scroll_to_me();
                 h.try_run_realtime().unwrap();
@@ -370,14 +358,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
                     })
                     .unwrap();
             });
-            click(
-                &mut h,
-                if tool == "Dust repair" {
-                    "Done"
-                } else {
-                    "Cancel"
-                },
-            );
+            click(&mut h, if tool == "Repair" { "Done" } else { "Cancel" });
             wait_for(&mut h, |editor| !editor.interaction_blocked());
             h.read(|editor| {
                 assert!(!editor.has_hosted_tool(), "{tool}");

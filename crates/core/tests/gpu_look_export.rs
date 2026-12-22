@@ -99,10 +99,10 @@ fn repairs(
     scan: &DevelopedSource,
     calibration: Calibration,
 ) -> (
-    Vec<antitone::dust_repair::Repair>,
-    Vec<Arc<antitone::dust_repair::EvaluatedRepair>>,
+    Vec<antitone::repair::Repair>,
+    Vec<Arc<antitone::repair::EvaluatedRepair>>,
 ) {
-    use antitone::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
+    use antitone::repair::{Repair, RepairId, RepairMask, RepairOrigin};
     let repair = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,

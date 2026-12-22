@@ -74,7 +74,7 @@ pub struct Source {
     #[serde(default, skip_serializing_if = "starting_ev_is_missing")]
     pub starting_ev: Option<f64>,
 
-    pub repairs: crate::dust_repair::RepairSet,
+    pub repairs: crate::repair::RepairSet,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adjustment_layers: Option<AdjustmentLayers>,
     /// An uninspected photo has no orientation yet. An explicit identity is a known orientation.
