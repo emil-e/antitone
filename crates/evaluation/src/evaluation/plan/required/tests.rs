@@ -99,6 +99,7 @@ fn check(root: Value, targets: Vec<(Value, Rect)>) -> bool {
         [0, 0, 1, 1].into(),
         &work,
         Planning {
+            compilation: Compilation::Allow,
             policy: Policy::Composed,
             programs: None,
             discover: false,

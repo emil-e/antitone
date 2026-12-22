@@ -176,13 +176,10 @@ fn render_root(
             },
         )
         .unwrap();
-    let mut images = match context.request_images(vec![request]).unwrap() {
-        ImageDelivery::Pending(work) => pollster::block_on(work.finish(queue, || false)).unwrap(),
-        ImageDelivery::Drawable(images) => {
-            images[0].submit(queue, |_| Ok(()), || || {}).unwrap();
-            images
-        }
-    };
+    let mut images = pollster::block_on(context.request_images(queue, vec![request])).unwrap();
+    if images[0].has_pending_work() {
+        images[0].submit(queue, |_| Ok(()), || || {}).unwrap();
+    }
     assert_eq!(images.len(), 1);
     images.pop().unwrap().supplied(&root, bounds).unwrap()
 }

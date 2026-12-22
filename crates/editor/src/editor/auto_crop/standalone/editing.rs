@@ -1,5 +1,5 @@
 //! A live photo adjustment and a batch draft compete for the same edit slot.
-use super::{Action, browse, surface, with_album};
+use super::{Action, Album, TestApplication, browse, surface, with_album};
 use crate::{
     Error,
     editor::{
@@ -126,7 +126,7 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
         adjust(pointer(start, true));
         let first = reader.photograph(target).unwrap();
         assert!(first.grade.layers()[0].grade.exposure > 0.);
-        let apply = || {
+        let apply = |app: &TestApplication<'_, Album>| {
             app.enter(|album, cx| {
                 album
                     .host
@@ -134,7 +134,7 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
                     .action(Action::Primary, &album.context(cx));
             })
         };
-        apply();
+        apply(app);
         assert!(crop.active(), "a live exposure owns the edit");
         adjust(vec![egui::Event::PointerMoved(end)]);
         let last = reader.photograph(target).unwrap();
@@ -158,7 +158,7 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
                 .all(|source| source.crop.is_none())
         );
 
-        apply();
+        apply(app);
         assert!(!crop.active());
         let cropped = reader.accepted().unwrap();
         assert_eq!(reader.photograph(target).unwrap().grade, last.grade);

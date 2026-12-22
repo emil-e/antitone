@@ -332,31 +332,38 @@ fn pending_batch_does_not_start_early_or_record_only_the_resident_member() {
         .unwrap();
     let warm = request(&context, shifted(warm, 3.));
     let cold = request(&context, shifted(cold, 7.));
-    let ImageDelivery::Drawable(control) = context.request_images(vec![warm.clone()]).unwrap()
-    else {
-        panic!("resident input must be recordable on its own");
-    };
+    use futures_util::FutureExt;
+    let mut first = Box::pin(context.request_images(&queue, vec![warm.clone()]));
+    let before = context.programs.len();
+    assert!(first.as_mut().now_or_never().is_none());
+    assert_eq!(context.programs.len(), before);
+    let mut resident = Box::pin(context.request_resident_images(vec![warm.clone()]));
+    assert!(resident.as_mut().now_or_never().is_none());
+    let (recorded, concurrent) = pollster::block_on(futures_util::future::join(first, resident));
+    for batch in [recorded.unwrap(), concurrent.unwrap().unwrap()] {
+        assert!(batch[0].inspect_recording(|recorded| recorded.is_some()));
+    }
+    let control = context
+        .request_images(&queue, vec![warm.clone()])
+        .now_or_never()
+        .expect("compiled inputs record immediately")
+        .unwrap();
     assert!(control[0].inspect_recording(|recorded| recorded.is_some()));
     drop(control);
 
     let pending = || {
-        let ImageDelivery::Pending(batch) = context
-            .request_images(vec![warm.clone(), cold.clone()])
-            .unwrap()
-        else {
-            panic!("one cold member must defer the whole batch");
-        };
+        let mut batch = Box::pin(context.request_images(&queue, vec![warm.clone(), cold.clone()]));
+        assert!(batch.as_mut().now_or_never().is_none());
         batch
     };
-    drop(pending().finish(&queue, || panic!("unpolled job checked cancellation")));
-    assert!(matches!(
-        pollster::block_on(pending().finish(&queue, || true)),
-        Err(Error::Cancelled)
-    ));
+    drop(context.request_images(&queue, vec![warm.clone(), cold.clone()]));
+    drop(pending());
+    let resident = context.request_resident_images(vec![warm.clone(), cold.clone()]);
+    assert!(pollster::block_on(resident).unwrap().is_none());
     assert_eq!(warm_reads.load(Ordering::SeqCst), 1);
     assert_eq!(cold_reads.load(Ordering::SeqCst), 0);
 
-    let images = pollster::block_on(pending().finish(&queue, || false)).unwrap();
+    let images = pollster::block_on(pending()).unwrap();
     assert_eq!(images.len(), 2);
     for (image, shift) in images.iter().zip([3., 7.]) {
         assert!(image.inspect_recording(|recorded| recorded.is_none()));
@@ -429,6 +436,49 @@ fn shifted(source: Value, delta: f32) -> Value {
 }
 
 #[test]
+fn resident_recordings_defer_cold_processing_and_attachment_programs_but_not_warm_draws() {
+    use futures_util::FutureExt;
+    let (device, _) = crate::evaluation::test_device();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let domain = Pixels(Arc::default()).domain();
+    let evaluation = request(&context, shifted(borrowed_input(domain), 3.));
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: 8,
+            height: 4,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let write = TextureWrite {
+        code: "fn attachment_pixel(p: vec4f, argument: u32) -> vec4f { return p; }",
+        parameter: 0,
+    };
+    for attachment in [None, Some((&texture, write))] {
+        let draw = || context.request_recording(evaluation.clone(), vec![], attachment);
+        let before = context.compiled_program_count();
+        let paused = worker::testing::pause();
+        let mut pending = Box::pin(draw());
+        assert!(pending.as_mut().now_or_never().is_none());
+        assert_eq!(context.compiled_program_count(), before);
+        drop(paused);
+        pollster::block_on(pending).unwrap();
+        assert!(context.compiled_program_count() > before);
+        let _hold = worker::testing::pause();
+        draw()
+            .now_or_never()
+            .expect("warm recording dispatched a worker")
+            .unwrap();
+    }
+}
+
+#[test]
 fn compiled_consumers_share_one_upload_only_while_the_batch_needs_it() {
     let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
@@ -447,11 +497,10 @@ fn compiled_consumers_share_one_upload_only_while_the_batch_needs_it() {
         request(&context, shifted(other, 5.)),
         request(&context, shifted(input.clone(), 7.)),
     ];
-    let ImageDelivery::Pending(batch) = context.request_images(requests).unwrap() else {
-        panic!("cold inputs need a worker");
-    };
+    let mut batch = Box::pin(context.request_images(&queue, requests));
+    assert!(futures_util::FutureExt::now_or_never(batch.as_mut()).is_none());
     assert_eq!(reads.load(Ordering::SeqCst), 0);
-    let images = pollster::block_on(batch.finish(&queue, || false)).unwrap();
+    let images = pollster::block_on(batch).unwrap();
     assert_eq!(reads.load(Ordering::SeqCst), 1);
     assert_eq!(other_reads.load(Ordering::SeqCst), 1);
     assert_eq!(images.len(), 3);
@@ -487,10 +536,9 @@ fn sharing_a_requested_root_respects_its_reservation_in_either_order() {
         if reverse {
             requests.reverse();
         }
-        let ImageDelivery::Pending(batch) = context.request_images(requests).unwrap() else {
-            panic!("cold inputs need a worker");
-        };
-        let images = pollster::block_on(batch.finish(&queue, || false)).unwrap();
+        let mut batch = Box::pin(context.request_images(&queue, requests));
+        assert!(futures_util::FutureExt::now_or_never(batch.as_mut()).is_none());
+        let images = pollster::block_on(batch).unwrap();
         assert_eq!(reads.load(Ordering::SeqCst), 1);
         drop(images);
         assert_eq!(

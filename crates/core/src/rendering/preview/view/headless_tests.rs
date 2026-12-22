@@ -164,8 +164,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
                 frame.output,
             ))
             .unwrap();
-            let detail = pollster::block_on(request.produce(&queue, || false))
-                .unwrap()
+            let detail = pollster::block_on(request.images(&queue))
                 .unwrap()
                 .into_iter()
                 .next()

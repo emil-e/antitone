@@ -269,6 +269,7 @@ impl PhotoPreview {
         else {
             return Ok(None);
         };
+        self.fallback.begin_canvas(context.cumulative_pass_nr());
         let target = canvas.destination.target;
         if let Ok(presentation) = &mut self.presentation {
             presentation.set_composite(canvas.destination.linear_srgb_to_composite);
@@ -306,7 +307,7 @@ impl PhotoPreview {
         });
 
         if let Some(image) = preferred {
-            self.fallback.clear();
+            self.fallback.retire_current();
             return Ok(Some(Drawable {
                 image,
                 draw,

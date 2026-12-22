@@ -202,6 +202,10 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
             end: source(moved),
         };
         h.step();
+        app.run_until(Duration::from_secs(30), |_| {
+            !viewer.preview().fallback.pending()
+        });
+        h.step();
         h.render().unwrap();
         let paint = h.state().paint.as_ref().unwrap();
         let painted = paint.displayed.as_ref().unwrap().view();

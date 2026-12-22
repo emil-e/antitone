@@ -28,15 +28,19 @@ impl Demand {
     }
 }
 
-/// The fallback owns only its current request. Replacing it drops any pending production wait.
+type Request = (Demand, Task<FrameOutcome>);
+
 #[derive(Default)]
 pub(in crate::editor) struct Preview {
-    current: Option<(Demand, Task<FrameOutcome>)>,
+    current: Option<Request>,
+    pass: Option<u64>,
+    multiple: bool,
+    concurrent: Vec<(u64, Request)>,
     #[cfg(test)]
     hold_delivery: Option<HeldDeliveryWait>,
 }
 
-type FrameOutcome = Result<Option<Arc<DisplayFrame>>, Error>;
+type FrameOutcome = Result<Arc<DisplayFrame>, Error>;
 
 #[cfg(test)]
 enum Delivery {
@@ -74,6 +78,33 @@ impl HeldDelivery {
 impl Preview {
     pub fn clear(&mut self) {
         self.current = None;
+        self.concurrent.clear();
+        self.pass = None;
+        self.multiple = false;
+    }
+
+    /// A later canvas in the same pass doesn't supersede an earlier draw. Keep
+    /// those waits through the next pass so each surface can resume its request.
+    pub(super) fn begin_canvas(&mut self, pass: u64) {
+        let Some(previous) = self.pass.replace(pass) else {
+            return;
+        };
+        let keep = if previous == pass {
+            self.pending()
+        } else {
+            self.concurrent.retain(|(seen, _)| *seen == previous);
+            // The last surface's task may have finished between passes without
+            // that surface having had a chance to draw the result.
+            self.multiple
+        };
+        if keep && let Some(request) = self.current.take() {
+            self.concurrent.push((previous, request));
+        }
+        self.multiple = previous == pass;
+    }
+
+    pub(super) fn retire_current(&mut self) {
+        self.current = None;
     }
 
     pub fn pending(&self) -> bool {
@@ -88,7 +119,7 @@ impl Preview {
     }
 
     pub fn rendered(&self) -> Option<&Arc<DisplayFrame>> {
-        self.outcome()?.as_ref().ok()?.as_ref()
+        self.outcome()?.as_ref().ok()
     }
 
     pub fn error(&self) -> Option<&Error> {
@@ -122,10 +153,14 @@ impl Preview {
             .as_ref()
             .is_some_and(|(current, _)| current.matches(&demand))
         {
-            self.clear();
+            self.current = self
+                .concurrent
+                .iter()
+                .position(|(_, (other, _))| other.matches(&demand))
+                .map(|index| self.concurrent.swap_remove(index).1);
         }
         if renderer.is_none() && self.pending() {
-            self.clear();
+            self.retire_current();
         }
         if self.current.is_none() {
             let task = Self::start(
@@ -134,7 +169,7 @@ impl Preview {
                 cx,
                 #[cfg(test)]
                 self.hold_delivery.take(),
-            );
+            )?;
             self.current = Some((demand, task));
         }
         self.rendered().cloned()
@@ -145,7 +180,7 @@ impl Preview {
         renderer: Arc<PreviewRenderer>,
         cx: &Executor<'_>,
         #[cfg(test)] hold_delivery: Option<HeldDeliveryWait>,
-    ) -> Task<FrameOutcome> {
+    ) -> Option<Task<FrameOutcome>> {
         let demand = demand.clone();
         let prepare = async move {
             let produced = renderer
@@ -175,17 +210,16 @@ impl Preview {
                 report_failure(&result);
                 cx.request_repaint();
             }
-            return Task::completed(result);
+            return Some(Task::completed(result));
         }
         let repaint = cx.clone();
-        let task = cx.spawn(async move {
+        cx.spawn(async move {
             let result = prepare.await;
             report_failure(&result);
             // The host paints on a later turn, after the task has stored its result.
             repaint.request_repaint();
             result
-        });
-        task.unwrap_or_else(|| Task::completed(Ok(None)))
+        })
     }
 }
 

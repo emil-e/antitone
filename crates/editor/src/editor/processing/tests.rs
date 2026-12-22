@@ -576,14 +576,24 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
     });
 }
 
+fn with_painted_proxy(test: impl FnOnce(&mut Editor, wgpu::Device, crate::gpu::submission::Queue)) {
+    let (editor, device, queue) = pollster::block_on(fixture());
+    crate::application::test_support::with_application(editor, |app| {
+        let context = egui::Context::default();
+        frame(app, &context);
+        app.run_until(Duration::from_secs(10), |e| {
+            !e.document.viewer.preview().fallback.pending()
+        });
+        frame(app, &context);
+        app.update(|editor| test(editor, device, queue));
+    });
+}
+
 #[test]
 fn original_recipes_follow_active_consumers_not_ui_history() {
     use std::{sync::Weak, time::Instant};
 
-    pollster::block_on(async {
-        let (mut editor, device, queue) = fixture().await;
-        let context = egui::Context::default();
-        frame(&mut editor, &context);
+    with_painted_proxy(|editor, device, queue| {
         let published = editor.scope_request().unwrap().view().clone();
         let before = crate::preview_readback::frame_pixels(&device, &queue, &published);
 
@@ -619,14 +629,14 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
                 .filter(|recipe| recipe.strong_count() != 0)
                 .count()
         };
-        observe(&editor, &mut original);
+        observe(editor, &mut original);
         // Keep a consumer independently of current demand; workflow tests exercise actual jobs.
         let held = original.request().unwrap();
         let held_recipe = track_recipe(&held);
         let mut requested = vec![held_recipe.clone()];
         for i in 1..=40 {
             editor.set_test_photo_settings(|photo| photo.exposure = f64::from(i) / 100.);
-            observe(&editor, &mut original);
+            observe(editor, &mut original);
             let latest = original.request().unwrap();
             let latest_recipe = track_recipe(&latest);
             let expected = editor.document.photograph().unwrap();
@@ -712,9 +722,7 @@ fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
 
 #[test]
 fn document_replacement_leaves_a_held_painted_frame_usable() {
-    pollster::block_on(async {
-        let (mut editor, device, queue) = fixture().await;
-        frame(&mut editor, &egui::Context::default());
+    with_painted_proxy(|editor, device, queue| {
         let published = editor.scope_request().unwrap().view().clone();
         let PhotographRequest::Recipe(recipe) = published.capture() else {
             panic!("paint must capture the selected recipe");

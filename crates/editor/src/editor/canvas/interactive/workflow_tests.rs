@@ -94,6 +94,77 @@ fn assert_display_capture(view: &DisplayFrame, wanted: &Demand) {
 }
 
 #[test]
+fn a_cold_target_regrades_one_prior_pair_across_pans_and_superseding_edits() {
+    let (editor, base) = fixture();
+    with_application(editor, |app| {
+        app.enter(|editor, cx| editor.request_working(base.clone(), cx));
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.viewer.preview().working.support_ready()
+        });
+        app.read(|e| {
+            let working = &e.document.viewer.preview().working;
+            complete_frame(
+                working.prepared().unwrap(),
+                working.renderer.as_ref().unwrap(),
+            );
+        });
+
+        let hold = crate::background::testing::pause();
+        let mut next = base.clone();
+        next.frame.min.0[0] += 12.;
+        next.frame.max.0[0] += 12.;
+        next.target = OutputTarget::DisplayP3;
+        // No executor turns yet: the first cold draw is still waiting when the
+        // next edit arrives. A further pan must keep the replacement alive.
+        app.enter(|e, cx| {
+            e.request_working(next.clone(), cx);
+            assert!(e.document.viewer.preview().working.regrade.is_some());
+            next.capture = inspection(1.);
+            e.request_working(next.clone(), cx);
+            next.frame.min.0[0] += 16.;
+            next.frame.max.0[0] += 16.;
+            e.request_working(next.clone(), cx);
+        });
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document
+                .viewer
+                .preview()
+                .working
+                .regrade
+                .as_ref()
+                .unwrap()
+                .is_finished()
+        });
+        app.enter(|e, cx| {
+            e.request_working(next.clone(), cx);
+            let working = &mut e.document.viewer.preview_mut().working;
+            assert!(!working.support_ready() && working.preparing());
+            let pair = working.prepared().unwrap();
+            assert_eq!(pair.source.frame(), base.frame);
+            assert!(pair.underlay.is_some());
+            for image in pair.images() {
+                assert_display_capture(&image.display().unwrap(), &next);
+            }
+        });
+        drop(hold);
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.viewer.preview().working.support_ready()
+        });
+        app.read(|e| {
+            assert!(
+                e.document
+                    .viewer
+                    .preview()
+                    .working
+                    .prepared()
+                    .unwrap()
+                    .satisfies(&next)
+            )
+        });
+    });
+}
+
+#[test]
 fn parked_support_growth_rejects_stale_products_and_recovers_with_the_latest_capture() {
     let (editor, mut base) = fixture();
     base.frame.output =

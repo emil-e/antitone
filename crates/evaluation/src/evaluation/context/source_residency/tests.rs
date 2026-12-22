@@ -113,10 +113,9 @@ fn narrow_first_batch_shares_one_lossless_source_upload_without_retention() {
     let (source, root, domain) = fixture(false);
     let regions = [CellRegion::new([0; 2], [8, 8]), domain.finite().unwrap()];
     let requests = regions.map(|bounds| evaluate(&context, &root, bounds, [32, 16]));
-    let ImageDelivery::Pending(job) = context.request_images(requests.into()).unwrap() else {
-        panic!("cold batch must require production")
-    };
-    let images = pollster::block_on(job.finish(&queue, || false)).unwrap();
+    let mut job = Box::pin(context.request_images(&queue, requests.into()));
+    assert!(futures_util::FutureExt::now_or_never(job.as_mut()).is_none());
+    let images = pollster::block_on(job).unwrap();
     assert_eq!(images.len(), regions.len());
     for (bounds, image) in regions.into_iter().zip(images) {
         let pixels = crate::evaluation::read_buffer(&device, &queue, image.pixels());
@@ -168,20 +167,13 @@ fn independent_views_reuse_a_budgeted_source_upload_across_pixel_edits() {
         .unwrap();
         let root = block_mean(edited, domain, [64; 2]);
         let request = evaluate(&context, &root, full, [16, 8]).without_retention();
-        let pixels = match context.request_images(vec![request]).unwrap() {
-            ImageDelivery::Pending(job) => pollster::block_on(job.finish(&queue, || false))
-                .unwrap()
-                .remove(0)
-                .pixels()
-                .clone(),
-            ImageDelivery::Drawable(mut images) => {
-                let image = images.remove(0);
-                if image.inspect_recording(|recording| recording.is_some()) {
-                    image.submit(&queue, |_| Ok(()), || || {}).unwrap();
-                }
-                image.pixels().clone()
-            }
-        };
+        let image = pollster::block_on(context.request_images(&queue, vec![request]))
+            .unwrap()
+            .remove(0);
+        if image.inspect_recording(|recording| recording.is_some()) {
+            image.submit(&queue, |_| Ok(()), || || {}).unwrap();
+        }
+        let pixels = image.pixels().clone();
         assert_eq!(
             crate::evaluation::read_buffer(&device, &queue, &pixels),
             vec![[9.25 + offset as f32, -1.5, 80000.5, 1.]; 32 * 16]

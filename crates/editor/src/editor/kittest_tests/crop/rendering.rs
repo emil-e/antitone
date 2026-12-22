@@ -11,6 +11,47 @@ fn crop_with_repairs_keeps_proxy_visible_until_requested_rendering_arrives() {
 }
 
 #[test]
+fn crop_accepts_a_handle_drag_while_the_first_image_is_pending() {
+    editor_harness(|mut h, _| {
+        h.update(|editor| editor.document.fixture().project.input = InputSettings::Digital {});
+        h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
+        wait_opened_photo(&mut h);
+        stage(&mut h, "Photo");
+        wait_for(&mut h, |editor| {
+            editor.document.viewer.preview().working.idle()
+        });
+        let acquisition = crate::background::testing::pause();
+        let proxy = h.update(|editor| {
+            let mut preview = editor.document.viewer.preview_mut();
+            preview.clear();
+            preview.fallback.hold_next_delivery()
+        });
+        h.get_by_label("Crop & straighten").click();
+        h.step();
+        let initial = h.read(|editor| {
+            assert!(editor.canvas_frame.displayed.is_none());
+            assert!(editor.document.viewer.preview().fallback.pending());
+            editor.document.crop_edit().unwrap().layout.unwrap()
+        });
+        drag(
+            &mut h,
+            initial.image.min,
+            initial.image.min + egui::vec2(25., 18.),
+        );
+        let resized = h.read(|editor| {
+            assert!(editor.canvas_frame.displayed.is_none());
+            let draft = editor.document.crop_edit().unwrap().draft;
+            assert_ne!(draft, initial.composition.crop());
+            draft
+        });
+        drop(acquisition);
+        assert!(proxy.release());
+        wait_for(&mut h, |editor| editor.canvas_frame.displayed.is_some());
+        h.read(|editor| assert_eq!(editor.document.crop_edit().unwrap().draft, resized));
+    });
+}
+
+#[test]
 fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_margins() {
     use super::super::scope_binding::{assert_full_scope, painted_scope};
 
@@ -158,10 +199,10 @@ fn proxy_then_rendering(repaired: bool) {
                     .is_some_and(|edit| edit.layout.is_some()),
                 "the toolbar opens Crop before the canvas paints"
             );
-            assert!(
-                editor.canvas_frame.displayed.is_some(),
-                "paint temporary feedback"
-            );
+            assert!(editor.document.viewer.preview().working.preparing());
+        });
+        wait_for(&mut h, |editor| editor.canvas_frame.displayed.is_some());
+        h.read(|editor| {
             let preview = editor.document.viewer.preview();
             assert!(
                 preview.fallback.rendered().is_some(),

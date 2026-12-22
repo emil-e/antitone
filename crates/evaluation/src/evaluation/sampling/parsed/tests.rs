@@ -79,6 +79,46 @@ fn concurrent_library_compilation_joins_only_the_same_immutable_program() {
 }
 
 #[test]
+fn a_draw_does_not_start_or_join_shader_initialization() {
+    let libraries = Libraries::default();
+    let probe = || libraries.lookup(CODE, Compilation::Cached);
+    let (_, counts) = testing::observe(|| {
+        assert!(probe().is_err_and(|e| Compilation::required(&e)));
+        assert!(libraries.0.lock().unwrap().is_empty());
+        let entry = Arc::new(Entry::new());
+        libraries
+            .0
+            .lock()
+            .unwrap()
+            .insert(CODE.into(), entry.clone());
+        let (entered, started) = std::sync::mpsc::channel();
+        let (resume, wait) = std::sync::mpsc::channel();
+        let parsing = std::thread::spawn(move || {
+            Compilation::Allow
+                .resolve(&entry, || {
+                    entered.send(()).unwrap();
+                    wait.recv_timeout(std::time::Duration::from_secs(5))
+                        .unwrap();
+                    Library::parse(CODE).map(Arc::new)
+                })
+                .unwrap()
+                .clone()
+        });
+        started.recv().unwrap();
+        assert!(probe().is_err_and(|e| Compilation::required(&e)));
+        resume.send(()).unwrap();
+        let parsed = parsing.join().unwrap();
+        assert!(
+            probe().is_err_and(|e| Compilation::required(&e)),
+            "not yet validated"
+        );
+        assert_eq!(parsed.resources(&["first"]).unwrap(), [0]);
+        assert!(Arc::ptr_eq(&parsed, &probe().unwrap()));
+    });
+    assert_eq!(counts, (0, 1));
+}
+
+#[test]
 fn invalid_shader_results_do_not_poison_other_programs() {
     let libraries = Libraries::default();
     let (_, counts) = testing::observe(|| {

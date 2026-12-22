@@ -147,7 +147,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
                     .map(|result| {
                         result.map(|thumbnail| match thumbnail.pixels {
                             ThumbnailPixels::Finished(texture) => texture,
-                            ThumbnailPixels::Camera { image, .. } => image.texture().clone(),
+                            ThumbnailPixels::Camera(image) => image.texture().clone(),
                         })
                     })
             });
@@ -397,6 +397,8 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
                         && editor.document.viewer.pending_proxy().is_none()
                 );
             });
+            frame(app, vec![]);
+            app.read(|e| e.document.thumbnails.finish_visible_draws());
             let output = frame(app, vec![]);
             assert!(
                 output

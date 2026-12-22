@@ -89,7 +89,6 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
         crate::rendering::preview::PhotographRequest::Recipe(recipe),
         OutputTarget::Srgb,
     ))
-    .unwrap()
     .unwrap();
     assert!(display.finish_frame(&frame, &|| false).unwrap());
     let applied = frame.look_resources();

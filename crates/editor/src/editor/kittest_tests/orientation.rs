@@ -33,7 +33,16 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
             editor.browse_photo(first, cx);
         });
         held.wait_entered(&mut h);
-        h.step();
+        wait_for(&mut h, |editor| {
+            editor.canvas_frame.displayed.is_some()
+                && editor
+                    .document
+                    .viewer
+                    .preview()
+                    .fallback
+                    .rendered()
+                    .is_some()
+        });
         h.render().unwrap();
         assert!(
             h.query_by_role_and_label(

@@ -252,6 +252,7 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                     for step in 0..3 {
                         frame(&mut editor, &context, f64::from(step) / 60., 0.);
                     }
+                    editor.document.thumbnails.finish_visible_draws();
                     let output = frame(&mut editor, &context, 3. / 60., 0.);
                     let reference_rect = callbacks(&output)[0].0;
                     let (reference_card, _) = cards(&output)[0];

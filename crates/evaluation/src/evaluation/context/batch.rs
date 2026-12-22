@@ -17,7 +17,10 @@ impl Context {
             products: scope.clone(),
             ..self.clone()
         };
-        let prepared = context.prepare_images(evaluations)?;
+        let prepared = evaluations
+            .into_iter()
+            .map(|evaluation| context.prepare_image(evaluation))
+            .collect::<Result<_, _>>()?;
         context.produce_images(queue, prepared)
     }
 }

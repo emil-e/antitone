@@ -1,10 +1,10 @@
 //! Connect mapped GPU images to an egui paint callback.
 
+use antitone::Error;
 use antitone::geometry::TextureMapping;
 use antitone::gpu::submission::Queue;
-use antitone::rendering::preview::{CameraCalculation, DisplayTexture, Draw, Presentation};
 use antitone::rendering::preview::{DisplayFrame, FrameDraw, PaintedFrame};
-use antitone::{Error, evaluation::Value};
+use antitone::rendering::preview::{DisplayTexture, Draw, PreparedCamera, Presentation};
 use std::sync::Arc;
 
 pub struct ImagePaint(Image);
@@ -20,8 +20,7 @@ enum Image {
     },
     Calculation {
         draw: Draw,
-        camera: Arc<CameraCalculation>,
-        root: Value,
+        camera: Arc<PreparedCamera>,
     },
 }
 
@@ -53,15 +52,12 @@ impl ImagePaint {
 
     pub fn camera_calculation(
         presentation: &Presentation,
-        camera: Arc<CameraCalculation>,
-        root: Value,
+        camera: Arc<PreparedCamera>,
         mapping: impl Into<TextureMapping>,
     ) -> Result<Self, Error> {
-        camera.require_calculation(&root)?;
         Ok(Self(Image::Calculation {
             draw: camera.texture().draw(presentation, mapping.into())?,
             camera,
-            root,
         }))
     }
 
@@ -94,9 +90,9 @@ impl ImagePaint {
                 let context = context.clone();
                 binding.prepare(device, queue, &move || context.request_repaint());
             }
-            Image::Calculation { camera, root, .. } => {
+            Image::Calculation { camera, .. } => {
                 camera
-                    .prepare_calculation(device, encoder, root)
+                    .encode(device, encoder)
                     .expect("validated rendering resources");
             }
         }

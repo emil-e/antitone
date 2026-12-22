@@ -70,18 +70,10 @@ fn link(
             })
             .collect(),
     };
-    let entry = library
-        .links
-        .0
-        .lock()
-        .unwrap()
-        .entry(key)
-        .or_default()
-        .clone();
-    let linked = entry
-        .get_or_init(|| build(&library, captured, symbols, prefix, *next_slot).map(Arc::new))
-        .as_ref()
-        .map_err(Clone::clone)?;
+    let entry = fragment.compilation.entry(&library.links.0, key)?;
+    let linked = fragment.compilation.resolve(&entry, || {
+        build(&library, captured, symbols, prefix, *next_slot).map(Arc::new)
+    })?;
     *next_slot = linked.next_slot;
     Ok((
         linked.code.clone(),

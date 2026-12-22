@@ -1,5 +1,4 @@
 use super::*;
-use crate::evaluation::ImageDelivery;
 use crate::rendering::OutputTarget;
 use crate::rendering::preview::{PhotographRequest, ThumbnailSource};
 
@@ -86,11 +85,12 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
                 );
                 context.import_buffer(pixels).unwrap()
             } else {
-                let ImageDelivery::Drawable(mut images) =
-                    context.request_images(vec![evaluation]).unwrap()
-                else {
-                    panic!("control: exercise deferred recording");
-                };
+                let mut images =
+                    pollster::block_on(context.request_images(&queue, vec![evaluation])).unwrap();
+                assert!(
+                    images[0].has_pending_work(),
+                    "control: exercise deferred recording"
+                );
                 images.remove(0)
             }
         });

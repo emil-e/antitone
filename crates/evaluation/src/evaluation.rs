@@ -18,6 +18,8 @@ mod cache;
 mod cell_region;
 pub use cell_region::CellRegion;
 
+mod compilation;
+use compilation::Compilation;
 mod context;
 mod cost;
 use cost::Cost;
@@ -39,9 +41,9 @@ pub(crate) use working::RunWorkingSet;
 pub(crate) use crate::numeric_fixture;
 pub(crate) use cache::RetainedBuffer;
 pub use cache::RetainedKey;
+pub use context::RecordedImage;
 pub use context::{BlockProbe, SourceLayoutChanges, Traversal};
 pub use context::{CachePolicy, Context, Evaluation, Region};
-pub use context::{ImageDelivery, PendingImages, RecordedImage};
 #[cfg(test)]
 pub(crate) use context::{Production, Worker};
 pub use execute::{Sink, WorkCounts};

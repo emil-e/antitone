@@ -655,6 +655,7 @@ impl Work {
 #[derive(Clone, Default)]
 pub struct Fragment {
     programs: Option<Arc<Programs>>,
+    pub(super) compilation: Compilation,
     pub resources: Vec<Storage>,
     pub work: Vec<Work>,
 }
@@ -669,7 +670,7 @@ impl Fragment {
 
     pub(super) fn library(&self, code: &str) -> Result<Arc<sampling::Library>, Error> {
         match &self.programs {
-            Some(programs) => programs.libraries.get(code),
+            Some(programs) => programs.libraries.lookup(code, self.compilation),
             None => sampling::Library::parse(code).map(Arc::new),
         }
     }

@@ -94,12 +94,15 @@ fn a_long_resident_reduction_stays_phased_instead_of_building_a_large_recording(
     let region = Rect::new([0, 0], [1, 1]);
     let root = reconstruct_mapped(input, output(mapping, region), mapping).unwrap();
     let evaluation = request(&context, root.clone(), [1, 1]);
-    let ImageDelivery::Pending(work) = context.request_images(vec![evaluation]).unwrap() else {
-        panic!("resident storage must not produce an unbounded draw recording");
-    };
+    let mut work = Box::pin(context.request_images(&queue, vec![evaluation]));
+    assert!(futures_util::FutureExt::now_or_never(work.as_mut()).is_none());
     assert!(reads.lock().unwrap().is_empty());
     assert!(published(&context, &root).is_none());
-    let images = pollster::block_on(work.finish(&queue, || false)).unwrap();
+    let images = pollster::block_on(work).unwrap();
+    assert!(
+        !images[0].has_pending_work(),
+        "resident storage must not produce an unbounded draw recording"
+    );
     assert_eq!(images.len(), 1);
     let image = published(&context, &root).expect("completed worker image");
     assert_eq!(
@@ -144,9 +147,11 @@ fn related_small_reconstructions_keep_resident_callable_execution() {
     let observation = queue.observe_submissions(move || {
         observed.fetch_add(1, Ordering::Relaxed);
     });
-    let ImageDelivery::Drawable(images) = context.request_images(evaluations).unwrap() else {
-        panic!("resident inputs make both short reductions recordable");
-    };
+    let images = pollster::block_on(context.request_images(&queue, evaluations)).unwrap();
+    assert!(
+        images.iter().all(RecordedImage::has_pending_work),
+        "resident inputs make both short reductions recordable"
+    );
     assert_eq!(images.len(), roots.len());
     assert_eq!(count.load(Ordering::Relaxed), 0);
     assert!(roots.iter().all(|root| published(&context, root).is_none()));

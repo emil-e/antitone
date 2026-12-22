@@ -1,7 +1,7 @@
 //! Described image requests become view products through common evaluation.
 use super::*;
 use crate::{
-    evaluation::{Context, Evaluation, ImageDelivery, PendingImages, RecordedImage, Value},
+    evaluation::{Context, Evaluation, RecordedImage, Value},
     photographic::graph::composition::preview::Preview,
 };
 
@@ -52,31 +52,14 @@ fn view_images(
         .collect()
 }
 
-struct PendingView {
-    job: PendingImages,
+pub(crate) struct Request {
+    context: Context,
     requests: Vec<ImageRequest>,
 }
 
-/// Publish the requested rasters together so a partial view always has matching coverage.
-pub(crate) struct Request {
-    ready: Mutex<Option<Vec<Arc<PreparedRaster>>>>,
-    pending: Mutex<Option<PendingView>>,
-}
-
 impl Request {
-    pub(crate) fn new(context: Context, requests: Vec<ImageRequest>) -> Result<Self, Error> {
-        let evaluations = requests
-            .iter()
-            .map(|request| request.evaluation(&context))
-            .collect::<Result<Vec<_>, _>>()?;
-        let (ready, pending) = match context.request_images(evaluations)? {
-            ImageDelivery::Drawable(images) => (Some(view_images(requests, images)?), None),
-            ImageDelivery::Pending(job) => (None, Some(PendingView { job, requests })),
-        };
-        Ok(Self {
-            ready: Mutex::new(ready),
-            pending: Mutex::new(pending),
-        })
+    pub(crate) fn new(context: Context, requests: Vec<ImageRequest>) -> Self {
+        Self { context, requests }
     }
 
     pub(crate) async fn photograph(
@@ -99,27 +82,32 @@ impl Request {
             let definition = preview.working(capture, developed, &spec).await?;
             requests.push(ImageRequest::new(definition, spec)?);
         }
-        Self::new(context, requests)
+        Ok(Self::new(context, requests))
     }
 
-    pub(crate) fn ready(&self) -> Option<Vec<Arc<PreparedRaster>>> {
-        self.ready.lock().unwrap().clone()
+    fn evaluations(&self) -> Result<Vec<Evaluation>, Error> {
+        self.requests
+            .iter()
+            .map(|request| request.evaluation(&self.context))
+            .collect()
     }
 
-    pub(crate) async fn produce(
-        &self,
+    pub(crate) async fn resident_images(self) -> Result<Option<Vec<Arc<PreparedRaster>>>, Error> {
+        self.context
+            .request_resident_images(self.evaluations()?)
+            .await?
+            .map(|images| view_images(self.requests, images))
+            .transpose()
+    }
+
+    pub(crate) async fn images(
+        self,
         queue: &crate::gpu::submission::Queue,
-        cancelled: impl Fn() -> bool,
-    ) -> Result<Option<Vec<Arc<PreparedRaster>>>, Error> {
-        let Some(PendingView { job, requests }) = self.pending.lock().unwrap().take() else {
-            return Ok(self.ready());
-        };
-        let images = match job.finish(queue, cancelled).await {
-            Ok(images) => view_images(requests, images)?,
-            Err(crate::evaluation::Error::Cancelled) => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        *self.ready.lock().unwrap() = Some(images.clone());
-        Ok(Some(images))
+    ) -> Result<Vec<Arc<PreparedRaster>>, Error> {
+        let images = self
+            .context
+            .request_images(queue, self.evaluations()?)
+            .await?;
+        view_images(self.requests, images)
     }
 }

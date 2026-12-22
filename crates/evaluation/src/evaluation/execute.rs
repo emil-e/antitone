@@ -180,15 +180,32 @@ enum Program {
     Compute(wgpu::ComputePipeline),
     Render(wgpu::RenderPipeline),
 }
+
+type ProgramEntry = Arc<std::sync::OnceLock<Result<Program, Error>>>;
+
 #[derive(Default)]
 pub struct Programs {
-    compiled: std::sync::Mutex<HashMap<(Arc<str>, &'static str), Program>>,
+    compiled: std::sync::Mutex<HashMap<(Arc<str>, &'static str), ProgramEntry>>,
     pub(super) libraries: sampling::Libraries,
 }
 
 impl Programs {
     pub(super) fn len(&self) -> usize {
-        self.compiled.lock().unwrap().len()
+        self.compiled
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|entry| matches!(entry.get(), Some(Ok(_))))
+            .count()
+    }
+
+    fn program(&self, code: &Arc<str>, entry: &'static str) -> Program {
+        self.compiled.lock().unwrap()[&(code.clone(), entry)]
+            .get()
+            .expect("compiled before encoding")
+            .as_ref()
+            .unwrap()
+            .clone()
     }
 }
 
@@ -441,6 +458,17 @@ impl Executor {
         device: &wgpu::Device,
         work: &[Work],
     ) -> Result<(), Error> {
+        self.programs.resolve(device, work, Compilation::Allow)
+    }
+}
+
+impl Programs {
+    pub(super) fn resolve(
+        &self,
+        device: &wgpu::Device,
+        work: &[Work],
+        compilation: Compilation,
+    ) -> Result<(), Error> {
         for work in work {
             let bindings = match work {
                 Work::Compute { bindings, .. } | Work::Render { bindings, .. } => Some(bindings),
@@ -464,12 +492,8 @@ impl Executor {
                 } => (code, "present_main", bindings, true),
                 _ => continue,
             };
-            {
-                let key = (code.clone(), entry);
-                if self.programs.compiled.lock().unwrap().contains_key(&key) {
-                    continue;
-                }
-
+            let slot = compilation.entry(&self.compiled, (code.clone(), entry))?;
+            compilation.resolve(&slot, || {
                 let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
                 let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("evaluation contracted GPU code"),
@@ -541,17 +565,14 @@ impl Executor {
                     return Err(Error::Gpu(error.to_string()));
                 }
 
-                self.programs
-                    .compiled
-                    .lock()
-                    .unwrap()
-                    .entry(key)
-                    .or_insert(pipeline);
-            }
+                Ok(pipeline)
+            })?;
         }
         Ok(())
     }
+}
 
+impl Executor {
     #[cfg(test)]
     pub fn run(
         &mut self,
@@ -922,9 +943,7 @@ impl Executor {
                         stats.initialized();
                     }
 
-                    let Program::Compute(pipeline) =
-                        self.programs.compiled.lock().unwrap()[&(code.clone(), *entry)].clone()
-                    else {
+                    let Program::Compute(pipeline) = self.programs.program(code, entry) else {
                         unreachable!()
                     };
                     let layout = pipeline.get_bind_group_layout(0);
@@ -960,9 +979,8 @@ impl Executor {
                             (pipeline.clone(), layout.clone())
                         }
                         RenderProgram::Shader(code) => {
-                            let Program::Render(pipeline) = self.programs.compiled.lock().unwrap()
-                                [&(code.clone(), "present_main")]
-                                .clone()
+                            let Program::Render(pipeline) =
+                                self.programs.program(code, "present_main")
                             else {
                                 unreachable!()
                             };
@@ -1033,7 +1051,26 @@ impl Executor {
         );
     }
 
-    pub fn prepare(mut self, device: &wgpu::Device, plan: Plan) -> Result<Recorded, Error> {
+    pub fn prepare(self, device: &wgpu::Device, plan: Plan) -> Result<Recorded, Error> {
+        self.prepare_using(device, plan, Compilation::Allow)
+    }
+
+    pub(super) fn prepare_using(
+        self,
+        device: &wgpu::Device,
+        plan: Plan,
+        compilation: Compilation,
+    ) -> Result<Recorded, Error> {
+        Self::validate_recording(&plan)?;
+        Self::admit(&device.limits(), &plan)?;
+        for tile in &plan.tiles {
+            self.programs
+                .resolve(device, &tile.fragment.work, compilation)?;
+        }
+        self.prepare_compiled(device, plan)
+    }
+
+    pub(super) fn validate_recording(plan: &Plan) -> Result<(), Error> {
         if plan.recording_passes() > Plan::MAX_RECORDING_PASSES {
             return Err(Error::EvaluationLimit(
                 "recording exceeds the command-pass capacity",
@@ -1056,7 +1093,14 @@ impl Executor {
             ));
         }
 
-        self.compile(device, &plan)?;
+        Ok(())
+    }
+
+    pub(super) fn prepare_compiled(
+        mut self,
+        device: &wgpu::Device,
+        plan: Plan,
+    ) -> Result<Recorded, Error> {
         let mut preparation = WorkCounts::default();
         self.materialize(
             device,

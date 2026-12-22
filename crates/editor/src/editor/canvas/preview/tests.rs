@@ -88,7 +88,7 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
                         );
                         let layout = canvas.layout(&mut viewports[i], *composition);
                         let (layout, _) = canvas.navigate(&mut viewports[i], layout);
-                        let painted = preview
+                        let Some(drawable) = preview
                             .image(
                                 &canvas,
                                 layout.view(),
@@ -100,7 +100,10 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
                                 &executor,
                             )
                             .unwrap()
-                            .expect("each photograph has drawable pixels")
+                        else {
+                            continue;
+                        };
+                        let painted = drawable
                             .paint(&canvas, None)
                             .expect("each surface submitted a frame");
                         assert!(painted.view().matches_photograph(capture));
@@ -116,6 +119,9 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
                     matches!(shape.shape, egui::Shape::Callback(_)).then_some(shape.clip_rect)
                 })
                 .collect();
+            if frames.len() < 2 {
+                return None;
+            }
             assert_eq!(clips.len(), 2);
             assert!(clips[0].right() <= clips[1].left());
             let image = renderer.render(&context, &output).unwrap();
@@ -124,9 +130,14 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
                 image.get_pixel(centre.x as u32, centre.y as u32)[1]
             };
             assert!(green(clips[0]) > 0 && green(clips[0]) < green(clips[1]));
-            frames
+            Some(frames)
         };
-        let initial = paint(&mut previews, None);
+        let hold = crate::background::testing::pause();
+        assert!(paint(&mut previews, None).is_none());
+        app.run_until(Duration::from_secs(15), |_| {
+            previews.iter().all(|p| !p.fallback.pending())
+        });
+        let initial = paint(&mut previews, None).unwrap();
         for (preview, frame) in previews.iter().zip(&initial) {
             assert!(Arc::ptr_eq(
                 frame.view(),
@@ -136,20 +147,21 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
 
         // Move the owners while both physical calculations are pending.
         let mut moved = Box::new(previews);
+        drop(hold);
         app.run_until(Duration::from_secs(15), |_| {
             moved.iter().all(|p| p.working.support_ready())
         });
-        let fitted = paint(&mut moved, None);
+        let fitted = paint(&mut moved, None).unwrap();
         for ((preview, frame), (source, _, _)) in moved.iter().zip(&fitted).zip(&photos) {
             assert!(preview.fallback.rendered().is_none());
             assert!(frame.view().matches_camera(source));
         }
 
-        paint(&mut moved, Some(Zoom::ActualSize));
+        paint(&mut moved, Some(Zoom::ActualSize)).unwrap();
         app.run_until(Duration::from_secs(15), |_| {
             moved[0].working.support_ready()
         });
-        let zoomed = paint(&mut moved, None);
+        let zoomed = paint(&mut moved, None).unwrap();
         assert!(zoomed[0].view().frame().min.0[0] > fitted[0].view().frame().min.0[0]);
         assert_eq!(zoomed[1].view().frame(), fitted[1].view().frame());
     });

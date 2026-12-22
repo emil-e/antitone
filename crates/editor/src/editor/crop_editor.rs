@@ -838,10 +838,11 @@ impl tool::Tool for CropTool {
         } else {
             canvas.navigate_explicit(&mut self.viewport, layout)
         };
-        let displayed = self
-            .viewer
-            .paint(canvas, layout.uncropped_view(), &cx.executor());
-        let interactive = displayed.is_some()
+        let view = layout.uncropped_view();
+        let displayed = self.viewer.paint(canvas, view, &cx.executor());
+        // The visible contour already has its final geometry while the first
+        // image is being prepared. A drag must not lose its press origin.
+        let interactive = view.visible().is_positive()
             && !panning
             && (dragging || !canvas.ui.input(|input| input.key_down(egui::Key::Space)));
         canvas.ui.add_enabled_ui(interactive, |ui| {

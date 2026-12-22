@@ -121,6 +121,20 @@ fn frame(
     )
 }
 
+fn preview_frame(
+    app: &mut crate::application::test_support::TestApplication<'_, Editor>,
+    context: &egui::Context,
+) -> egui::FullOutput {
+    let mut output = app.enter(|editor, cx| frame(editor, context, cx));
+    if app.read(|editor| editor.document.viewer.preview().fallback.pending()) {
+        app.run_until(Duration::from_secs(15), |editor| {
+            !editor.document.viewer.preview().fallback.pending()
+        });
+        output.append(app.enter(|editor, cx| frame(editor, context, cx)));
+    }
+    output
+}
+
 fn draw(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
@@ -184,7 +198,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
         let directory = tempfile::tempdir().unwrap();
         let editor = super::super::tests::fixture();
         crate::application::test_support::with_application(editor, |app| {
-            app.enter(|editor, cx| {
+            let (before, _native) = app.enter(|editor, cx| {
                 let display = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
                 editor.initialize_viewer(display.renderer(&queue));
                 editor.document.thumbnails =
@@ -226,21 +240,26 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                 editor.end_tool();
                 assert!(!editor.measurement_pending());
                 assert!(editor.document.export.operation.is_none());
+                (before, crate::editor::source::testing::pending(editor, cx))
+            });
 
-                let context = egui::Context::default();
-                context.enable_accesskit();
-                let mut renderer = egui_wgpu::Renderer::new(
-                    &device,
-                    wgpu::TextureFormat::Rgba16Float,
-                    Default::default(),
-                );
-                let mut saw_preparation = false;
-                for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-                    editor.document.set_target(target);
-                    for source in [false, true] {
+            let context = egui::Context::default();
+            context.enable_accesskit();
+            let mut renderer = egui_wgpu::Renderer::new(
+                &device,
+                wgpu::TextureFormat::Rgba16Float,
+                Default::default(),
+            );
+            let mut saw_preparation = false;
+            for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
+                app.update(|editor| editor.document.set_target(target));
+                for source in [false, true] {
+                    app.update(|editor| {
                         editor.document.viewer.set_source(source);
                         editor.document.viewer.set_source_exposure(2.);
-                        let output = frame(editor, &context, cx);
+                    });
+                    let output = preview_frame(app, &context);
+                    app.read(|editor| {
                         saw_preparation |= output
                             .platform_output
                             .accesskit_update
@@ -280,13 +299,15 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                                 && editor.document.export.operation.is_none(),
                             "pending preview scheduled authoritative work"
                         );
-                    }
+                    });
                 }
+            }
 
-                assert!(
-                    saw_preparation,
-                    "the viewer must report that the photo is still loading"
-                );
+            assert!(
+                saw_preparation,
+                "the viewer must report that the photo is still loading"
+            );
+            app.update(|editor| {
                 editor.document.set_target(OutputTarget::DisplayP3);
                 assert_eq!(editor.document.accepted().project, before);
             });
@@ -316,24 +337,27 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
             )
             .unwrap();
         crate::application::test_support::with_application(editor, |app| {
-            app.enter(|editor, cx| {
+            let _native = app.enter(|editor, cx| {
                 editor.browse_photo(id, cx);
                 editor.document.viewer.set_source(true);
                 editor.document.viewer.set_source_exposure(2.);
+                crate::editor::source::testing::pending(editor, cx)
+            });
+            let context = egui::Context::default();
+            let mut renderer = egui_wgpu::Renderer::new(
+                &device,
+                wgpu::TextureFormat::Rgba16Float,
+                Default::default(),
+            );
+            draw(
+                &device,
+                &queue,
+                &context,
+                &mut renderer,
+                preview_frame(app, &context),
+            );
+            app.enter(|editor, cx| {
                 let inspection = inspection_capture(editor, 2.);
-                let context = egui::Context::default();
-                let mut renderer = egui_wgpu::Renderer::new(
-                    &device,
-                    wgpu::TextureFormat::Rgba16Float,
-                    Default::default(),
-                );
-                draw(
-                    &device,
-                    &queue,
-                    &context,
-                    &mut renderer,
-                    frame(editor, &context, cx),
-                );
                 let selected = preview_image(editor, &inspection);
                 let before = image_pixels(&device, &queue, &selected);
                 assert!(before.iter().all(|pixel| pixel[3] == 1.));
@@ -734,106 +758,124 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
         let directory = tempfile::tempdir().unwrap();
         let editor = super::super::tests::fixture();
         crate::application::test_support::with_application(editor, |app| {
-            app.enter(|editor, cx| {
-                let renderers =
-                    Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
-                editor.document.thumbnails =
-                    (Thumbnails::with_disk(device.clone(), queue.clone(), renderers.clone(), None))
-                        .with_sources(editor.document.cache.clone());
-                let display = renderers.renderer(&queue);
-                editor.initialize_viewer(display.clone());
-                let path = directory.path().join("local.ARW");
-                let id = add_source(editor, path.clone());
+            let (id, display, source_key, retained, captured, control, _native) =
+                app.enter(|editor, cx| {
+                    let renderers =
+                        Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
+                    editor.document.thumbnails = (Thumbnails::with_disk(
+                        device.clone(),
+                        queue.clone(),
+                        renderers.clone(),
+                        None,
+                    ))
+                    .with_sources(editor.document.cache.clone());
+                    let display = renderers.renderer(&queue);
+                    editor.initialize_viewer(display.clone());
+                    let path = directory.path().join("local.ARW");
+                    let id = add_source(editor, path.clone());
 
-                let document = editor.document.accepted();
-                let source_key = ThumbnailSourceKey::for_document(
-                    document.project.source(id).unwrap(),
-                    &document,
-                );
-                let retained = editor
-                    .document
-                    .thumbnails
-                    .sources
-                    .get_proxy(&source_key.store_key_at(&path).unwrap())
-                    .unwrap();
-
-                let mut layers = AdjustmentLayers::default();
-                layers
-                    .add(
-                        "Linear".into(),
-                        AdjustmentLayer {
-                            mask: AdjustmentLayerCoverage::Linear {
-                                start: SourcePoint([12., 7.]),
-                                end: SourcePoint([876., 583.]),
-                            },
-                            grade: GradeSettings {
-                                exposure: 1.,
-                                ..Default::default()
-                            },
-                            enabled: true,
-                            invert: false,
-                            strength: 0.7,
-                        },
-                    )
-                    .unwrap();
-                editor
-                    .document
-                    .fixture()
-                    .project
-                    .source_mut(id)
-                    .unwrap()
-                    .adjustment_layers = Some(layers);
-
-                editor.browse_photo(id, cx);
-                assert!(editor.document.viewer.loading());
-                assert!(editor.document.viewer.pending_proxy().is_some());
-                assert!(!editor.interaction_blocked());
-                assert!(editor.document.viewer.loaded().is_none());
-                let captured = positive_capture(editor);
-
-                let area = editor.document.accepted().fixture_area(id);
-                let control = display.camera_proxy(&retained, area).unwrap();
-
-                let context = egui::Context::default();
-                let mut renderer = egui_wgpu::Renderer::new(
-                    &device,
-                    wgpu::TextureFormat::Rgba16Float,
-                    Default::default(),
-                );
-                for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-                    editor.document.set_target(target);
-                    let control_pixels = |editor: &Editor, expected: &PhotographRequest| {
-                        let frame = editor
-                            .document
-                            .viewer
-                            .preview()
-                            .fallback
-                            .rendered()
-                            .unwrap()
-                            .frame();
-                        let image = pollster::block_on(display.request_frame(
-                            &control,
-                            frame,
-                            expected.clone(),
-                            target,
-                        ))
-                        .unwrap()
+                    let document = editor.document.accepted();
+                    let source_key = ThumbnailSourceKey::for_document(
+                        document.project.source(id).unwrap(),
+                        &document,
+                    );
+                    let retained = editor
+                        .document
+                        .thumbnails
+                        .sources
+                        .get_proxy(&source_key.store_key_at(&path).unwrap())
                         .unwrap();
-                        assert!(display.finish_frame(&image, &|| false).unwrap());
-                        image_pixels(&device, &queue, image.texture())
-                    };
-                    let mut positive_pixels = None;
 
-                    for source_mode in [false, true] {
+                    let mut layers = AdjustmentLayers::default();
+                    layers
+                        .add(
+                            "Linear".into(),
+                            AdjustmentLayer {
+                                mask: AdjustmentLayerCoverage::Linear {
+                                    start: SourcePoint([12., 7.]),
+                                    end: SourcePoint([876., 583.]),
+                                },
+                                grade: GradeSettings {
+                                    exposure: 1.,
+                                    ..Default::default()
+                                },
+                                enabled: true,
+                                invert: false,
+                                strength: 0.7,
+                            },
+                        )
+                        .unwrap();
+                    editor
+                        .document
+                        .fixture()
+                        .project
+                        .source_mut(id)
+                        .unwrap()
+                        .adjustment_layers = Some(layers);
+
+                    editor.browse_photo(id, cx);
+                    assert!(editor.document.viewer.loading());
+                    assert!(editor.document.viewer.pending_proxy().is_some());
+                    assert!(!editor.interaction_blocked());
+                    assert!(editor.document.viewer.loaded().is_none());
+                    let captured = positive_capture(editor);
+
+                    let area = editor.document.accepted().fixture_area(id);
+                    let control = display.camera_proxy(&retained, area).unwrap();
+                    (
+                        id,
+                        display,
+                        source_key,
+                        retained,
+                        captured,
+                        control,
+                        crate::editor::source::testing::pending(editor, cx),
+                    )
+                });
+            let path = directory.path().join("local.ARW");
+
+            let context = egui::Context::default();
+            let mut renderer = egui_wgpu::Renderer::new(
+                &device,
+                wgpu::TextureFormat::Rgba16Float,
+                Default::default(),
+            );
+            for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
+                app.update(|editor| editor.document.set_target(target));
+                let control_pixels = |editor: &Editor, expected: &PhotographRequest| {
+                    let frame = editor
+                        .document
+                        .viewer
+                        .preview()
+                        .fallback
+                        .rendered()
+                        .unwrap()
+                        .frame();
+                    let image = pollster::block_on(display.request_frame(
+                        &control,
+                        frame,
+                        expected.clone(),
+                        target,
+                    ))
+                    .unwrap();
+                    assert!(display.finish_frame(&image, &|| false).unwrap());
+                    image_pixels(&device, &queue, image.texture())
+                };
+                let mut positive_pixels = None;
+
+                for source_mode in [false, true] {
+                    app.update(|editor| {
                         editor.document.viewer.set_source(source_mode);
                         editor.document.viewer.set_source_exposure(2.);
-                        draw(
-                            &device,
-                            &queue,
-                            &context,
-                            &mut renderer,
-                            frame(editor, &context, cx),
-                        );
+                    });
+                    draw(
+                        &device,
+                        &queue,
+                        &context,
+                        &mut renderer,
+                        preview_frame(app, &context),
+                    );
+                    app.read(|editor| {
                         let positive = editor
                             .thumbnail_request(
                                 editor.document.accepted().project.source(id).unwrap(),
@@ -857,8 +899,10 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                                 && preview.working.requested_source().is_none(),
                             "cached preview must not schedule full-source work"
                         );
-                    }
+                    });
+                }
 
+                app.update(|editor| {
                     editor.document.viewer.set_source(false);
                     {
                         let mut document = editor.document.fixture();
@@ -873,13 +917,15 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                             .edit(layers.records()[0].id, |layer| layer.invert = true)
                             .unwrap();
                     }
-                    draw(
-                        &device,
-                        &queue,
-                        &context,
-                        &mut renderer,
-                        frame(editor, &context, cx),
-                    );
+                });
+                draw(
+                    &device,
+                    &queue,
+                    &context,
+                    &mut renderer,
+                    preview_frame(app, &context),
+                );
+                app.update(|editor| {
                     let edited = editor
                         .thumbnail_request(editor.document.accepted().project.source(id).unwrap())
                         .unwrap();
@@ -916,7 +962,9 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                             .edit(layers.records()[0].id, |layer| layer.invert = false)
                             .unwrap();
                     }
-                }
+                });
+            }
+            app.read(|editor| {
                 serde_json::to_value(&editor.document.accepted().project).unwrap();
             });
         });

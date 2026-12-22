@@ -103,14 +103,19 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
         let mut input = base.spec.processing_fixture();
         input.replacements = repairs;
         let repaired_spec = SourceRequest::for_processing(base.spec.frame(), &input).unwrap();
-        let (entered_tx, entered_rx) = mpsc::sync_channel(1);
+        let (entered_tx, entered_rx) = futures_channel::oneshot::channel();
         let (release_tx, release_rx) = mpsc::sync_channel(1);
         let release = std::sync::Mutex::new(release_rx);
-        let first_submission = AtomicBool::new(true);
+        let first_submission = std::sync::Mutex::new(Some(entered_tx));
         let _encoded_resources_observation = gate.observe_encoded_resources(move || {
-            if first_submission.swap(false, Ordering::SeqCst) {
-                entered_tx.send(()).unwrap();
-                release.lock().unwrap().recv().unwrap();
+            let first = first_submission.lock().unwrap().take();
+            if let Some(entered) = first {
+                entered.send(()).unwrap();
+                release
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap();
             }
         });
         let departed = AtomicBool::new(false);
@@ -125,10 +130,11 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
         ));
         let waker = futures_util::task::noop_waker();
         let mut cx = std::task::Context::from_waker(&waker);
-        assert!(std::future::Future::poll(leaving.as_mut(), &mut cx).is_pending());
-        entered_rx
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap();
+        futures_lite::future::or(async { entered_rx.await.unwrap() }, async {
+            let _ = leaving.as_mut().await;
+            panic!("completed before the first submission");
+        })
+        .await;
         let mut first = Box::pin(PreparedRaster::original_prefixes(
             &device,
             &queue,
@@ -147,8 +153,11 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
             vec![repaired_spec.clone()],
             || false,
         ));
-        assert!(std::future::Future::poll(first.as_mut(), &mut cx).is_pending());
-        assert!(std::future::Future::poll(second.as_mut(), &mut cx).is_pending());
+        // Continue both requests past their speculative draw poll before retiring the leader.
+        for _ in 0..2 {
+            assert!(std::future::Future::poll(first.as_mut(), &mut cx).is_pending());
+            assert!(std::future::Future::poll(second.as_mut(), &mut cx).is_pending());
+        }
         departed.store(true, Ordering::SeqCst);
         assert!(matches!(
             std::future::Future::poll(leaving.as_mut(), &mut cx),

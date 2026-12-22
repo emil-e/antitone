@@ -56,52 +56,58 @@ impl Album {
     }
 }
 
-fn surface() -> impl FnMut(&TestApplication<'_, Album>, Vec<egui::Event>) -> CanvasLayout {
+fn surface() -> impl FnMut(&mut TestApplication<'_, Album>, Vec<egui::Event>) -> CanvasLayout {
     let (device, queue) = fixture_gpu();
     let mut renderer = crate::editor::kittest_tests::offscreen_renderer(device, queue);
     let ctx = egui::Context::default();
     move |app, events| {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(900., 650.),
-            )),
-            events,
-            ..Default::default()
-        };
-        let mut layout = None;
-        let mut output = ctx.run_ui(input, |ui| {
-            let (_, response) =
-                ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-            let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
-            app.enter(|album, cx| {
-                let paint = album
-                    .host
-                    .handle()
-                    .canvas(&mut canvas, &album.context(cx))
-                    .unwrap();
-                layout = Some(paint.layout);
-                let painted = paint.displayed.unwrap_or_else(|| {
-                    panic!(
-                        "no review frame: {:?}, {}",
-                        album.viewer.failure(false),
-                        album.status.get()
-                    )
+        let mut paint = |app: &TestApplication<'_, Album>, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900., 650.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut layout = None;
+            let mut output = ctx.run_ui(input, |ui| {
+                let (_, response) =
+                    ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+                let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
+                layout = app.enter(|album, cx| {
+                    let paint = album
+                        .host
+                        .handle()
+                        .canvas(&mut canvas, &album.context(cx))
+                        .unwrap();
+                    let painted = paint.displayed?;
+                    let request =
+                        PhotographRequest::Recipe(Arc::new(album.viewer.photograph().unwrap()));
+                    assert!(painted.view().matches_photograph(&request));
+                    Some(paint.layout)
                 });
-                let request =
-                    PhotographRequest::Recipe(Arc::new(album.viewer.photograph().unwrap()));
-                assert!(painted.view().matches_photograph(&request));
             });
+            renderer.handle_delta(&mut output.textures_delta);
+            let layout = layout?;
+            assert!(
+                output
+                    .shapes
+                    .iter()
+                    .any(|s| matches!(s.shape, egui::Shape::Callback(_)))
+            );
+            renderer.render(&ctx, &output).unwrap();
+            Some(layout)
+        };
+        let initial = events.is_empty();
+        if let Some(layout) = paint(app, events) {
+            return layout;
+        }
+        assert!(initial, "a gesture must keep the photograph visible");
+        app.run_until(Duration::from_secs(30), |album| {
+            !album.viewer.preview().fallback.pending()
         });
-        assert!(
-            output
-                .shapes
-                .iter()
-                .any(|s| matches!(s.shape, egui::Shape::Callback(_)))
-        );
-        renderer.handle_delta(&mut output.textures_delta);
-        renderer.render(&ctx, &output).unwrap();
-        layout.unwrap()
+        paint(app, vec![]).expect("review frame after preview delivery")
     }
 }
 

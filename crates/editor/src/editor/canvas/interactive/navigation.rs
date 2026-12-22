@@ -126,8 +126,7 @@ mod tests {
                 .working_view(&source, &capture, detail_area, OutputTarget::Srgb, [64, 48])
                 .await
                 .unwrap();
-            request.produce(|| false).await.unwrap().unwrap();
-            let frames = request.ready().unwrap();
+            let frames = request.await.unwrap();
             let detail = frames.detail.display().unwrap();
             let underlay = frames.underlay.unwrap().display().unwrap();
             let mut navigation = Navigation::default();

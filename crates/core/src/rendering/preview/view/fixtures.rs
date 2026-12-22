@@ -273,24 +273,27 @@ impl PreparedRaster {
             .iter()
             .map(|request| request.image().clone())
             .collect::<Vec<_>>();
-        let images = match renderer.evaluation().request_images(requests)? {
-            e::ImageDelivery::Drawable(images) => {
-                for image in &images {
-                    if cancelled() {
-                        return Ok(None);
-                    }
-                    if image.has_pending_work() {
-                        image.submit(queue, |_| Ok(()), || || {})?;
-                    }
-                }
-                images
+        let mut request = std::pin::pin!(renderer.evaluation().request_images(queue, requests));
+        let images = match std::future::poll_fn(|cx| {
+            if cancelled() {
+                return std::task::Poll::Ready(Err(e::Error::Cancelled));
             }
-            e::ImageDelivery::Pending(pending) => match pending.finish(queue, &cancelled).await {
-                Ok(images) => images,
-                Err(e::Error::Cancelled) => return Ok(None),
-                Err(error) => return Err(error.into()),
-            },
+            request.as_mut().poll(cx)
+        })
+        .await
+        {
+            Ok(images) => images,
+            Err(e::Error::Cancelled) => return Ok(None),
+            Err(error) => return Err(error.into()),
         };
+        for image in &images {
+            if cancelled() {
+                return Ok(None);
+            }
+            if image.has_pending_work() {
+                image.submit(queue, |_| Ok(()), || || {})?;
+            }
+        }
         if cancelled() {
             return Ok(None);
         }

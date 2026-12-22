@@ -107,7 +107,11 @@ impl Job {
     }
 
     pub(super) fn probe(&self, region: Rect) -> Result<Plan, Error> {
-        self.plan_region(region, |fragment, planning| {
+        self.plan_image(region, Compilation::Allow)
+    }
+
+    pub(super) fn plan_image(&self, region: Rect, compilation: Compilation) -> Result<Plan, Error> {
+        self.plan_region(region, compilation, |fragment, planning| {
             evaluate_region(&self.root, region, fragment, planning).map(Some)
         })?
         .ok_or(Error::InvalidParameter("image has no raster plan"))
@@ -116,9 +120,11 @@ impl Job {
     fn plan_region(
         &self,
         region: Rect,
+        compilation: Compilation,
         lower: impl Fn(&mut Recording, Planning<'_>) -> Result<Option<PlannedImage>, Error>,
     ) -> Result<Option<Plan>, Error> {
         let planning = Planning {
+            compilation,
             policy: self.policy,
             programs: self
                 .materializations
@@ -151,10 +157,11 @@ impl Job {
             .transpose()
     }
 
-    pub(crate) fn texture_plan(
+    pub(super) fn texture_plan(
         &self,
         texture: &wgpu::Texture,
         write: TextureWrite,
+        compilation: Compilation,
     ) -> Result<Plan, Error> {
         if texture.format() != wgpu::TextureFormat::Rgba32Float
             || texture.dimension() != wgpu::TextureDimension::D2
@@ -171,7 +178,7 @@ impl Job {
                 "texture attachment differs from composed image",
             ));
         }
-        self.plan_region(self.region, |prefix, planning| {
+        self.plan_region(self.region, compilation, |prefix, planning| {
             for callable in [true, false] {
                 let mut fragment = prefix.clone();
                 let sample = if callable {
@@ -180,13 +187,12 @@ impl Job {
                     evaluate_region(&self.root, self.region, &mut fragment, planning)
                         .map(|image| Sampled::raster(&mut fragment.gpu, image))
                 };
-                if let Ok(sample) = sample
-                    && productions_are_required(
-                        &self.root,
-                        self.region,
-                        &fragment.gpu.work,
-                        planning,
-                    )
+                let sample = match sample {
+                    Ok(sample) => sample,
+                    Err(error) if Compilation::required(&error) => return Err(error),
+                    Err(_) => continue,
+                };
+                if productions_are_required(&self.root, self.region, &fragment.gpu.work, planning)
                     .unwrap_or(false)
                 {
                     let output = PlannedImage {
@@ -305,6 +311,7 @@ impl Plan {
 
 #[derive(Clone, Copy)]
 pub(super) struct Planning<'a> {
+    compilation: Compilation,
     pub policy: Policy,
     programs: Option<&'a Arc<Programs>>,
     discover: bool,
@@ -316,7 +323,9 @@ pub(super) struct Planning<'a> {
 
 impl Planning<'_> {
     fn fragment(self) -> Fragment {
-        Fragment::with_programs(self.programs.cloned())
+        let mut fragment = Fragment::with_programs(self.programs.cloned());
+        fragment.compilation = self.compilation;
+        fragment
     }
 
     fn operand(self) -> Recording {

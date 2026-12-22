@@ -24,7 +24,7 @@ mod tests;
 #[cfg(test)]
 mod workflow_tests;
 
-type Rendering = Shared<BoxFuture<'static, Result<Arc<ViewWork>, Error>>>;
+type Rendering = Shared<BoxFuture<'static, Result<ViewWork, Error>>>;
 
 /// One captured view request and the immutable pixels needed to produce it.
 pub(in crate::editor) struct Demand {
@@ -72,7 +72,7 @@ impl Demand {
         F: Future<Output = Result<ViewWork, Error>> + Send + 'static,
     {
         self.rendering
-            .get_or_init(|| start().map(|work| work.map(Arc::new)).boxed().shared())
+            .get_or_init(|| start().boxed().shared())
             .clone()
     }
 
@@ -159,6 +159,7 @@ pub(in crate::editor) struct WorkingView {
     mailbox: Arc<Mailbox>,
     pub(in crate::editor) compositor: Option<Arc<ViewCompositor>>,
     frame: Option<Arc<Frame>>,
+    regrade: Option<crate::application::Task<Option<Arc<Frame>>>>,
     underlay_rendered: Option<Arc<DisplayFrame>>,
     wanted: Option<Arc<Demand>>,
     rendered: Option<Arc<DisplayFrame>>,
@@ -294,6 +295,7 @@ impl WorkingView {
         mailbox.progress = None;
 
         self.frame = None;
+        self.regrade = None;
         self.underlay_rendered = None;
         self.wanted = None;
         self.rendered = None;
@@ -359,7 +361,12 @@ impl WorkingView {
         self.wanted.as_ref().map(|wanted| wanted.frame)
     }
 
+    #[cfg(test)]
     fn request(&mut self, demand: Demand) {
+        self.request_in(demand, &UiContext::<Editor>::render_only().executor());
+    }
+
+    fn request_in(&mut self, demand: Demand, cx: &crate::application::Executor<'_>) {
         if self
             .wanted
             .as_ref()
@@ -376,6 +383,18 @@ impl WorkingView {
                 Err(error) => self.error = Some(error.clone()),
             }
             self.task = None;
+            self.regrade = None;
+        }
+        if let Some(result) = self.regrade.as_ref().and_then(|task| task.get()) {
+            if let Some(frame) = result
+                && self
+                    .frame
+                    .as_ref()
+                    .is_none_or(|current| current.sequence < frame.sequence)
+            {
+                self.frame = Some(frame.clone());
+            }
+            self.regrade = None;
         }
         let mut state = self.mailbox.0.lock().unwrap();
         if let Some(frame) = state.progress.take()
@@ -409,10 +428,19 @@ impl WorkingView {
             .demand
             .as_ref()
             .is_some_and(|old| old.capture != demand.capture || old.target != demand.target);
+        if regrade
+            || state.demand.as_ref().is_none_or(|old| {
+                !old.same_source(&demand)
+                    || old.frame.composition != demand.frame.composition
+                    || old.fit_output != demand.fit_output
+            })
+        {
+            self.regrade = None;
+        }
         state.demand = Some(demand.clone());
         let sequence = state.sequence;
         drop(state);
-        self.refresh_support(demand, sequence, regrade);
+        self.refresh_support(demand, sequence, regrade, cx);
         self.mailbox.1.notify(usize::MAX);
         #[cfg(test)]
         if let Some(error) = self.fail_next.take() {
@@ -460,7 +488,13 @@ impl WorkingView {
         self.error = Some(error);
     }
 
-    fn refresh_support(&mut self, wanted: Arc<Demand>, sequence: u64, regrade: bool) {
+    fn refresh_support(
+        &mut self,
+        wanted: Arc<Demand>,
+        sequence: u64,
+        regrade: bool,
+        cx: &crate::application::Executor<'_>,
+    ) {
         let Some(frame) = &self.frame else {
             return;
         };
@@ -468,35 +502,66 @@ impl WorkingView {
             .renderer
             .as_ref()
             .expect("a completed view has a renderer");
-        let describe = |grid| {
+        let rendering = wanted.rendering(|| {
             renderer.working_view(
                 &wanted.pixels,
                 &wanted.capture,
-                grid,
+                wanted.frame,
                 wanted.target,
                 wanted.fit_output,
             )
-        };
-        let rendering = wanted.rendering(|| describe(wanted.frame));
+        });
         let Some(rendering) = rendering.now_or_never() else {
             return;
         };
-        match rendering {
-            Ok(rendering) => {
-                // A pan can need new source work while an exposure edit is drawable
-                // on the previous grid. Only use a complete, immediately ready batch.
-                let images = rendering.ready().or_else(|| {
-                    let previous = frame.source.frame();
-                    if !regrade
-                        || previous == wanted.frame
-                        || previous.composition != wanted.frame.composition
-                    {
-                        return None;
+        match rendering.and_then(|work| work.now_or_never().transpose()) {
+            Ok(Some(images)) => {
+                self.regrade = None;
+                self.frame = Some(Arc::new(Frame::from_images(wanted, sequence, images)));
+            }
+            Ok(None) => {
+                // A pan can need new source pixels while an edit on the previous
+                // grid only needs a shader. Keep one coherent pair across that wait.
+                let previous = frame.source.frame();
+                if regrade
+                    && previous != wanted.frame
+                    && previous.composition == wanted.frame.composition
+                {
+                    let renderer = renderer.clone();
+                    let mut request = (*wanted).clone();
+                    request.frame = previous;
+                    let mut work = Box::pin(async move {
+                        // Failure here is a miss. Only the current viewport reports errors.
+                        let images = renderer
+                            .regrade_view(
+                                &request.pixels,
+                                &request.capture,
+                                previous,
+                                request.target,
+                                request.fit_output,
+                            )
+                            .await
+                            .ok()??;
+                        Some(Arc::new(Frame::from_images(
+                            Arc::new(request),
+                            sequence,
+                            images,
+                        )))
+                    });
+                    if let Some(result) = work.as_mut().now_or_never() {
+                        if let Some(frame) = result {
+                            self.frame = Some(frame);
+                        }
+                    } else {
+                        let repaint = cx.clone();
+                        self.regrade = cx.spawn(async move {
+                            let frame = work.await;
+                            if frame.is_some() {
+                                repaint.request_repaint();
+                            }
+                            frame
+                        });
                     }
-                    describe(previous).now_or_never()?.ok()?.ready()
-                });
-                if let Some(images) = images {
-                    self.frame = Some(Arc::new(Frame::from_images(wanted, sequence, images)));
                 }
             }
             Err(error) => {
@@ -710,9 +775,16 @@ async fn prepare_images(
                     let _ = release.await;
                 }
             }
-            let Some(images) = rendering.produce(&cancelled).await? else {
-                return Ok(None);
+            let retired = async {
+                loop {
+                    let changed = mailbox.1.listen();
+                    if cancelled() {
+                        return Err(Error::Cancelled);
+                    }
+                    changed.await;
+                }
             };
+            let images = futures_lite::future::or(retired, rendering).await?;
             trace("processed_ready");
             let frame = Frame::from_images(demand.clone(), sequence, images);
             frame.validate(&demand)?;
@@ -749,7 +821,7 @@ async fn prepare_images(
 impl Editor {
     fn request_working(&mut self, demand: Demand, cx: &UiContext<'_, Self>) {
         let working = &mut self.document.viewer.preview_mut().working;
-        working.request(demand);
+        working.request_in(demand, &cx.executor());
         working.start(&cx.executor());
     }
 }
@@ -772,7 +844,7 @@ impl WorkingView {
         let frame = demand.frame;
         let target = demand.target;
         self.observe(frame, demand.capture.clone(), target);
-        self.request(demand);
+        self.request_in(demand, executor);
         self.start(executor);
         self.render(context)?;
         self.displayed = self

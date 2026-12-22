@@ -452,7 +452,6 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             PhotographRequest::Recipe(Arc::new(recipe)),
             e.document.target(),
         ))
-        .unwrap()
         .unwrap();
         crate::preview_readback::frame_pixels(device, queue, &view)
     }

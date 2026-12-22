@@ -660,6 +660,8 @@ fn sufficient_camera_preview_and_developed_card_have_matching_display_size() {
                 .processed
                 .cache
                 .insert(key, Ok(Product::camera(developed.clone())));
+            frame(&mut editor);
+            editor.document.thumbnails.finish_visible_draws();
             let after = frame(&mut editor);
             let developed_rect = after
                 .shapes
@@ -792,6 +794,8 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
 
         let correction = app.read(Editor::correction);
         app.run_until(Duration::from_secs(30), |_| !correction.pending());
+        frame(app);
+        app.read(|e| e.document.thumbnails.finish_visible_draws());
         let (camera_count, processed) = frame(app);
         assert_eq!(
             camera_count, 0,
@@ -1075,6 +1079,14 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         .processed
         .cache
         .insert(image_key.clone(), Ok(Product::camera(Arc::new(proper))));
+    let preparing = frame(&mut editor);
+    if !editor.document.thumbnails.composing.is_empty() {
+        assert!(
+            preparing.iter().any(|label| label == "Camera preview"),
+            "the camera placeholder covers pending shader preparation"
+        );
+        editor.document.thumbnails.finish_visible_draws();
+    }
     assert!(
         !frame(&mut editor)
             .iter()
