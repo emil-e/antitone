@@ -63,8 +63,8 @@ fn scan_light_reinterprets_the_loaded_scan_without_recalibration_or_a_stale_gamm
         workflow::wait_settled(&mut h);
         h.read(|e| {
             assert_eq!(e.document.accepted().project, original);
-            assert!(visit.upgrade().is_some());
-            assert!(!e.document.viewer.showing_source());
+            assert!(visit.is_live());
+            assert!(!e.document.view().showing_source());
         });
     });
 }
@@ -150,7 +150,7 @@ fn film_material_is_one_undoable_change_and_only_colour_offers_colour_calibratio
             assert_eq!(e.input().film_baseline().exposure, -1.);
             assert_eq!(e.input().noise_reduction().unwrap().chroma, 0.);
             assert_eq!(e.input().noise_reduction().unwrap().luminance, 0.25);
-            assert!(!e.document.viewer.showing_source());
+            assert!(!e.document.view().showing_source());
             e.document.accepted().project.clone()
         });
         h.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
@@ -182,7 +182,7 @@ fn film_material_is_one_undoable_change_and_only_colour_offers_colour_calibratio
             assert_eq!(e.input().scan(), original.input.scan());
             assert_eq!(e.input().calibration(), original.input.calibration());
             assert_eq!(e.document.accepted().project.sources, original.sources);
-            assert!(visit.upgrade().is_some());
+            assert!(visit.is_live());
         });
     });
 }

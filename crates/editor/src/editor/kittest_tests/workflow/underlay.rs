@@ -5,16 +5,16 @@ use crate::editor::kittest_tests::scope_binding::{assert_full_scope, painted_sco
 fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
     calibrated_workflow(|mut harness, _, _| {
         wait_settled(&mut harness);
-        harness.update(|editor| editor.document.viewer.viewport_mut().zoom = Some(4.));
+        harness.update(|editor| editor.document.view().viewport_mut().zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             working.support_ready() && working.idle()
         });
         let detail = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .regional()
@@ -28,7 +28,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
                 let (layout, density) = editor.canvas_frame.layout.unwrap();
                 editor
                     .document
-                    .viewer
+                    .view()
                     .viewport_mut()
                     .pan(layout, density, egui::vec2(delta, 0.));
             });
@@ -39,7 +39,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         harness.read(|editor| {
             assert_full_scope(editor, &first);
             let view = first.view();
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             assert_eq!(Some(view.frame()), working.current_frame());
             assert!(view.is_composite());
             assert!(!Arc::ptr_eq(view, &detail));
@@ -50,7 +50,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         harness.update(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview_mut()
                 .working
                 .hold_navigation_candidate(true)
@@ -62,7 +62,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
             assert_eq!(coarse.max.0, coarse.composition.size().map(f64::from));
             let wanted = editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .current_frame()
@@ -75,7 +75,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         pan(&mut harness, -240.);
         let second = painted_scope(&mut harness);
         let second_frame = harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let current = working.current_frame().unwrap();
             assert!(current.max.0[0] > first.view().frame().max.0[0]);
             assert!(!working.support_ready());
@@ -88,7 +88,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         harness.read(|editor| {
             let current = editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .current_frame()
@@ -99,7 +99,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         harness.update(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview_mut()
                 .working
                 .hold_navigation_candidate(false)
@@ -107,10 +107,10 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
 
         drop(acquisition);
         wait_for(&mut harness, |editor| {
-            editor.document.viewer.preview().working.idle()
+            editor.document.view().preview().working.idle()
         });
         harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let painted = editor.canvas_frame.displayed.as_ref().unwrap().view();
             assert_eq!(Some(painted.frame()), working.current_frame());
             assert!(Arc::ptr_eq(painted, working.regional().unwrap()));
@@ -123,17 +123,17 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
  {
     calibrated_workflow(|mut harness, _, _directory| {
         wait_settled(&mut harness);
-        harness.update(|editor| editor.document.viewer.viewport_mut().zoom = Some(4.));
+        harness.update(|editor| editor.document.view().viewport_mut().zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
         harness.render().unwrap();
-        wait_for(&mut harness, |e| e.document.viewer.preview().working.idle());
+        wait_for(&mut harness, |e| e.document.view().preview().working.idle());
         let retained = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .regional()
@@ -143,7 +143,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
         harness.read(|editor| {
             assert_eq!(
                 Some(retained.frame()),
-                editor.document.viewer.preview().working.current_frame(),
+                editor.document.view().preview().working.current_frame(),
                 "retain the completed zoomed view before blocking acquisition"
             );
         });
@@ -173,7 +173,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
         .enumerate()
         {
             let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
-            harness.update(|editor| editor.document.viewer.viewport_mut().pan(layout, 1., delta));
+            harness.update(|editor| editor.document.view().viewport_mut().pan(layout, 1., delta));
             harness.step();
             if index == 1 {
                 stage(&mut harness, "Rendering");
@@ -195,7 +195,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             });
             harness.step();
             wait_for(&mut harness, |e| {
-                let working = &e.document.viewer.preview().working;
+                let working = &e.document.view().preview().working;
                 working.displayed.as_ref().is_some_and(|r| {
                     r.matches_photograph(working.capture().unwrap())
                         && r.target() == e.document.target()
@@ -203,21 +203,21 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             });
             harness.render().unwrap();
             harness
-                .read(|editor| assert!(!editor.document.viewer.preview().working.support_ready()));
+                .read(|editor| assert!(!editor.document.view().preview().working.support_ready()));
             harness.read(|editor| {
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 let shown = working.regional().unwrap();
                 assert!(same_detail(editor, shown, &retained));
             });
             harness.read(|editor| {
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert_eq!(
                     working.displayed.as_ref().unwrap().frame(),
                     working.current_frame().unwrap()
                 )
             });
             harness.read(|editor| {
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert!(!Arc::ptr_eq(
                     working.displayed.as_ref().unwrap(),
                     working.regional().unwrap()
@@ -225,7 +225,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             });
             let input = painted_scope(&mut harness);
             harness.read(|editor| {
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert!(Arc::ptr_eq(
                     input.view(),
                     working.displayed.as_ref().unwrap()
@@ -234,18 +234,18 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
                 assert_eq!(input.mapping(), crate::geometry::TextureMapping::IDENTITY);
                 assert_full_scope(editor, &input);
             });
-            harness.read(|editor| assert!(editor.document.viewer.preview().working.preparing()));
+            harness.read(|editor| assert!(editor.document.view().preview().working.preparing()));
         }
         drop(hold);
         wait_for(&mut harness, |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
         harness.render().unwrap();
         harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let acquired = working.displayed.as_ref().unwrap();
             assert_ne!(acquired.frame(), retained.frame());
-            assert!(acquired.matches_camera(&editor.document.viewer.loaded().unwrap().developed));
+            assert!(acquired.matches_camera(&editor.document.view().loaded().unwrap().developed));
             assert!(
                 Arc::ptr_eq(acquired, working.regional().unwrap()),
                 "matching detail returns to the no-composition path"
@@ -258,14 +258,14 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
 fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_latest_grade() {
     calibrated_workflow(|mut harness, _, _directory| {
         wait_settled(&mut harness);
-        harness.update(|editor| editor.document.viewer.viewport_mut().zoom = Some(4.));
+        harness.update(|editor| editor.document.view().viewport_mut().zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |editor| {
-            editor.document.viewer.preview().working.support_ready()
+            editor.document.view().preview().working.support_ready()
         });
         harness.render().unwrap();
         wait_for(&mut harness, |editor| {
-            editor.document.viewer.preview().working.idle()
+            editor.document.view().preview().working.idle()
         });
         harness.update(|editor| {
             editor.set_cache_limits(cache_limits::CacheLimits {
@@ -281,7 +281,7 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
         harness.update(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .viewport_mut()
                 .pan(layout, 1., egui::vec2(500., 0.))
         });
@@ -289,7 +289,7 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
         enter_numeric(&mut harness, "Exposure", "1.25");
         harness.render().unwrap();
         harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             assert!(!working.support_ready());
             assert!(working.preparing());
             assert!(working.error().is_none());
@@ -303,11 +303,11 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
         });
         drop(hold);
         wait_for(&mut harness, |editor| {
-            editor.document.viewer.preview().working.support_ready()
+            editor.document.view().preview().working.support_ready()
         });
         harness.render().unwrap();
         harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap().view();
             assert!(displayed.matches_photograph(working.capture().unwrap()));
             assert_eq!(displayed.target(), editor.document.target());

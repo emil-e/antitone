@@ -5,9 +5,9 @@ use crate::platform::menu::Action;
 fn authored_editor() -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.document.viewer.set_source(false);
+    editor.document.view().set_source(false);
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-    let source = editor.document.viewer.id().unwrap();
+    let source = editor.document.view().id().unwrap();
     let id = {
         let mut document = editor.document.fixture();
         let path = document.source_path(source).unwrap();
@@ -250,7 +250,7 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
             }
             app.update(|editor| {
                 let mut edit = editor.edit_photo("After export capture").unwrap();
-                let source = editor.document.viewer.id().unwrap();
+                let source = editor.document.view().id().unwrap();
                 edit.update(|project| {
                     let layers = project
                         .source_mut(source)

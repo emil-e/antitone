@@ -145,7 +145,7 @@ mod tests {
     fn feedback_is_per_repair_and_retires_for_neutral_mask_or_donor_changes() {
         let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
         editor.set_dmin(Some(glam::DVec3::splat(0.8)));
-        let source = editor.document.viewer.id().unwrap();
+        let source = editor.document.view().id().unwrap();
         for x in [50, 80] {
             editor
                 .repairs_mut(source)

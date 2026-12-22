@@ -79,16 +79,16 @@ fn authored_history_restores_import_crop_repair_local_and_analysis_before_consum
         |editor, cx| editor.add_raws(vec![root.join("roll-0.dng"), root.join("roll-1.dng")], cx),
     );
     assert!(
-        editor.document.viewer.loaded().is_some(),
+        editor.document.view().loaded().is_some(),
         "{}",
         editor.status
     );
     let imported = editor.document.accepted().project.clone();
     editor = round_trip(editor, &empty, &imported);
-    assert!(editor.document.viewer.loaded().is_some());
+    assert!(editor.document.view().loaded().is_some());
     // Calibration is fixture setup; accepted picks have independent controller coverage.
     editor.set_dmin(Some(DVec3::splat(0.2)));
-    editor.document.viewer.set_source(false);
+    editor.document.view().set_source(false);
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let before_crop = editor.history_snapshot();
     editor.begin_crop();
@@ -118,8 +118,8 @@ fn authored_history_restores_import_crop_repair_local_and_analysis_before_consum
     editor = round_trip(editor, &before_crop, &cropped);
 
     editor.begin_repair();
-    let active = editor.document.viewer.loaded().unwrap().area();
-    let geometry = editor.document.viewer.viewport_mut().layout_composition(
+    let active = editor.document.view().loaded().unwrap().area();
+    let geometry = editor.document.view().viewport_mut().layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
         Composition::new(active, Default::default(), Default::default()).unwrap(),
         1.,
@@ -152,7 +152,7 @@ fn authored_history_restores_import_crop_repair_local_and_analysis_before_consum
     }
     let mut editor = owner.into_inner().unwrap();
     let repaired = editor.document.accepted().project.clone();
-    let id = editor.document.viewer.id().unwrap();
+    let id = editor.document.view().id().unwrap();
     assert_eq!(repaired.source(id).unwrap().repairs.repairs().len(), 1);
     editor = round_trip(editor, &cropped, &repaired);
     assert!(
@@ -341,7 +341,7 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
         let mut editor = controller();
         let before = editor.history_snapshot();
         let visit = editor.visit_lifetime();
-        let pixels = editor.document.viewer.loaded().unwrap().developed.clone();
+        let pixels = editor.document.view().loaded().unwrap().developed.clone();
         editor
             .document
             .fixture()
@@ -353,31 +353,31 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
         editor.record_edit(before.clone(), "Roll exposure", None);
         let after = editor.document.accepted().project.clone();
 
-        editor.document.viewer.set_source(source);
+        editor.document.view().set_source(source);
         editor = accept_history(editor, Direction::Undo);
         assert_eq!(editor.document.accepted().project, before);
         assert_eq!(
-            editor.document.viewer.showing_source(),
+            editor.document.view().showing_source(),
             source,
             "Undo leaves the current toggle alone"
         );
-        assert!(visit.upgrade().is_some());
+        assert!(visit.is_live());
         assert!(Arc::ptr_eq(
-            &editor.document.viewer.loaded().unwrap().developed,
+            &editor.document.view().loaded().unwrap().developed,
             &pixels,
         ));
 
-        editor.document.viewer.set_source(!source);
+        editor.document.view().set_source(!source);
         editor = accept_history(editor, Direction::Redo);
         assert_eq!(editor.document.accepted().project, after);
         assert_eq!(
-            editor.document.viewer.showing_source(),
+            editor.document.view().showing_source(),
             !source,
             "Redo does not restore an earlier toggle"
         );
-        assert!(visit.upgrade().is_some());
+        assert!(visit.is_live());
         assert!(Arc::ptr_eq(
-            &editor.document.viewer.loaded().unwrap().developed,
+            &editor.document.view().loaded().unwrap().developed,
             &pixels,
         ));
     }
@@ -397,19 +397,19 @@ fn accepted_history_restores_exact_settings_and_activates_the_edited_photo_witho
     editor.set_test_photo_settings(|photo| photo.exposure = 7.123456789012345);
     editor.record_edit(before.clone(), "Photo exposure", Some(ids[0]));
     let after = editor.document.accepted().project.clone();
-    editor.document.viewer.set_id(Some(ids[1]));
+    editor.document.view().set_id(Some(ids[1]));
     editor.set_test_photo_settings(|photo| *photo = GradeSettings::default());
-    editor.document.viewer.viewport_mut().zoom = Some(1.75);
-    let viewport = editor.document.viewer.viewport();
+    editor.document.view().viewport_mut().zoom = Some(1.75);
+    let viewport = editor.document.view().viewport();
     editor = accept_history(editor, Direction::Undo);
     assert_eq!(editor.document.accepted().project, before);
-    assert_eq!(editor.document.viewer.id(), Some(ids[0]));
+    assert_eq!(editor.document.view().id(), Some(ids[0]));
     assert_eq!(editor.photo_settings().exposure, 0.);
-    assert_eq!(editor.document.viewer.viewport(), viewport);
+    assert_eq!(editor.document.view().viewport(), viewport);
     editor = accept_history(editor, Direction::Redo);
     assert_eq!(editor.document.accepted().project, after);
     assert_eq!(editor.photo_settings().exposure, 7.123456789012345);
-    assert_eq!(editor.document.viewer.viewport(), viewport);
+    assert_eq!(editor.document.view().viewport(), viewport);
 }
 
 #[test]
@@ -474,7 +474,7 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
     }
     editor.document.fixture().path = Some(old.clone());
     editor.document.fixture().capture_source_files().unwrap();
-    let source = editor.document.viewer.id().unwrap();
+    let source = editor.document.view().id().unwrap();
     let expected_locator = editor
         .document
         .accepted()
@@ -484,7 +484,7 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
         .unwrap();
     let before = editor.history_snapshot();
     editor.set_test_photo_settings(|photo| photo.exposure = 1.);
-    editor.record_edit(before, "Exposure", editor.document.viewer.id());
+    editor.record_edit(before, "Exposure", editor.document.view().id());
     let saved = editor
         .document
         .accepted()
@@ -708,7 +708,7 @@ fn draft_preview_preserves_accepted_history_and_metadata_edits_commit_directly()
 fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
     let mut editor = controller();
     let original = editor.document.accepted().project.clone();
-    let source = editor.document.viewer.id().unwrap();
+    let source = editor.document.view().id().unwrap();
     let mut previous = editor.edit_photo("Exposure").unwrap();
     previous
         .update(|project| {
@@ -773,7 +773,7 @@ fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
 fn photo_control_previews_until_release_then_records_one_exact_history_entry() {
     let mut editor = controller();
     let original = editor.history_snapshot();
-    let source = editor.document.viewer.id().unwrap();
+    let source = editor.document.view().id().unwrap();
     let record = &original
         .source(source)
         .unwrap()
@@ -924,7 +924,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         let id = state.project.sources[0].id;
         let mut editor = crate::editor::tests::fixture();
         editor.document = state.into();
-        editor.document.viewer.set_id(Some(id));
+        editor.document.view().set_id(Some(id));
         assert!(editor.source_backend.is_none() && editor.source_loader.is_none());
         assert!(editor.document.accepted().known_development(id).is_err());
         if resolved {
@@ -968,12 +968,12 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
                 }
             });
             app.run_until(Duration::from_secs(10), |editor| {
-                !editor.document.viewer.loading()
+                !editor.document.view().loading()
             });
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.history_label(Direction::Redo), Some("Exposure"));
-                assert!(editor.document.viewer.loaded().is_none());
+                assert!(editor.document.view().loaded().is_none());
             });
         });
     }
@@ -1090,7 +1090,7 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
         let cx = app.access();
         app.run_until(Duration::from_secs(10), |editor| {
             !editor.display_correction(&cx.executor()).pending()
-                && !editor.document.viewer.loading()
+                && !editor.document.view().loading()
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before);

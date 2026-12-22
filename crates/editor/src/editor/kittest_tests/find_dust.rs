@@ -62,21 +62,21 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
         h.step();
         h.key_press(egui::Key::Enter);
         wait_for(&mut h, |editor| {
-            editor.document.viewer.viewport().zoom == Some(1.)
+            editor.document.view().viewport().zoom == Some(1.)
         });
         assert_eq!(
             h.get_by_label("#1").accesskit_node().toggled(),
             Some(egui::accesskit::Toggled::True),
             "inspection must not uncheck the repair"
         );
-        let inspected = h.read(|editor| editor.document.viewer.viewport());
+        let inspected = h.read(|editor| editor.document.view().viewport());
         h.get_by_label("#1").click();
         h.step();
         assert_eq!(
             h.get_by_label("#1").accesskit_node().toggled(),
             Some(egui::accesskit::Toggled::False)
         );
-        h.read(|editor| assert_eq!(editor.document.viewer.viewport(), inspected));
+        h.read(|editor| assert_eq!(editor.document.view().viewport(), inspected));
 
         h.get_by_role_and_label(Role::Button, "Cancel").click();
         h.step();
@@ -96,7 +96,7 @@ fn find_dust_opens_only_after_the_film_base_is_measured() {
         wait_opened_photo(&mut h);
         let before = h.read(|editor| {
             assert!(!editor.input().ready());
-            assert!(editor.document.viewer.area().is_some());
+            assert!(editor.document.view().area().is_some());
             editor.document.accepted().project.clone()
         });
         let launch = h.get_by_role_and_label(Role::Button, "Find dust");
@@ -105,7 +105,7 @@ fn find_dust_opens_only_after_the_film_base_is_measured() {
             editor.apply_photo_action(photo_toolbar::Action::FindDust, cx);
             assert!(!editor.finding_dust());
             assert!(!editor.activities.has_modal());
-            assert!(editor.document.viewer.showing_source());
+            assert!(editor.document.view().showing_source());
             assert_eq!(editor.document.accepted().project, before);
         });
 
@@ -120,7 +120,7 @@ fn find_dust_opens_only_after_the_film_base_is_measured() {
         });
         let approve = h.get_by_role_and_label(Role::Button, "Create 2 repairs");
         assert!(!approve.accesskit_node().is_disabled());
-        h.read(|editor| assert!(!editor.document.viewer.showing_source()));
+        h.read(|editor| assert!(!editor.document.view().showing_source()));
     });
 }
 
@@ -172,7 +172,7 @@ fn private_find_dust_review_and_repaired_canvas() {
         h.enter(|e, cx| e.add_raws(vec![raw], cx));
         wait_opened_photo(&mut h);
         h.update(|e| {
-            let source = e.document.viewer.loaded().unwrap().developed;
+            let source = e.document.view().loaded().unwrap().developed;
             let camera = source.camera_image().unwrap();
             let area = source.area();
             let mut channels: [Vec<f64>; 3] = Default::default();
@@ -198,7 +198,7 @@ fn private_find_dust_review_and_repaired_canvas() {
                     1.5
                 }
             });
-            e.document.viewer.set_source(false);
+            e.document.view().set_source(false);
         });
         let trial = std::env::var("ANTITONE_STRAND_TRIAL").as_deref() == Ok("1");
         if trial {
@@ -288,7 +288,7 @@ fn private_find_dust_review_and_repaired_canvas() {
                 serde_json::from_str(&std::env::var("ANTITONE_TRIAL_SITES").unwrap()).unwrap();
             let [x, y] = sites[0];
             let point = egui::pos2(x as f32 + 0.5, y as f32 + 0.5);
-            let fit = h.read(|e| e.document.viewer.viewport());
+            let fit = h.read(|e| e.document.view().viewport());
             let checkbox = format!("#{rank}");
             let on_canvas = |h: &Harness<'_, Editor>| {
                 h.read(|e| e.canvas_frame.layout.unwrap().0.screen_point(point))
@@ -301,7 +301,7 @@ fn private_find_dust_review_and_repaired_canvas() {
             );
             click_photo_at(&mut h, point, egui::Modifiers::NONE);
             wait_patch(&mut h, rank);
-            h.read(|e| assert_eq!(fit, e.document.viewer.viewport()));
+            h.read(|e| assert_eq!(fit, e.document.view().viewport()));
             h.get_by_label(&format!("Create {count} repairs"));
 
             h.event(egui::Event::ModifiersChanged(egui::Modifiers::ALT));
@@ -313,24 +313,24 @@ fn private_find_dust_review_and_repaired_canvas() {
                 Some(egui::accesskit::Toggled::False)
             );
             h.get_by_label(&format!("Create {} repairs", count - 1));
-            h.read(|e| assert_eq!(fit, e.document.viewer.viewport()));
+            h.read(|e| assert_eq!(fit, e.document.view().viewport()));
             save_capture(&h.render().unwrap(), "canvas-unchecked");
 
             // The omitted outline no longer intercepts the photograph's click-to-zoom.
             click_photo_at(&mut h, point, egui::Modifiers::NONE);
-            h.read(|e| assert_eq!(e.document.viewer.viewport().zoom, Some(1.)));
+            h.read(|e| assert_eq!(e.document.view().viewport().zoom, Some(1.)));
             press(&mut h, &checkbox);
             let start = on_canvas(&h);
-            let zoomed = h.read(|e| e.document.viewer.viewport());
+            let zoomed = h.read(|e| e.document.view().viewport());
             drag(&mut h, start, start + egui::vec2(28., 12.));
             h.read(|e| {
-                assert_ne!(zoomed, e.document.viewer.viewport());
-                assert_eq!(e.document.viewer.viewport().zoom, Some(1.));
+                assert_ne!(zoomed, e.document.view().viewport());
+                assert_eq!(e.document.view().viewport().zoom, Some(1.));
             });
             h.get_by_label(&format!("Create {count} repairs"));
             press(&mut h, "Show location outlines");
             click_photo_at(&mut h, point, egui::Modifiers::NONE);
-            h.read(|e| assert_eq!(e.document.viewer.viewport().zoom, None));
+            h.read(|e| assert_eq!(e.document.view().viewport().zoom, None));
             press(&mut h, "Show location outlines");
         }
         press(&mut h, "Uncheck all");
@@ -388,8 +388,8 @@ fn private_find_dust_review_and_repaired_canvas() {
         press(&mut h, &format!("Inspect candidate {rank}"));
         h.step();
         wait_for(&mut h, |e| {
-            e.document.viewer.viewport().zoom == Some(1.)
-                && e.document.viewer.preview().working.idle()
+            e.document.view().viewport().zoom == Some(1.)
+                && e.document.view().preview().working.idle()
         });
         h.read(|e| assert_eq!(before, e.document.accepted().project));
         save_capture(&h.render().unwrap(), "find-inspection");
@@ -405,7 +405,7 @@ fn private_find_dust_review_and_repaired_canvas() {
             h.read(|e| {
                 let document = e.document.accepted();
                 let mask = &document
-                    .repairs(e.document.viewer.id().unwrap())
+                    .repairs(e.document.view().id().unwrap())
                     .unwrap()
                     .repairs()[0]
                     .mask;

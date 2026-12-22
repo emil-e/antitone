@@ -30,7 +30,7 @@ use std::{
 /// Reference selection ends with its installation. Applying the captured
 /// correction belongs to the document, independently of the tool slot.
 pub(super) struct FlatField<T: ?Sized> {
-    viewer: viewer::Handle,
+    settings: viewer::ViewingSettings,
     tools: tool::Tools<T>,
     installation: tool::Installation<T>,
     changes: Rc<Changes>,
@@ -53,13 +53,13 @@ impl<T: ?Sized> Drop for FlatField<T> {
 
 impl<T: ?Sized + tool::Surface> FlatField<T> {
     pub(super) fn new(
-        viewer: viewer::Handle,
+        settings: viewer::ViewingSettings,
         writer: Writer,
         tools: tool::Tools<T>,
         publisher: correction::Publisher,
     ) -> Self {
         Self {
-            viewer,
+            settings,
             tools,
             installation: Default::default(),
             changes: Rc::new(Changes {
@@ -218,7 +218,7 @@ impl<T: ?Sized + tool::Surface> FlatField<T> {
         let activity = cx.activity(ActivityOptions::new("Preparing reference…").modal())?;
         let display = view.renderer();
         let tool = self.install(FlatTool {
-            viewer: self.viewer.clone(),
+            settings: self.settings.clone(),
             view,
             region: region.map(Coverage::rectangle),
             task: None,
@@ -284,7 +284,7 @@ impl<T: ?Sized + tool::Surface> FlatField<T> {
 }
 
 pub(super) struct FlatTool {
-    viewer: viewer::Handle,
+    settings: viewer::ViewingSettings,
     pub(super) view: canvas::SourceView,
     pub(super) region: Option<Coverage>,
     pub(super) task: Option<Task<()>>,
@@ -344,7 +344,7 @@ impl tool::Tool for FlatTool {
         let blocked = cx.has_modal();
         let view = AreaView::new(canvas, &mut self.viewport, composition, blocked);
         let layout = view.layout;
-        let viewing = self.viewer.viewing().unwrap_or_default();
+        let viewing = self.settings.get();
         let displayed = self.view.paint(canvas, layout, viewing, cx);
         if let Some(AreaChange::Patch(region) | AreaChange::Area(region)) =
             view.select(&mut self.drag, self.region, Selection::ImageSample)

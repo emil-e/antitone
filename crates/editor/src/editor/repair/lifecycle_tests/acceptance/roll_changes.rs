@@ -21,7 +21,7 @@ fn photos() -> (Editor, tempfile::TempDir, PathBuf) {
 fn import_keeps_the_repair_owner_and_normal_edit_authority_decides_completion_conflicts() {
     for finish_first in [false, true] {
         let (editor, _directory, second) = photos();
-        let source = editor.document.viewer.id().unwrap();
+        let source = editor.document.view().id().unwrap();
         let view = editor.visit_lifetime();
         with_search(editor, |app, gate| {
             app.enter(|editor, cx| {
@@ -84,8 +84,8 @@ fn import_keeps_the_repair_owner_and_normal_edit_authority_decides_completion_co
             }
             app.read(|editor| {
                 assert!(editor.repairing());
-                assert_eq!(editor.document.viewer.id(), Some(source));
-                assert!(view.upgrade().is_some());
+                assert_eq!(editor.document.view().id(), Some(source));
+                assert!(view.is_live());
                 assert_eq!(editor.document.accepted().project.sources.len(), 2);
                 assert_eq!(
                     editor
@@ -107,7 +107,7 @@ fn import_keeps_the_repair_owner_and_normal_edit_authority_decides_completion_co
 #[test]
 fn search_held_through_import_can_publish_after_import_releases_edit_authority() {
     let (editor, _directory, second) = photos();
-    let source = editor.document.viewer.id().unwrap();
+    let source = editor.document.view().id().unwrap();
     let view = editor.visit_lifetime();
     with_search(editor, |app, gate| {
         app.enter(|editor, cx| {
@@ -128,8 +128,8 @@ fn search_held_through_import_can_publish_after_import_releases_edit_authority()
         settled(app);
         app.read(|editor| {
             assert!(editor.repairing());
-            assert!(view.upgrade().is_some());
-            assert_eq!(editor.document.viewer.id(), Some(source));
+            assert!(view.is_live());
+            assert_eq!(editor.document.view().id(), Some(source));
             assert_eq!(editor.document.accepted().project.sources.len(), 2);
             assert_eq!(
                 editor
@@ -152,7 +152,7 @@ fn search_held_through_import_can_publish_after_import_releases_edit_authority()
 #[test]
 fn cancelled_removal_keeps_the_search_but_confirmation_retires_it_and_late_result() {
     let (editor, _directory, _) = photos();
-    let source = editor.document.viewer.id().unwrap();
+    let source = editor.document.view().id().unwrap();
     with_search(editor, |app, gate| {
         app.enter(|editor, cx| {
             queue(editor, [80, 80], cx);

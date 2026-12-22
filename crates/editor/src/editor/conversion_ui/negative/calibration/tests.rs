@@ -16,12 +16,12 @@ fn setup(path: &str) -> Editor {
         }
         .into(),
     );
-    editor.document.viewer.set_source(false);
+    editor.document.view().set_source(false);
     editor
 }
 
 fn patch(editor: &Editor) -> crate::coverage::Coverage {
-    let area = editor.document.viewer.loaded().unwrap().area();
+    let area = editor.document.view().loaded().unwrap().area();
     crate::coverage::Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -40,7 +40,7 @@ fn measured_reference(editor: &Editor, region: crate::coverage::Coverage) -> DVe
     .unwrap();
     let actual = query::reference(
         measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-        &editor.document.viewer.loaded().unwrap().developed,
+        &editor.document.view().loaded().unwrap().developed,
         None,
         region,
         &|| false,
@@ -67,7 +67,7 @@ fn reference_accepts_positive_camera_light_below_one_code_but_not_zero() {
         let file = crate::raw_fixture::bayer_dng_with_rgb([code; 3]);
         let editor = setup(file.path().to_str().unwrap());
         let gpu = editor.gpu.as_ref().unwrap();
-        let source = &editor.document.viewer.loaded().unwrap().developed;
+        let source = &editor.document.view().loaded().unwrap().developed;
         let area = source.area();
         let map = crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
@@ -102,12 +102,12 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
         crate::raw_fixture::bayer_dng_with_as_shot_samples([2, 1, 1], |_, _| [350, 600, 450]);
     let mut editor = setup(file.path().to_str().unwrap());
     editor.set_dmin(None);
-    editor.document.viewer.set_source(true);
+    editor.document.view().set_source(true);
     editor
         .document
-        .viewer
+        .view()
         .set_source_white_balance(crate::raw::SourceWhiteBalance::AsShot);
-    editor.document.viewer.set_source_exposure(2.);
+    editor.document.view().set_source_exposure(2.);
     let region = patch(&editor);
     let measured = measured_reference(&editor, region);
     let before = editor.document.accepted().project.clone();
@@ -136,12 +136,12 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
                 Some("Calibration pick")
             );
             assert!(editor.test_pick().is_none());
-            assert!(!editor.document.viewer.showing_source());
+            assert!(!editor.document.view().showing_source());
             assert_eq!(
-                editor.document.viewer.viewing().white_balance,
+                editor.document.view().viewing().white_balance,
                 crate::raw::SourceWhiteBalance::AsShot
             );
-            assert_eq!(editor.document.viewer.viewing().exposure, 2.);
+            assert_eq!(editor.document.view().viewing().exposure, 2.);
             editor.prepared_positive_recipe().unwrap();
         });
         app.enter(|editor, cx| {

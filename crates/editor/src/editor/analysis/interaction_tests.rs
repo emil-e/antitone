@@ -109,7 +109,7 @@ fn changing_input_from_review_retires_its_projection_even_without_a_source_provi
                 );
                 assert_eq!(editor.document.accepted().project.sources, before.sources);
                 if fail {
-                    assert!(editor.document.viewer.loaded().is_none());
+                    assert!(editor.document.view().loaded().is_none());
                     assert!(editor.status.get().contains("Source services unavailable"));
                 }
             });
@@ -352,8 +352,8 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
     for source in [false, true] {
         let sources = source_loading::SourceLoader::new();
         let mut editor = fixture(sources.clone());
-        editor.document.viewer.set_source(source);
-        let id = editor.document.viewer.id().unwrap();
+        editor.document.view().set_source(source);
+        let id = editor.document.view().id().unwrap();
         let area = editor.document.source_area(id).unwrap();
         let mut roll = Orientation::default();
         roll.turn_clockwise();
@@ -371,9 +371,9 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
             height: area.height - 8,
         }));
         let uncropped = Composition::new(area, roll, editor.photo_orientation()).unwrap();
-        assert_ne!(editor.document.viewer.framing(area).unwrap(), uncropped);
-        editor.document.viewer.viewport_mut().zoom = Some(1.75);
-        let normal_viewport = editor.document.viewer.viewport();
+        assert_ne!(editor.document.view().framing(area).unwrap(), uncropped);
+        editor.document.view().viewport_mut().zoom = Some(1.75);
+        let normal_viewport = editor.document.view().viewport();
         let before = editor.document.accepted().project.clone();
         with_application(editor, |app| {
             app.enter(|editor, cx| editor.request_manual_analysis(cx));
@@ -399,8 +399,8 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 );
                 assert_eq!(editor.test_pick_region(), Some(region));
                 assert_eq!(editor.document.analysis_viewport(), draft_viewport);
-                assert_eq!(editor.document.viewer.viewport(), normal_viewport);
-                assert_eq!(editor.document.viewer.showing_source(), source);
+                assert_eq!(editor.document.view().viewport(), normal_viewport);
+                assert_eq!(editor.document.view().showing_source(), source);
                 assert_eq!(editor.document.accepted().project, before);
                 let cancellation = editor
                     .document
@@ -411,8 +411,8 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 editor.end_tool();
                 assert!(cancellation.is_cancelled());
                 assert!(!editor.has_hosted_tool());
-                assert_eq!(editor.document.viewer.viewport(), normal_viewport);
-                assert_eq!(editor.document.viewer.showing_source(), source);
+                assert_eq!(editor.document.view().viewport(), normal_viewport);
+                assert_eq!(editor.document.view().showing_source(), source);
                 assert_eq!(editor.document.accepted().project, before);
                 assert!(editor.history_label(Direction::Undo).is_none());
             });

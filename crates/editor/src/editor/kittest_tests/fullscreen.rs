@@ -80,7 +80,7 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 harness.step();
                 let preferences = harness.read(|editor| editor.preferences.clone());
                 let project = harness.read(|editor| editor.document.accepted().project.clone());
-                let viewport = harness.read(|editor| editor.document.viewer.viewport());
+                let viewport = harness.read(|editor| editor.document.view().viewport());
                 let workspace = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
                 harness.get_by_label("Fullscreen viewing").click();
                 harness.step();
@@ -112,12 +112,12 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 assert_eq!(fit.size(), exit.size());
                 harness.get_by_label("View source").click();
                 harness.step();
-                harness.read(|editor| assert!(editor.document.viewer.showing_source()));
+                harness.read(|editor| assert!(editor.document.view().showing_source()));
                 harness.get_by_label("Source inspection").click();
                 harness.step();
                 workflow::enter_numeric(&mut harness, "Exposure", "1.234567");
                 harness
-                    .read(|editor| assert_eq!(editor.document.viewer.viewing().exposure, 1.234567));
+                    .read(|editor| assert_eq!(editor.document.view().viewing().exposure, 1.234567));
                 key(&mut harness, egui::Key::Escape);
                 harness.read(|editor| {
                     assert!(editor.fullscreen.is_some(), "popover owns first Escape")
@@ -150,14 +150,14 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 harness.read(|editor| assert!(editor.fullscreen.is_none()));
                 assert!(harness.query_by_label("Scopes").is_some());
                 assert!(harness.query_by_label("patches.dng").is_some());
-                harness.read(|editor| assert_eq!(editor.document.viewer.viewport(), viewport));
+                harness.read(|editor| assert_eq!(editor.document.view().viewport(), viewport));
                 harness.read(|editor| assert_eq!(editor.preferences, preferences));
                 harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
                 harness.read(|editor| {
                     assert_eq!(
                         (
-                            editor.document.viewer.showing_source(),
-                            editor.document.viewer.viewing().exposure
+                            editor.document.view().showing_source(),
+                            editor.document.view().viewing().exposure
                         ),
                         (true, 1.234567)
                     )
@@ -258,7 +258,7 @@ fn fullscreen_overlay_autohides_reveals_and_retains_editing_and_keyboard_access(
         workflow::enter_numeric(&mut harness, "Exposure", "2.123456789");
         elapse(&mut harness, 3.);
         assert!(harness.query_by_label("Exit fullscreen").is_some());
-        harness.read(|editor| assert_eq!(editor.document.viewer.viewing().exposure, 2.123456789));
+        harness.read(|editor| assert_eq!(editor.document.view().viewing().exposure, 2.123456789));
         key(&mut harness, egui::Key::Escape);
         elapse(&mut harness, 3.);
         assert!(harness.query_by_label("Exit fullscreen").is_none());

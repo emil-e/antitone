@@ -145,7 +145,7 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
 fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through_rotated_crops() {
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         harness.update(|editor| {
-            let area = editor.document.viewer.loaded().unwrap().area();
+            let area = editor.document.view().loaded().unwrap().area();
             editor
                 .document
                 .fixture()
@@ -175,7 +175,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             workflow::wait_settled(&mut harness);
             let before = harness.read(|editor| editor.document.accepted().project.clone());
             let (input, snapshot, layout, start) = harness.read(|editor| {
-                let input = editor.document.viewer.photograph().unwrap();
+                let input = editor.document.view().photograph().unwrap();
                 let snapshot = input.grade.clone();
                 let layout = editor.canvas_frame.layout.unwrap().0;
                 let start = endpoint(editor);
@@ -339,7 +339,7 @@ fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
             click(&mut h, "View source");
             h.get_by_label("Switch to the positive view to edit the gradient.");
             h.read(|editor| {
-                assert!(editor.creating_mask() && editor.document.viewer.showing_source())
+                assert!(editor.creating_mask() && editor.document.view().showing_source())
             });
             click(&mut h, "View source");
             let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
@@ -461,7 +461,7 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
             );
             let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
             h.update(|editor| {
-                editor.document.viewer.viewport_mut().zoom_at(
+                editor.document.view().viewport_mut().zoom_at(
                     layout,
                     1.,
                     2.,
@@ -485,12 +485,12 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
             };
             let start = layout.screen_frame_point(layout.composition.source_to_frame(point));
             let end = start + egui::vec2(20., 15.);
-            let viewport = h.read(|editor| editor.document.viewer.viewport());
+            let viewport = h.read(|editor| editor.document.view().viewport());
             hold_drag(&mut h, start, end);
             h.read(|editor| {
                 assert!(editor.mask_dragging());
                 assert_eq!(
-                    editor.document.viewer.viewport(),
+                    editor.document.view().viewport(),
                     viewport,
                     "primary mask dragging does not pan"
                 );
@@ -512,10 +512,10 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
             }
             h.key_press(egui::Key::Z);
             h.step();
-            h.read(|editor| assert!(editor.document.viewer.viewport().zoom.is_none()));
+            h.read(|editor| assert!(editor.document.view().viewport().zoom.is_none()));
             h.event(egui::Event::Zoom(1.25));
             h.step();
-            h.read(|editor| assert!(editor.document.viewer.viewport().zoom.is_some()));
+            h.read(|editor| assert!(editor.document.view().viewport().zoom.is_some()));
             for pressed in [true, false] {
                 h.event(egui::Event::PointerButton {
                     pos: end,
@@ -526,7 +526,7 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
                 h.hover_at(end + egui::vec2(10., 5.));
                 h.step();
             }
-            h.read(|editor| assert_ne!(editor.document.viewer.viewport(), viewport));
+            h.read(|editor| assert_ne!(editor.document.view().viewport(), viewport));
             h.read(|editor| assert_ne!(editor.canvas_frame.layout.unwrap().0.image, layout.image));
             let preview = h.read(|editor| {
                 editor
@@ -549,7 +549,7 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
                         .document
                         .accepted()
                         .project
-                        .source(editor.document.viewer.id().unwrap())
+                        .source(editor.document.view().id().unwrap())
                         .unwrap()
                         .adjustment_layers,
                     preview
@@ -557,7 +557,7 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
             });
             h.key_press(egui::Key::Z);
             h.step();
-            h.read(|editor| assert!(editor.document.viewer.viewport().zoom.is_none()));
+            h.read(|editor| assert!(editor.document.view().viewport().zoom.is_none()));
         }
     });
 }

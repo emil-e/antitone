@@ -11,7 +11,7 @@ use crate::{
         tests::fixture_gpu,
         tool::{Action, Tool, ToolHost},
         ui::test_support::pointer,
-        viewer::Viewer,
+        viewer::Browser,
         workspace_input::WorkspaceInput,
     },
     photographic::stages::look::Looks,
@@ -46,7 +46,7 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
         queue.clone(),
         Arc::new(Looks::new(device)),
     ));
-    let mut viewer = Viewer::new(
+    let mut viewer = Browser::new(
         editing.reader(),
         display.photo_preview(),
         Some(crate::acquisition::Acquisition::new(
@@ -57,7 +57,6 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
     );
     let host = ToolHost::<dyn Tool>::default();
     let tools = host.handle();
-    let picker = Picker::new(viewer.handle(), tools.clone());
     let input = WorkspaceInput::default();
     let activities = Activities::new(input.clone());
     let dialogs = Dialogs::new(input);
@@ -75,6 +74,7 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
             !viewer.loading() && !viewer.preview().preparing_proxy()
         });
 
+        let picker = Picker::new(viewer.handle(), tools.clone());
         let photograph = viewer.handle();
         let sample = start(picker.pick(&cx, Display::sample("Grey swatch"), move || {
             photograph.photograph().unwrap()
@@ -84,7 +84,7 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
         // Neither the grade at installation nor the one on resumption is the
         // photograph under the pointer when the user submits.
         let mut edit = editing
-            .edit_photo("Exposure", id, viewer.lifetime())
+            .edit_photo("Exposure", viewer.edit_target())
             .unwrap();
         edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75)
             .unwrap();
@@ -151,7 +151,7 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
 #[test]
 fn submitting_a_measurement_can_install_the_next_picker() {
     let editing = Editing::new(Document::default()).unwrap();
-    let viewer = Viewer::new(editing.reader(), Default::default(), None);
+    let viewer = Browser::new(editing.reader(), Default::default(), None);
     let host = ToolHost::<dyn Tool>::default();
     let tools = host.handle();
     let picker = Rc::new(Picker::new(viewer.handle(), tools.clone()));

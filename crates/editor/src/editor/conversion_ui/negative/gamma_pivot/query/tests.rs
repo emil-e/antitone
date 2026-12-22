@@ -214,7 +214,7 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
 #[test]
 fn corrected_nonuniform_source_coverage_matches_individually_transformed_originals() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let area = editor.document.viewer.loaded().unwrap().area();
+    let area = editor.document.view().loaded().unwrap().area();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],

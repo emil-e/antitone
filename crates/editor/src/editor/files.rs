@@ -224,11 +224,11 @@ impl Editor {
                 editor.document.retain_source_evidence();
                 editor.document.roll_selection.reconcile(
                     &editor.document.accepted().project,
-                    editor.document.viewer.id(),
+                    editor.document.view().id(),
                 );
                 editor.welcome = false;
                 editor.status.set("Photos added");
-                let load = if editor.document.viewer.id().is_none() {
+                let load = if editor.document.view().id().is_none() {
                     editor.document.accepted().project.source_ids().next()
                 } else {
                     None

@@ -138,7 +138,7 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
                 .film_baseline_mut()
                 .unwrap()
                 .exposure = 0.25;
-            let current = editor.document.viewer.id().unwrap();
+            let current = editor.document.view().id().unwrap();
             editor
                 .document
                 .fixture()
@@ -250,7 +250,7 @@ fn external_edit_publication_never_saves_or_closes_the_project() {
                     .film_baseline_mut()
                     .unwrap()
                     .exposure = 0.5;
-                let current = editor.document.viewer.id().unwrap();
+                let current = editor.document.view().id().unwrap();
                 editor
                     .document
                     .fixture()
@@ -334,8 +334,8 @@ fn external_session_import_history_and_departure(
         let assert_loading = |editor: &Editor| {
             if let Some(held) = &held {
                 assert!(!held.is_retired(), "the selected request remains live");
-                assert!(editor.document.viewer.loading());
-                assert!(editor.document.viewer.loaded().is_none());
+                assert!(editor.document.view().loading());
+                assert!(editor.document.view().loaded().is_none());
                 assert!(
                     editor
                         .activities
@@ -470,8 +470,8 @@ fn external_session_import_history_and_departure(
             h.read(|editor| {
                 assert!(editor.document.accepted().project.sources.is_empty());
                 assert!(editor.document.external_edit.session.is_none());
-                assert!(!editor.document.viewer.loading());
-                assert!(editor.document.viewer.loaded().is_none());
+                assert!(!editor.document.view().loading());
+                assert!(editor.document.view().loaded().is_none());
                 assert!(editor.canvas_frame.displayed.is_none());
             });
         }

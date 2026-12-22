@@ -1,11 +1,12 @@
-use super::Editor;
+use super::{Editor, document_scope::DocumentScope, viewer::PhotoView};
 use std::rc::Rc;
 
 #[cfg(test)]
 mod tests;
 
-/// Workspace interactions and selection feedback for the viewer’s current visit.
+/// The photograph and all workspace interactions that retire on departure.
 pub(super) struct PhotoScope {
+    view: PhotoView,
     pub adjustment_layers: super::adjustment_layers::Layers<dyn super::tool::WorkspaceTool>,
     pub grade_control: super::editing::controls::Control,
     pub tools: super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
@@ -26,22 +27,16 @@ pub(super) struct PhotoScope {
 impl PhotoScope {
     pub(super) fn new(
         host: &super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
-        viewer: super::viewer::Handle,
+        view: PhotoView,
         writer: super::editing::session::Writer,
     ) -> Self {
         let tools = host.another_scope();
+        let photo = view.handle();
         Self {
-            picker: Rc::new(super::picking::Picker::new(viewer.clone(), tools.handle())),
-            repair: super::repair::ManualRepair::new(
-                viewer.clone(),
-                writer.clone(),
-                tools.handle(),
-            ),
-            adjustment_layers: super::adjustment_layers::Layers::new(
-                viewer,
-                writer,
-                tools.handle(),
-            ),
+            view,
+            picker: Rc::new(super::picking::Picker::new(photo.clone(), tools.handle())),
+            repair: super::repair::ManualRepair::new(photo.clone(), writer.clone(), tools.handle()),
+            adjustment_layers: super::adjustment_layers::Layers::new(photo, writer, tools.handle()),
             grade_control: Default::default(),
             tools,
             crop: Default::default(),
@@ -58,6 +53,12 @@ impl PhotoScope {
     }
 }
 
+impl DocumentScope {
+    pub(super) fn view(&self) -> &PhotoView {
+        &self.visit.view
+    }
+}
+
 impl Editor {
     pub(super) fn retain_photo_interaction(&mut self, task: Option<crate::application::Task<()>>) {
         if task.is_none() {
@@ -67,39 +68,33 @@ impl Editor {
     }
 
     #[cfg(test)]
-    pub(super) fn visit_lifetime(&self) -> std::sync::Weak<()> {
-        self.document.viewer.lifetime()
+    pub(super) fn visit_lifetime(&self) -> super::viewer::PhotoHandle {
+        self.document.view().handle()
     }
 
     #[cfg(test)]
     pub(super) fn reinterpret_photo(&mut self) {
-        let id = self.document.viewer.id();
-        self.document.viewer.reset(id);
-        self.begin_visit();
+        let id = self.document.view().id();
+        self.begin_visit(id);
     }
 
     #[cfg(test)]
     pub(super) fn replace_photo_scope(&mut self, source: Option<super::SourceId>) {
         let visit = &self.document.visit;
-        let viewport = self.document.viewer.viewport();
+        let viewport = self.document.view().viewport();
         // Temporary reference views retire gestures, not the selected layer's identity.
         let selection =
-            (self.document.viewer.id() == source).then(|| visit.adjustment_layers.target());
+            (self.document.view().id() == source).then(|| visit.adjustment_layers.target());
 
-        self.document.viewer.reset(source);
-        self.begin_visit();
-        self.document.viewer.set_viewport(viewport);
+        self.begin_visit(source);
+        self.document.view().set_viewport(viewport);
         if let Some(target) = selection {
             self.select_adjustment_layer(target);
         }
     }
 
-    pub(super) fn begin_visit(&mut self) {
+    pub(super) fn begin_visit(&mut self, source: Option<super::SourceId>) {
         self.canvas_frame = Default::default();
-        self.document.visit = PhotoScope::new(
-            &self.document.tools,
-            self.document.viewer.handle(),
-            self.document.editing.writer(),
-        );
+        self.document.reset_view(source);
     }
 }

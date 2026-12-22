@@ -48,7 +48,7 @@ impl SelectionTiming {
 
 impl Editor {
     pub(super) fn set_selection_timing(&mut self, timing: Option<Arc<SelectionTiming>>) {
-        self.document.viewer.observe_paint(
+        self.document.view().observe_paint(
             timing
                 .clone()
                 .map(|timing| move |stage| timing.painted(stage)),

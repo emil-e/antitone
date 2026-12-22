@@ -198,7 +198,7 @@ impl DocumentScope {
             .upgrade()
             .expect("active review");
         let view = &tool.borrow().view;
-        if view.visit.ptr_eq(&self.viewer.lifetime()) {
+        if view.visit.same_view(&self.view().handle()) {
             view.viewport
         } else {
             Default::default()
@@ -213,7 +213,7 @@ impl DocumentScope {
             .upgrade()
             .expect("active review");
         let view = &mut tool.borrow_mut().view;
-        view.visit = self.viewer.lifetime();
+        view.visit = self.view().handle();
         view.viewport.zoom = Some(zoom);
     }
 
@@ -239,11 +239,11 @@ impl DocumentScope {
     }
 
     pub(in crate::editor) fn analysis_region(&self) -> Option<Coverage> {
-        self.active_analysis()?.selected_region(self.viewer.id()?)
+        self.active_analysis()?.selected_region(self.view().id()?)
     }
 
     pub(in crate::editor) fn set_analysis_region(&self, region: Coverage) {
-        if let (Some(operation), Some(id)) = (self.active_analysis(), self.viewer.id()) {
+        if let (Some(operation), Some(id)) = (self.active_analysis(), self.view().id()) {
             operation.edit_region(id, region).unwrap();
         }
     }

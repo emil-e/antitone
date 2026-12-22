@@ -49,14 +49,14 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
             |editor, cx| editor.add_raws(vec![path], cx),
         );
         assert!(
-            editor.document.viewer.loaded().is_some(),
+            editor.document.view().loaded().is_some(),
             "{}",
             editor.status
         );
         assert!(
             editor
                 .document
-                .viewer
+                .view()
                 .loaded()
                 .unwrap()
                 .developed
@@ -91,7 +91,7 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
             |editor, cx| editor.open_project(project_path, cx),
         );
         assert!(
-            editor.document.viewer.loaded().is_some() && editor.dialogs.message().is_none(),
+            editor.document.view().loaded().is_some() && editor.dialogs.message().is_none(),
             "{}",
             editor.status
         );
@@ -151,7 +151,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             },
         );
         assert!(
-            editor.document.viewer.loaded().is_some(),
+            editor.document.view().loaded().is_some(),
             "{}",
             editor.status
         );
@@ -197,7 +197,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             match format {
                 OutputFormat::Tiff(target) => {
                     let mut decoder = Decoder::new(std::fs::File::open(&path).unwrap()).unwrap();
-                    let area = editor.document.viewer.loaded().unwrap().area();
+                    let area = editor.document.view().loaded().unwrap().area();
                     let size = [area.width, area.height];
                     assert_eq!(decoder.dimensions().unwrap(), (size[0], size[1]));
                     assert_eq!(
@@ -221,7 +221,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
         let captured = directory.path().join("captured.tif");
         let mut edited = editor.document.accepted().project.clone();
         let layers = edited
-            .source_mut(editor.document.viewer.id().unwrap())
+            .source_mut(editor.document.view().id().unwrap())
             .unwrap()
             .adjustment_layers
             .as_mut()
@@ -248,11 +248,11 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
         assert_eq!(editor.document.accepted().project, edited);
         assert_eq!(editor.photo_settings().exposure, 0.75);
         editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
-            let source = editor.document.viewer.id().unwrap();
+            let source = editor.document.view().id().unwrap();
             editor.start_source_acquisition(source, cx);
         });
         assert!(
-            editor.document.viewer.loaded().is_some(),
+            editor.document.view().loaded().is_some(),
             "{}",
             editor.status
         );
@@ -309,7 +309,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             .input
             .film_baseline_mut()
             .unwrap() = FilmBaseline::default();
-        let area = editor.document.viewer.loaded().unwrap().area();
+        let area = editor.document.view().loaded().unwrap().area();
         *editor.photo_crop_mut() = Some(Crop {
             center: [
                 f64::from(area.x) + f64::from(area.width) / 2.,
@@ -319,7 +319,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             angle: 0.13,
         });
 
-        let id = editor.document.viewer.id().unwrap();
+        let id = editor.document.view().id().unwrap();
         editor
             .document
             .fixture()
@@ -367,7 +367,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             assert!(
                 editor
                     .document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .completed_capture()
@@ -404,7 +404,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             assert!(
                 editor
                     .document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .completed_capture()

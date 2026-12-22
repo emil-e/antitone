@@ -29,11 +29,11 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
             if warm {
                 app.enter(|editor, cx| editor.request_working(base.clone(), cx));
                 app.run_until(Duration::from_secs(15), |e| {
-                    e.document.viewer.preview().working.support_ready()
+                    e.document.view().preview().working.support_ready()
                 });
                 let base_frame = app.read(|e| {
                     e.document
-                        .viewer
+                        .view()
                         .preview()
                         .working
                         .prepared()
@@ -53,13 +53,13 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
                 Some(release)
             } else {
                 app.run_until(Duration::from_secs(15), |e| {
-                    e.document.viewer.preview().working.support_ready()
+                    e.document.view().preview().working.support_ready()
                 });
                 None
             };
             app.read(|editor| {
                 assert_eq!(
-                    editor.document.viewer.preview().working.current_frame(),
+                    editor.document.view().preview().working.current_frame(),
                     Some(first.frame)
                 )
             });
@@ -68,7 +68,7 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
                 release.send(()).unwrap();
             }
             app.run_until(Duration::from_secs(15), |editor| {
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 if !warm {
                     assert!(
                         working

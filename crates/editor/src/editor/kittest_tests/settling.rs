@@ -71,8 +71,8 @@ impl HeldPhoto {
             .wait_in(&mut harness.application, Duration::from_secs(60));
         assert!(self.request.replace(Some(request)).is_none());
         harness.read(|editor| {
-            assert!(editor.document.viewer.loading());
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(editor.document.view().loading());
+            assert!(editor.document.view().loaded().is_none());
         });
     }
 
@@ -141,7 +141,7 @@ fn open_fixture_returns_accepted_metadata_before_selected_photo_finishes() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.viewer.loaded().is_some(),
+                editor.document.view().loaded().is_some(),
                 "{}",
                 editor.status
             )
@@ -172,8 +172,8 @@ fn calibration_picker_can_start_as_soon_as_a_photo_is_selected() {
         harness.get_by_role_and_label(Role::Button, picker).click();
         wait_for(&mut harness, |editor| editor.picking());
         harness.read(|editor| {
-            assert!(editor.document.viewer.loading());
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(editor.document.view().loading());
+            assert!(editor.document.view().loaded().is_none());
         });
 
         held.release();
@@ -198,7 +198,7 @@ fn analyze_shelf_click_starts_its_own_preparation_before_selected_photo_finishes
                 "{}",
                 editor.status
             );
-            assert!(editor.document.viewer.loading());
+            assert!(editor.document.view().loading());
         });
         held.release();
         wait_for(&mut harness, |editor| {
@@ -212,7 +212,7 @@ fn analyze_shelf_click_starts_its_own_preparation_before_selected_photo_finishes
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(editor.calibration().is_some(), "{}", editor.status);
-            assert!(!editor.document.viewer.showing_source());
+            assert!(!editor.document.view().showing_source());
         });
     });
 }
@@ -243,7 +243,7 @@ fn open_fixture_presents_an_actionable_decision_during_independent_photo_loading
             wait_for(&mut harness, |editor| editor.dialogs.is_open());
             harness.read(|editor| {
                 assert!(editor.document.files.pending() && editor.dialogs.is_open());
-                assert!(editor.document.viewer.loading());
+                assert!(editor.document.view().loading());
             });
             let cancel = harness.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel");
             assert!(!cancel.accesskit_node().is_disabled());
@@ -254,7 +254,7 @@ fn open_fixture_presents_an_actionable_decision_during_independent_photo_loading
             harness.read(|editor| {
                 assert!(!editor.dialogs.is_open());
                 assert_eq!(editor.document.accepted().project, before);
-                assert!(editor.document.viewer.loading());
+                assert!(editor.document.view().loading());
             });
         }
         held.release();

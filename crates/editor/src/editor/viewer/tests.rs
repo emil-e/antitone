@@ -11,6 +11,53 @@ use crate::{
 use egui_kittest::TestRenderer;
 use std::time::Duration;
 
+/// Standalone composition: no document scope or workspace interactions.
+pub(in crate::editor) struct Browser {
+    viewer: Viewer,
+    view: PhotoView,
+}
+
+impl Browser {
+    pub(in crate::editor) fn new(
+        reader: Reader,
+        preview: PhotoPreview,
+        acquisition: Option<Acquisition>,
+    ) -> Self {
+        let mut viewer = Viewer::new(reader, acquisition, Default::default());
+        let view = viewer.visit(None, preview);
+        Self { viewer, view }
+    }
+
+    pub(in crate::editor) fn select<'scope>(
+        &mut self,
+        id: SourceId,
+        executor: &Executor<'scope>,
+        arrived: impl FnOnce(Result<&NativePhoto, String>) + 'scope,
+    ) -> Result<(), Error> {
+        let (view, result) = self
+            .viewer
+            .select(id, self.view.fresh_preview(), executor, arrived);
+        self.view = view;
+        result
+    }
+
+    pub(in crate::editor) fn following(&self) -> Handle {
+        self.viewer.handle()
+    }
+
+    pub(in crate::editor) fn reset(&mut self, id: Option<SourceId>) {
+        self.view = self.viewer.visit(id, self.view.fresh_preview());
+    }
+}
+
+impl std::ops::Deref for Browser {
+    type Target = PhotoView;
+
+    fn deref(&self) -> &PhotoView {
+        &self.view
+    }
+}
+
 pub(super) fn display() -> Display {
     let (device, queue) = fixture_gpu();
     Display::new(PreviewRenderer::new(
@@ -20,7 +67,7 @@ pub(super) fn display() -> Display {
     ))
 }
 
-fn paint(executor: &Executor<'_>, left: &Viewer, right: &Viewer) -> usize {
+fn paint(executor: &Executor<'_>, left: &Browser, right: &Browser) -> usize {
     let (device, queue) = fixture_gpu();
     let context = egui::Context::default();
     let mut renderer = crate::editor::kittest_tests::offscreen_renderer(device, queue);
@@ -72,7 +119,7 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
     let loader = SourceLoader::new();
     let display = display();
     let [mut left, mut right] = [a, b].map(|_| {
-        Viewer::new(
+        Browser::new(
             editing.reader(),
             display.photo_preview(),
             Some(crate::acquisition::Acquisition::new(
@@ -83,10 +130,11 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
         )
     });
     drop(display);
-    let handle = left.handle();
+    let handle = left.following();
+    let settings = left.viewer.settings();
     with_application((), |app| {
         let executor = app.access().executor();
-        let select = |viewer: &mut Viewer, id| {
+        let select = |viewer: &mut Browser, id| {
             viewer
                 .select(id, &executor, |result| {
                     result.unwrap();
@@ -96,15 +144,17 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
         select(&mut left, a);
         select(&mut right, a);
         assert!(left.loading() && right.loading());
-        let ready = |viewer: &Viewer| !viewer.loading() && !viewer.updating(false);
+        let ready = |viewer: &Browser| !viewer.loading() && !viewer.updating(false);
         app.run_until(Duration::from_secs(30), |_| ready(&left) && ready(&right));
-        let original = handle.photograph().unwrap();
+        let original = handle.current().photograph().unwrap();
         assert_eq!(original, right.photograph().unwrap());
-        let first = left.lifetime();
-        let mut drag = editing.edit_photo("Exposure", a, first.clone()).unwrap();
+        let first = left.handle();
+        let target = first.edit_target();
+        assert!(first.same_view(&handle.current()));
+        let mut drag = editing.edit_photo("Exposure", target.clone()).unwrap();
         drag.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75)
             .unwrap();
-        let changed = handle.photograph().unwrap();
+        let changed = handle.current().photograph().unwrap();
         assert_eq!(changed.baseline.exposure, 0.75);
         assert_eq!(right.photograph().unwrap(), changed);
         assert_eq!(editing.accepted().image_recipe(a).unwrap(), original);
@@ -125,22 +175,35 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
         assert_eq!(right.viewing().exposure, 0.);
         select(&mut left, b);
         assert_eq!(left.viewing().exposure, 1.25);
-        assert!(first.upgrade().is_none());
+        assert_eq!(settings.get().exposure, 1.25);
+        assert!(!first.is_live());
+        assert_eq!(first.id(), None);
+        assert!(first.loaded().is_none());
+        assert!(matches!(first.photograph(), Err(Error::Cancelled)));
+        assert_eq!(handle.current().id(), Some(b));
+        assert_eq!(first.viewport(), None);
+        first.set_viewport(right.viewport());
+        assert!(left.viewport().zoom.is_none());
         assert!(editing.writer().commit(drag).is_err());
         assert_eq!(right.photograph().unwrap(), original);
         app.run_until(Duration::from_secs(30), |_| ready(&left));
         assert_eq!(left.loaded().unwrap().key.path(), files[1].path());
         assert_eq!(
-            handle.photograph().unwrap(),
+            handle.current().photograph().unwrap(),
             editing.accepted().image_recipe(b).unwrap()
         );
         select(&mut left, a);
-        assert_eq!(handle.photograph().unwrap(), original);
-        assert!(editing.edit_photo("Expired", a, first).is_err());
+        assert_eq!(handle.current().photograph().unwrap(), original);
+        assert!(!first.same_view(&handle.current()));
+        assert!(first.selected().is_none());
+        assert!(editing.edit_photo("Expired", target).is_err());
         assert_eq!(right.viewport().zoom, Some(1.));
         assert_eq!(right.loaded().unwrap().key.path(), files[0].path());
         drop(left);
-        assert!(matches!(handle.photograph(), Err(Error::Cancelled)));
+        assert!(matches!(
+            handle.current().photograph(),
+            Err(Error::Cancelled)
+        ));
         assert_eq!(right.photograph().unwrap(), original);
     });
     loader.close();
@@ -158,7 +221,7 @@ fn one_viewer_paints_source_on_different_surfaces_without_switching_the_normal_v
     let id = document.project.sources[0].id;
     let editing = Editing::new(document).unwrap();
     let loader = SourceLoader::new();
-    let mut viewer = Viewer::new(
+    let mut viewer = Browser::new(
         editing.reader(),
         display().photo_preview(),
         Some(Acquisition::new(
@@ -268,7 +331,7 @@ fn retiring_the_visit_from_its_arrival_callback_cannot_start_a_proxy_for_its_suc
     let id = document.project.sources[0].id;
     let editing = Editing::new(document).unwrap();
     let loader = SourceLoader::new();
-    let viewer = Viewer::new(
+    let viewer = Browser::new(
         editing.reader(),
         display().photo_preview(),
         Some(crate::acquisition::Acquisition::new(
@@ -308,7 +371,7 @@ fn only_the_current_visit_can_deliver_an_acquisition_failure() {
         )
         .unwrap();
     let editing = Editing::new(document).unwrap();
-    let mut viewer = Viewer::new(editing.reader(), PhotoPreview::default(), None);
+    let mut viewer = Browser::new(editing.reader(), PhotoPreview::default(), None);
     with_application((), |app| {
         let executor = app.access().executor();
         viewer

@@ -31,7 +31,7 @@ impl WorkspaceTool for AroundCanvas {
         editor: &mut Editor,
         _cx: &UiContext<'_, Editor>,
     ) -> Option<canvas::Paint> {
-        let mut shared = editor.document.viewer.viewport_mut();
+        let mut shared = editor.document.view().viewport_mut();
         let viewport = self.viewport.as_mut().unwrap_or(&mut shared);
         let mut layout = canvas.layout(viewport, selected?);
         self.trace.borrow_mut().push(("before", layout.scale));
@@ -58,7 +58,7 @@ fn tool_composes_layout_and_wraps_or_omits_navigation_with_its_chosen_viewport()
                 let trace = Rc::new(RefCell::new(Vec::new()));
                 let mut editor = Editor::state();
                 crate::editor::tests::add_ready_fixture(&mut editor);
-                editor.document.viewer.viewport_mut().zoom = Some(1.);
+                editor.document.view().viewport_mut().zoom = Some(1.);
                 let mut viewport = Viewport::default();
                 viewport.zoom = Some(1.);
                 assert!(
@@ -120,7 +120,7 @@ fn tool_composes_layout_and_wraps_or_omits_navigation_with_its_chosen_viewport()
                     );
                     app.read(|editor| {
                         assert_eq!(
-                            editor.document.viewer.viewport().zoom,
+                            editor.document.view().viewport().zoom,
                             Some(if private_viewport { 1. } else { expected })
                         );
                     });

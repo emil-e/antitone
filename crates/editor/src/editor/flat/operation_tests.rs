@@ -33,7 +33,7 @@ fn editor_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
     e.set_source_backend(Some(provider), None);
     e.display.renderer =
         Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
-    e.document.viewer.preview_mut().working =
+    e.document.view().preview_mut().working =
         crate::editor::working_view::WorkingView::new(e.display.renderer.clone().unwrap());
     e
 }
@@ -100,7 +100,7 @@ fn flat_resolves_the_chosen_locator_on_demand_and_keeps_its_name_when_reusing_a_
     with_application(editor(), |app| {
         app.enter(|e, cx| e.add_raws(vec![path("bare-light.dng")], cx));
         wait(app);
-        let photo = app.read(|e| e.document.viewer.loaded().unwrap().developed.clone());
+        let photo = app.read(|e| e.document.view().loaded().unwrap().developed.clone());
         app.enter(|e, cx| e.begin_flat_edit(alias.clone(), None, cx));
         std::os::unix::fs::symlink(path("bare-light.dng"), &alias).unwrap();
         wait(app);
@@ -137,7 +137,7 @@ fn reference_draft_survives_import_and_photo_removal_and_applies_to_current_docu
         wait(app);
         app.read(|editor| assert!(editor.document.flat_edit().is_some()));
         import(app);
-        let removed = app.read(|editor| editor.document.viewer.id().unwrap());
+        let removed = app.read(|editor| editor.document.view().id().unwrap());
         app.enter(|editor, cx| editor.request_removal(cx));
         app.read(|editor| assert!(editor.dialogs.is_open()));
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
@@ -193,7 +193,7 @@ fn wait(app: &mut TestApplication<'_, Editor>) {
     let cx = app.access();
     app.run_until(Duration::from_secs(20), |e| {
         !e.interaction_blocked()
-            && !e.document.viewer.loading()
+            && !e.document.view().loading()
             && !e.display_correction(&cx.executor()).pending()
     });
 }
@@ -203,7 +203,7 @@ fn import(app: &mut TestApplication<'_, Editor>) {
         e.add_raws(vec![path("illuminated-patches.dng")], cx);
     });
     app.run_until(Duration::from_secs(20), |e| {
-        !e.interaction_blocked() && !e.document.viewer.loading()
+        !e.interaction_blocked() && !e.document.view().loading()
     });
 }
 
@@ -219,18 +219,18 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
     with_application(editor_with_provider(provider), |app| {
         import(app);
         app.run_until(Duration::from_secs(20), |e| {
-            !e.document.viewer.preview().preparing_proxy()
+            !e.document.view().preview().preparing_proxy()
         });
         let (before, visit, camera) = app.update(|e| {
-            let camera = e.document.viewer.loaded().unwrap();
+            let camera = e.document.view().loaded().unwrap();
             let proxy = e
                 .document
-                .viewer
+                .view()
                 .preview()
                 .developed_proxy()
                 .cloned()
                 .unwrap();
-            e.document.viewer.viewport_mut().zoom = Some(1.375);
+            e.document.view().viewport_mut().zoom = Some(1.375);
             (e.history_snapshot(), e.visit_lifetime(), (camera, proxy))
         });
         begin(app, "bare-light.dng");
@@ -248,7 +248,7 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
                     .ready
                     .is_some()
             );
-            assert!(visit.upgrade().is_some());
+            assert!(visit.is_live());
         });
         apply(app);
         wait(app);
@@ -263,19 +263,19 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
                     .collect::<Vec<_>>(),
                 before.source_ids().collect::<Vec<_>>()
             );
-            assert_eq!(e.document.viewer.viewport().zoom, Some(1.375));
+            assert_eq!(e.document.view().viewport().zoom, Some(1.375));
             assert_eq!(e.document.accepted().project.dmin(), before.dmin());
             assert_eq!(
-                e.document.viewer.loaded().unwrap().key.path(),
+                e.document.view().loaded().unwrap().key.path(),
                 path("illuminated-patches.dng")
             );
-            assert!(visit.upgrade().is_some());
-            let ready = e.document.viewer.loaded().unwrap();
+            assert!(visit.is_live());
+            let ready = e.document.view().loaded().unwrap();
             assert!(Arc::ptr_eq(&camera.0.developed, &ready.developed));
             assert!(
                 camera
                     .1
-                    .same_source(e.document.viewer.preview().developed_proxy().unwrap()),
+                    .same_source(e.document.view().preview().developed_proxy().unwrap()),
                 "correction must retain the uploaded camera input"
             );
             assert_eq!(
@@ -289,14 +289,14 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
             "estimation must consume the captured reference, not reopen it"
         );
         let accepted = app.read(|e| e.document.accepted().project.clone());
-        let current = app.read(|e| e.document.viewer.loaded().unwrap().developed.clone());
+        let current = app.read(|e| e.document.view().loaded().unwrap().developed.clone());
         begin(app, "missing-reference.dng");
         wait(app);
         app.read(|e| {
             assert_eq!(e.document.accepted().project, accepted);
             assert!(Arc::ptr_eq(
                 &current,
-                &e.document.viewer.loaded().unwrap().developed
+                &e.document.view().loaded().unwrap().developed
             ));
             assert_eq!(
                 e.dialogs.message().unwrap().title,
@@ -474,7 +474,7 @@ fn input_rejects_an_owned_correction_without_retiring_its_work_or_visit() {
         let (before, pixels, visit) = app.update(|e| {
             (
                 e.history_snapshot(),
-                e.document.viewer.loaded().unwrap().developed.clone(),
+                e.document.view().loaded().unwrap().developed.clone(),
                 e.visit_lifetime(),
             )
         });
@@ -487,7 +487,7 @@ fn input_rejects_an_owned_correction_without_retiring_its_work_or_visit() {
         app.enter(|e, cx| e.request_input(crate::processing::InputSettings::Digital {}, cx));
         app.read(|e| {
             assert!(e.document.flat_edit().is_none());
-            assert!(e.document.viewer.loaded().is_some());
+            assert!(e.document.view().loaded().is_some());
 
             assert!(e.document.flat.applying());
             assert!(!e.dialogs.is_open());
@@ -501,9 +501,9 @@ fn input_rejects_an_owned_correction_without_retiring_its_work_or_visit() {
             assert!(e.document.flat_edit().is_none() && e.correction().prepared().is_some());
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.viewer.loaded().unwrap().developed
+                &e.document.view().loaded().unwrap().developed
             ));
-            assert!(visit.upgrade().is_some());
+            assert!(visit.is_live());
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),
                 Some("Correction")
@@ -554,7 +554,7 @@ fn departed_reference_waiter_cannot_publish_into_a_new_setup_for_the_same_source
                     .ready
                     .is_some()
             );
-            assert!(e.document.viewer.loaded().is_none());
+            assert!(e.document.view().loaded().is_none());
             assert!(e.document.accepted().project.input.flat_field().is_none());
         });
     });
@@ -566,8 +566,8 @@ fn reference_session_keeps_its_prepared_input_when_the_display_visit_retires() {
         begin(app, "bare-light.dng");
         wait(app);
         app.update(|e| {
-            e.replace_photo_scope(e.document.viewer.id());
-            assert!(e.document.viewer.loaded().is_none());
+            e.replace_photo_scope(e.document.view().id());
+            assert!(e.document.view().loaded().is_none());
             assert!(
                 e.document
                     .flat_edit()
@@ -731,12 +731,12 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
     with_application(editor(), |app| {
         import(app);
         let (before, pixels, viewport, source) = app.update(|e| {
-            e.document.viewer.viewport_mut().zoom = Some(1.375);
+            e.document.view().viewport_mut().zoom = Some(1.375);
             (
                 e.history_snapshot(),
-                e.document.viewer.loaded().unwrap().developed.clone(),
-                e.document.viewer.viewport(),
-                e.document.viewer.showing_source(),
+                e.document.view().loaded().unwrap().developed.clone(),
+                e.document.view().viewport(),
+                e.document.view().showing_source(),
             )
         });
         begin(app, "bare-light.dng");
@@ -744,7 +744,7 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
         app.read(|e| {
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.viewer.loaded().unwrap().developed
+                &e.document.view().loaded().unwrap().developed
             ))
         });
         let hold = crate::background::testing::pause();
@@ -752,7 +752,7 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
         let publication = app.read(|e| e.document.editing.project_preview());
         app.pump();
         app.update(|e| {
-            e.replace_photo_scope(e.document.viewer.id());
+            e.replace_photo_scope(e.document.view().id());
             e.finish_flat_edit();
             assert!(publication.active());
             assert!(e.interaction_blocked() && !e.has_hosted_tool());
@@ -773,8 +773,8 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
                 before.source_ids().collect::<Vec<_>>()
             );
             assert_eq!(e.document.accepted().project.dmin(), before.dmin());
-            assert_eq!(e.document.viewer.viewport(), viewport);
-            assert_eq!(e.document.viewer.showing_source(), source);
+            assert_eq!(e.document.view().viewport(), viewport);
+            assert_eq!(e.document.view().showing_source(), source);
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),
                 Some("Correction")
@@ -790,20 +790,20 @@ fn reference_failure_after_a_visit_change_finishes_its_own_preparation_activity(
         let (before, pixels, viewport, source) = app.read(|e| {
             (
                 e.document.accepted().project.clone(),
-                e.document.viewer.loaded().unwrap().developed.clone(),
-                e.document.viewer.viewport(),
-                e.document.viewer.showing_source(),
+                e.document.view().loaded().unwrap().developed.clone(),
+                e.document.view().viewport(),
+                e.document.view().showing_source(),
             )
         });
         begin(app, "missing-reference.dng");
         app.read(|e| {
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.viewer.loaded().unwrap().developed
+                &e.document.view().loaded().unwrap().developed
             ))
         });
         app.update(|e| {
-            e.replace_photo_scope(e.document.viewer.id());
+            e.replace_photo_scope(e.document.view().id());
         });
         wait(app);
         app.read(|e| {
@@ -813,9 +813,9 @@ fn reference_failure_after_a_visit_change_finishes_its_own_preparation_activity(
                 FailureCase::FlatReference.title()
             );
             assert_eq!(e.document.accepted().project, before);
-            assert_eq!(e.document.viewer.viewport(), viewport);
-            assert_eq!(e.document.viewer.showing_source(), source);
-            assert!(e.document.viewer.loaded().is_none());
+            assert_eq!(e.document.view().viewport(), viewport);
+            assert_eq!(e.document.view().showing_source(), source);
+            assert!(e.document.view().loaded().is_none());
         });
     });
 }
@@ -958,7 +958,7 @@ fn failed_replacement_preserves_the_previous_correction_and_adds_no_history_entr
 fn missing_reference_services_finish_activity_and_preserve_accepted_state() {
     let mut e = fixture();
     crate::editor::tests::add_ready_fixture(&mut e);
-    let pixels = e.document.viewer.loaded().unwrap().developed.clone();
+    let pixels = e.document.view().loaded().unwrap().developed.clone();
     with_application(e, |app| {
         let before = app.update(|e| e.history_snapshot());
         begin(app, "bare-light.dng");
@@ -977,7 +977,7 @@ fn missing_reference_services_finish_activity_and_preserve_accepted_state() {
             );
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.viewer.loaded().unwrap().developed
+                &e.document.view().loaded().unwrap().developed
             ));
         });
     });
@@ -988,12 +988,12 @@ fn ending_setup_while_waiting_for_support_leaves_the_working_view_and_allows_a_n
     with_application(editor(), |app| {
         import(app);
         let (before, pixels, viewport, source) = app.update(|e| {
-            e.document.viewer.viewport_mut().zoom = Some(1.375);
+            e.document.view().viewport_mut().zoom = Some(1.375);
             (
                 e.history_snapshot(),
-                e.document.viewer.loaded().unwrap().developed.clone(),
-                e.document.viewer.viewport(),
-                e.document.viewer.showing_source(),
+                e.document.view().loaded().unwrap().developed.clone(),
+                e.document.view().viewport(),
+                e.document.view().showing_source(),
             )
         });
         begin(app, "bare-light.dng");
@@ -1019,11 +1019,11 @@ fn ending_setup_while_waiting_for_support_leaves_the_working_view_and_allows_a_n
                     && e.activities.view().is_none()
             );
             assert_eq!(e.document.accepted().project, before);
-            assert_eq!(e.document.viewer.viewport(), viewport);
-            assert_eq!(e.document.viewer.showing_source(), source);
+            assert_eq!(e.document.view().viewport(), viewport);
+            assert_eq!(e.document.view().showing_source(), source);
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.viewer.loaded().unwrap().developed
+                &e.document.view().loaded().unwrap().developed
             ));
         });
         begin(app, "bare-light.dng");
@@ -1124,9 +1124,9 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
             e.browse_photo(selected, cx);
             (selected, e.visit_lifetime())
         });
-        app.run_until(Duration::from_secs(20), |e| !e.document.viewer.loading());
+        app.run_until(Duration::from_secs(20), |e| !e.document.view().loading());
         app.read(|e| {
-            assert!(e.document.viewer.loaded().is_none());
+            assert!(e.document.view().loaded().is_none());
             assert!(e.document.accepted().project.input.flat_field().is_none());
         });
         begin(app, "bare-light.dng");
@@ -1143,10 +1143,10 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
                 assert_eq!(e.document.flat.preview_bypassed(), bypass);
                 assert_eq!(e.document.accepted().project, accepted);
                 assert!(e.correction().prepared().is_some(), "{}", e.status);
-                assert!(e.document.viewer.loaded().is_none());
-                assert!(!e.document.viewer.loading());
-                assert_eq!(e.document.viewer.id(), Some(selected));
-                assert!(visit.upgrade().is_some());
+                assert!(e.document.view().loaded().is_none());
+                assert!(!e.document.view().loading());
+                assert_eq!(e.document.view().id(), Some(selected));
+                assert!(visit.is_live());
             });
         }
         app.enter(|e, cx| e.document.flat.clear(&e.context(cx)));
@@ -1156,10 +1156,10 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
             *cleared.input.flat_field_mut().unwrap() = None;
             assert_eq!(e.document.accepted().project, cleared, "{}", e.status);
             assert!(e.correction().prepared().is_none());
-            assert!(e.document.viewer.loaded().is_none());
-            assert!(!e.document.viewer.loading());
-            assert_eq!(e.document.viewer.id(), Some(selected));
-            assert!(visit.upgrade().is_some());
+            assert!(e.document.view().loaded().is_none());
+            assert!(!e.document.view().loading());
+            assert_eq!(e.document.view().id(), Some(selected));
+            assert!(visit.is_live());
         });
     });
 }
@@ -1356,12 +1356,12 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 frame(app, &context, vec![]);
             }
             let (before, selected, viewport, source) = app.update(|e| {
-                e.document.viewer.viewport_mut().zoom = Some(1.375);
+                e.document.view().viewport_mut().zoom = Some(1.375);
                 (
                     e.history_snapshot(),
-                    e.document.viewer.id(),
-                    e.document.viewer.viewport(),
-                    e.document.viewer.showing_source(),
+                    e.document.view().id(),
+                    e.document.view().viewport(),
+                    e.document.view().showing_source(),
                 )
             });
             // Supply the chooser's path through the real admitted control action.
@@ -1419,9 +1419,9 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
             app.read(|e| {
                 assert!(e.correction().prepared().is_some(), "{}", e.status);
                 assert!(e.document.flat_edit().is_none());
-                assert_eq!(e.document.viewer.id(), selected);
-                assert_eq!(e.document.viewer.viewport(), viewport);
-                assert_eq!(e.document.viewer.showing_source(), source);
+                assert_eq!(e.document.view().id(), selected);
+                assert_eq!(e.document.view().viewport(), viewport);
+                assert_eq!(e.document.view().showing_source(), source);
                 assert_eq!(
                     e.document
                         .accepted()
@@ -1432,7 +1432,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 );
                 assert_eq!(e.document.accepted().project.dmin(), before.dmin());
                 assert_eq!(
-                    e.document.viewer.loaded().unwrap().key.path(),
+                    e.document.view().loaded().unwrap().key.path(),
                     path("illuminated-patches.dng")
                 );
                 assert!(
@@ -1451,9 +1451,9 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
             app.read(|e| {
                 assert!(e.document.flat_edit().is_none() && !e.interaction_blocked());
                 assert_eq!(e.document.accepted().project, accepted);
-                assert_eq!(e.document.viewer.id(), selected);
-                assert_eq!(e.document.viewer.viewport(), viewport);
-                assert_eq!(e.document.viewer.showing_source(), source);
+                assert_eq!(e.document.view().id(), selected);
+                assert_eq!(e.document.view().viewport(), viewport);
+                assert_eq!(e.document.view().showing_source(), source);
             });
         });
     }

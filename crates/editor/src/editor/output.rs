@@ -675,8 +675,8 @@ impl Editor {
         let registered = project.source(id)?;
         let facts = document.photo_facts(registered);
         let locator = document.source_path(id)?;
-        let ready = self.document.viewer.loaded().filter(|ready| {
-            self.document.viewer.id() == Some(id)
+        let ready = self.document.view().loaded().filter(|ready| {
+            self.document.view().id() == Some(id)
                 && ready.key.path() == locator
                 && ready.key.file() == &facts.file
                 && facts

@@ -22,7 +22,7 @@ fn released_edits_dirty_the_document_but_selection_drafts_and_noops_do_not() {
     let (e, _directory) = saved_editor();
     crate::application::test_support::with_application(e, |app| {
         let source = app.enter(|e, cx| {
-            let source = e.document.viewer.id().unwrap();
+            let source = e.document.view().id().unwrap();
             let baseline = e.document.accepted().project.clone();
             e.document.repair_selection.clear(source);
             e.select_repair(RepairId(1));
@@ -97,7 +97,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
     let (e, directory) = saved_editor();
     crate::application::test_support::with_application(e, |app| {
         app.enter(|e, cx| {
-            let source = e.document.viewer.id().unwrap();
+            let source = e.document.view().id().unwrap();
             let mut bits = vec![false; 7 * 7];
             for y in 2..5 {
                 for x in 2..5 {
@@ -118,7 +118,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
             e.document.fixture().project = crate::project::Project::load(&path).unwrap().into();
 
             let capture = e.document.repair_preview().unwrap();
-            let demand = e.document.viewer.revision();
+            let demand = e.document.view().revision();
             e.begin_repair_mask(Some(RepairId(1)));
             assert_eq!(
                 e.effective_repair(source, RepairId(1)).unwrap(),
@@ -127,7 +127,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
             e.commit_repair_mask(cx);
 
             assert!(!e.document.dirty());
-            assert!(e.document.viewer.revision() == demand);
+            assert!(e.document.view().revision() == demand);
             assert_eq!(
                 e.document.accepted().repairs(source).unwrap().repairs()[0].mask,
                 support
@@ -140,8 +140,8 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
 #[test]
 fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
     let mut e = super::acceptance::coherent_editor();
-    let source = e.document.viewer.id().unwrap();
-    let active = e.document.viewer.loaded().unwrap().area();
+    let source = e.document.view().id().unwrap();
+    let active = e.document.view().loaded().unwrap().area();
     e.repairs_mut(source)
         .insert(
             RepairMask::new([active.x, active.y], [3, 3], vec![true; 9]).unwrap(),
@@ -156,10 +156,10 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
         app.enter(|e, cx| {
             let context = egui::Context::default();
             frame(e, &context, vec![], cx);
-            assert!(!e.document.viewer.preview().working.idle());
+            assert!(!e.document.view().preview().working.idle());
             assert!(
                 e.document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .completed_capture()
@@ -168,7 +168,7 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
             let captured = e.document.capture();
             drop(e.start_save(path.clone(), crate::project::Save::New, cx));
             assert!(e.interaction_blocked() && e.document.write.pending());
-            assert!(!e.document.viewer.preview().working.idle());
+            assert!(!e.document.view().preview().working.idle());
             assert_eq!(
                 e.document
                     .accepted()
@@ -184,7 +184,7 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
         app.run_until(Duration::from_secs(15), |e| {
             !e.document.write.pending()
                 && e.document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .completed_capture()
@@ -192,7 +192,7 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
         });
         app.update(|e| {
             assert_eq!(e.repair_render_state(), "Repairs");
-            assert!(e.document.viewer.preview().working.error().is_none());
+            assert!(e.document.view().preview().working.error().is_none());
             assert!(!e.document.dirty());
             let saved = e
                 .document
@@ -226,7 +226,7 @@ fn save_as_baselines_only_its_snapshot_and_failures_preserve_later_edits_and_exi
     let path = directory.path().join("save-as.antitone");
     crate::application::test_support::with_application(e, |app| {
         let source = app.enter(|e, cx| {
-            let source = e.document.viewer.id().unwrap();
+            let source = e.document.view().id().unwrap();
             drop(e.start_save(path.clone(), crate::project::Save::New, cx));
             assert!(e.interaction_blocked() && e.document.write.pending());
             e.repairs_mut(source)

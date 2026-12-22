@@ -90,13 +90,13 @@ fn export_and_source_acquisition_await_the_captured_correction_without_live_ui()
 
 #[test]
 fn cancelling_cold_export_retires_acquisition_and_preserves_a_readers_correction() {
-    let mut editor = fixture();
+    let editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let resources = editor.correction();
     assert!(resources.pending());
     let source = editor.capture_source_context().unwrap();
     editor.document.cache.set_budget(0);
-    editor.document.viewer.set_loaded(None);
+    editor.document.view().set_loaded(None);
     let request = editor.capture_export(&draft(directory.path())).unwrap();
     let mut services = editor.output_services().unwrap();
     let (provider, held) = ProviderFixture::holding(services.sources.clone(), |_, _| true);

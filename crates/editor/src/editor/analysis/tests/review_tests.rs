@@ -40,7 +40,7 @@ fn approved(document: &Document) -> analysis::Approved {
 fn add_review_photo(editor: &mut Editor, source: Source) -> SourceId {
     let development = editor
         .document
-        .viewer
+        .view()
         .loaded()
         .unwrap()
         .key
@@ -69,7 +69,7 @@ fn removal_keeps_the_review_owner_but_outdated_membership_cannot_start_fitting()
     let editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| prepared(editor, cx));
-        let removed = app.read(|editor| editor.document.viewer.id().unwrap());
+        let removed = app.read(|editor| editor.document.view().id().unwrap());
         app.enter(|editor, cx| editor.request_removal(cx));
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
         app.run_until(Duration::from_secs(15), |editor| {
@@ -99,7 +99,7 @@ fn resizing_the_picture_leaves_the_internal_opening_and_accepted_areas_unchanged
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             prepared(editor, cx);
-            let active = editor.document.viewer.loaded().unwrap().area();
+            let active = editor.document.view().loaded().unwrap().area();
             let opening = Coverage::rectangle(active);
             let picture = Coverage::rectangle(Rect {
                 x: active.x + active.width / 4,
@@ -132,7 +132,7 @@ fn resizing_the_picture_leaves_the_internal_opening_and_accepted_areas_unchanged
             assert_eq!(editor.test_pick_region(), Some(picture));
             assert!(
                 !editor
-                    .review_areas(editor.document.viewer.id().unwrap())
+                    .review_areas(editor.document.view().id().unwrap())
                     .unwrap()
                     .picture_edited
             );
@@ -142,7 +142,7 @@ fn resizing_the_picture_leaves_the_internal_opening_and_accepted_areas_unchanged
                 drag.update(geometry, point(picture, 0) + egui::vec2(5., 5.)),
             ));
             let edited = editor
-                .review_areas(editor.document.viewer.id().unwrap())
+                .review_areas(editor.document.view().id().unwrap())
                 .unwrap();
             assert!(edited.picture_edited);
             assert_eq!(edited.opening, Some(opening.corners().map(|p| p.0)));
@@ -163,12 +163,12 @@ fn drawing_a_missing_picture_does_not_invent_an_opening() {
             approved.entries[0].areas = Areas::default();
             e.prepared_analysis_review(approved, cx);
             e.set_test_pick_region(Some(Coverage::rectangle(
-                e.document.viewer.loaded().unwrap().area(),
+                e.document.view().loaded().unwrap().area(),
             )));
         });
         super::super::super::tests::app_frame(app, &ctx, vec![]);
         app.read(|e| {
-            let id = e.document.viewer.id().unwrap();
+            let id = e.document.view().id().unwrap();
             let areas = e.review_areas(id).unwrap();
             assert!(areas.opening.is_none() && areas.picture_edited);
             assert!(
@@ -262,7 +262,7 @@ fn manual_analysis_warns_before_replacing_edits_on_any_photo() {
 fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
     crate::application::test_support::with_application(ready_state(), |app| {
         let (before, first, other) = app.enter(|editor, cx| {
-            let first = editor.document.viewer.id();
+            let first = editor.document.view().id();
             let mut other = editor.document.accepted().project.sources[0].clone();
             other.id = SourceId(0);
             other.path = "other.ARW".into();
@@ -272,7 +272,7 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 .unwrap();
             let development = editor
                 .document
-                .viewer
+                .view()
                 .loaded()
                 .unwrap()
                 .key
@@ -305,7 +305,7 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                     && editor.document.analysis_review().is_none()
                     && editor.test_pick().is_none()
             );
-            assert_eq!(editor.document.viewer.id(), Some(other));
+            assert_eq!(editor.document.view().id(), Some(other));
             assert!(
                 editor.document.roll_selection.contains(first.unwrap())
                     && editor.document.roll_selection.contains(other)
@@ -416,7 +416,7 @@ fn one_picture_selection_applies_to_the_roll_without_editing_the_project() {
             editor.set_test_pick_region(Some(Coverage::rectangle(rect([40, 30, 700, 500]))));
             assert!(
                 editor
-                    .review_areas(editor.document.viewer.id().unwrap())
+                    .review_areas(editor.document.view().id().unwrap())
                     .unwrap()
                     .picture_edited
             );
@@ -553,7 +553,7 @@ fn valid_sampling_exceptions_have_no_inspect_badge_or_extra_photo_warning() {
                 areas.opening_exception = true;
                 assert!(areas.ready() && areas.needs_inspection());
             });
-            let id = editor.document.viewer.id().unwrap();
+            let id = editor.document.view().id().unwrap();
             assert!(
                 !editor
                     .roll_preview()
@@ -616,7 +616,7 @@ fn review_browsing_and_cancel_keep_the_displayed_photo_without_changing_multi_se
     let editor = ready_state();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let first = editor.document.viewer.id().unwrap();
+            let first = editor.document.view().id().unwrap();
             let mut other = editor.document.accepted().project.sources[0].clone();
             other.id = SourceId(0);
             other.path = "other.ARW".into();
@@ -629,19 +629,19 @@ fn review_browsing_and_cancel_keep_the_displayed_photo_without_changing_multi_se
             prepared(editor, cx);
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
             let pending = editor.visit_lifetime();
-            assert_eq!(editor.document.viewer.id(), Some(other));
+            assert_eq!(editor.document.view().id(), Some(other));
             assert!(
                 editor.document.roll_selection.contains(first)
                     && editor.document.roll_selection.contains(other)
             );
             editor.finish_pick(cx);
-            assert_eq!(editor.document.viewer.id(), Some(other));
+            assert_eq!(editor.document.view().id(), Some(other));
             assert_eq!(editor.document.active_index(), Some(1));
             assert!(
                 editor.document.roll_selection.contains(first)
                     && editor.document.roll_selection.contains(other)
             );
-            assert!(pending.upgrade().is_some());
+            assert!(pending.is_live());
             assert!(
                 editor.document.analysis_review().is_none() && editor.test_pick_region().is_none()
             );

@@ -220,7 +220,7 @@ impl Editor {
         self.tool_start_available()
             && self
                 .document
-                .viewer
+                .view()
                 .id()
                 .is_some_and(|id| self.document.accepted().project.source(id).is_ok())
     }
@@ -283,11 +283,7 @@ impl Editor {
         let acquisition =
             crate::acquisition::Acquisition::new(sources.clone(), cache.clone(), disk);
         editor.source_backend = Some(sources);
-        editor
-            .document
-            .viewer
-            .set_acquisition(Some(acquisition.clone()));
-        editor.document.acquisition = Some(acquisition.clone());
+        editor.document.set_acquisition(Some(acquisition.clone()));
         editor.document.thumbnails =
             Thumbnails::new(display, cache, acquisition, hardware.thumbnail_bytes());
         editor.set_cache_limits(hardware.defaults());
@@ -347,14 +343,13 @@ impl Editor {
         let acquisition = backend.map(|backend| {
             crate::acquisition::Acquisition::new(backend, self.document.cache.clone(), disk)
         });
-        self.document.viewer.set_acquisition(acquisition.clone());
-        self.document.acquisition = acquisition;
+        self.document.set_acquisition(acquisition);
     }
 
     fn initialize_viewer(&mut self, renderer: Arc<crate::rendering::preview::PreviewRenderer>) {
         self.display = canvas::preview::Display::new(renderer);
         self.document
-            .viewer
+            .view()
             .set_preview(self.display.photo_preview());
     }
 
@@ -581,15 +576,15 @@ impl host::App for Editor {
     }
 
     fn processing_revision(&self) -> Option<(u64, u64)> {
-        let source = self.document.viewer.id()?;
+        let source = self.document.view().id()?;
         self.document
-            .viewer
+            .view()
             .revision()
             .map(|revision| (source.0, revision))
     }
 
     fn on_exit(&mut self) {
-        self.document.viewer.clear();
+        self.document.view().clear();
         if let Some(loader) = &self.source_loader {
             loader.close();
         }

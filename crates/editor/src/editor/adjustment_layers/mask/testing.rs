@@ -61,14 +61,14 @@ impl Editor {
             return None;
         }
         let project = self.document.project_snapshot();
-        let source = project.source(self.document.viewer.id()?).ok()?;
+        let source = project.source(self.document.view().id()?).ok()?;
         self.mask_edit()?.borrow().preview_source(source)
     }
 
     pub(in crate::editor) fn test_mask_preview(&mut self, mask: AdjustmentLayerCoverage) {
         let active = self.mask_edit().expect("active mask tool");
         let composition = Composition::with_crop(
-            self.document.viewer.area().expect("source area"),
+            self.document.view().area().expect("source area"),
             self.document.accepted().project.input.scan_orientation(),
             self.photo_orientation(),
             self.photo_crop(),
@@ -90,7 +90,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn paint_mask(&self, ui: &egui::Ui, layout: CanvasLayout) {
-        if self.document.viewer.showing_source()
+        if self.document.view().showing_source()
             || self.inspector_tab != crate::editor::ui::InspectorTab::Photo
         {
             return;

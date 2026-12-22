@@ -377,8 +377,8 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
     super::super::tests::add_ready_fixture(&mut editor);
 
     let before = editor.document.accepted().project.clone();
-    let viewport = editor.document.viewer.viewport();
-    let area = editor.document.viewer.loaded().unwrap().area();
+    let viewport = editor.document.view().viewport();
+    let area = editor.document.view().loaded().unwrap().area();
     let invalid = Crop {
         center: [-500., -500.],
         size: [400, 300],
@@ -395,7 +395,7 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
         "rejection leaves the interaction available"
     );
     assert!(editor.photo_crop().is_none());
-    assert_eq!(editor.document.viewer.viewport(), viewport);
+    assert_eq!(editor.document.view().viewport(), viewport);
     assert_eq!(editor.document.accepted().project, before);
     assert!(editor.history_label(history::Direction::Undo).is_none());
     let valid = Crop {
@@ -415,7 +415,7 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
             .document
             .accepted()
             .project
-            .source(editor.document.viewer.id().unwrap())
+            .source(editor.document.view().id().unwrap())
             .unwrap()
             .crop,
         Some(valid)
@@ -457,7 +457,7 @@ fn document_and_photo_installations_follow_their_scopes_without_synthetic_action
             .activate_tool(Placement::Document, Probe::new(&dropped, &actions))
             .is_some()
     );
-    editor.replace_photo_scope(editor.document.viewer.id());
+    editor.replace_photo_scope(editor.document.view().id());
     assert!(editor.has_hosted_tool());
     assert_eq!(dropped.get(), 0);
 
@@ -468,7 +468,7 @@ fn document_and_photo_installations_follow_their_scopes_without_synthetic_action
     assert_eq!(dropped.get(), 1);
     assert_eq!(editor.tool_presentation().unwrap().identity.title, "Probe");
     assert_eq!(configured.get(), Some(1));
-    editor.replace_photo_scope(editor.document.viewer.id());
+    editor.replace_photo_scope(editor.document.view().id());
     assert_eq!(dropped.get(), 2);
     assert!(
         !editor.has_hosted_tool(),
@@ -543,11 +543,11 @@ fn photo_departure_retires_only_its_owned_activity_while_document_work_survives(
                 if executing {
                     editor
                         .during_tool_dispatch(|editor| {
-                            editor.replace_photo_scope(editor.document.viewer.id())
+                            editor.replace_photo_scope(editor.document.view().id())
                         })
                         .unwrap();
                 } else {
-                    editor.replace_photo_scope(editor.document.viewer.id());
+                    editor.replace_photo_scope(editor.document.view().id());
                 }
                 assert_eq!(observer.view().is_some(), document_owned);
                 assert_eq!(editor.interaction_blocked(), overlapping);
@@ -730,7 +730,7 @@ fn scope_replacement_during_callback_cannot_restore_into_the_new_owner() {
         editor
             .during_tool_dispatch(|editor| {
                 if matches!(placement, Placement::Photo) {
-                    editor.replace_photo_scope(editor.document.viewer.id());
+                    editor.replace_photo_scope(editor.document.view().id());
                 } else {
                     editor.document = DocumentScope::from(document::Document::default());
                 }
@@ -775,7 +775,7 @@ fn ordinary_photo_orientation_and_crop_acceptance_share_geometry_history() {
         editor.history_label(history::Direction::Undo),
         Some("Photo orientation")
     );
-    let id = editor.document.viewer.id().unwrap();
+    let id = editor.document.view().id().unwrap();
     assert_eq!(
         editor
             .document
@@ -786,7 +786,7 @@ fn ordinary_photo_orientation_and_crop_acceptance_share_geometry_history() {
             .orientation,
         Some(editor.photo_orientation())
     );
-    let area = editor.document.viewer.loaded().unwrap().area();
+    let area = editor.document.view().loaded().unwrap().area();
     let crop = Crop {
         size: [300, 200],
         ..Crop::from_region(area)

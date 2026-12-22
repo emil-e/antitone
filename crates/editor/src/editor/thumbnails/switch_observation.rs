@@ -239,7 +239,7 @@ fn workload(
                     all_frame.push(total);
                     if app.read(|e| {
                         e.document.active_index() != Some(selected)
-                            || e.document.viewer.id()
+                            || e.document.view().id()
                                 != e.document
                                     .accepted()
                                     .project
@@ -256,7 +256,7 @@ fn workload(
                 let mut per_ui = Vec::new();
                 let mut per_frame = Vec::new();
                 while app.read(|e| {
-                    e.document.viewer.loading() || !e.document.viewer.preview().working.idle()
+                    e.document.view().loading() || !e.document.view().preview().working.idle()
                 }) {
                     monitor.check()?;
                     if start.elapsed() > Duration::from_secs(90) {
@@ -267,7 +267,7 @@ fn workload(
                     per_frame.push(total);
                     all_ui.push(ui);
                     all_frame.push(total);
-                    if step == 0 && app.read(|e| e.document.viewer.loading()) && !pending_probe {
+                    if step == 0 && app.read(|e| e.document.view().loading()) && !pending_probe {
                         let (point, disabled) = Paint::card(
                             &output,
                             if selected == 0 {
@@ -287,7 +287,7 @@ fn workload(
                         all_frame.push(total);
                         let replaced = app.read(Editor::visit_lifetime);
                         if disabled
-                            || request.upgrade().is_some()
+                            || request.is_live()
                             || app.read(|e| e.document.active_index() != Some(1))
                         {
                             return Err("pending selection did not accept replacement".into());
@@ -304,30 +304,29 @@ fn workload(
                             paint.frame(app, device, queue, pointer(point, false))?;
                         all_ui.push(ui);
                         all_frame.push(total);
-                        if replaced.upgrade().is_some()
-                            || app.read(|e| e.document.active_index() != Some(0))
+                        if replaced.is_live() || app.read(|e| e.document.active_index() != Some(0))
                         {
                             return Err("latest selection did not replace pending work".into());
                         }
                         println!(
                             "switch_pending_input step={step} disabled=false departed_retired={} replacement_retired={} returned_source={:?} source_requests={}",
-                            request.upgrade().is_none(),
-                            replaced.upgrade().is_none(),
-                            app.read(|e| e.document.viewer.id().map(|source| source.0)),
+                            !request.is_live(),
+                            !replaced.is_live(),
+                            app.read(|e| e.document.view().id().map(|source| source.0)),
                             count.load(Ordering::Relaxed)
                         );
                         pending_probe = true;
                     }
-                    let loaded = app.read(|e| e.document.viewer.loaded().is_some());
+                    let loaded = app.read(|e| e.document.view().loaded().is_some());
                     if loaded && ready.is_none() {
                         ready = Some(selection_start.elapsed().as_secs_f64());
                     }
-                    if !loaded && !app.read(|e| e.document.viewer.loading()) {
+                    if !loaded && !app.read(|e| e.document.view().loading()) {
                         return Err(
                             app.read(|e| format!("source preparation failed: {}", e.status))
                         );
                     }
-                    if app.read(|e| e.document.viewer.preview().working.error().is_some()) {
+                    if app.read(|e| e.document.view().preview().working.error().is_some()) {
                         return Err(app.read(|e| format!("preview failed: {}", e.status)));
                     }
                     std::thread::sleep(Duration::from_millis(8));
@@ -337,7 +336,7 @@ fn workload(
                 }
                 let accepted_view_seconds = selection_start.elapsed().as_secs_f64();
                 let selected_source = app
-                    .read(|e| e.document.viewer.loaded().map(|ready| ready.developed))
+                    .read(|e| e.document.view().loaded().map(|ready| ready.developed))
                     .ok_or("settled selection has no developed source")?;
                 calibration::source_bound(&selected_source.metadata())?;
                 let lease = Arc::downgrade(&selected_source);
@@ -392,7 +391,7 @@ fn workload(
             Ok(())
         })();
         app.update(|editor| {
-            editor.document.viewer.preview_mut().working.clear();
+            editor.document.view().preview_mut().working.clear();
             editor.document = super::document::Document::default().into();
             editor.document.thumbnails.processed.cancel();
             editor.document.thumbnails.processed.services.take();

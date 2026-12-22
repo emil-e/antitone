@@ -61,7 +61,7 @@ impl Editor {
                 "Set film base, gamma balance, white balance and exposure from the roll. If clear film is scarce, estimate Dmin from picture shadows.",
             )
         };
-        let enabled = self.tool_start_available() && self.document.viewer.id().is_some();
+        let enabled = self.tool_start_available() && self.document.view().id().is_some();
         let manual = (!active).then_some(ui::SectionTool {
             icon: ui::Icon::Edit,
             name: "Set picture area for roll",
@@ -310,7 +310,7 @@ pub(in crate::editor) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(
         .map_err(|error| error.to_string())?;
 
     if !was_calibrated && editor.calibration().is_some() {
-        editor.document.viewer.set_source(false);
+        editor.document.view().set_source(false);
     }
     editor.status.set("Dmin measured");
     Ok(())

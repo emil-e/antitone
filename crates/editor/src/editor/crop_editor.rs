@@ -36,10 +36,9 @@ impl<T: ?Sized> Default for ManualCrop<T> {
 }
 
 pub(super) struct CropTool {
-    viewer: viewer::Handle,
+    viewer: viewer::PhotoHandle,
     writer: editing::session::Writer,
     auto_crop: auto_crop::Suggestions,
-    visit: std::sync::Weak<()>,
     edit: Rc<RefCell<CropEdit>>,
     viewport: Viewport,
     auto_crop_task: Option<Task<()>>,
@@ -48,12 +47,11 @@ pub(super) struct CropTool {
 impl CropTool {
     pub(super) fn new(
         base: Composition,
-        viewer: viewer::Handle,
+        viewer: viewer::PhotoHandle,
         writer: editing::session::Writer,
         auto_crop: auto_crop::Suggestions,
     ) -> Self {
         Self {
-            visit: viewer.lifetime().unwrap_or_default(),
             viewer,
             writer,
             auto_crop,
@@ -87,9 +85,6 @@ impl CropTool {
     }
 
     fn request_auto_crop(&mut self, photo: SourceId, cx: &Context<'_>) {
-        if self.visit.strong_count() == 0 {
-            return;
-        }
         let Some(proposal) = self.auto_crop.propose_photo_crop(photo, cx) else {
             return;
         };
@@ -223,7 +218,7 @@ impl Editor {
     }
 
     pub(super) fn begin_crop(&mut self) {
-        let Some(base) = self.document.viewer.composition() else {
+        let Some(base) = self.document.view().composition() else {
             return;
         };
         self.open_crop(base);
@@ -235,7 +230,7 @@ impl Editor {
         }
         let crop = CropTool::new(
             base,
-            self.document.viewer.handle(),
+            self.document.view().handle(),
             self.document.editing.writer(),
             self.document.auto_crop.suggestions(self.regions()),
         );
@@ -251,8 +246,7 @@ impl Editor {
     pub(super) fn accept_crop(&mut self, draft: Crop) -> Result<(), Error> {
         accept_crop(
             &self.document.editing.writer(),
-            &self.document.viewer.handle(),
-            self.document.viewer.lifetime(),
+            &self.document.view().handle(),
             draft,
         )
     }
@@ -260,8 +254,7 @@ impl Editor {
 
 fn accept_crop(
     writer: &editing::session::Writer,
-    viewer: &viewer::Handle,
-    visit: std::sync::Weak<()>,
+    viewer: &viewer::PhotoHandle,
     draft: Crop,
 ) -> Result<(), Error> {
     let document = writer.reader().accepted()?;
@@ -269,7 +262,7 @@ fn accept_crop(
         .selected()
         .and_then(|photo| photo.area(&document))
         .ok_or(Error::InvalidParameter("Crop source is unavailable"))?;
-    editing::edit_photo_geometry(writer, viewer, visit, "Crop", |_, crop| {
+    editing::edit_photo_geometry(writer, viewer, "Crop", |_, crop| {
         *crop = (draft != Crop::from_region(area)).then_some(draft);
         Ok(())
     })?;
@@ -781,7 +774,6 @@ impl tool::Tool for CropTool {
     fn roll_preview(&self) -> tool::RollPreview {
         let mut preview = tool::RollPreview::default();
         if let Some(problem) = &self.edit.borrow().auto_problem
-            && self.visit.strong_count() != 0
             && let Some(photo) = self.viewer.selected()
         {
             preview.warnings.push((photo.id, problem.clone()));
@@ -812,7 +804,6 @@ impl tool::Tool for CropTool {
     }
 
     fn canvas(&mut self, canvas: &mut Canvas<'_>, cx: &Context<'_>) -> Option<canvas::Paint> {
-        self.visit.upgrade()?;
         let base = self.viewer.drawable_composition()?;
         let (composition, dragging, refit) = {
             let mut edit = self.edit.borrow_mut();
@@ -858,12 +849,9 @@ impl tool::Tool for CropTool {
         let status = cx.status_handle();
         match action {
             tool::Action::Primary => {
-                if let Err(error) = accept_crop(
-                    &self.writer,
-                    &self.viewer,
-                    self.visit.clone(),
-                    self.edit.borrow().draft,
-                ) {
+                if let Err(error) =
+                    accept_crop(&self.writer, &self.viewer, self.edit.borrow().draft)
+                {
                     status.set(format!("Crop rejected: {error}"));
                     return tool::Outcome::Stay;
                 }

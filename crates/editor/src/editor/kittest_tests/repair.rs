@@ -120,7 +120,7 @@ fn neighboring_repair_strokes_across_tabs_keep_full_masks_and_undo_separately() 
         h.update(|e| e.document.visit.repair.brush_size().set(24));
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         wait_for_repairs(&mut h, 1);
-        let source = h.read(|e| e.document.viewer.id().unwrap());
+        let source = h.read(|e| e.document.view().id().unwrap());
         let first = h.read(|e| e.document.accepted().repairs(source).unwrap().repairs()[0].clone());
         stage(&mut h, "Rendering");
         h.read(|e| assert!(e.repairing()));
@@ -153,7 +153,7 @@ fn delete_targets_the_focused_canvas_or_filmstrip() {
             .click();
         h.step();
         let (source, name) = h.read(|editor| {
-            let id = editor.document.viewer.id().unwrap();
+            let id = editor.document.view().id().unwrap();
             let path = editor.document.accepted().source_path(id).unwrap();
             (id, path.file_name().unwrap().to_string_lossy().into_owned())
         });
@@ -211,7 +211,7 @@ fn exposure_precision_drag_owns_the_cursor_over_the_repair_canvas() {
         }
         scroll_to_control(&mut h, role, "Exposure");
         wait_for(&mut h, |editor| {
-            editor.document.viewer.preview().working.idle() && editor.repairing()
+            editor.document.view().preview().working.idle() && editor.repairing()
         });
         let slider = h.get_by_role_and_label(role, "Exposure").rect();
         let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
@@ -276,7 +276,7 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
             .click();
         h.step();
         h.try_run_realtime().unwrap();
-        let source = h.read(|editor| editor.document.viewer.id().unwrap());
+        let source = h.read(|editor| editor.document.view().id().unwrap());
         let project = h.read(|editor| editor.document.accepted().project.clone());
         h.read(|editor| assert!(editor.document.dirty()));
         h.read(|editor| assert!(editor.repairing()));
@@ -286,7 +286,7 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
                 .accesskit_node()
                 .is_disabled()
         );
-        let view = h.read(|editor| editor.document.viewer.viewport());
+        let view = h.read(|editor| editor.document.view().viewport());
         let diameter = h.read(|editor| editor.document.visit.repair.brush_size().get());
         let hover = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
         h.hover_at(hover);
@@ -298,13 +298,13 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
         });
         for _ in 0..4 {
             h.step();
-            h.read(|editor| assert_eq!(editor.document.viewer.viewport(), view));
+            h.read(|editor| assert_eq!(editor.document.view().viewport(), view));
         }
         h.read(|editor| assert!(editor.document.visit.repair.brush_size().get() > diameter));
         wait_for(&mut h, |editor| {
-            editor.document.viewer.preview().working.idle()
+            editor.document.view().preview().working.idle()
         });
-        let developed = h.read(|e| e.document.viewer.loaded().unwrap().developed);
+        let developed = h.read(|e| e.document.view().loaded().unwrap().developed);
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         wait_for_repairs(&mut h, 1);
         let sig = h.read(|editor| editor.repair_signature().unwrap());
@@ -312,7 +312,7 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
         let initial = h.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .regional()
@@ -415,7 +415,7 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
         h.read(|editor| assert_eq!(editor.repair_signature().as_ref(), Some(&sig)));
         h.read(|editor| assert!(first.same_definition(&editor.repair_images()[0])));
         h.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let shown = working.regional().unwrap();
             assert!(same_detail(editor, shown, &initial));
             assert_ne!(
@@ -427,10 +427,10 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
                 initial.capture().recipe().unwrap().repairs
             );
         });
-        let viewport = h.read(|editor| editor.document.viewer.viewport());
+        let viewport = h.read(|editor| editor.document.view().viewport());
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         h.read(|editor| assert_eq!(editor.selected_repair(), Some(RepairId(1))));
-        h.read(|editor| assert_eq!(editor.document.viewer.viewport(), viewport));
+        h.read(|editor| assert_eq!(editor.document.view().viewport(), viewport));
         h.read(|editor| assert!(editor.test_pick().is_none()));
         h.update(|editor| editor.document.visit.repair.brush_size().set(2));
         let before = h.read(|editor| pixels(editor, source, RepairId(1)));
@@ -514,12 +514,12 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
         h.read(|editor| assert!(same.same_definition(&editor.repair_images()[0])));
         h.read(|e| {
             assert!(Arc::ptr_eq(
-                &e.document.viewer.loaded().unwrap().developed,
+                &e.document.view().loaded().unwrap().developed,
                 &developed
             ))
         });
         h.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let shown = working.regional().unwrap();
             assert!(shown.matches_camera(&developed));
             assert_eq!(shown.capture().recipe().unwrap().repairs.len(), 2);
@@ -550,7 +550,7 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
         let view = h.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -617,12 +617,12 @@ fn accepted_repairs_remain_in_the_painted_image_after_crop_replaces_repair() {
                 assert_eq!(e.cropping(), phase == "repair-replaced-by-crop");
                 assert_eq!(e.document.accepted().project, before);
                 assert_eq!(e.history_label(Direction::Undo), history);
-                let preview = e.document.viewer.preview();
+                let preview = e.document.view().preview();
                 let view = preview.working.displayed.as_ref().unwrap();
                 let repairs = &view.capture().recipe().unwrap().repairs;
                 assert_eq!(repairs.len(), 1);
                 assert_eq!(&repairs[0].mask, evaluated.mask());
-                assert!(view.matches_camera(&e.document.viewer.loaded().unwrap().developed));
+                assert!(view.matches_camera(&e.document.view().loaded().unwrap().developed));
                 assert!(Arc::ptr_eq(
                     e.canvas_frame.displayed.as_ref().unwrap().view(),
                     view
@@ -664,7 +664,7 @@ fn source_view_keeps_repair_identity_and_done_available_without_applying_repairs
                 editor.history_label(Direction::Undo),
             )
         });
-        h.update(|editor| editor.document.viewer.set_source(true));
+        h.update(|editor| editor.document.view().set_source(true));
         wait_for(&mut h, |editor| {
             editor
                 .canvas_frame
@@ -706,7 +706,7 @@ fn fullscreen_adds_repairs_and_keeps_them_after_exit_and_done() {
         assert!(brush.top() > drawer.bottom() && brush.bottom() < h.ctx.content_rect().bottom());
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         wait_for_repairs(&mut h, 1);
-        let source = h.read(|editor| editor.document.viewer.id().unwrap());
+        let source = h.read(|editor| editor.document.view().id().unwrap());
         let first = h.read(|editor| {
             editor
                 .document
@@ -720,7 +720,7 @@ fn fullscreen_adds_repairs_and_keeps_them_after_exit_and_done() {
             (
                 editor.document.accepted().project.clone(),
                 editor.history_label(Direction::Undo).map(str::to_owned),
-                editor.document.viewer.viewport(),
+                editor.document.view().viewport(),
             )
         });
         for source_view in [true, false] {
@@ -728,7 +728,7 @@ fn fullscreen_adds_repairs_and_keeps_them_after_exit_and_done() {
             h.get_by_label("View source").click();
             h.step();
             wait_for(&mut h, |editor| {
-                editor.document.viewer.preview().working.idle()
+                editor.document.view().preview().working.idle()
                     && editor
                         .canvas_frame
                         .displayed
@@ -738,11 +738,11 @@ fn fullscreen_adds_repairs_and_keeps_them_after_exit_and_done() {
                         })
             });
             h.read(|editor| {
-                assert_eq!(editor.document.viewer.showing_source(), source_view);
+                assert_eq!(editor.document.view().showing_source(), source_view);
                 assert!(editor.repairing());
                 assert_eq!(editor.document.accepted().project, project);
                 assert_eq!(editor.history_label(Direction::Undo), history.as_deref());
-                assert_eq!(editor.document.viewer.viewport(), viewport);
+                assert_eq!(editor.document.view().viewport(), viewport);
                 let document = editor.document.accepted();
                 let repairs = document.repairs(source).unwrap().repairs();
                 assert_eq!(repairs.len(), 1);
@@ -841,7 +841,7 @@ fn navigating_back_to_a_repaired_photo_keeps_inactive_repair_artwork_hidden() {
         h.step();
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         wait_for_repairs(&mut h, 1);
-        let source = h.read(|editor| editor.document.viewer.id().unwrap());
+        let source = h.read(|editor| editor.document.view().id().unwrap());
         assert!(
             artwork(&h),
             "the control must contain visible repair artwork while Repair is active"
@@ -852,12 +852,12 @@ fn navigating_back_to_a_repaired_photo_keeps_inactive_repair_artwork_hidden() {
         h.get_by_label("other.dng").click();
         h.step();
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.viewer.id() != Some(source)
+            !editor.interaction_blocked() && editor.document.view().id() != Some(source)
         });
         h.get_by_label("patches.dng").click();
         h.step();
         wait_for(&mut h, |editor| {
-            !editor.interaction_blocked() && editor.document.viewer.id() == Some(source)
+            !editor.interaction_blocked() && editor.document.view().id() == Some(source)
         });
         wait_for_repairs(&mut h, 1);
         h.read(|editor| {

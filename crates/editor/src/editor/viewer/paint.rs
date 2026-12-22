@@ -1,6 +1,6 @@
 //! A request describes what to paint now. Explicit tool requests do not change
 //! how the user normally views the photograph.
-use super::{Handle, PaintStage, Viewer};
+use super::{PaintStage, PhotoHandle, PhotoView};
 use crate::{
     Error,
     application::Executor,
@@ -35,21 +35,40 @@ impl SourceViewing {
     }
 }
 
-impl Viewer {
+#[derive(Clone, Default)]
+pub(in crate::editor) struct ViewingSettings(std::rc::Rc<std::cell::Cell<SourceViewing>>);
+
+impl ViewingSettings {
+    pub(in crate::editor) fn get(&self) -> SourceViewing {
+        self.0.get()
+    }
+
+    fn set(&self, viewing: SourceViewing) {
+        self.0.set(viewing);
+    }
+}
+
+impl super::Viewer {
+    pub(in crate::editor) fn settings(&self) -> ViewingSettings {
+        self.shared.viewing.clone()
+    }
+}
+
+impl PhotoView {
     pub(in crate::editor) fn showing_source(&self) -> bool {
-        self.0.source.get()
+        self.0.shared.source.get()
     }
 
     pub(in crate::editor) fn set_source(&self, source: bool) {
-        self.0.source.set(source);
+        self.0.shared.source.set(source);
     }
 
     pub(in crate::editor) fn viewing(&self) -> SourceViewing {
-        self.0.viewing.get()
+        self.0.shared.viewing.get()
     }
 
     pub(in crate::editor) fn set_viewing(&self, viewing: SourceViewing) {
-        self.0.viewing.set(viewing);
+        self.0.shared.viewing.set(viewing);
     }
 
     #[cfg(test)]
@@ -76,17 +95,15 @@ impl Viewer {
     }
 }
 
-impl Handle {
+impl PhotoHandle {
     pub(in crate::editor) fn showing_source(&self) -> bool {
-        self.0.upgrade().is_some_and(|state| state.source.get())
-    }
-
-    pub(in crate::editor) fn viewing(&self) -> Option<SourceViewing> {
-        Some(self.0.upgrade()?.viewing.get())
+        self.0
+            .upgrade()
+            .is_some_and(|state| state.shared.source.get())
     }
 
     pub(in crate::editor) fn request(&self) -> Result<PhotographRequest, Error> {
-        if self.0.upgrade().ok_or(Error::Cancelled)?.source.get() {
+        if self.showing_source() {
             self.source_request()
         } else {
             self.photograph()
@@ -121,11 +138,11 @@ impl Handle {
     fn source_request(&self) -> Result<PhotographRequest, Error> {
         let state = self.0.upgrade().ok_or(Error::Cancelled)?;
         let (input, preview) = self.inspection_input()?;
-        let parameters = state.viewing.get().parameters(&input, preview)?;
+        let parameters = state.shared.viewing.get().parameters(&input, preview)?;
         let request = PhotographRequest::inspection(parameters)?;
         let map = input
             .flat_field()
-            .filter(|settings| !state.correction.failed(settings));
+            .filter(|settings| !state.shared.correction.failed(settings));
         Ok(request.with_inspection_correction(map.map(|settings| settings.map.clone())))
     }
 
@@ -149,7 +166,7 @@ impl Handle {
     ) -> Option<PaintedFrame> {
         let source = match &request {
             Ok(request) => request.is_inspection(),
-            Err(_) => self.0.upgrade()?.source.get(),
+            Err(_) => self.0.upgrade()?.shared.source.get(),
         };
         let subject = if source {
             "Source inspection"
@@ -167,7 +184,7 @@ impl Handle {
         subject: &str,
         request: Result<PhotographRequest, Error>,
     ) -> Option<PaintedFrame> {
-        let viewer = Viewer(self.0.upgrade()?);
+        let viewer = PhotoView(self.0.upgrade()?);
         let result = request
             .inspect_err(|_| viewer.clear())
             .and_then(|capture| viewer.image(canvas, view, capture, executor));

@@ -83,7 +83,7 @@ impl Editor {
         let inputs = Inputs::new(
             self.document.accepted(),
             self.document.spatial.ready(),
-            self.document.auto_crop.viewer.selected(),
+            self.document.auto_crop.viewer.current().selected(),
         );
         let draft = Draft::capture(&inputs, photos, framing::DEFAULT_MARGIN_PERCENT);
         self.status.set(&draft.summary);

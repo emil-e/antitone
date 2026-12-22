@@ -307,14 +307,14 @@ fn matching_success_retires_source_and_measurement_activity() {
             let mut source_completion = None;
             app.enter(|editor, access| match operation {
                 0 => {
-                    let ready = editor.document.viewer.take_loaded().unwrap();
-                    let id = editor.document.viewer.id().unwrap();
+                    let ready = editor.document.view().take_loaded().unwrap();
+                    let id = editor.document.view().id().unwrap();
                     editor.start_source_acquisition(id, access);
-                    assert!(editor.document.viewer.loading());
+                    assert!(editor.document.view().loading());
                     source_completion = Some(ready);
                 }
                 _ => {
-                    let source = editor.document.viewer.loaded().unwrap().developed.clone();
+                    let source = editor.document.view().loaded().unwrap().developed.clone();
                     let area = source.area();
                     // The synthetic SDK source marks its repeated borders ineligible.
                     // This scenario needs a successful pick, not a rejected capture.
@@ -363,9 +363,9 @@ fn reference_failure_finishes_preparation_and_restores_the_view() {
     add_ready_fixture(&mut editor);
     let previous_visit = editor.visit_lifetime();
     let before = (
-        editor.document.viewer.id(),
-        editor.document.viewer.viewport(),
-        editor.document.viewer.showing_source(),
+        editor.document.view().id(),
+        editor.document.view().viewport(),
+        editor.document.view().showing_source(),
     );
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| e.begin_flat_edit("reference.ARW".into(), None, cx));
@@ -375,12 +375,12 @@ fn reference_failure_finishes_preparation_and_restores_the_view() {
         });
         app.read(|e| {
             assert!(e.activities.view().is_none());
-            assert!(previous_visit.upgrade().is_some());
+            assert!(previous_visit.is_live());
             assert_eq!(
                 (
-                    e.document.viewer.id(),
-                    e.document.viewer.viewport(),
-                    e.document.viewer.showing_source()
+                    e.document.view().id(),
+                    e.document.view().viewport(),
+                    e.document.view().showing_source()
                 ),
                 before
             );

@@ -27,8 +27,25 @@ struct State {
     saving: std::sync::Weak<()>,
 }
 
-// A draft owns its values. A visit can withdraw a photo draft even while
-// another operation still holds it, without retiring project-wide edits.
+/// The source selected by a live owner. Retaining a draft must not keep
+/// its target alive or let it publish after the owner has departed.
+#[derive(Clone, Default)]
+pub(in crate::editor) struct PhotoTarget(Weak<SourceId>);
+
+impl PhotoTarget {
+    pub(in crate::editor) fn new(source: &Rc<SourceId>) -> Self {
+        Self(Rc::downgrade(source))
+    }
+
+    fn id(&self) -> Result<SourceId, Error> {
+        self.0.upgrade().map(|id| *id).ok_or(RETIRED_EDIT)
+    }
+
+    fn is_live(&self) -> bool {
+        self.0.strong_count() != 0
+    }
+}
+
 #[derive(Default)]
 enum Working {
     #[default]
@@ -36,15 +53,15 @@ enum Working {
     Document(Preview<Document>),
     Project {
         preview: Preview<Project>,
-        visit: Option<std::sync::Weak<()>>,
+        target: Option<PhotoTarget>,
     },
 }
 
 impl Working {
     fn project(&self) -> Option<&Preview<Project>> {
         match self {
-            Self::Project { preview, visit }
-                if visit.as_ref().is_none_or(|v| v.strong_count() > 0) =>
+            Self::Project { preview, target }
+                if target.as_ref().is_none_or(PhotoTarget::is_live) =>
             {
                 Some(preview)
             }
@@ -121,10 +138,9 @@ impl Editing {
     pub(in crate::editor) fn edit_photo(
         &self,
         label: &'static str,
-        photo: SourceId,
-        visit: std::sync::Weak<()>,
+        target: PhotoTarget,
     ) -> Result<ProjectEdit, Error> {
-        self.writer().edit_photo(label, photo, visit)
+        self.writer().edit_photo(label, target)
     }
 
     pub(in crate::editor) fn edit_document(
@@ -213,17 +229,14 @@ impl State {
     fn begin(
         &mut self,
         label: &'static str,
-        photo: Option<(SourceId, std::sync::Weak<()>)>,
+        target: Option<PhotoTarget>,
     ) -> Result<ProjectEdit, Error> {
+        let photo = target.as_ref().map(PhotoTarget::id).transpose()?;
         self.available()?;
-        let draft = ProjectEdit::from_snapshot(
-            self.accepted.project.snapshot(),
-            label,
-            photo.as_ref().map(|(id, _)| *id),
-        );
+        let draft = ProjectEdit::from_snapshot(self.accepted.project.snapshot(), label, photo);
         self.working = Working::Project {
             preview: draft.preview(),
-            visit: photo.map(|(_, visit)| visit),
+            target,
         };
         Ok(draft)
     }
@@ -310,17 +323,13 @@ impl Writer {
     pub(in crate::editor) fn edit_photo(
         &self,
         label: &'static str,
-        photo: SourceId,
-        visit: std::sync::Weak<()>,
+        target: PhotoTarget,
     ) -> Result<ProjectEdit, Error> {
-        if visit.strong_count() == 0 {
-            return Err(RETIRED_EDIT);
-        }
         self.0
             .upgrade()
             .ok_or(RETIRED)?
             .borrow_mut()
-            .begin(label, Some((photo, visit)))
+            .begin(label, Some(target))
     }
 
     pub(in crate::editor) fn edit(&self, label: &'static str) -> Result<ProjectEdit, Error> {

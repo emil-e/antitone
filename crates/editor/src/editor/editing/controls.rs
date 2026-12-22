@@ -67,14 +67,14 @@ impl Control {
     pub(in crate::editor) fn layer(
         &mut self,
         writer: &Writer,
-        visit: std::sync::Weak<()>,
+        target: super::session::PhotoTarget,
         (source, layer): (crate::project::SourceId, crate::project::AdjustmentLayerId),
         status: &status::Handle,
         response: ui::ControlResponse,
         write: impl FnOnce(&mut crate::adjustment_layers::AdjustmentLayer),
     ) {
         let Some(mut edit) = self.begin(response, writer, status, || {
-            writer.edit_photo("Photo settings", source, visit)
+            writer.edit_photo("Photo settings", target)
         }) else {
             return;
         };

@@ -167,7 +167,7 @@ impl Editor {
             .correction
             .take_failure(project.input.flat_field(), self.correction_cache().as_ref())
         {
-            self.document.viewer.set_source(true);
+            self.document.view().set_source(true);
             self.preferences
                 .sections
                 .insert("roll-flat-field".into(), true);

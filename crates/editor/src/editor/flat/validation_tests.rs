@@ -118,7 +118,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
     document.project = before.clone();
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
-    editor.document.viewer.preview_mut().working =
+    editor.document.view().preview_mut().working =
         super::super::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
     editor.document.correction.publisher().publish(resources);
     with_application(editor, |app| {
@@ -190,7 +190,7 @@ fn map_upload_failure_preserves_the_previous_correction_and_history() {
     let before = document.project.clone();
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
-    editor.document.viewer.preview_mut().working =
+    editor.document.view().preview_mut().working =
         super::super::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
     editor.document.correction.publisher().publish(resources);
     with_application(editor, |app| {
@@ -268,7 +268,7 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     let device = editor
         .document
-        .viewer
+        .view()
         .preview()
         .working
         .device()
@@ -302,7 +302,7 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     let expected = candidate.project.clone();
     let before = document.project.clone();
     editor.document = document.into();
-    editor.document.viewer.preview_mut().working =
+    editor.document.view().preview_mut().working =
         super::super::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
     editor.document.correction.publisher().publish(resources);
     with_application(editor, |app| {

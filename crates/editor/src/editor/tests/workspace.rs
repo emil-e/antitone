@@ -321,7 +321,7 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
         .unwrap();
         app.enter(|editor, cx| editor.add_raws(vec![path], cx));
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.interaction_blocked() && !editor.document.viewer.loading()
+            !editor.interaction_blocked() && !editor.document.view().loading()
         });
         app.read(|editor| {
             assert_eq!(
@@ -341,7 +341,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     with_registered_photo(&mut editor);
     editor
         .document
-        .viewer
+        .view()
         .set_id(editor.document.accepted().project.source_ids().next());
     editor
         .document
@@ -370,7 +370,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     editor.scopes.visible = false;
     editor.scopes.height_ratio = 1.125;
     editor.preferences.filmstrip_height = 210.;
-    editor.document.viewer.set_source_exposure(2.5);
+    editor.document.view().set_source_exposure(2.5);
     app_frame(&mut editor, &context, vec![]);
     assert_eq!(
         serde_json::to_value(&editor.document.accepted().project).unwrap(),
@@ -384,7 +384,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     assert!(!restored.sections["photo-white-balance"]);
     let mut reopened = fixture();
     with_registered_photo(&mut reopened);
-    reopened.document.viewer.set_id(
+    reopened.document.view().set_id(
         reopened
             .document
             .accepted()
@@ -409,7 +409,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
         reopened.inspector_tab,
         crate::editor::ui::InspectorTab::Conversion
     );
-    assert_eq!(reopened.document.viewer.viewing().exposure, 0.);
+    assert_eq!(reopened.document.view().viewing().exposure, 0.);
     reopened.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let photo = controls_frame(&mut reopened, &fresh, 315., vec![]);
     assert_eq!(

@@ -74,8 +74,8 @@ fn review_candidate(point: [u32; 2], spot_score: Option<f64>, checked: bool) -> 
 #[test]
 fn changed_framing_prevents_stale_inspection_and_approval() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let area = editor.document.viewer.area().unwrap();
-    let original = editor.document.viewer.framing(area).unwrap();
+    let area = editor.document.view().area().unwrap();
+    let original = editor.document.view().framing(area).unwrap();
     let mut crop = original.crop();
     crop.size = crop.size.map(|v| v / 2);
     with_application(editor, |app| {
@@ -96,7 +96,7 @@ fn changed_framing_prevents_stale_inspection_and_approval() {
             e.restore_history(history::Direction::Redo, cx);
             assert!(!review.same_frame(e));
             let mut view = Viewport::default();
-            review.inspect(&mut view, e.document.viewer.framing(area).unwrap());
+            review.inspect(&mut view, e.document.view().framing(area).unwrap());
             assert_eq!(view, Viewport::default());
             review.approve(e, cx);
             assert!(matches!(*review.phase.borrow(), Phase::Choosing(_)));
@@ -118,7 +118,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
 
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    let area = editor.document.viewer.area().unwrap();
+    let area = editor.document.view().area().unwrap();
     let map = Arc::new(
         FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
@@ -140,7 +140,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
             (
                 Review::start(e, cx).unwrap(),
                 e.document.photograph().unwrap(),
-                e.document.viewer.loaded().unwrap().developed.clone(),
+                e.document.view().loaded().unwrap().developed.clone(),
                 e.display.renderer.clone().unwrap(),
             )
         });
@@ -205,7 +205,7 @@ fn nominations_do_not_wait_for_correction_or_display() {
 
     let mut editor = crate::editor::tests::authored_fixture(&["dust-pair.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    let area = editor.document.viewer.area().unwrap();
+    let area = editor.document.view().area().unwrap();
     let map = Arc::new(
         FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
@@ -235,7 +235,7 @@ fn nominations_do_not_wait_for_correction_or_display() {
                 assert!(pollster::block_on(correction.clone().acquire()).is_err());
                 // Cold native acquisition can use the development loader without a display.
                 app.enter(|e, _| {
-                    e.document.viewer.set_loaded(None);
+                    e.document.view().set_loaded(None);
                 });
             }
             let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
@@ -286,8 +286,8 @@ fn nominations_do_not_wait_for_correction_or_display() {
 #[test]
 fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
     let mut editor = crate::editor::tests::authored_fixture(&["dust-pair.dng"]);
-    let source = editor.document.viewer.id().unwrap();
-    editor.document.viewer.set_loaded(None);
+    let source = editor.document.view().id().unwrap();
+    editor.document.view().set_loaded(None);
     editor
         .document
         .fixture()
@@ -307,10 +307,10 @@ fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
 
     let area = editor
         .document
-        .viewer
+        .view()
         .area()
         .expect("resolved development supplies the grid");
-    let frame = editor.document.viewer.framing(area).unwrap();
+    let frame = editor.document.view().framing(area).unwrap();
     assert!(matches!(
         editor.document.accepted().image_recipe(source),
         Err(Error::UnusableSample(
@@ -364,8 +364,8 @@ fn authored_dng_finishes_review_without_modifying_the_project() {
 fn approved_defects_are_independent_repairs_created_in_one_edit() {
     let mut editor = crate::editor::tests::authored_fixture(&["dust-pair.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.document.viewer.set_source(false);
-    let source = editor.document.viewer.id().unwrap();
+    editor.document.view().set_source(false);
+    let source = editor.document.view().id().unwrap();
     with_application(editor, |app| {
         let before = app.read(|e| e.document.accepted().project.clone());
         let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
@@ -382,14 +382,14 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
 
             e.gpu = Some(gpu);
             let display = e.display.renderer.take().unwrap();
-            let ready = e.document.viewer.take_loaded().unwrap();
+            let ready = e.document.view().take_loaded().unwrap();
             review.approve(e, cx);
             (display, ready)
         });
         app.run_until(Duration::from_secs(30), |_| review.task.is_finished());
         app.enter(|e, cx| {
             e.display.renderer = Some(display);
-            e.document.viewer.set_loaded(Some(ready));
+            e.document.view().set_loaded(Some(ready));
             let document = e.document.accepted();
             let repairs = document.repairs(source).unwrap().repairs();
             assert_eq!(repairs.len(), 2, "{}", e.status);
@@ -465,7 +465,7 @@ fn private_scan_review_approval_and_single_undo() {
     let path = std::env::var("ANTITONE_DUST_TEST_RAW").unwrap();
     let mut editor = crate::editor::tests::authored_fixture(&[&path]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.document.viewer.set_source(false);
+    editor.document.view().set_source(false);
     with_application(editor, |app| {
         let before = app.read(|e| e.document.accepted().project.clone());
         let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
@@ -501,7 +501,7 @@ fn private_scan_review_approval_and_single_undo() {
         app.run_until(Duration::from_secs(180), |_| !review.active());
         app.read(|e| {
             eprintln!("{}", e.status);
-            let id = e.document.viewer.id().unwrap();
+            let id = e.document.view().id().unwrap();
             assert!(
                 e.document.accepted().repairs(id).unwrap().repairs().len() >= 2,
                 "{}",

@@ -19,8 +19,8 @@ fn paint(app: &mut TestApplication<'_, Editor>) {
 }
 
 fn layout(e: &mut Editor) -> crate::viewport::CanvasLayout {
-    let area = e.document.viewer.loaded().unwrap().area();
-    e.document.viewer.viewport_mut().layout_composition(
+    let area = e.document.view().loaded().unwrap().area();
+    e.document.view().viewport_mut().layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(864., 576.)),
         Composition::new(area, Default::default(), Default::default()).unwrap(),
         1.,
@@ -30,7 +30,7 @@ fn layout(e: &mut Editor) -> crate::viewport::CanvasLayout {
 #[test]
 fn held_drag_completion_is_preview_only_and_release_records_the_accepted_edit() {
     let mut e = editor();
-    let source = e.document.viewer.id().unwrap();
+    let source = e.document.view().id().unwrap();
     e.begin_repair();
     let original = e.document.accepted().repairs(source).unwrap().clone();
     let geometry = layout(&mut e);
@@ -111,7 +111,7 @@ fn pending_stroke_has_no_donor_or_saved_instruction_then_accepts_only_the_search
             assert_eq!(region.donor.x as i32 - region.target.x as i32, 20);
             assert!(
                 e.document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .completed_capture()
@@ -130,7 +130,7 @@ fn pending_stroke_has_no_donor_or_saved_instruction_then_accepts_only_the_search
 fn failed_heal_keeps_the_completed_search_donor_draggable() {
     with_search(coherent_editor(), |app, gate| {
         let origin = app.read(|e| {
-            let a = e.document.viewer.loaded().unwrap().area();
+            let a = e.document.view().loaded().unwrap().area();
             [a.x, a.y]
         });
         let stroke = app.enter(|e, cx| queue(e, origin, cx));
@@ -141,7 +141,7 @@ fn failed_heal_keeps_the_completed_search_donor_draggable() {
         app.run_until(Duration::from_secs(15), |e| {
             e.repair_render_state() == "Repair failed"
                 && e.document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .completed_capture()
@@ -149,7 +149,7 @@ fn failed_heal_keeps_the_completed_search_donor_draggable() {
         });
         app.update(|e| {
             assert_eq!(e.repair_render_state(), "Repair failed");
-            assert!(e.document.viewer.preview().working.error().is_none());
+            assert!(e.document.view().preview().working.error().is_none());
             let geometry = layout(e);
             let start =
                 screen_source_point(geometry, [origin[0] as f64 + 31., origin[1] as f64 + 1.]);
@@ -196,7 +196,7 @@ fn changed_support_keeps_the_previous_instruction_until_search_finishes() {
     with_search(editor(), |app, gate| {
         let (source, previous) = app.enter(|e, cx| {
             e.begin_repair();
-            let source = e.document.viewer.id().unwrap();
+            let source = e.document.view().id().unwrap();
             let previous = e.document.accepted().repairs(source).unwrap().repairs()[0].clone();
             change_support(e, cx);
             assert_eq!(
@@ -233,7 +233,7 @@ fn starting_another_edit_cannot_discard_a_released_pending_mask() {
             assert!(e.repair_session().unwrap().mask_draft().is_none());
             e.cancel_repair_mask();
             assert!(e.donor_search_pending());
-            e.document.viewer.id().unwrap()
+            e.document.view().id().unwrap()
         });
         let call = gate.next(app);
         assert!(!call.cancelled.is_cancelled());
@@ -254,7 +254,7 @@ fn deleting_a_repair_retires_its_unfinished_mask_change() {
     with_search(editor(), |app, gate| {
         let source = app.enter(|e, cx| {
             change_support(e, cx);
-            e.document.viewer.id().unwrap()
+            e.document.view().id().unwrap()
         });
         let call = gate.next(app);
         let before = app.update(|e| {
@@ -379,7 +379,7 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
                 width: 96,
                 height: 96,
             };
-            let mut ready = e.document.viewer.loaded_mut().unwrap();
+            let mut ready = e.document.view().loaded_mut().unwrap();
             let mut development = ready.key.development().clone();
             development.layout.active_area = [active.x, active.y, active.width, active.height];
             ready.key = crate::source::SourceKey::new(ready.key.path(), &development);
@@ -468,7 +468,7 @@ fn retirement_drops_search_owner_without_borrowing_captured_edits() {
             for executing in [false, true] {
                 with_search(editor(), |app, gate| {
                     let (source, before, accepted, interaction, edit) = app.enter(|e, cx| {
-                        let source = e.document.viewer.id().unwrap();
+                        let source = e.document.view().id().unwrap();
                         let before = e.history_snapshot();
                         let accepted = e.effective_repairs(source);
                         queue(e, [80, 80], cx);
@@ -566,7 +566,7 @@ fn ending_repair_discards_unfinished_strokes_without_changing_accepted_repairs()
 fn accepted_graph_work_survives_ending_repair_or_replacing_it_with_crop() {
     for replace in [false, true] {
         let mut e = coherent_editor();
-        let source = e.document.viewer.id().unwrap();
+        let source = e.document.view().id().unwrap();
         e.repairs_mut(source)
             .insert(
                 RepairMask::new([50, 50], [3, 3], vec![true; 9]).unwrap(),
@@ -591,7 +591,7 @@ fn accepted_graph_work_survives_ending_repair_or_replacing_it_with_crop() {
                 assert_eq!(e.cropping(), replace);
                 assert!(
                     e.document
-                        .viewer
+                        .view()
                         .preview()
                         .working
                         .completed_capture()
@@ -602,7 +602,7 @@ fn accepted_graph_work_survives_ending_repair_or_replacing_it_with_crop() {
             drop(hold);
             app.run_until(Duration::from_secs(15), |e| {
                 e.document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .completed_capture()
@@ -612,7 +612,7 @@ fn accepted_graph_work_survives_ending_repair_or_replacing_it_with_crop() {
                 assert_eq!(e.repair_render_state(), "Repairs");
                 let completed = e
                     .document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .completed_capture()
@@ -633,14 +633,14 @@ fn accepted_graph_work_survives_ending_repair_or_replacing_it_with_crop() {
 pub(super) fn coherent_editor() -> Editor {
     let mut e = super::super::super::tests::authored_fixture(&["patches.dng"]);
     e.set_dmin(Some(DVec3::splat(0.8)));
-    e.document.viewer.set_source(false);
+    e.document.view().set_source(false);
     e
 }
 
 #[test]
 fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_reference() {
     let mut e = coherent_editor();
-    let source = e.document.viewer.id().unwrap();
+    let source = e.document.view().id().unwrap();
     let document = e.document.accepted();
     let record = document.project.source(source).unwrap();
     let field = Arc::new(
@@ -677,8 +677,8 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    let mut other = super::super::super::tests::authored_fixture(&["bare-light.dng"]);
-    let reference = other.document.viewer.take_loaded().unwrap();
+    let other = super::super::super::tests::authored_fixture(&["bare-light.dng"]);
+    let reference = other.document.view().take_loaded().unwrap();
     let reference_scan = reference.developed.clone();
     let reference_scan_reference = reference.reference.clone();
     assert!(crate::scan::ImageSource::from_recipe(&reference_scan, &recipe.neutral).is_err());
@@ -724,14 +724,14 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| {
             e.document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .completed_capture()
                 .is_some()
         });
         let completed = app.read(|e| {
-            let preview = e.document.viewer.preview();
+            let preview = e.document.view().preview();
             let completed = preview
                 .working
                 .completed_capture()
@@ -815,10 +815,10 @@ fn one_completed_stroke_round_trips_without_a_provisional_entry() {
 fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one() {
     let mut e = super::super::super::tests::authored_fixture(&["patches.dng", "roll-0.dng"]);
     e.set_dmin(Some(DVec3::splat(0.8)));
-    e.document.viewer.set_source(false);
+    e.document.view().set_source(false);
     e.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     with_search(e, |app, gate| {
-        let old = app.read(|e| e.document.viewer.id().unwrap());
+        let old = app.read(|e| e.document.view().id().unwrap());
         let (other, index) = app.read(|e| {
             e.document
                 .accepted()
@@ -836,13 +836,13 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
         let captured = call.input.context.source.clone();
         app.enter(|e, cx| {
             e.select_roll_photo(index, egui::Modifiers::NONE, cx);
-            assert_eq!(e.document.viewer.id(), Some(other));
+            assert_eq!(e.document.view().id(), Some(other));
             assert!(!e.donor_search_pending());
             assert!(e.pending_repair_strokes().is_empty());
         });
         app.run_until(Duration::from_secs(30), |e| {
             !e.interaction_blocked()
-                && !e.document.viewer.loading()
+                && !e.document.view().loading()
                 && call.cancelled.is_cancelled()
         });
         call.complete(Ok(SearchOutcome::Candidate([30, 0])));
@@ -852,7 +852,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
             assert!(e.document.accepted().repairs(other).is_none());
             assert!(!Arc::ptr_eq(
                 &captured,
-                &e.document.viewer.loaded().unwrap().developed
+                &e.document.view().loaded().unwrap().developed
             ));
         });
         let index = app.read(|e| {
@@ -864,7 +864,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
                 .unwrap()
         });
         app.enter(|e, cx| e.select_roll_photo(index, egui::Modifiers::NONE, cx));
-        app.run_until(Duration::from_secs(30), |e| !e.document.viewer.loading());
+        app.run_until(Duration::from_secs(30), |e| !e.document.view().loading());
         let stroke = app.enter(|e, cx| queue(e, [50, 50], cx));
         gate.next(app)
             .complete(Ok(SearchOutcome::Candidate([30, 0])));
@@ -888,7 +888,7 @@ fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfa
     assert!(e.gpu.take().is_some());
     with_application(e, |app| {
         let stroke = app.enter(|e, cx| {
-            let active = e.document.viewer.loaded().unwrap().area();
+            let active = e.document.view().loaded().unwrap().area();
             queue(e, [active.x, active.y], cx)
         });
         app.run_until(Duration::from_secs(10), |e| !e.donor_search_pending());
@@ -920,7 +920,7 @@ fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfa
         app.run_until(Duration::from_secs(10), |e| {
             e.repair_render_state() == "Repair failed"
                 && e.document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .completed_capture()
@@ -928,7 +928,7 @@ fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfa
         });
         app.read(|e| {
             assert_eq!(e.repair_render_state(), "Repair failed");
-            assert!(e.document.viewer.preview().working.error().is_none());
+            assert!(e.document.view().preview().working.error().is_none());
         });
         app.read(|e| assert!(!e.donor_regions().is_empty()));
     });
@@ -938,7 +938,7 @@ fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfa
 fn rapid_stroke_batches_publish_every_accepted_repair_with_the_latest_grade_after_leaving_repair() {
     let mut e = coherent_editor();
     e.begin_repair();
-    let source = e.document.viewer.id().unwrap();
+    let source = e.document.view().id().unwrap();
     let area = e.source_context().unwrap().source.area();
     assert!(
         area.width >= 80 && area.height >= 80,
@@ -993,10 +993,10 @@ fn rapid_stroke_batches_publish_every_accepted_repair_with_the_latest_grade_afte
         });
         paint(app);
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
         app.read(|e| {
-            let preview = e.document.viewer.preview();
+            let preview = e.document.view().preview();
             let completed = preview
                 .working
                 .completed_capture()
@@ -1032,7 +1032,7 @@ fn stroke_tasks_return_their_outcome_and_completion_withdraws_pending_geometry()
     ] {
         let mut editor = crate::editor::tests::fixture();
         crate::editor::tests::add_ready_fixture(&mut editor);
-        editor.document.viewer.set_source(false);
+        editor.document.view().set_source(false);
         editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let gate = Gate::install(&mut editor);
         let expected = match &choice {
@@ -1065,7 +1065,7 @@ fn stroke_tasks_return_their_outcome_and_completion_withdraws_pending_geometry()
                     let searches = session.searches.borrow();
                     assert_eq!(searches.tasks[0].task.get(), Some(&expected));
                 }
-                let source = editor.document.viewer.id().unwrap();
+                let source = editor.document.view().id().unwrap();
                 assert_eq!(
                     editor.document.accepted().repairs(source).is_some(),
                     matches!(expected, Ok(Some(_)))

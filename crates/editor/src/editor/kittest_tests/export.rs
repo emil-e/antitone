@@ -65,12 +65,12 @@ fn choose(harness: &mut Harness<'_, Editor>, name: &str, value: &str) {
 #[test]
 fn export_blocks_photo_navigation_until_the_form_is_dismissed() {
     fixture_editor(|mut harness, _| {
-        let active = harness.read(|editor| editor.document.viewer.id());
+        let active = harness.read(|editor| editor.document.view().id());
         open(&mut harness);
         harness.key_press(egui::Key::ArrowRight);
         harness.step();
         harness.read(|editor| {
-            assert_eq!(editor.document.viewer.id(), active);
+            assert_eq!(editor.document.view().id(), active);
             assert!(editor.document.export.form.is_some());
         });
 
@@ -82,7 +82,7 @@ fn export_blocks_photo_navigation_until_the_form_is_dismissed() {
         harness.step();
         harness.read(|editor| {
             assert!(editor.document.export.form.is_none());
-            assert_ne!(editor.document.viewer.id(), active);
+            assert_ne!(editor.document.view().id(), active);
         });
     });
 }
@@ -91,7 +91,7 @@ fn export_blocks_photo_navigation_until_the_form_is_dismissed() {
 fn dialog_preserves_project_state_and_exports_all_with_its_own_target() {
     fixture_editor(|mut harness, directory| {
         let accepted = harness.read(|editor| editor.document.accepted().project.clone());
-        let active = harness.read(|editor| editor.document.viewer.id());
+        let active = harness.read(|editor| editor.document.view().id());
         open(&mut harness);
         harness.read(|editor| {
             assert!(!editor.application_menu_state().enabled(Action::New));
@@ -140,7 +140,7 @@ fn dialog_preserves_project_state_and_exports_all_with_its_own_target() {
                 editor.status
             );
             assert_eq!(editor.document.accepted().project, accepted);
-            assert_eq!(editor.document.viewer.id(), active);
+            assert_eq!(editor.document.view().id(), active);
             assert_eq!(editor.document.target(), OutputTarget::DisplayP3);
         });
         for name in ["patches.tif", "roll-0.tif"] {

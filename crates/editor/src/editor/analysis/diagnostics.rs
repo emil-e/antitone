@@ -169,7 +169,7 @@ fn diagnose_sample_rolls() {
                 .unwrap();
                 editor.commit_project(edit).unwrap();
             }
-            let mut prepared = editor.document.viewer.loaded().is_some();
+            let mut prepared = editor.document.view().loaded().is_some();
             if prepared && let Some(reference) = &case.reference {
                 editor = crate::editor::tests::complete_reference_operation(
                     editor,
@@ -192,8 +192,8 @@ fn diagnose_sample_rolls() {
             let started = std::time::Instant::now();
             let mut picture = case.area.map(rect);
             if prepared {
-                let selected = editor.document.viewer.id().unwrap();
-                let active = editor.document.viewer.loaded().unwrap().area();
+                let selected = editor.document.view().id().unwrap();
+                let active = editor.document.view().loaded().unwrap().area();
                 if let Some(area) = picture {
                     editor = tests::click_analyze(editor, Duration::from_secs(300), |editor| {
                         editor.set_test_pick_region(Some(Coverage::rectangle(area)));

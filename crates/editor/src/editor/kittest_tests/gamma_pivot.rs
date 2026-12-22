@@ -12,7 +12,7 @@ fn gamma_calculation_preserves_independent_control_updates_with_a_tiny_mask() {
             .click();
         h.try_run_realtime().unwrap();
         let tiny_mask = h.update(|editor| {
-            let source = editor.document.viewer.id().unwrap();
+            let source = editor.document.view().id().unwrap();
             let id = editor
                 .document
                 .fixture()
@@ -303,7 +303,7 @@ fn gamma_pivot_is_on_by_default_and_can_be_bypassed_without_a_project_edit() {
 
 fn roll_colour(h: &Harness<'_, Editor>, patch: Rect) -> DVec3 {
     h.read(|editor| {
-        let ready = editor.document.viewer.loaded().unwrap();
+        let ready = editor.document.view().loaded().unwrap();
         let coverage = crate::coverage::Coverage::rectangle(patch);
         let source = editor
             .document
@@ -353,7 +353,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
         wait_for(&mut h, |editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .loaded()
                 .is_some_and(|ready| ready.key.path().file_name().unwrap() == "patches.dng")
         });
@@ -404,14 +404,14 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
         h.step();
         let request = held.wait_in(&mut h.application, Duration::from_secs(15));
         h.read(|editor| {
-            assert!(!editor.interaction_blocked() && editor.document.viewer.loaded().is_none())
+            assert!(!editor.interaction_blocked() && editor.document.view().loaded().is_none())
         });
         solve.run();
         wait_gamma(&mut h);
         h.run_steps(3);
         let accepted = h.read(|editor| {
             assert!(
-                editor.document.viewer.loading(),
+                editor.document.view().loading(),
                 "source preparation is still parked after gamma accepts"
             );
             assert_eq!(editor.document.accepted().project.input.gamma(), 0.9);
@@ -431,7 +431,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
         });
         h.read(|editor| {
             assert!(
-                editor.document.viewer.loading(),
+                editor.document.view().loading(),
                 "Save completes while independent source preparation stays parked"
             )
         });
@@ -444,7 +444,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
             destination.exists()
                 && !editor.interaction_blocked()
                 && !editor.document.dirty()
-                && !editor.document.viewer.loading()
+                && !editor.document.view().loading()
         });
         let saved = crate::project::Project::load(&destination).unwrap();
         assert_eq!((saved.input.clone(), saved.input.film_baseline()), accepted);
@@ -465,7 +465,7 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
         wait_for(&mut h, |editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .loaded()
                 .is_some_and(|ready| ready.key.path().file_name().unwrap() == "patches.dng")
         });
@@ -490,7 +490,7 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
         wait_for(&mut h, |editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .loaded()
                 .is_some_and(|ready| ready.key.path() == second)
         });

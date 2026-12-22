@@ -150,7 +150,7 @@ impl Editor {
             .filter(|id| project.contains_source(*id))
             .or(self
                 .document
-                .viewer
+                .view()
                 .id()
                 .filter(|id| project.contains_source(*id)))
             .or_else(|| {

@@ -1,9 +1,9 @@
-//! A viewer follows browsing. Replacing the visit retires its acquisition,
-//! display work and photo-specific editing lifetime together.
+//! Photo handles stay with one visit. A Viewer follows successive views
+//! without keeping any of their acquisition or display work alive.
 use super::{
     Document, NativePhoto, Source, SourceId,
     canvas::preview::{Drawable, PaintStage, PhotoPreview, Pixels},
-    editing::session::Reader,
+    editing::session::{PhotoTarget, Reader},
     source,
 };
 use crate::{
@@ -27,35 +27,65 @@ use std::{
 
 mod camera;
 mod paint;
-pub(super) use paint::SourceViewing;
+pub(super) use paint::{SourceViewing, ViewingSettings};
 #[cfg(test)]
 mod standalone;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::Browser;
 
-pub(super) struct Viewer(Rc<State>);
+pub(super) struct PhotoView(Rc<State>);
+
+#[derive(Clone, Default)]
+pub(super) struct PhotoHandle(Weak<State>);
+
+/// Only the owner can select a new view. Observers resolve it at the point of use.
+pub(super) struct Viewer {
+    shared: Rc<Shared>,
+    current: Rc<RefCell<PhotoHandle>>,
+}
 
 #[derive(Clone)]
-pub(super) struct Handle(Weak<State>);
+pub(super) struct Handle(Weak<RefCell<PhotoHandle>>);
 
-struct State {
+impl Handle {
+    pub(super) fn current(&self) -> PhotoHandle {
+        self.0
+            .upgrade()
+            .map(|slot| slot.borrow().clone())
+            .unwrap_or_default()
+    }
+}
+
+struct Shared {
     reader: Reader,
-    source: Cell<bool>,
-    viewing: Cell<SourceViewing>,
     correction: super::correction::Failures,
     acquisition: RefCell<Option<Acquisition>>,
+    source: Cell<bool>,
+    viewing: ViewingSettings,
+}
+
+struct State {
+    shared: Rc<Shared>,
     visit: RefCell<Visit>,
 }
 
 #[derive(Default)]
 struct Visit {
-    id: Option<SourceId>,
-    lifetime: Arc<()>,
+    // The edit target borrows this exact selection, not another visit to the same ID.
+    id: Option<Rc<SourceId>>,
     source: source::State,
     camera: camera::Camera,
     on_paint: Option<Arc<dyn Fn(PaintStage) + Send + Sync>>,
     viewport: Viewport,
     preview: PhotoPreview,
+}
+
+impl Visit {
+    fn id(&self) -> Option<SourceId> {
+        self.id.as_deref().copied()
+    }
 }
 
 /// Effective framing and the native source, if it has arrived, for one selection.
@@ -103,73 +133,93 @@ pub(super) fn source_composition(
 }
 
 impl Viewer {
-    #[cfg(test)]
     pub(super) fn new(
         reader: Reader,
-        preview: PhotoPreview,
-        acquisition: Option<Acquisition>,
-    ) -> Self {
-        Self::with_correction(reader, preview, acquisition, Default::default())
-    }
-
-    pub(super) fn with_correction(
-        reader: Reader,
-        preview: PhotoPreview,
         acquisition: Option<Acquisition>,
         correction: super::correction::Failures,
     ) -> Self {
         let source = !reader
             .effective()
             .is_ok_and(|project| project.input.ready());
-        Self(Rc::new(State {
-            reader,
-            source: Cell::new(source),
-            viewing: Default::default(),
-            correction,
-            acquisition: RefCell::new(acquisition),
-            visit: RefCell::new(Visit {
-                preview,
-                ..Visit::default()
+        Self {
+            shared: Rc::new(Shared {
+                reader,
+                correction,
+                acquisition: RefCell::new(acquisition),
+                source: Cell::new(source),
+                viewing: Default::default(),
             }),
-        }))
+            current: Default::default(),
+        }
     }
 
     pub(super) fn handle(&self) -> Handle {
-        Handle(Rc::downgrade(&self.0))
+        Handle(Rc::downgrade(&self.current))
+    }
+
+    #[must_use]
+    pub(super) fn visit(&mut self, id: Option<SourceId>, preview: PhotoPreview) -> PhotoView {
+        let view = PhotoView(Rc::new(State {
+            shared: self.shared.clone(),
+            visit: RefCell::new(Visit {
+                id: id.map(Rc::new),
+                preview,
+                ..Visit::default()
+            }),
+        }));
+        self.current.replace(view.handle());
+        view
+    }
+
+    /// Keep the previous view until this returns: releasing its camera lease
+    /// can evict the next resident hit. Even if scheduling fails, the new
+    /// selection owns the view and replaces the previous one.
+    pub(super) fn select<'scope>(
+        &mut self,
+        id: SourceId,
+        preview: PhotoPreview,
+        executor: &Executor<'scope>,
+        arrived: impl FnOnce(Result<&NativePhoto, String>) + 'scope,
+    ) -> (PhotoView, Result<(), Error>) {
+        let mut view = self.visit(Some(id), preview);
+        let result = view.start(id, executor, arrived);
+        (view, result)
+    }
+
+    pub(super) fn set_acquisition(&self, acquisition: Option<Acquisition>) {
+        self.shared.acquisition.replace(acquisition);
+    }
+}
+
+impl PhotoView {
+    pub(super) fn handle(&self) -> PhotoHandle {
+        PhotoHandle(Rc::downgrade(&self.0))
     }
 
     pub(super) fn id(&self) -> Option<SourceId> {
-        self.0.visit.borrow().id
+        self.0.visit.borrow().id()
     }
 
-    pub(super) fn lifetime(&self) -> std::sync::Weak<()> {
-        Arc::downgrade(&self.0.visit.borrow().lifetime)
+    pub(super) fn edit_target(&self) -> PhotoTarget {
+        self.0
+            .visit
+            .borrow()
+            .id
+            .as_ref()
+            .map(PhotoTarget::new)
+            .unwrap_or_default()
     }
 
-    pub(super) fn reset(&mut self, id: Option<SourceId>) {
-        let preview = self.fresh_preview();
-        self.0.visit.replace(Visit {
-            id,
-            preview,
-            ..Visit::default()
-        });
-    }
-
-    pub(super) fn select<'scope>(
+    fn start<'scope>(
         &mut self,
         id: SourceId,
         executor: &Executor<'scope>,
         arrived: impl FnOnce(Result<&NativePhoto, String>) + 'scope,
     ) -> Result<(), Error> {
-        // Releasing A can evict a resident B from a tight cache. Give B's
-        // immediate lookup a chance to take its own protection first.
-        let previous = std::mem::take(&mut self.0.visit.borrow_mut().camera);
-        self.reset(Some(id));
-        let document = self.0.reader.accepted()?;
+        let document = self.0.shared.reader.accepted()?;
         let handle = self.handle();
-        let visit = self.lifetime();
         let worker = executor.clone();
-        let acquisition = self.0.acquisition.borrow().clone();
+        let acquisition = self.0.shared.acquisition.borrow().clone();
         let provider = acquisition.as_ref().map(|p| p.photos.sources.clone());
         let previews = acquisition.as_ref().map(|a| a.previews.clone());
         let source = source::State::start(&document, id, provider, executor, move |result| {
@@ -190,7 +240,6 @@ impl Viewer {
 
             // The arrival callback may itself replace the visit or close the viewer.
             if let Some(state) = handle.0.upgrade()
-                && visit.ptr_eq(&Arc::downgrade(&state.visit.borrow().lifetime))
                 && let Some(previews) = previews
             {
                 state
@@ -205,7 +254,6 @@ impl Viewer {
             let camera = camera::Camera::start(&document, id, acquisition, renderer, executor);
             self.0.visit.borrow_mut().camera = camera;
         }
-        drop(previous);
         Ok(())
     }
 
@@ -219,8 +267,9 @@ impl Viewer {
 
     pub(super) fn matches_source(&self) -> bool {
         let visit = self.0.visit.borrow();
-        visit.id.is_some_and(|id| {
+        visit.id().is_some_and(|id| {
             self.0
+                .shared
                 .reader
                 .accepted()
                 .is_ok_and(|doc| visit.source.matches(&doc, id))
@@ -231,13 +280,13 @@ impl Viewer {
         let id = self
             .id()
             .ok_or(Error::UnusableSample("no photographic source selected"))?;
-        self.0.reader.photograph(id)
+        self.0.shared.reader.photograph(id)
     }
 
     /// Registered geometry can be usable before the native pixels arrive.
     pub(super) fn composition(&self) -> Option<Composition> {
         let area = self.native_area().or_else(|| {
-            let document = self.0.reader.accepted().ok()?;
+            let document = self.0.shared.reader.accepted().ok()?;
             let development = document.known_development(self.id()?).ok()?;
             Some(development.layout.active_area.into())
         })?;
@@ -259,9 +308,9 @@ impl Viewer {
     }
 
     pub(super) fn framing(&self, area: Rect) -> Result<Composition, Error> {
-        let project = self.0.reader.effective()?;
+        let project = self.0.shared.reader.effective()?;
         let photo = self.id().map(|id| project.source(id)).transpose()?;
-        let document = self.0.reader.accepted()?;
+        let document = self.0.shared.reader.accepted()?;
         Composition::with_crop(
             area,
             project.input.scan_orientation(),
@@ -304,8 +353,8 @@ impl Viewer {
         executor: &Executor<'_>,
     ) -> Result<Option<Drawable>, Error> {
         let mut visit = self.0.visit.borrow_mut();
+        let id = visit.id();
         let Visit {
-            id,
             source,
             preview,
             camera,
@@ -313,7 +362,7 @@ impl Viewer {
         } = &mut *visit;
         let pixels = Pixels {
             native: source.loaded().map(|photo| &photo.developed),
-            cached: camera.current(&self.0.reader, *id).map(|p| &p.proxy),
+            cached: camera.current(&self.0.shared.reader, id).map(|p| &p.proxy),
         };
         let drawable = preview.image(canvas, view, pixels, capture, executor)?;
         if drawable
@@ -325,11 +374,7 @@ impl Viewer {
         Ok(drawable)
     }
 
-    pub(super) fn set_acquisition(&mut self, acquisition: Option<Acquisition>) {
-        self.0.acquisition.replace(acquisition);
-    }
-
-    pub(super) fn set_preview(&mut self, preview: PhotoPreview) {
+    pub(super) fn set_preview(&self, preview: PhotoPreview) {
         self.0.visit.borrow_mut().preview = preview;
     }
 
@@ -354,31 +399,39 @@ impl Viewer {
     }
 }
 
-impl Handle {
+impl PhotoHandle {
+    pub(super) fn same_view(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+
+    pub(super) fn is_live(&self) -> bool {
+        self.0.strong_count() != 0
+    }
+
     pub(super) fn area(&self) -> Option<Rect> {
-        Viewer(self.0.upgrade()?).area()
+        PhotoView(self.0.upgrade()?).area()
     }
 
     pub(super) fn loaded(&self) -> Option<NativePhoto> {
-        Viewer(self.0.upgrade()?).loaded()
+        PhotoView(self.0.upgrade()?).loaded()
     }
 
     pub(super) fn id(&self) -> Option<SourceId> {
-        Viewer(self.0.upgrade()?).id()
+        PhotoView(self.0.upgrade()?).id()
     }
 
     pub(super) fn viewport(&self) -> Option<Viewport> {
-        Some(Viewer(self.0.upgrade()?).viewport())
+        Some(PhotoView(self.0.upgrade()?).viewport())
     }
 
     pub(super) fn set_viewport(&self, viewport: Viewport) {
         if let Some(state) = self.0.upgrade() {
-            Viewer(state).set_viewport(viewport);
+            PhotoView(state).set_viewport(viewport);
         }
     }
 
     pub(super) fn drawable_composition(&self) -> Option<Composition> {
-        Viewer(self.0.upgrade()?)
+        PhotoView(self.0.upgrade()?)
             .drawable_composition()
             .ok()
             .flatten()
@@ -388,13 +441,16 @@ impl Handle {
         self.0.upgrade()?.selected()
     }
 
-    pub(super) fn lifetime(&self) -> Option<std::sync::Weak<()>> {
-        Some(Viewer(self.0.upgrade()?).lifetime())
+    pub(super) fn edit_target(&self) -> PhotoTarget {
+        self.0
+            .upgrade()
+            .map(|state| PhotoView(state).edit_target())
+            .unwrap_or_default()
     }
 
     pub(super) fn fit(&self) {
         if let Some(state) = self.0.upgrade() {
-            Viewer(state).fit();
+            PhotoView(state).fit();
         }
     }
 
@@ -403,28 +459,28 @@ impl Handle {
         canvas: &mut Canvas<'_>,
         composition: Composition,
     ) -> Option<CanvasLayout> {
-        Some(Viewer(self.0.upgrade()?).navigate(canvas, composition))
+        Some(PhotoView(self.0.upgrade()?).navigate(canvas, composition))
     }
 
     pub(super) fn photograph(&self) -> Result<ImageRecipe, Error> {
-        Viewer(self.0.upgrade().ok_or(Error::Cancelled)?).photograph()
+        PhotoView(self.0.upgrade().ok_or(Error::Cancelled)?).photograph()
     }
 
     pub(super) fn inspection_input(
         &self,
     ) -> Result<(crate::processing::InputSettings, crate::raw::SourcePreview), Error> {
         let state = self.0.upgrade().ok_or(Error::Cancelled)?;
-        let input = state.reader.effective()?.input.clone();
+        let input = state.shared.reader.effective()?.input.clone();
         let visit = state.visit.borrow();
         let preview = if let Some(photo) = visit.source.loaded() {
             photo
                 .developed
                 .metadata()
                 .source_preview(photo.developed.white_balance())
-        } else if let Some(acquisition) = state.acquisition.borrow().as_ref() {
-            let document = state.reader.accepted()?;
+        } else if let Some(acquisition) = state.shared.acquisition.borrow().as_ref() {
+            let document = state.shared.reader.accepted()?;
             visit
-                .id
+                .id()
                 .and_then(|id| document.project.source(id).ok())
                 .or_else(|| document.project.sources.first())
                 .and_then(|source| document.source_key(source.id).ok())
@@ -440,9 +496,9 @@ impl Handle {
 impl State {
     fn selected(&self) -> Option<SelectedPhoto> {
         let visit = self.visit.borrow();
-        let id = visit.id?;
-        let document = self.reader.accepted().ok()?;
-        let project = self.reader.effective().ok()?;
+        let id = visit.id()?;
+        let document = self.shared.reader.accepted().ok()?;
+        let project = self.shared.reader.effective().ok()?;
         let source = project.source(id).ok()?;
         Some(SelectedPhoto {
             id,
@@ -454,7 +510,7 @@ impl State {
 }
 
 #[cfg(test)]
-impl Viewer {
+impl PhotoView {
     pub(super) fn viewport_mut(&self) -> std::cell::RefMut<'_, Viewport> {
         std::cell::RefMut::map(self.0.visit.borrow_mut(), |v| &mut v.viewport)
     }
@@ -475,20 +531,20 @@ impl Viewer {
         std::cell::RefMut::map(self.0.visit.borrow_mut(), |v| &mut v.source)
     }
 
-    pub(super) fn set_id(&mut self, id: Option<SourceId>) {
-        self.0.visit.borrow_mut().id = id;
+    pub(super) fn set_id(&self, id: Option<SourceId>) {
+        self.0.visit.borrow_mut().id = id.map(Rc::new);
     }
 
-    pub(super) fn set_loaded(&mut self, ready: Option<NativePhoto>) {
+    pub(super) fn set_loaded(&self, ready: Option<NativePhoto>) {
         self.0.visit.borrow_mut().native_arrived(ready.as_ref());
         self.acquisition_mut().install(ready);
     }
 
-    pub(super) fn loaded_mut(&mut self) -> Option<std::cell::RefMut<'_, NativePhoto>> {
+    pub(super) fn loaded_mut(&self) -> Option<std::cell::RefMut<'_, NativePhoto>> {
         std::cell::RefMut::filter_map(self.acquisition_mut(), |source| source.loaded_mut()).ok()
     }
 
-    pub(super) fn take_loaded(&mut self) -> Option<NativePhoto> {
+    pub(super) fn take_loaded(&self) -> Option<NativePhoto> {
         self.acquisition_mut().take_loaded()
     }
 }

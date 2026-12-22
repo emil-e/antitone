@@ -16,7 +16,7 @@ impl Editor {
             )),
         };
         let target = selected.map_or(Target::None, |layer| Target::Layer(layer.id));
-        let id = (self.document.viewer.id(), target);
+        let id = (self.document.view().id(), target);
         let pick = ui
             .push_id(id, |ui| {
                 controls.show(ui, |response, change| {
@@ -37,7 +37,7 @@ impl Editor {
         if let Some(selected) = self.document.visit.adjustment_layers.selected() {
             self.document.visit.grade_control.layer(
                 &self.document.editing.writer(),
-                self.document.viewer.lifetime(),
+                self.document.view().edit_target(),
                 (selected.photo, selected.id),
                 &self.status.handle(),
                 response,

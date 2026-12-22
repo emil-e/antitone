@@ -21,7 +21,7 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
             let draft = tools::crop_draft(&mut h);
             let (source, view, original) = h.read(|editor| {
                 (
-                    editor.document.viewer.id().unwrap(),
+                    editor.document.view().id().unwrap(),
                     editor.visit_lifetime(),
                     editor.document.accepted().project.clone(),
                 )
@@ -36,8 +36,8 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
             wait_for(&mut h, |editor| editor.document.importing.is_none());
             h.try_run_realtime().unwrap();
             h.read(|editor| {
-                assert_eq!(editor.document.viewer.id(), Some(source));
-                assert!(view.upgrade().is_some());
+                assert_eq!(editor.document.view().id(), Some(source));
+                assert!(view.is_live());
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert_eq!(
                     editor.document.accepted().project.sources.len(),
@@ -74,18 +74,18 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
             h.read(|editor| {
                 assert_eq!(editor.document.accepted().project, imported);
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
-                assert!(view.upgrade().is_some());
+                assert!(view.is_live());
             });
             ask_remove(&mut h, "working-photo.dng");
             h.get_by_label("Remove photos").click();
             h.step();
             wait_for(&mut h, |editor| {
                 editor.document.accepted().project.source(source).is_err()
-                    && !editor.document.viewer.loading()
+                    && !editor.document.view().loading()
             });
             h.read(|editor| {
                 assert!(!editor.has_hosted_tool());
-                assert_ne!(editor.document.viewer.id(), Some(source));
+                assert_ne!(editor.document.view().id(), Some(source));
                 let project = &editor.document.accepted().project;
                 assert_eq!(project.sources.len(), imported.sources.len() - 1);
                 for id in imported.source_ids().filter(|id| *id != source) {

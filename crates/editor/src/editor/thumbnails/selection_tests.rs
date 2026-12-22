@@ -83,15 +83,15 @@ fn truncate_filmstrip(editor: &mut Editor, keep: usize) {
     }
     if editor
         .document
-        .viewer
+        .view()
         .id()
         .is_some_and(|id| !editor.document.accepted().project.contains_source(id))
     {
-        editor.document.viewer.set_id(None);
+        editor.document.view().set_id(None);
     }
     editor.document.roll_selection.reconcile(
         &editor.document.accepted().project,
-        editor.document.viewer.id(),
+        editor.document.view().id(),
     );
 }
 
@@ -180,11 +180,11 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
                 .unwrap()
                 .path = name.into();
             editor.browse_photo(selected, cx);
-            assert!(editor.document.viewer.loading());
+            assert!(editor.document.view().loading());
             assert!(
                 !editor.interaction_blocked()
-                    && editor.document.viewer.loaded().is_none()
-                    && editor.document.viewer.pending_proxy().is_none()
+                    && editor.document.view().loaded().is_none()
+                    && editor.document.view().pending_proxy().is_none()
             );
             let before = editor.document.accepted().project.clone();
             let context = egui::Context::default();
@@ -200,15 +200,15 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
             );
             selected_outline(&output, point(&output, name), true);
             assert!(
-                editor.document.viewer.loaded().is_none()
-                    && editor.document.viewer.pending_proxy().is_none()
+                editor.document.view().loaded().is_none()
+                    && editor.document.view().pending_proxy().is_none()
             );
             assert_eq!(editor.document.accepted().project, before);
             crate::editor::source::testing::complete(editor, Err("RAW unavailable".into()));
             assert!(
                 !editor.interaction_blocked()
-                    && editor.document.viewer.loaded().is_none()
-                    && editor.document.viewer.pending_proxy().is_none()
+                    && editor.document.view().loaded().is_none()
+                    && editor.document.view().pending_proxy().is_none()
             );
             let output = frame(editor, &context, vec![], cx);
             selected_outline(&output, point(&output, name), true);
@@ -220,7 +220,7 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
                 !node(&output, name).1.is_disabled(),
                 "an unavailable photo remains selectable"
             );
-            assert_eq!(editor.document.viewer.id(), Some(selected));
+            assert_eq!(editor.document.view().id(), Some(selected));
             assert_eq!(editor.document.accepted().project, before);
         });
     });
@@ -281,7 +281,7 @@ fn modal_input_blocks_filmstrip_mouse_and_keyboard_and_releases_existing_focus()
                     );
                 }
                 assert!(
-                    !editor.document.viewer.loading(),
+                    !editor.document.view().loading(),
                     "disabled cards dispatch no work"
                 );
                 assert_eq!(editor.document.accepted().project, before);
@@ -297,11 +297,11 @@ fn modal_input_blocks_filmstrip_mouse_and_keyboard_and_releases_existing_focus()
                 editor
                     .document
                     .accepted()
-                    .source_path(editor.document.viewer.id().unwrap())
+                    .source_path(editor.document.view().id().unwrap())
                     .unwrap()
                     .ends_with("photo-0.ARW")
             );
-            assert!(editor.document.viewer.loading());
+            assert!(editor.document.view().loading());
             assert_eq!(editor.document.active_index(), Some(0));
         });
     });
@@ -315,7 +315,7 @@ fn a_working_modal_blocks_navigation_while_a_selected_load_is_pending() {
             editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 2);
             editor.browse_photo(editor.document.accepted().project.sources[0].id, cx);
-            assert!(editor.document.viewer.loading());
+            assert!(editor.document.view().loading());
             editor.set_test_busy(true);
             let context = egui::Context::default();
             frame(editor, &context, vec![], cx);
@@ -325,7 +325,7 @@ fn a_working_modal_blocks_navigation_while_a_selected_load_is_pending() {
             frame(editor, &context, pointer(point, true), cx);
             frame(editor, &context, pointer(point, false), cx);
             assert_eq!(
-                editor.document.viewer.id(),
+                editor.document.view().id(),
                 Some(editor.document.accepted().project.sources[0].id)
             );
         });
@@ -341,7 +341,7 @@ fn card_tooltips_reveal_only_the_source_path_even_when_selection_is_disabled() {
                 editor.document.install(super::tests::fixture());
                 truncate_filmstrip(editor, 1);
                 let selected = editor.document.accepted().project.sources[0].id;
-                editor.document.viewer.set_id(Some(selected));
+                editor.document.view().set_id(Some(selected));
                 editor.set_test_busy(disabled);
                 let path = editor
                     .document
@@ -383,7 +383,7 @@ fn disabled_cards_keep_actionable_error_tooltips() {
             editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 1);
             let selected = editor.document.accepted().project.sources[0].id;
-            editor.document.viewer.set_id(Some(selected));
+            editor.document.view().set_id(Some(selected));
             editor.set_test_busy(true);
             let image_key = super::tests::key(&editor.document.accepted(), selected);
             editor.document.thumbnails.processed.cache.insert(
@@ -430,8 +430,8 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
 
                 (
                     editor.document.accepted().project.clone(),
-                    editor.document.viewer.id(),
-                    editor.document.viewer.viewport(),
+                    editor.document.view().id(),
+                    editor.document.view().viewport(),
                 )
             });
             app.enter(|editor, cx| editor.begin_test_picker(pick, cx));
@@ -439,8 +439,8 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
             app.enter(|editor, cx| {
                 assert_eq!(editor.test_pick(), Some(pick.display()));
                 editor.finish_pick(cx);
-                assert_eq!(editor.document.viewer.id(), working);
-                assert_eq!(editor.document.viewer.viewport(), viewport);
+                assert_eq!(editor.document.view().id(), working);
+                assert_eq!(editor.document.view().viewport(), viewport);
                 assert!(editor.test_pick().is_none());
                 assert_eq!(editor.document.accepted().project, before);
             });
@@ -451,7 +451,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 let history = editor.history_label(history::Direction::Undo);
                 editor.select_roll_photo(0, Modifiers::COMMAND, cx);
                 assert!(editor.picking());
-                assert_eq!(editor.document.viewer.id(), working);
+                assert_eq!(editor.document.view().id(), working);
                 let context = egui::Context::default();
                 frame(editor, &context, vec![], cx);
                 let output = frame(editor, &context, vec![], cx);
@@ -464,16 +464,16 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 selected_outline(&output, point, false);
                 frame(editor, &context, pointer(point, true), cx);
                 frame(editor, &context, pointer(point, false), cx);
-                assert_ne!(editor.document.viewer.id(), working);
+                assert_ne!(editor.document.view().id(), working);
                 assert_eq!(
-                    editor.document.viewer.id(),
+                    editor.document.view().id(),
                     Some(editor.document.accepted().project.sources[0].id)
                 );
                 assert_eq!(editor.document.active_index(), Some(0));
                 assert!(editor.test_pick().is_none());
                 assert!(editor.document.visit.interaction_action.is_none());
                 assert!(!editor.measurement_pending());
-                assert!(editor.document.viewer.loading());
+                assert!(editor.document.view().loading());
                 assert!(editor.document.visit.selection_timing.is_some());
                 assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.history_label(history::Direction::Undo), history);
@@ -495,7 +495,7 @@ fn pending_photo_loading_accepts_mouse_and_keyboard_replacement_and_ignores_old_
                 editor.browse_photo(first, cx);
                 let original = editor.visit_lifetime();
                 let obsolete = crate::editor::source::testing::pending(editor, cx);
-                assert!(editor.document.viewer.loading());
+                assert!(editor.document.view().loading());
                 let context = egui::Context::default();
                 frame(editor, &context, vec![], cx);
                 let output = frame(editor, &context, vec![], cx);
@@ -519,20 +519,20 @@ fn pending_photo_loading_accepts_mouse_and_keyboard_replacement_and_ignores_old_
                     frame(editor, &context, pointer(point, true), cx);
                     frame(editor, &context, pointer(point, false), cx);
                 }
-                assert_eq!(editor.document.viewer.id(), Some(second));
+                assert_eq!(editor.document.view().id(), Some(second));
                 assert_eq!(editor.document.active_index(), Some(1));
-                assert!(!editor.interaction_blocked() && editor.document.viewer.loaded().is_none());
-                assert!(original.upgrade().is_none());
-                assert!(editor.document.viewer.loading());
+                assert!(!editor.interaction_blocked() && editor.document.view().loaded().is_none());
+                assert!(!original.is_live());
+                assert!(editor.document.view().loading());
                 let _ = obsolete.send(Err("obsolete failure".into()));
                 assert!(
-                    !editor.interaction_blocked() && editor.document.viewer.id() == Some(second)
+                    !editor.interaction_blocked() && editor.document.view().id() == Some(second)
                 );
                 assert_ne!(editor.status.get(), "obsolete failure");
                 editor.begin_crop();
                 assert!(editor.cropping());
-                assert!(editor.document.viewer.loading());
-                assert!(editor.document.viewer.loaded().is_none());
+                assert!(editor.document.view().loading());
+                assert!(editor.document.view().loaded().is_none());
             });
             app.pump();
             app.read(|editor| {
@@ -552,7 +552,7 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
             editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 3);
             let selected = editor.document.accepted().project.sources[0].id;
-            editor.document.viewer.set_id(Some(selected));
+            editor.document.view().set_id(Some(selected));
             let context = egui::Context::default();
             frame(editor, &context, vec![], cx);
             let output = frame(editor, &context, vec![], cx);
@@ -572,7 +572,7 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
             };
             click(editor, 2, Modifiers::COMMAND);
             assert!(
-                !editor.document.viewer.loading(),
+                !editor.document.view().loading(),
                 "extending selection does not load a RAW"
             );
             let result = frame(editor, &context, vec![], cx);
@@ -597,21 +597,21 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
                 );
             }
             click(editor, 0, Modifiers::COMMAND);
-            assert!(editor.document.viewer.loading());
+            assert!(editor.document.view().loading());
             assert_eq!(
-                editor.document.viewer.id(),
+                editor.document.view().id(),
                 Some(editor.document.accepted().project.sources[2].id)
             );
             crate::editor::source::testing::complete(editor, Err("fixture unavailable".into()));
             click(editor, 2, Modifiers::COMMAND);
             assert!(
-                !editor.document.viewer.loading(),
+                !editor.document.view().loading(),
                 "sole selected card is a no-op"
             );
             click(editor, 1, Modifiers::NONE);
-            assert!(editor.document.viewer.loading());
+            assert!(editor.document.view().loading());
             assert_eq!(
-                editor.document.viewer.id(),
+                editor.document.view().id(),
                 Some(editor.document.accepted().project.sources[1].id)
             );
         });

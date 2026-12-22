@@ -64,7 +64,7 @@ impl Selection {
 }
 
 pub(super) struct ManualRepair<T: ?Sized> {
-    viewer: viewer::Handle,
+    viewer: viewer::PhotoHandle,
     writer: Writer,
     tools: tool::Tools<T>,
     installation: tool::Installation<T>,
@@ -74,7 +74,7 @@ pub(super) struct ManualRepair<T: ?Sized> {
 }
 
 impl<T: ?Sized + tool::Surface> ManualRepair<T> {
-    pub(super) fn new(viewer: viewer::Handle, writer: Writer, tools: tool::Tools<T>) -> Self {
+    pub(super) fn new(viewer: viewer::PhotoHandle, writer: Writer, tools: tool::Tools<T>) -> Self {
         Self {
             viewer,
             writer,
@@ -114,7 +114,7 @@ impl<T: ?Sized + tool::Surface> ManualRepair<T> {
         }
         let photo = Photo {
             id: self.viewer.id()?,
-            visit: self.viewer.lifetime()?,
+            target: self.viewer.edit_target(),
             writer: self.writer.clone(),
             selection,
         };
@@ -152,19 +152,19 @@ impl<T: ?Sized + tool::Surface> ManualRepair<T> {
     }
 }
 
-/// A stroke may finish after other edits. Open its transaction only at
-/// acceptance, with the original visit's authority rather than the live selection.
+/// Leave the brush free for the next stroke while donor searches run.
+/// Each accepted result opens its own short edit on the original photograph.
 #[derive(Clone)]
 struct Photo {
     id: SourceId,
-    visit: std::sync::Weak<()>,
+    target: editing::session::PhotoTarget,
     writer: Writer,
     selection: Selection,
 }
 
 impl Photo {
     fn edit(&self, label: &'static str) -> Result<editing::ProjectEdit, Error> {
-        self.writer.edit_photo(label, self.id, self.visit.clone())
+        self.writer.edit_photo(label, self.target.clone())
     }
 
     fn selected(&self) -> Option<RepairId> {
@@ -205,7 +205,7 @@ struct Interaction {
     photo: Photo,
     area: SourceRegion,
     brush: Rc<Cell<u32>>,
-    viewer: viewer::Handle,
+    viewer: viewer::PhotoHandle,
     input: WorkspaceInput,
     source: source::Capture,
     gpu: Option<GpuHandles>,
@@ -1645,7 +1645,7 @@ mod tests {
     fn committed_repair_sets_are_independent_per_source() {
         let mut editor = super::super::tests::fixture();
         super::super::tests::add_ready_fixture(&mut editor);
-        let first_source = editor.document.viewer.id().unwrap();
+        let first_source = editor.document.view().id().unwrap();
         let mut second_record = editor
             .document
             .accepted()

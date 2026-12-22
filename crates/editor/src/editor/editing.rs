@@ -213,11 +213,9 @@ impl Editor {
     }
 
     pub(in crate::editor) fn edit_photo(&self, label: &'static str) -> Result<ProjectEdit, Error> {
-        let viewer = &self.document.viewer;
-        let photo = viewer.id().ok_or(Error::InvalidParameter("no photo"))?;
         self.document
             .editing
-            .edit_photo(label, photo, viewer.lifetime())
+            .edit_photo(label, self.document.view().edit_target())
     }
 
     pub(in crate::editor) fn commit_project(&self, edit: ProjectEdit) -> Result<(), Error> {
@@ -229,7 +227,7 @@ impl Editor {
     #[cfg(test)]
     pub(super) fn photo_settings(&self) -> GradeSettings {
         let project = self.document.project_snapshot();
-        let Some(source) = self.document.viewer.id() else {
+        let Some(source) = self.document.view().id() else {
             return Default::default();
         };
         let adjustment_layers::Target::Layer(layer) = self.adjustment_layer_target() else {
@@ -246,7 +244,7 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn set_test_photo_settings(&mut self, edit: impl FnOnce(&mut GradeSettings)) {
-        let source = self.document.viewer.id().expect("selected photo");
+        let source = self.document.view().id().expect("selected photo");
         let adjustment_layers::Target::Layer(layer) = self.adjustment_layer_target() else {
             panic!("selected layer")
         };
@@ -263,7 +261,7 @@ impl Editor {
     }
 
     pub(super) fn selected_photo(&self) -> Option<viewer::SelectedPhoto> {
-        self.document.viewer.handle().selected()
+        self.document.view().handle().selected()
     }
 
     pub(super) fn photo_crop(&self) -> Option<Crop> {
@@ -272,7 +270,7 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn photo_crop_mut(&mut self) -> std::cell::RefMut<'_, Option<Crop>> {
-        let id = self.document.viewer.id().expect("selected photo");
+        let id = self.document.view().id().expect("selected photo");
         std::cell::RefMut::map(self.document.fixture(), |document| {
             &mut document
                 .project
@@ -291,7 +289,7 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn photo_orientation_mut(&mut self) -> std::cell::RefMut<'_, Orientation> {
-        let id = self.document.viewer.id().expect("selected photo");
+        let id = self.document.view().id().expect("selected photo");
         let orientation = self.photo_orientation();
         std::cell::RefMut::map(self.document.fixture(), |document| {
             document
@@ -316,12 +314,11 @@ impl Editor {
     ) -> Result<(), Error> {
         if edit_photo_geometry(
             &self.document.editing.writer(),
-            &self.document.viewer.handle(),
-            self.document.viewer.lifetime(),
+            &self.document.view().handle(),
             label,
             edit,
         )? {
-            self.document.viewer.fit();
+            self.document.view().fit();
         }
         Ok(())
     }
@@ -329,15 +326,14 @@ impl Editor {
 
 pub(super) fn edit_photo_geometry(
     writer: &session::Writer,
-    viewer: &viewer::Handle,
-    visit: std::sync::Weak<()>,
+    viewer: &viewer::PhotoHandle,
     label: &'static str,
     edit: impl FnOnce(&mut Orientation, &mut Option<Crop>) -> Result<(), Error>,
 ) -> Result<bool, Error> {
     let photo = viewer
         .selected()
         .ok_or(Error::InvalidParameter("no photo"))?;
-    let mut draft = writer.edit_photo(label, photo.id, visit)?;
+    let mut draft = writer.edit_photo(label, viewer.edit_target())?;
     let mut orientation = photo.orientation;
     let mut crop = photo.effective_crop;
     edit(&mut orientation, &mut crop)?;

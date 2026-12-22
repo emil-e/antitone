@@ -19,10 +19,10 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
         start(app);
         let held = wait_selected(&control, app);
         let (selected, orientation, crop) = app.enter(|editor, cx| {
-            assert!(editor.document.viewer.loading());
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(editor.document.view().loading());
+            assert!(editor.document.view().loaded().is_none());
             assert!(!editor.interaction_blocked());
-            let selected = editor.document.viewer.id().unwrap();
+            let selected = editor.document.view().id().unwrap();
             let menu = editor.application_menu_state();
             for action in [
                 crate::platform::menu::Action::Export,
@@ -49,7 +49,7 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
             editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
             editor.record_edit(before, "Exposure", Some(selected));
             editor.begin_crop();
-            let area = editor.document.viewer.area().unwrap();
+            let area = editor.document.view().area().unwrap();
             let mut crop = crate::crop::Crop::from_region(area);
             crop.size[0] -= 8;
             editor.document.crop_state().unwrap().borrow_mut().draft = crop;
@@ -61,11 +61,11 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
         control.allow_future();
         assert!(held.resume());
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         app.read(|editor| {
-            assert!(editor.document.viewer.loaded().is_some());
-            assert_eq!(editor.document.viewer.id(), Some(selected));
+            assert!(editor.document.view().loaded().is_some());
+            assert_eq!(editor.document.view().id(), Some(selected));
             assert_eq!(editor.photo_orientation(), orientation);
             assert_eq!(editor.photo_crop(), Some(crop));
             assert_eq!(editor.photo_settings().exposure, 0.75);
@@ -97,27 +97,27 @@ fn retiring_the_visit_drops_its_pending_canvas_proxy() {
     let (release, gate) = futures_channel::oneshot::channel();
     with_application(editor, |app| {
         start(app);
-        app.update(|editor| editor.document.viewer.preview_mut().proxy_gate = Some(gate));
+        app.update(|editor| editor.document.view().preview_mut().proxy_gate = Some(gate));
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         app.read(|editor| {
             assert!(editor.source_context().is_some());
-            assert!(editor.document.viewer.preview().preparing_proxy());
+            assert!(editor.document.view().preview().preparing_proxy());
         });
         app.enter(|editor, cx| editor.browse_photo(other, cx));
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading() && !editor.document.viewer.preview().preparing_proxy()
+            !editor.document.view().loading() && !editor.document.view().preview().preparing_proxy()
         });
         assert!(
             release.send(Ok(())).is_err(),
             "departed proxy can no longer publish"
         );
         app.read(|editor| {
-            let ready = editor.document.viewer.loaded().unwrap();
+            let ready = editor.document.view().loaded().unwrap();
             assert_eq!(ready.key.path(), other_path);
-            assert!(editor.document.viewer.preview().developed_proxy().is_some());
-            assert!(editor.document.viewer.preview().proxy_error().is_none());
+            assert!(editor.document.view().preview().developed_proxy().is_some());
+            assert!(editor.document.view().preview().proxy_error().is_none());
         });
     });
 }
@@ -156,13 +156,13 @@ fn a_picker_opened_during_photo_preparation_waits_for_its_captured_precise_input
         app.read(|editor| {
             assert!(editor.measurement_pending() && editor.interaction_blocked());
             assert_eq!(editor.dmin(), previous);
-            assert!(editor.document.viewer.loading());
+            assert!(editor.document.view().loading());
         });
         control.allow_future();
         assert!(held.resume());
         assert!(picker.resume());
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.measurement_pending() && !editor.document.viewer.loading()
+            !editor.measurement_pending() && !editor.document.view().loading()
         });
         app.read(|editor| {
             let actual = editor.dmin().unwrap();
@@ -214,16 +214,16 @@ fn cancelling_measurement_waiting_for_source_withdraws_only_its_acquisition() {
         );
         app.read(|editor| {
             assert!(!editor.picking() && !editor.interaction_blocked());
-            assert!(editor.document.viewer.loading());
+            assert!(editor.document.view().loading());
             assert_eq!(editor.document.accepted().project, before);
         });
         control.allow_future();
         assert!(held.resume());
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         app.read(|editor| {
-            assert!(editor.document.viewer.loaded().is_some());
+            assert!(editor.document.view().loaded().is_some());
             assert!(!editor.interaction_blocked());
             assert_eq!(editor.document.accepted().project, before);
         });
@@ -252,7 +252,7 @@ fn editor(provider: Arc<dyn SourceProvider>) -> Editor {
             .unwrap()
     });
     let renderers = crate::editor::display::DisplayFixture::for_device(&device);
-    editor.document.viewer.preview_mut().working =
+    editor.document.view().preview_mut().working =
         crate::editor::working_view::WorkingView::new(renderers.renderer(&queue));
     editor.gpu = Some(crate::editor::GpuHandles {
         evaluation: renderers.evaluation().clone(),
@@ -299,10 +299,10 @@ fn a_cache_miss_does_not_request_more_pixels_and_native_delivery_retires_a_block
         start(app);
         let first = wait_selected(&control, app);
         app.run_until(Duration::from_secs(10), |editor| {
-            editor.document.viewer.lookup_finished() == Some(true)
+            editor.document.view().lookup_finished() == Some(true)
         });
         assert!(control.take().is_none());
-        app.read(|editor| assert!(editor.document.viewer.pending_proxy().is_none()));
+        app.read(|editor| assert!(editor.document.view().pending_proxy().is_none()));
         app.enter(|editor, cx| editor.activate_photo(None, cx));
         app.pump();
         assert!(first.is_retired());
@@ -318,7 +318,7 @@ fn a_cache_miss_does_not_request_more_pixels_and_native_delivery_retires_a_block
         app.pump();
         assert!(abandoned.is_retired());
         app.read(|editor| {
-            assert!(editor.document.viewer.pending_proxy().is_none());
+            assert!(editor.document.view().pending_proxy().is_none());
             assert_eq!(editor.document.cache.protected_bytes(), 0);
             assert!(editor.document.cache.get_proxy(&key).is_none());
         });
@@ -327,18 +327,18 @@ fn a_cache_miss_does_not_request_more_pixels_and_native_delivery_retires_a_block
         start(app);
         let second = wait_selected(&control, app);
         app.read(|editor| {
-            assert_eq!(editor.document.viewer.lookup_finished(), Some(false));
+            assert_eq!(editor.document.view().lookup_finished(), Some(false));
         });
         assert!(second.complete(Ok(native)));
         app.run_until(Duration::from_secs(10), |editor| {
-            editor.document.viewer.loaded().is_some()
+            editor.document.view().loaded().is_some()
         });
-        app.read(|editor| assert!(editor.document.viewer.lookup_finished().is_none()));
+        app.read(|editor| assert!(editor.document.view().lookup_finished().is_none()));
         drop(pause);
         app.run_until(Duration::from_secs(10), |editor| {
-            editor.document.viewer.preview().developed_proxy().is_some()
+            editor.document.view().preview().developed_proxy().is_some()
         });
-        app.read(|editor| assert!(editor.document.viewer.pending_proxy().is_none()));
+        app.read(|editor| assert!(editor.document.view().pending_proxy().is_none()));
         assert!(control.take().is_none());
     });
 }
@@ -358,7 +358,7 @@ fn retiring_source_ownership_does_not_clear_an_unrelated_document_activity() {
                 .activities
                 .start(crate::editor::ActivityOptions::new("Document work").modal());
             let activity = editor.activities.view().unwrap().title;
-            editor.replace_photo_scope(editor.document.viewer.id());
+            editor.replace_photo_scope(editor.document.view().id());
             assert!(editor.interaction_blocked());
             assert!(!editor.document.write.pending());
             assert_eq!(editor.activities.view().unwrap().title, activity);
@@ -380,11 +380,11 @@ fn selected_native_pixels_need_only_the_source_loader() {
         .unwrap();
     with_application(editor, |app| {
         start(app);
-        app.run_until(Duration::from_secs(10), |e| !e.document.viewer.loading());
+        app.run_until(Duration::from_secs(10), |e| !e.document.view().loading());
         app.read(|e| {
             let ready = e
                 .document
-                .viewer
+                .view()
                 .loaded()
                 .unwrap_or_else(|| panic!("{}", e.status));
             assert!(
@@ -394,8 +394,8 @@ fn selected_native_pixels_need_only_the_source_loader() {
                     .unwrap()
                     .matches(&ready.developed)
             );
-            assert!(e.document.viewer.preview().developed_proxy().is_none());
-            assert!(!e.document.viewer.preview().preparing_proxy());
+            assert!(e.document.view().preview().developed_proxy().is_none());
+            assert!(!e.document.view().preview().preparing_proxy());
         });
     });
 }
@@ -406,11 +406,11 @@ fn requested_source_becomes_ready_without_painting_and_preserves_authored_pixels
     let editor = editor(scheduler.provider(None));
     with_application(editor, |app| {
         start(app);
-        app.run_until(Duration::from_secs(15), |e| !e.document.viewer.loading());
+        app.run_until(Duration::from_secs(15), |e| !e.document.view().loading());
         app.read(|e| {
-            let ready = e.document.viewer.loaded().unwrap();
+            let ready = e.document.view().loaded().unwrap();
             assert_eq!(ready.key.path(), path());
-            assert!(!e.document.viewer.loading());
+            assert!(!e.document.view().loading());
             assert!(e.activities.view().is_none());
             assert_eq!(e.document.cache.charges().retained, 0);
             let scan = ready.developed.clone();
@@ -456,7 +456,7 @@ fn browsing_retires_acquired_source_delivery_without_blocking_unrelated_cpu_work
 
         app.enter(|editor, cx| editor.select_roll_photo(0, egui::Modifiers::NONE, cx));
         app.pump();
-        assert!(visit.upgrade().is_some());
+        assert!(visit.is_live());
         assert!(!held.is_retired());
         assert!(
             control.take().is_none(),
@@ -465,7 +465,7 @@ fn browsing_retires_acquired_source_delivery_without_blocking_unrelated_cpu_work
 
         app.enter(|editor, cx| editor.select_roll_photo(1, egui::Modifiers::NONE, cx));
         app.pump();
-        assert!(visit.upgrade().is_none());
+        assert!(!visit.is_live());
         assert!(held.is_retired());
         let (entered, observed) = mpsc::channel();
         let access = app.access();
@@ -482,10 +482,10 @@ fn browsing_retires_acquired_source_delivery_without_blocking_unrelated_cpu_work
             "a late reply cannot reach the retired visit"
         );
         drop(probe);
-        app.run_until(Duration::from_secs(10), |e| !e.document.viewer.loading());
+        app.run_until(Duration::from_secs(10), |e| !e.document.view().loading());
         app.read(|e| {
-            assert_eq!(e.document.viewer.id(), Some(next));
-            assert_eq!(e.document.viewer.loaded().unwrap().key.path(), next_path);
+            assert_eq!(e.document.view().id(), Some(next));
+            assert_eq!(e.document.view().loaded().unwrap().key.path(), next_path);
         });
     });
 }
@@ -496,14 +496,14 @@ fn retiring_a_visit_before_first_poll_never_admits_source_acquisition() {
     with_application(editor(provider), |app| {
         start(app);
         app.update(|editor| {
-            assert!(editor.document.viewer.loading());
-            editor.replace_photo_scope(editor.document.viewer.id());
+            assert!(editor.document.view().loading());
+            editor.replace_photo_scope(editor.document.view().id());
         });
         app.pump();
         assert!(control.take().is_none());
         app.read(|editor| {
-            assert!(!editor.document.viewer.loading());
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(!editor.document.view().loading());
+            assert!(editor.document.view().loaded().is_none());
             assert!(editor.activities.view().is_none());
         });
     });
@@ -519,10 +519,10 @@ fn a_source_provider_failure_finishes_the_visit_activity_without_publishing() {
         scheduler.close();
         assert!(held.resume());
         app.run_until(Duration::from_secs(10), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         app.read(|editor| {
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(editor.document.view().loaded().is_none());
             assert!(editor.activities.view().is_none());
             assert!(
                 editor
@@ -549,11 +549,11 @@ fn failed_candidate_keeps_pending_source_and_defers_its_completion_without_losin
         control.allow_future();
         assert!(held.resume());
         app.run_until(Duration::from_secs(15), |e| {
-            !e.document.files.opening() && !e.document.viewer.loading()
+            !e.document.files.opening() && !e.document.view().loading()
         });
         app.update(|e| {
-            assert!(view.upgrade().is_some());
-            assert!(e.document.viewer.loaded().is_some());
+            assert!(view.is_live());
+            assert!(e.document.view().loaded().is_some());
             assert_eq!(e.document.accepted().project, accepted);
             assert!(e.activities.view().is_none());
             assert!(!e.document_command_available());
@@ -567,11 +567,11 @@ fn failed_candidate_keeps_pending_source_and_defers_its_completion_without_losin
 fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
     for (complete_first, late_error) in [(true, false), (false, false), (false, true)] {
         let editor = super::super::tests::authored_fixture(&["patches.dng"]);
-        let ready = editor.document.viewer.loaded().unwrap();
+        let ready = editor.document.view().loaded().unwrap();
         let accepted = editor.document.accepted().project.sources.clone();
         with_application(editor, |app| {
             let (old_view, reply) = app.enter(|editor, cx| {
-                editor.document.viewer.set_loaded(None);
+                editor.document.view().set_loaded(None);
                 let reply = super::testing::pending(editor, cx);
                 (editor.visit_lifetime(), reply)
             });
@@ -579,7 +579,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
             if complete_first {
                 assert!(reply.take().unwrap().send(Ok(ready.clone())).is_ok());
                 app.pump();
-                app.read(|editor| assert!(editor.document.viewer.loaded().is_some()));
+                app.read(|editor| assert!(editor.document.view().loaded().is_some()));
             }
             app.enter(|editor, cx| {
                 editor.request_input(crate::processing::InputSettings::Digital {}, cx);
@@ -597,11 +597,11 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                     editor.document.accepted().project.input,
                     crate::processing::InputSettings::Digital {}
                 );
-                assert!(old_view.upgrade().is_none());
+                assert!(!old_view.is_live());
                 (
                     editor.visit_lifetime(),
                     editor.status.get(),
-                    editor.document.viewer.loaded().map(|ready| ready.developed),
+                    editor.document.view().loaded().map(|ready| ready.developed),
                 )
             });
             if let Some(reply) = reply {
@@ -618,9 +618,9 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
             }
             app.pump();
             app.read(|editor| {
-                assert!(view.upgrade().is_some());
+                assert!(view.is_live());
                 assert_eq!(editor.status.get(), status);
-                match (current, &editor.document.viewer.loaded()) {
+                match (current, &editor.document.view().loaded()) {
                     (Some(current), Some(ready)) => {
                         assert!(Arc::ptr_eq(&current, &ready.developed))
                     }
@@ -638,16 +638,16 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
 fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
     for complete_first in [false, true] {
         let editor = super::super::tests::authored_fixture(&["patches.dng"]);
-        let ready = editor.document.viewer.loaded().unwrap();
-        let id = editor.document.viewer.id().unwrap();
+        let ready = editor.document.view().loaded().unwrap();
+        let id = editor.document.view().id().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("written.antitone");
         let hold = crate::background::testing::pause();
         with_application(editor, |app| {
             let (view, captured) = app.enter(|e, cx| {
-                e.document.viewer.set_loaded(None);
+                e.document.view().set_loaded(None);
                 e.start_source_acquisition(id, cx);
-                assert!(e.document.viewer.loading());
+                assert!(e.document.view().loading());
                 let view = e.visit_lifetime();
                 let expected = e.document.capture();
                 let captured = expected.persisted_project();
@@ -662,7 +662,7 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
                     .exposure = 0.5;
                 if complete_first {
                     e.source_result(Ok(ready.clone()));
-                    assert!(e.document.viewer.loaded().is_some() && e.interaction_blocked());
+                    assert!(e.document.view().loaded().is_some() && e.interaction_blocked());
                 }
                 (view, captured)
             });
@@ -673,8 +673,8 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
                 if !complete_first {
                     e.source_result(Ok(ready));
                 }
-                assert!(view.upgrade().is_some());
-                assert!(e.document.viewer.loaded().is_some());
+                assert!(view.is_live());
+                assert!(e.document.view().loaded().is_some());
                 assert!(e.document.dirty());
                 assert_eq!(
                     e.document.accepted().project.input.film_baseline().exposure,
@@ -697,11 +697,11 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
         start(app);
         let held = wait_selected(&control, app);
         let (view, selected, key) = app.read(|e| {
-            assert!(e.document.viewer.loading());
+            assert!(e.document.view().loading());
             (
                 e.visit_lifetime(),
-                e.document.viewer.id().unwrap(),
-                e.document.viewer.acquisition().demand.clone().unwrap(),
+                e.document.view().id().unwrap(),
+                e.document.view().acquisition().demand.clone().unwrap(),
             )
         });
         app.enter(|e, cx| {
@@ -732,22 +732,22 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
             "correction must accept without acquiring the held selected photo"
         );
         app.read(|e| {
-            assert!(e.document.viewer.loading());
-            assert!(e.document.viewer.loaded().is_none());
-            assert_eq!(e.document.viewer.acquisition().demand.as_ref(), Some(&key));
-            assert!(view.upgrade().is_some());
-            assert_eq!(e.document.viewer.id(), Some(selected));
+            assert!(e.document.view().loading());
+            assert!(e.document.view().loaded().is_none());
+            assert_eq!(e.document.view().acquisition().demand.as_ref(), Some(&key));
+            assert!(view.is_live());
+            assert_eq!(e.document.view().id(), Some(selected));
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),
                 Some("Correction")
             );
         });
-        app.run_until(Duration::from_secs(15), |e| !e.document.viewer.loading());
+        app.run_until(Duration::from_secs(15), |e| !e.document.view().loading());
         app.read(|e| {
-            assert!(e.document.viewer.loaded().is_some(), "{}", e.status);
+            assert!(e.document.view().loaded().is_some(), "{}", e.status);
             assert!(e.source_context().unwrap().correction.prepared().is_some());
-            assert!(view.upgrade().is_some());
-            assert_eq!(e.document.viewer.id(), Some(selected));
+            assert!(view.is_live());
+            assert_eq!(e.document.view().id(), Some(selected));
         });
     });
 }
@@ -779,7 +779,7 @@ fn replacing_document_retires_pending_source_and_releases_document_cache() {
         drop(probe);
         app.read(|e| {
             assert!(e.document.accepted().project.sources.is_empty());
-            assert!(e.document.viewer.loaded().is_none());
+            assert!(e.document.view().loaded().is_none());
             assert!(!e.interaction_blocked() && e.activities.view().is_none());
         });
     });

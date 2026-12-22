@@ -10,17 +10,17 @@ pub(super) fn depart(harness: &mut Harness<'_, Editor>, keyboard: bool) {
     harness.step();
     harness.read(|editor| {
         assert_eq!(
-            editor.document.viewer.id(),
+            editor.document.view().id(),
             Some(editor.document.accepted().project.sources[1].id)
         );
     });
-    wait_for(harness, |editor| !editor.document.viewer.loading());
+    wait_for(harness, |editor| !editor.document.view().loading());
 }
 
 pub(super) fn return_to_photo(harness: &mut Harness<'_, Editor>) {
     harness.get_by_label("working-photo.dng").click();
     harness.step();
-    wait_for(harness, |editor| !editor.document.viewer.loading());
+    wait_for(harness, |editor| !editor.document.view().loading());
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn filmstrip_and_arrows_retire_crop_drafts_only_when_the_active_photo_changes() 
                 harness.get_by_label("working-photo.dng").click();
                 harness.step();
                 harness.read(|editor| {
-                    assert!(visit.upgrade().is_some());
+                    assert!(visit.is_live());
                     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                     assert_eq!(editor.document.accepted().project, before);
                 });
@@ -51,7 +51,7 @@ fn filmstrip_and_arrows_retire_crop_drafts_only_when_the_active_photo_changes() 
 
                 depart(&mut harness, keyboard);
                 harness.read(|editor| {
-                    assert!(visit.upgrade().is_none());
+                    assert!(!visit.is_live());
                     assert!(!editor.cropping());
                     assert_eq!(editor.document.accepted().project, before);
                     assert_eq!(editor.history_label(Direction::Undo), history);
@@ -97,7 +97,7 @@ fn filmstrip_and_arrows_retire_real_picker_callers_without_measuring_or_acceptin
                     harness.get_by_label("working-photo.dng").click();
                     harness.step();
                     harness.read(|editor| {
-                        assert!(visit.upgrade().is_some());
+                        assert!(visit.is_live());
                         assert_eq!(editor.test_pick(), Some(kind.display()));
                     });
 
@@ -158,7 +158,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                 assert_eq!(
                     editor
                         .document
-                        .viewer
+                        .view()
                         .loaded()
                         .unwrap()
                         .key
@@ -175,7 +175,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
             return_to_photo(&mut harness);
         }
         depart(&mut harness, false);
-        let active = harness.read(|editor| editor.document.viewer.id());
+        let active = harness.read(|editor| editor.document.view().id());
         harness.get_by_label("Apply").click();
         harness.step();
         wait_for(&mut harness, |editor| !editor.workspace_input.is_blocked());
@@ -197,7 +197,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                     .reference_name,
                 "bare-light.dng"
             );
-            assert_eq!(editor.document.viewer.id(), active);
+            assert_eq!(editor.document.view().id(), active);
             assert_eq!(
                 editor
                     .document

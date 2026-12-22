@@ -172,7 +172,7 @@ fn failed_open_after_discard_preserves_the_original_document_and_crop_proposal()
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().path.as_ref(), Some(&path));
                 assert_eq!(editor.document.accepted().project, accepted);
-                assert!(view.upgrade().is_some());
+                assert!(view.is_live());
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert_eq!(editor.document.dirty(), dirty);
                 assert!(!editor.allow_close);

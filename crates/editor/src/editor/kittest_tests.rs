@@ -257,8 +257,8 @@ fn app_harness<'scope>(
 }
 
 fn prepare_positive(editor: &Editor) -> Result<(), Error> {
-    let recipe = editor.document.viewer.photograph()?;
-    let preview = editor.document.viewer.preview();
+    let recipe = editor.document.view().photograph()?;
+    let preview = editor.document.view().preview();
     let device = preview.working.device().unwrap();
     super::processing::recipe_stages(&recipe, &device.limits()).map(|_| ())
 }
@@ -268,7 +268,7 @@ fn same_detail(
     shown: &crate::rendering::preview::DisplayFrame,
     previous: &crate::rendering::preview::DisplayFrame,
 ) -> bool {
-    let source = editor.document.viewer.loaded().unwrap().developed;
+    let source = editor.document.view().loaded().unwrap().developed;
     shown.frame() == previous.frame()
         && shown.matches_camera(&source)
         && previous.matches_camera(&source)
@@ -487,14 +487,14 @@ fn decision_dialogs_expose_safe_actions_and_fit_normal_and_narrow_viewports() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.viewer.loaded().is_some(),
+                editor.document.view().loaded().is_some(),
                 "{}",
                 editor.status
             )
         });
         harness.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 1.25));
         let before = harness.read(|editor| editor.document.accepted().project.clone());
-        let selected = harness.read(|editor| editor.document.viewer.id());
+        let selected = harness.read(|editor| editor.document.view().id());
         harness.get_by_label("Viewer help").click();
         harness.run();
         assert!(egui::Popup::is_any_open(&harness.ctx));
@@ -580,7 +580,7 @@ fn decision_dialogs_expose_safe_actions_and_fit_normal_and_narrow_viewports() {
             });
             harness.read(|editor| assert!(!editor.interaction_blocked()));
             harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
-            harness.read(|editor| assert_eq!(editor.document.viewer.id(), selected));
+            harness.read(|editor| assert_eq!(editor.document.view().id(), selected));
         }
     });
 }
@@ -594,7 +594,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.viewer.loaded().is_some(),
+                editor.document.view().loaded().is_some(),
                 "{}",
                 editor.status
             )
@@ -613,7 +613,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
         let saved_bytes = std::fs::read(&project_path).unwrap();
         harness.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 2.));
         let before = harness.read(|editor| editor.document.accepted().project.clone());
-        let selected = harness.read(|editor| editor.document.viewer.id());
+        let selected = harness.read(|editor| editor.document.view().id());
         let size = egui::vec2(800., 600.);
         harness.set_size(size);
         for kind in [
@@ -633,7 +633,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
                     wait_for(&mut harness, |editor| !editor.interaction_blocked());
                     harness.read(|editor| assert!(editor.document.flat_edit().is_some()));
                     let area =
-                        harness.read(|editor| editor.document.viewer.loaded().unwrap().area());
+                        harness.read(|editor| editor.document.view().loaded().unwrap().area());
                     harness.update(|editor| {
                         editor.set_test_pick_region(Some(if kind == FailureCase::FlatSupport {
                             let x = f64::from(area.x) + 0.25;
@@ -726,7 +726,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
                 harness.run();
             }
             harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
-            harness.read(|editor| assert_eq!(editor.document.viewer.id(), selected));
+            harness.read(|editor| assert_eq!(editor.document.view().id(), selected));
             harness.read(|editor| assert!(editor.document.flat_edit().is_none()));
             harness.read(|editor| {
                 assert_eq!(
@@ -773,7 +773,7 @@ fn wait_for_with_timeout(
         // A user response can be ready before its continuation has admitted the next operation.
         harness.application.pump();
         harness.read(|editor| {
-            let preview = editor.document.viewer.preview();
+            let preview = editor.document.view().preview();
             assert!(
                 Instant::now() < deadline,
                 "Editor wait timed out at {caller}: {}; working updating={} error={:?}, evaluations={:?}, working pending={:?}, active photo={:?}, crop layout={}, compositor={}, preview={}, source view={}",
@@ -782,11 +782,11 @@ fn wait_for_with_timeout(
                 preview.working.error(),
                 editor.repair_signature().map(|_| editor.repair_images().len()),
                 preview.working.preparing(),
-                editor.document.viewer.id(),
+                editor.document.view().id(),
                 editor.document.crop_edit().is_some_and(|edit| edit.layout.is_some()),
                 preview.working.compositor.is_some(),
                 preview.fallback.rendered().is_some(),
-                editor.document.viewer.showing_source(),
+                editor.document.view().showing_source(),
             )
         });
         if harness.read(&done) {
@@ -878,7 +878,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.viewer.loaded().is_some(),
+                editor.document.view().loaded().is_some(),
                 "{}",
                 editor.status
             );
@@ -946,7 +946,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         harness.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected_project);
             assert!(editor.preference_store.is_none());
-            assert!(!editor.document.viewer.showing_source());
+            assert!(!editor.document.view().showing_source());
         });
         harness.step();
         workflow::wait_settled(&mut harness);
@@ -955,7 +955,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         harness.step();
         workflow::wait_settled(&mut harness);
         let timing = Arc::new(SelectionTiming::new(
-            harness.read(|editor| editor.document.viewer.id()),
+            harness.read(|editor| editor.document.view().id()),
             Instant::now(),
         ));
         harness.update(|editor| editor.set_selection_timing(Some(timing.clone())));
@@ -971,8 +971,8 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         let output = capture.borrow();
         assert_eq!(png.dimensions(), (output.size[0], output.size[1]));
         harness.read(|editor| {
-            assert!(editor.document.viewer.showing_source());
-            assert_eq!(editor.document.viewer.viewing().exposure, 0.);
+            assert!(editor.document.view().showing_source());
+            assert_eq!(editor.document.view().viewing().exposure, 0.);
         });
         let metadata = crate::raw::RawFile::open(&fixture).unwrap().metadata();
         let target = harness.read(|editor| editor.document.target());
@@ -1284,7 +1284,7 @@ fn wait_for_repairs(h: &mut Harness<'_, Editor>, count: usize) {
         !e.donor_search_pending()
             && e.repair_signature()
                 .is_some_and(|_| e.repair_images().len() == count)
-            && e.document.viewer.preview().working.idle()
+            && e.document.view().preview().working.idle()
     });
 }
 
@@ -1293,7 +1293,7 @@ fn wait_opened_photo(harness: &mut Harness<'_, Editor>) {
     wait_for(harness, |editor| {
         !editor.document.files.pending()
             && !editor.interaction_blocked()
-            && !editor.document.viewer.loading()
+            && !editor.document.view().loading()
             && !editor.correction().pending()
     });
 }
@@ -1329,7 +1329,7 @@ fn draw_region(harness: &mut Harness<'_, Editor>, area: Rect) {
             editor
                 .test_pick_region()
                 .unwrap()
-                .exact_rectangle(editor.document.viewer.loaded().unwrap().area()),
+                .exact_rectangle(editor.document.view().loaded().unwrap().area()),
             Some(area)
         )
     });

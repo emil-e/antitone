@@ -11,7 +11,7 @@ pub(super) fn layers(editor: &Editor) -> AdjustmentLayers {
         .document
         .accepted()
         .project
-        .source(editor.document.viewer.id().unwrap())
+        .source(editor.document.view().id().unwrap())
         .unwrap()
         .adjustment_layers
         .clone()
@@ -47,8 +47,8 @@ pub(super) fn show_layers(harness: &mut Harness<'_, Editor>) {
 }
 
 pub(super) fn install_layers(editor: &mut Editor) -> [AdjustmentLayerId; 2] {
-    let source = editor.document.viewer.id().unwrap();
-    let area = editor.document.viewer.loaded().unwrap().area();
+    let source = editor.document.view().id().unwrap();
+    let area = editor.document.view().loaded().unwrap().area();
     let mut layers = AdjustmentLayers::default();
     let adjustment = AdjustmentLayer {
         mask: AdjustmentLayerCoverage::Linear {
@@ -618,7 +618,7 @@ fn a_blank_layer_name_has_a_label_and_does_not_change_the_grade() {
         show_layers(&mut harness);
         begin_rename(&mut harness, "Sky");
         let before = harness.read(|editor| {
-            let source = editor.document.viewer.id().unwrap();
+            let source = editor.document.view().id().unwrap();
             editor
                 .document
                 .accepted()
@@ -636,7 +636,7 @@ fn a_blank_layer_name_has_a_label_and_does_not_change_the_grade() {
         assert!(harness.query_by_label("Unnamed layer").is_some());
         assert_eq!(header_label(&harness), "Layers: Unnamed layer");
         harness.read(|editor| {
-            let source = editor.document.viewer.id().unwrap();
+            let source = editor.document.view().id().unwrap();
             let document = editor.document.accepted();
             let source = document.project.source(source).unwrap();
             assert_eq!(source.grade_snapshot(), before);
@@ -716,7 +716,7 @@ fn starting_crop_commits_layer_rename_through_ordinary_focus_loss() {
             );
             let mut expected = before;
             let source = expected
-                .source_mut(editor.document.viewer.id().unwrap())
+                .source_mut(editor.document.view().id().unwrap())
                 .unwrap();
             let layers = source.adjustment_layers.as_mut().unwrap();
             layers
@@ -734,7 +734,7 @@ fn delete_follows_layer_and_filmstrip_focus() {
         harness.step();
         show_layers(&mut harness);
         let photo = harness.read(|editor| {
-            let source = editor.document.viewer.id().unwrap();
+            let source = editor.document.view().id().unwrap();
             editor
                 .document
                 .accepted()
@@ -821,7 +821,7 @@ fn held_layer_drag_survives_a_hidden_list_but_not_a_photo_change() {
         harness.get_by_label("Sky").scroll_to_me();
         harness.try_run_realtime().unwrap();
         let before = harness.read(|editor| editor.document.accepted().project.clone());
-        let active = harness.read(|editor| editor.document.viewer.id());
+        let active = harness.read(|editor| editor.document.view().id());
         let before_undo = harness.read(|editor| editor.history_label(Direction::Undo));
         let from = harness.get_by_label("Sky").rect().center();
         let to = harness.get_by_label("Foreground").rect().center() - egui::vec2(0., 5.);
@@ -861,10 +861,10 @@ fn held_layer_drag_survives_a_hidden_list_but_not_a_photo_change() {
         super::masks::hold_drag(&mut harness, from, to);
         harness.key_press(egui::Key::ArrowLeft);
         harness.step();
-        harness.read(|editor| assert_ne!(editor.document.viewer.id(), active));
+        harness.read(|editor| assert_ne!(editor.document.view().id(), active));
         harness.key_press(egui::Key::ArrowRight);
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.viewer.id(), active));
+        harness.read(|editor| assert_eq!(editor.document.view().id(), active));
         show_layers(&mut harness);
         let to = harness.get_by_label("Foreground").rect().center() - egui::vec2(0., 5.);
         harness.hover_at(to);
@@ -884,7 +884,7 @@ fn row_drag_escape_and_outside_release_preserve_order_and_canvas_state() {
             let before = harness.read(|editor| {
                 (
                     editor.document.accepted().project.clone(),
-                    editor.document.viewer.viewport(),
+                    editor.document.view().viewport(),
                 )
             });
             let from = harness.get_by_label("Sky").rect().center();
@@ -923,7 +923,7 @@ fn row_drag_escape_and_outside_release_preserve_order_and_canvas_state() {
                 assert_eq!(
                     (
                         editor.document.accepted().project.clone(),
-                        editor.document.viewer.viewport()
+                        editor.document.view().viewport()
                     ),
                     before
                 );
@@ -965,7 +965,7 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
             show_layers(&mut harness);
             click(&mut harness, "Sky");
             let (outgoing, outgoing_grade, other, other_grade) = harness.read(|editor| {
-                let outgoing = editor.document.viewer.id().unwrap();
+                let outgoing = editor.document.view().id().unwrap();
                 let project = &editor.document.accepted().project;
                 let other = project
                     .source_ids()
@@ -1013,7 +1013,7 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
             harness.get_by_label("patches.dng").click();
             harness.step();
             wait_for(&mut harness, |editor| {
-                editor.document.viewer.id() == Some(other) && !editor.interaction_blocked()
+                editor.document.view().id() == Some(other) && !editor.interaction_blocked()
             });
             let accepted = harness.read(|editor| {
                 let project = &editor.document.accepted().project;
@@ -1045,7 +1045,7 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
             harness.step();
             wait_for(&mut harness, |editor| !editor.interaction_blocked());
             harness.read(|editor| {
-                assert_eq!(editor.document.viewer.id(), Some(outgoing));
+                assert_eq!(editor.document.view().id(), Some(outgoing));
                 let project = &editor.document.accepted().project;
                 assert_eq!(
                     project.source(outgoing).unwrap().grade_snapshot(),

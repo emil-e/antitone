@@ -328,7 +328,7 @@ impl<T: ?Sized + tool::Surface> Analyze<T> {
 
     fn available(&self) -> Option<Arc<Document>> {
         let document = self.writer.reader().accepted().ok()?;
-        let id = self.viewer.id()?;
+        let id = self.viewer.current().id()?;
         (self.tools.is_live()
             && document.project.input.capabilities().roll_analysis
             && document.project.contains_source(id))
@@ -475,7 +475,7 @@ impl<T: ?Sized + tool::Surface> Analyze<T> {
 
 #[derive(Default)]
 struct ReviewView {
-    visit: std::sync::Weak<()>,
+    visit: viewer::PhotoHandle,
     drag: AreaDrag,
     viewport: Viewport,
 }
@@ -507,7 +507,7 @@ impl tool::Tool for AnalyzeTool {
                 enabled: !self.operation.activities.has_modal()
                     && !phase.fitting()
                     && selected
-                    && self.operation.viewer.id().is_some(),
+                    && self.operation.viewer.current().id().is_some(),
             }),
             warning: (reviewing
                 && self
@@ -538,17 +538,16 @@ impl tool::Tool for AnalyzeTool {
         canvas: &mut crate::canvas::Canvas<'_>,
         cx: &Context<'_>,
     ) -> Option<canvas::Paint> {
-        let viewer = &self.operation.viewer;
+        let viewer = self.operation.viewer.current();
         let selected = viewer.drawable_composition()?;
         if self.operation.phase.borrow().review().is_none() {
             let layout = viewer.navigate(canvas, selected)?;
             let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
             return Some(canvas::Paint { layout, displayed });
         }
-        let visit = viewer.lifetime()?;
-        if !self.view.visit.ptr_eq(&visit) {
+        if !self.view.visit.same_view(&viewer) {
             self.view = ReviewView {
-                visit,
+                visit: viewer.clone(),
                 ..Default::default()
             };
         }
@@ -585,7 +584,7 @@ impl tool::Tool for AnalyzeTool {
         let Ok(document) = self.operation.writer.reader().accepted() else {
             return preview;
         };
-        let selected = self.operation.viewer.selected();
+        let selected = self.operation.viewer.current().selected();
         for row in &review.approved.entries {
             let Ok(source) = document.project.source(row.source) else {
                 continue;
@@ -847,7 +846,7 @@ impl Operation {
     }
 
     fn confirm(&self, cx: &Context<'_>) {
-        if !cx.input_available() || self.viewer.id().is_none() {
+        if !cx.input_available() || self.viewer.current().id().is_none() {
             return;
         }
         let Some(document) = self.capture() else {

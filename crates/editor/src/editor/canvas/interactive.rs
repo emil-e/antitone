@@ -820,7 +820,7 @@ async fn prepare_images(
 #[cfg(test)]
 impl Editor {
     fn request_working(&mut self, demand: Demand, cx: &UiContext<'_, Self>) {
-        let working = &mut self.document.viewer.preview_mut().working;
+        let working = &mut self.document.view().preview_mut().working;
         working.request_in(demand, &cx.executor());
         working.start(&cx.executor());
     }

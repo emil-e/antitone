@@ -7,7 +7,7 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
         wait_opened_photo(&mut h);
         h.read(|editor| {
             assert!(editor.calibration().is_none());
-            assert!(editor.document.viewer.showing_source());
+            assert!(editor.document.view().showing_source());
         });
         use egui::accesskit::Role;
         scroll_to_control(&mut h, Role::Button, "Calibration");
@@ -71,7 +71,7 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
             let measured = editor.dmin().unwrap();
             assert!((measured - DVec3::splat(3000. / 4031.)).abs().max_element() <= 2. / 65535.);
             assert!(editor.test_pick().is_none());
-            assert!(!editor.document.viewer.showing_source());
+            assert!(!editor.document.view().showing_source());
             assert!(
                 !editor
                     .canvas_frame
@@ -141,7 +141,7 @@ fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
         h.step();
         h.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);
-            assert!(editor.document.viewer.showing_source());
+            assert!(editor.document.view().showing_source());
             assert!(!editor.document.gamma_pivot.calculating());
             assert_eq!(editor.history_label(Direction::Undo), Some(reset));
         });
@@ -164,7 +164,7 @@ fn working_rendering_progresses_while_modal_input_is_reserved() {
         let before = h.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -186,7 +186,7 @@ fn working_rendering_progresses_while_modal_input_is_reserved() {
                 displayed,
                 editor
                     .document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .displayed
@@ -207,7 +207,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
         });
         wait_for(&mut h, |editor| editor.document.lut.pending.is_none());
         h.update(|editor| {
-            let area = editor.document.viewer.area().unwrap();
+            let area = editor.document.view().area().unwrap();
             editor
                 .accept_crop(Crop {
                     center: [
@@ -241,13 +241,13 @@ fn picker_preserves_display_and_manual_source_navigation() {
                         },
                     );
                     h.update(|editor| {
-                        editor.document.viewer.set_source(source);
-                        editor.document.viewer.set_viewport(Default::default());
+                        editor.document.view().set_source(source);
+                        editor.document.view().set_viewport(Default::default());
                     });
                     h.step();
                     h.update(|editor| {
                         let (layout, density) = editor.canvas_frame.layout.unwrap();
-                        let mut viewport = editor.document.viewer.viewport_mut();
+                        let mut viewport = editor.document.view().viewport_mut();
                         viewport.zoom_at(
                             layout,
                             density,
@@ -271,7 +271,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
                                 .view()
                                 .clone(),
                             editor.canvas_frame.layout.unwrap().0.composition,
-                            editor.document.viewer.viewport(),
+                            editor.document.view().viewport(),
                             editor.document.accepted().project.clone(),
                         )
                     });
@@ -279,9 +279,9 @@ fn picker_preserves_display_and_manual_source_navigation() {
                     h.render().unwrap();
                     h.read(|editor| {
                         assert_eq!(editor.test_pick(), Some(kind.display()));
-                        assert_eq!(editor.document.viewer.showing_source(), source);
-                        assert_eq!(editor.document.viewer.showing_source(), source);
-                        assert_eq!(editor.document.viewer.viewport(), viewport);
+                        assert_eq!(editor.document.view().showing_source(), source);
+                        assert_eq!(editor.document.view().showing_source(), source);
+                        assert_eq!(editor.document.view().viewport(), viewport);
                         assert_eq!(
                             editor.canvas_frame.layout.unwrap().0.composition,
                             composition
@@ -301,8 +301,8 @@ fn picker_preserves_display_and_manual_source_navigation() {
                     h.render().unwrap();
                     h.read(|editor| {
                         assert_eq!(editor.test_pick(), Some(kind.display()));
-                        assert_eq!(editor.document.viewer.showing_source(), !source);
-                        assert_eq!(editor.document.viewer.showing_source(), !source);
+                        assert_eq!(editor.document.view().showing_source(), !source);
+                        assert_eq!(editor.document.view().showing_source(), !source);
                         assert!(
                             editor
                                 .canvas_frame
@@ -313,7 +313,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
                                 .capture()
                                 != view.capture()
                         );
-                        assert_eq!(editor.document.viewer.viewport(), viewport);
+                        assert_eq!(editor.document.view().viewport(), viewport);
                         assert_eq!(
                             editor.canvas_frame.layout.unwrap().0.composition,
                             composition
@@ -322,17 +322,17 @@ fn picker_preserves_display_and_manual_source_navigation() {
                     h.get_by_label("100%").click();
                     h.step();
                     let navigated = h.read(|editor| {
-                        assert_eq!(editor.document.viewer.viewport().zoom, Some(1.));
+                        assert_eq!(editor.document.view().viewport().zoom, Some(1.));
                         assert_eq!(editor.test_pick(), Some(kind.display()));
-                        editor.document.viewer.viewport()
+                        editor.document.view().viewport()
                     });
                     h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel")
                         .click();
                     h.step();
                     h.read(|editor| {
                         assert!(editor.test_pick().is_none());
-                        assert_eq!(editor.document.viewer.viewport(), navigated);
-                        assert_eq!(editor.document.viewer.showing_source(), !source);
+                        assert_eq!(editor.document.view().viewport(), navigated);
+                        assert_eq!(editor.document.view().showing_source(), !source);
                         assert_eq!(editor.document.accepted().project, project);
                     });
                 }

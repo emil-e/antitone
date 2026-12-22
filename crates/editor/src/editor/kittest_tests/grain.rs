@@ -9,13 +9,13 @@ pub(super) fn painted(harness: &mut Harness<'_, Editor>) {
         let ready = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
                 .as_ref()
                 .is_some_and(|view| {
-                    let expected = editor.document.viewer.photograph().unwrap();
+                    let expected = editor.document.view().photograph().unwrap();
                     view.capture()
                         .recipe()
                         .is_some_and(|recipe| recipe.as_ref() == &expected)
@@ -61,7 +61,7 @@ fn out_of_range_grain_controls_reopen_render_and_remain_editable() {
         open_project(&mut h, path);
         wait_opened_photo(&mut h);
         h.read(|editor| assert!(!editor.dialogs.is_open(), "{}", editor.status));
-        if h.read(|editor| editor.document.viewer.showing_source()) {
+        if h.read(|editor| editor.document.view().showing_source()) {
             h.get_by_label("View source").click();
             h.step();
         }
@@ -120,7 +120,7 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
         editor_harness_with_gpu(true, |mut h, _, _, _| {
             h.enter(|e, cx| e.add_raws(vec![fixture("roll-0.dng")], cx));
             wait_for(&mut h, |e| {
-                !e.interaction_blocked() && e.document.viewer.loaded().is_some()
+                !e.interaction_blocked() && e.document.view().loaded().is_some()
             });
             stage(&mut h, "Rendering");
             assert!(
@@ -140,7 +140,7 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
                 .unwrap()
                 .native_pixels_per_point = Some(scale);
             h.update(|e| {
-                e.document.viewer.set_source(false);
+                e.document.view().set_source(false);
                 e.document.set_target(OutputTarget::Srgb);
                 e.document.fixture().project.rendering.grain = GrainSettings::default();
                 e.document.fixture().project.rendering.halation =
@@ -266,7 +266,7 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             wait_for(&mut h, |e| !e.interaction_blocked());
             open_project(&mut h, path);
             wait_for(&mut h, |e| {
-                !e.interaction_blocked() && e.document.viewer.loaded().is_some()
+                !e.interaction_blocked() && e.document.view().loaded().is_some()
             });
             stage(&mut h, "Rendering");
             painted(&mut h);
