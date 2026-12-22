@@ -1,7 +1,24 @@
-use super::*;
-use crate::cancellation::Cancellation;
-use crate::repair::{RepairMask, RepairOrigin, SearchOutcome, validate_offset};
-use antitone_dust_detection::search::SuggestionGroup;
+//! Candidate review and batch repair for one calibrated negative.
+use super::{
+    ActivityOptions, Editor, GpuHandles, UiContext, canvas,
+    context::Context,
+    correction,
+    editing::session::Writer,
+    source, source_loading, tool, ui,
+    viewer::{PhotoHandle, PhotoView},
+};
+use crate::{
+    Error,
+    application::Task,
+    cancellation::Cancellation,
+    geometry::Composition,
+    image_recipe::ImageRecipe,
+    project::SourceId,
+    rendering::preview::PreviewRenderer,
+    repair::{RepairMask, RepairOrigin, SearchOutcome, validate_offset},
+    viewport::Viewport,
+};
+use antitone_dust_detection::search::{FindDust, SuggestionGroup};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 impl Editor {
@@ -14,30 +31,73 @@ impl Editor {
     }
 
     pub(super) fn can_start_find_dust(&self) -> bool {
+        let document = self.document.accepted();
         self.tool_start_available()
-            && self.find_dust_supported()
-            && self.document.accepted().project.input.ready()
+            && document.project.input.calibration().is_some()
             && self.document.view().area().is_some()
+    }
+
+    fn dust_services(&self) -> Services {
+        Services {
+            detector: self.dust_search.clone(),
+            provider: self.source_provider(),
+            renderer: self.display.renderer.clone(),
+            gpu: self.gpu.clone(),
+            correction: self.document.correction.handle(self.correction_cache()),
+        }
     }
 
     pub(super) fn begin_find_dust(&mut self, cx: &UiContext<'_, Editor>) {
         if !self.can_start_find_dust() {
             return;
         }
-        match Review::start(self, cx) {
+        match Review::open(
+            self.document.view(),
+            self.document.editing.writer(),
+            self.dust_services(),
+            &self.document.visit.tools.handle(),
+            &self.context(cx),
+        ) {
             Ok(review) => {
-                if self.prepare_tool() {
-                    self.document.visit.find_dust = self.document.visit.tools.install(review);
-                    self.document.view().set_source(false);
-                }
+                self.document.visit.find_dust = review.borrow().installation.clone();
+                self.enter_tool_view();
             }
             Err(error) => self.status.set(error),
         }
     }
 }
 
+struct Services {
+    detector: FindDust,
+    provider: Option<Arc<dyn source_loading::SourceProvider>>,
+    renderer: Option<Arc<PreviewRenderer>>,
+    gpu: Option<GpuHandles>,
+    correction: correction::Handle,
+}
+
+#[derive(Clone)]
+struct Photo {
+    view: PhotoHandle,
+    writer: Writer,
+}
+
+impl Photo {
+    fn live(&self) -> bool {
+        self.view.is_live() && self.writer.reader().accepted().is_ok()
+    }
+
+    fn calibrated(&self) -> bool {
+        self.writer
+            .reader()
+            .effective()
+            .is_ok_and(|project| project.input.calibration().is_some())
+    }
+}
+
 mod locations;
 mod patches;
+#[cfg(test)]
+mod standalone;
 #[cfg(test)]
 mod tests;
 mod tool_ui;
@@ -113,66 +173,133 @@ struct Choosing {
 }
 
 enum Phase {
-    Finished(String),
+    Failed(String),
     Finding,
     Choosing(Choosing),
 }
 
-/// The photo tool owns the task, not the document. Dropping the tool or cancelling
-/// releases publication rights even while a blocking read or donor search unwinds.
-pub(super) struct Review {
+fn checked(
+    candidates: &[Candidate],
+    sensitivity: f64,
+) -> impl Iterator<Item = (usize, &Candidate)> {
+    visible_indices(candidates, sensitivity)
+        .enumerate()
+        .filter_map(move |(row, i)| {
+            let item = &candidates[i];
+            item.checked.then_some((row + 1, item))
+        })
+}
+
+/// Detection can run on a cold negative even when correction or display preparation fails.
+fn detect(
+    view: &PhotoView,
+    document: &super::Document,
+    source: SourceId,
+    composition: Composition,
+    search: FindDust,
+    provider: Option<Arc<dyn source_loading::SourceProvider>>,
+) -> Result<impl Future<Output = Result<Choosing, String>> + use<>, String> {
+    let native = match view.loaded() {
+        Some(ready) => futures_util::future::Either::Left(std::future::ready(Ok(ready.developed))),
+        None => {
+            let key = document.source_key(source).map_err(|e| e.to_string())?;
+            let provider = provider.ok_or("Source services unavailable")?;
+            futures_util::future::Either::Right(async move {
+                provider
+                    .load_source(key, source_loading::Priority::Foreground)
+                    .await
+                    .map_err(|error| error.to_string())
+            })
+        }
+    };
+    let masks = document
+        .repairs(source)
+        .into_iter()
+        .flat_map(|s| s.repairs())
+        .map(|r| r.mask.clone())
+        .collect::<Vec<_>>();
+    // A late patch still depicts the interpretation at the start of review.
+    let recipe = view.photograph().map_err(|e| e.to_string());
+    Ok(async move {
+        let native = native.await?;
+        let developed = native.clone();
+        let suggestions = crate::background::run(move |cancel| {
+            search.find(&developed, composition, &masks, || cancel.is_cancelled())
+        })
+        .await
+        .map_err(|_| "Dust detector worker panicked".to_owned())??;
+        Ok::<_, String>(Choosing {
+            candidates: suggestions
+                .into_iter()
+                .map(|suggestion| Candidate {
+                    suggestion,
+                    thumbnail: None,
+                    checked: true,
+                })
+                .collect(),
+            patches: Arc::new(patches::Capture {
+                source: native,
+                recipe,
+            }),
+        })
+    })
+}
+
+async fn cancellable<R>(activity: super::Activity, work: impl Future<Output = R>) -> Option<R> {
+    futures_lite::future::or(
+        async {
+            activity.cancelled().await;
+            None
+        },
+        async { Some(work.await) },
+    )
+    .await
+}
+
+struct Review<T: ?Sized> {
+    photo: Photo,
+    installation: tool::Installation<T>,
+    renderer: Option<Arc<PreviewRenderer>>,
+    gpu: Option<GpuHandles>,
+    correction: correction::Handle,
     phase: Rc<RefCell<Phase>>,
-    task: crate::application::Task<()>,
-    thumbnails: Option<crate::application::Task<()>>,
-    composition: crate::geometry::Composition,
+    task: Option<Task<()>>,
+    thumbnails: Option<Task<()>>,
+    composition: Composition,
     inspect: Option<[u32; 2]>,
     selected: Option<[u32; 2]>,
     reveal_selected: bool,
     sensitivity: f64,
     outlines: bool,
 }
-impl Review {
-    fn same_frame(&self, editor: &Editor) -> bool {
-        editor.document.view().composition() == Some(self.composition)
+
+impl<T: ?Sized + tool::Surface> Review<T> {
+    fn same_frame(&self) -> bool {
+        self.photo.view.composition() == Some(self.composition)
     }
 
-    fn checked(
-        candidates: &[Candidate],
-        sensitivity: f64,
-    ) -> impl Iterator<Item = (usize, &Candidate)> {
-        visible_indices(candidates, sensitivity)
-            .enumerate()
-            .filter_map(move |(row, i)| {
-                let item = &candidates[i];
-                item.checked.then_some((row + 1, item))
-            })
-    }
-
-    fn approve(&mut self, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
-        if editor.interaction_blocked() || !self.same_frame(editor) {
+    fn approve(&mut self, cx: &Context<'_>) {
+        if !cx.input_available() || !self.same_frame() {
             return;
         }
-        let selected: Vec<_> = match &*self.phase.borrow() {
-            Phase::Choosing(choice) => Self::checked(&choice.candidates, self.sensitivity)
+        let (selected, native) = {
+            let phase = self.phase.borrow();
+            let Phase::Choosing(choice) = &*phase else {
+                return;
+            };
+            let selected: Vec<_> = checked(&choice.candidates, self.sensitivity)
                 .map(|(rank, c)| (rank, c.suggestion.point, c.suggestion.mask.clone()))
-                .collect(),
-            _ => return,
+                .collect();
+            (selected, choice.patches.source.clone())
         };
         if !selected.is_empty()
-            && let Err(e) = self.apply(editor, cx, selected)
+            && let Err(error) = self.apply(cx, selected, native)
         {
-            editor.status.set(e);
+            cx.status(error);
         }
     }
-    #[cfg(test)]
-    fn active(&self) -> bool {
-        !matches!(*self.phase.borrow(), Phase::Finished(_))
-    }
-    pub(super) fn inspect(
-        &mut self,
-        view: &mut Viewport,
-        composition: crate::geometry::Composition,
-    ) {
+
+    fn inspect(&mut self, view: &mut Viewport, composition: Composition) {
         if let Some([x, y]) = self.inspect.take()
             && self.composition == composition
         {
@@ -183,140 +310,94 @@ impl Review {
         }
     }
 
-    pub(super) fn start(editor: &Editor, cx: &UiContext<'_, Editor>) -> Result<Self, String> {
-        if !editor.find_dust_supported() {
-            return Err("Find dust is only available for film negatives".into());
+    fn open(
+        view: &PhotoView,
+        writer: Writer,
+        services: Services,
+        tools: &tool::Tools<T>,
+        cx: &Context<'_>,
+    ) -> Result<Rc<RefCell<Self>>, String> {
+        if !cx.input_available() {
+            return Err("Workspace unavailable".into());
         }
-        let source = editor.document.view().id().ok_or("No selected scan")?;
-        enum NativeSource {
-            Acquired(Arc<crate::scan::DevelopedSource>),
-            Load {
-                key: source_loading::SourceKey,
-                provider: Arc<dyn source_loading::SourceProvider>,
-            },
+        let document = writer.reader().accepted().map_err(|e| e.to_string())?;
+        if document.project.input.calibration().is_none() {
+            return Err("Find dust requires a calibrated film negative".into());
         }
+        let source = view.id().ok_or("No selected scan")?;
+        let composition = view.composition().ok_or("Missing source geometry")?;
+        let work = detect(
+            view,
+            &document,
+            source,
+            composition,
+            services.detector,
+            services.provider,
+        )?;
 
-        let document = editor.document.accepted();
-        let (area, native) = if let Some(ready) = editor.document.view().loaded() {
-            (ready.area(), NativeSource::Acquired(ready.developed))
-        } else {
-            // With no resident lease, the same resolved development supplies the
-            // framing grid and the provider's pixel request.
-            let key = document.source_key(source).map_err(|e| e.to_string())?;
-            let area = key.development().layout.active_area.into();
-            let provider = editor
-                .source_provider()
-                .ok_or("Source services unavailable")?;
-            (area, NativeSource::Load { key, provider })
-        };
-        let composition = editor
-            .document
-            .view()
-            .framing(area)
-            .map_err(|error| error.to_string())?;
-        let masks = document
-            .repairs(source)
-            .into_iter()
-            .flat_map(|s| s.repairs())
-            .map(|r| r.mask.clone())
-            .collect::<Vec<_>>();
-        // Keep the review's interpretation even if an edit is undone before a patch is drawn.
-        let recipe = editor
-            .document
-            .photograph_for(source)
-            .map_err(|e| e.to_string());
-        let search = editor.dust_search.clone();
-        let phase = Rc::new(RefCell::new(Phase::Finding));
-        let state = phase.clone();
-        let task = cx
-            .spawn(move |cx| async move {
-                let activity = cx.read(|editor| {
-                    editor.activities.start(
-                        ActivityOptions::new("Finding dust…").modal().cancellable(
-                            "Cancel search",
-                            "Cancelling search…",
-                            Cancellation::default(),
-                        ),
-                    )
-                });
-                let work = async {
-                    let native = match native {
-                        NativeSource::Acquired(source) => source,
-                        NativeSource::Load { key, provider } => provider
-                            .load_source(key, source_loading::Priority::Foreground)
-                            .await
-                            .map_err(|e| e.to_string())?,
-                    };
-                    let developed = native.clone();
-                    let suggestions = crate::background::run(move |cancel| {
-                        search.find(&developed, composition, &masks, || cancel.is_cancelled())
-                    })
-                    .await
-                    .map_err(|_| "Dust detector worker panicked".to_owned())??;
-                    Ok::<_, String>((suggestions, native))
-                };
-                let response = futures_lite::future::or(
-                    async {
-                        activity.cancelled().await;
-                        None
-                    },
-                    async { Some(work.await) },
-                )
-                .await;
-                drop(activity);
-                cx.update(|editor| {
-                    let Some(response) = response else {
-                        editor.status.set("Dust search cancelled");
-                        if editor.finding_dust() {
-                            editor.end_tool();
-                        }
-                        return;
-                    };
-                    let result = response.map(|(suggestions, source)| Choosing {
-                        candidates: suggestions
-                            .into_iter()
-                            .map(|suggestion| Candidate {
-                                suggestion,
-                                thumbnail: None,
-                                checked: true,
-                            })
-                            .collect(),
-                        patches: Arc::new(patches::Capture { source, recipe }),
-                    });
-                    match result {
-                        Ok(choice) => {
-                            *state.borrow_mut() = Phase::Choosing(choice);
-                            editor.status.set("Review the suggested locations");
-                        }
-                        Err(e) => {
-                            *state.borrow_mut() = Phase::Finished(e.clone());
-                            editor.status.set(e);
-                        }
-                    }
-                });
-            })
+        let activity = cx
+            .activity(ActivityOptions::new("Finding dust…").modal().cancellable(
+                "Cancel search",
+                "Cancelling search…",
+                Cancellation::default(),
+            ))
             .ok_or("Application stopped")?;
-        Ok(Self {
-            task,
+        let photo = Photo {
+            view: view.handle(),
+            writer,
+        };
+        let phase = Rc::new(RefCell::new(Phase::Finding));
+        let review = Rc::new(RefCell::new(Self {
+            photo: photo.clone(),
+            installation: Default::default(),
+            renderer: services.renderer,
+            gpu: services.gpu,
+            correction: services.correction,
+            task: None,
             thumbnails: None,
             composition,
-            phase,
+            phase: phase.clone(),
             sensitivity: 50.,
             outlines: true,
             inspect: None,
             selected: None,
             reveal_selected: false,
-        })
+        }));
+        let installation = T::install_tool(tools, review.clone()).ok_or("Photo closed")?;
+        review.borrow_mut().installation = installation.clone();
+        let task = cx.spawn(async move |cx| {
+            let response = cancellable(activity, work).await;
+            if !installation.is_active() || !photo.live() {
+                installation.dismiss();
+                return;
+            }
+            match response {
+                None => {
+                    installation.dismiss();
+                    cx.status("Dust search cancelled");
+                }
+                Some(Ok(choice)) => {
+                    *phase.borrow_mut() = Phase::Choosing(choice);
+                    cx.status("Review the suggested locations");
+                }
+                Some(Err(error)) => {
+                    *phase.borrow_mut() = Phase::Failed(error.clone());
+                    cx.status(error);
+                }
+            }
+        });
+        let Some(task) = task else {
+            review.borrow().installation.dismiss();
+            return Err("Application stopped".into());
+        };
+        review.borrow_mut().task = Some(task);
+        view.set_source(false);
+        Ok(review)
     }
 
-    fn show_candidates(
-        &mut self,
-        body: &mut ui::DrawerBody<'_>,
-        editor: &Editor,
-        cx: &UiContext<'_, Editor>,
-    ) {
+    fn show_candidates(&mut self, body: &mut ui::DrawerBody<'_>, cx: &Context<'_>) {
         let mut needed = Vec::new();
-        if !self.same_frame(editor) {
+        if !self.same_frame() {
             return;
         }
         match &mut *self.phase.borrow_mut() {
@@ -413,17 +494,16 @@ impl Review {
                     }
                 });
             }
-            Phase::Finished(_) => {}
+            Phase::Failed(_) => {}
         }
-        self.request_patches(needed, editor, body.ctx(), cx);
+        self.request_patches(needed, body.ctx(), cx);
     }
 
     fn request_patches(
         &mut self,
         needed: Vec<(usize, [u32; 2])>,
-        editor: &Editor,
         ui: &egui::Context,
-        cx: &UiContext<'_, Editor>,
+        cx: &Context<'_>,
     ) {
         if needed.is_empty()
             || self
@@ -438,7 +518,8 @@ impl Review {
                 needed,
                 self.phase.clone(),
                 choice.patches.clone(),
-                editor,
+                self.renderer.clone(),
+                self.photo.clone(),
                 ui.clone(),
                 cx,
             );
@@ -447,135 +528,68 @@ impl Review {
 
     fn apply(
         &mut self,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
+        cx: &Context<'_>,
         selected: Vec<(usize, [u32; 2], Option<RepairMask>)>,
+        native: Arc<crate::scan::DevelopedSource>,
     ) -> Result<(), String> {
-        let source = editor.document.view().id().ok_or("No selected scan")?;
-        let active = editor
-            .document
-            .view()
-            .area()
-            .ok_or("Missing source geometry")?;
-
-        if !editor.input().ready() {
+        let photo = self.photo.clone();
+        let reader = photo.writer.reader();
+        let project = reader.effective().map_err(|e| e.to_string())?;
+        if project.input.calibration().is_none() {
             return Err("Measure the film base before creating repairs".into());
         }
-        let gpu = editor.gpu.clone().ok_or("Missing repair services")?;
-        let context = editor.capture_source_context()?;
-        let recipe = editor
-            .document
-            .photograph_for(source)
-            .map_err(|e| e.to_string())?;
-        let snapshot = editor
-            .document
-            .accepted()
-            .image_recipe(source)
-            .map_err(|e| e.to_string())?;
-        let state = self.phase.clone();
-        let activity = editor.activities.start(
-            ActivityOptions::new("Creating repairs…")
-                .modal()
-                .cancellable(
-                    "Cancel creation",
-                    "Cancelling repairs…",
-                    Cancellation::default(),
-                ),
-        );
+        let gpu = self.gpu.clone().ok_or("Missing repair services")?;
+        let correction = self.correction.resolve(project.input.flat_field())?;
+        let recipe = photo.view.photograph().map_err(|e| e.to_string())?;
+        let installation = self.installation.clone();
+        let activity = cx
+            .activity(
+                ActivityOptions::new("Creating repairs…")
+                    .modal()
+                    .cancellable(
+                        "Cancel creation",
+                        "Cancelling repairs…",
+                        Cancellation::default(),
+                    ),
+            )
+            .ok_or("Application stopped")?;
         let task = cx
-            .spawn(move |cx| async move {
+            .spawn(async move |cx| {
                 let reporter = activity.reporter();
                 let work = async {
-                    let context = context.await?;
-                    crate::background::run(move |cancel| -> Result<Batch, String> {
-                        let total = selected.len();
-                        let mut donors = context
-                            .repair_source(&gpu, &recipe)
-                            .map_err(|e| e.to_string())?;
-                        let mut batch = Batch::default();
-                        for (index, (rank, p, fitted)) in selected.into_iter().enumerate() {
-                            reporter.progress(index, total);
-                            if cancel.is_cancelled() {
-                                return Err("Cancelled".into());
-                            }
-                            if batch.repairs.iter().any(|(s, _)| s.contains(p)) {
-                                batch.notes.push(format!("#{rank}: already covered"));
-                                continue;
-                            }
-                            let Some(mask) = fitted else {
-                                batch
-                                    .notes
-                                    .push(format!("#{rank}: no bounded defect shape"));
-                                continue;
-                            };
-                            match donors.find_donor(&mask, None, active, &|| cancel.is_cancelled())
-                            {
-                                Ok(SearchOutcome::Candidate(offset)) => {
-                                    validate_offset(offset, &mask, active)
-                                        .map_err(|e| e.to_string())?;
-                                    batch.repairs.push((mask, offset));
-                                }
-                                Ok(SearchOutcome::Cancelled) => return Err("Cancelled".into()),
-                                Ok(SearchOutcome::Impossible) => {
-                                    batch.notes.push(format!("#{rank}: no clean donor"))
-                                }
-                                Err(e) => batch.notes.push(format!("#{rank}: {e}")),
-                            }
-                        }
-                        Ok(batch)
+                    let context = source::Context {
+                        source: native,
+                        reference: None,
+                        correction: correction.acquire().await?.into(),
+                    };
+                    crate::background::run(move |cancel| -> Result<_, String> {
+                        let batch =
+                            Batch::find(&context, &gpu, &recipe, selected, reporter, cancel)?;
+                        Ok((batch, recipe))
                     })
                     .await
                     .map_err(|_| "Repair worker panicked".to_string())?
                 };
-                let result = futures_lite::future::or(
-                    async {
-                        activity.cancelled().await;
-                        None
-                    },
-                    async { Some(work.await) },
-                )
-                .await;
-                drop(activity);
-                cx.update(|editor| {
-                    let Some(result) = result else {
-                        editor
-                            .status
-                            .set("Repair creation cancelled; selection kept");
-                        return;
-                    };
-                    let outcome = result.and_then(|batch| {
-                        let current = editor
-                            .document
-                            .accepted()
-                            .image_recipe(source)
-                            .map_err(|e| e.to_string())?;
-                        if editor.document.view().id() != Some(source)
-                            || current.neutral != snapshot.neutral
-                            || current.repairs != snapshot.repairs
-                            || current.composition != snapshot.composition
-                        {
-                            return Err("Scan changed; no repairs created".into());
-                        }
-                        batch.commit(editor, source)
-                    });
-                    match outcome {
-                        Ok(message) => {
-                            editor.status.set(&message);
-                            *state.borrow_mut() = Phase::Finished(message);
-                            if editor.finding_dust() {
-                                editor.end_tool();
-                            }
-                        }
-                        Err(error) => {
-                            editor
-                                .status
-                                .set(format!("Could not create repairs: {error}"));
-                        }
+                let result = cancellable(activity, work).await;
+                if !installation.is_active() || !photo.live() {
+                    installation.dismiss();
+                    return;
+                }
+                let Some(result) = result else {
+                    cx.status("Repair creation cancelled; selection kept");
+                    return;
+                };
+                let outcome = result.and_then(|(batch, recipe)| batch.commit(&photo, &recipe));
+                match outcome {
+                    Ok(message) => {
+                        installation.dismiss();
+                        cx.status(message);
                     }
-                });
+                    Err(error) => cx.status(format!("Could not create repairs: {error}")),
+                }
             })
             .ok_or("Application stopped")?;
-        self.task = task;
+        self.task = Some(task);
         Ok(())
     }
 }
@@ -585,14 +599,73 @@ struct Batch {
     repairs: Vec<(RepairMask, [i32; 2])>,
     notes: Vec<String>,
 }
+
 impl Batch {
-    fn commit(self, editor: &mut Editor, source: SourceId) -> Result<String, String> {
+    fn find(
+        context: &source::Context,
+        gpu: &GpuHandles,
+        recipe: &ImageRecipe,
+        selected: Vec<(usize, [u32; 2], Option<RepairMask>)>,
+        reporter: super::activity::Reporter,
+        cancel: Cancellation,
+    ) -> Result<Self, String> {
+        let active = recipe.composition.area();
+        let total = selected.len();
+        let mut donors = context
+            .repair_source(gpu, recipe)
+            .map_err(|e| e.to_string())?;
+        let mut batch = Batch::default();
+        for (index, (rank, p, fitted)) in selected.into_iter().enumerate() {
+            reporter.progress(index, total);
+            if cancel.is_cancelled() {
+                return Err("Cancelled".into());
+            }
+            if batch.repairs.iter().any(|(s, _)| s.contains(p)) {
+                batch.notes.push(format!("#{rank}: already covered"));
+                continue;
+            }
+            let Some(mask) = fitted else {
+                batch
+                    .notes
+                    .push(format!("#{rank}: no bounded defect shape"));
+                continue;
+            };
+            match donors.find_donor(&mask, None, active, &|| cancel.is_cancelled()) {
+                Ok(SearchOutcome::Candidate(offset)) => {
+                    validate_offset(offset, &mask, active).map_err(|e| e.to_string())?;
+                    batch.repairs.push((mask, offset));
+                }
+                Ok(SearchOutcome::Cancelled) => return Err("Cancelled".into()),
+                Ok(SearchOutcome::Impossible) => {
+                    batch.notes.push(format!("#{rank}: no clean donor"))
+                }
+                Err(e) => batch.notes.push(format!("#{rank}: {e}")),
+            }
+        }
+        Ok(batch)
+    }
+
+    fn commit(self, target: &Photo, snapshot: &ImageRecipe) -> Result<String, String> {
+        let source = target.view.id().ok_or("No selected scan")?;
+        let document = target
+            .writer
+            .reader()
+            .accepted()
+            .map_err(|e| e.to_string())?;
+        let current = document.image_recipe(source).map_err(|e| e.to_string())?;
+        if current.neutral != snapshot.neutral
+            || current.repairs != snapshot.repairs
+            || current.composition != snapshot.composition
+        {
+            return Err("Scan changed; no repairs created".into());
+        }
+
         let count = self.repairs.len();
         if count > 0 {
-            let mut tx = editor
-                .edit_photo("Create repairs from Find dust")
+            let mut tx = target
+                .writer
+                .edit_photo("Create repairs from Find dust", target.view.edit_target())
                 .map_err(|e| e.to_string())?;
-            let document = editor.document.accepted();
             tx.try_update(|project| -> Result<(), Error> {
                 let photo = project.source_mut(source)?;
                 for (mask, offset) in self.repairs {
@@ -607,7 +680,7 @@ impl Batch {
                 Ok(())
             })
             .map_err(|e| e.to_string())?;
-            editor.commit_project(tx).map_err(|e| e.to_string())?;
+            target.writer.commit(tx).map_err(|e| e.to_string())?;
         }
         let mut message = format!(
             "Created {count} repair{}",

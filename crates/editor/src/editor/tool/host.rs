@@ -42,6 +42,7 @@ impl<T: ?Sized> ToolHost<T> {
         Tools(Rc::downgrade(&self.0))
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn install_shared(&self, tool: Rc<RefCell<T>>) -> Installation<T> {
         self.0.clone().replace(tool)
     }

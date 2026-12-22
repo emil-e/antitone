@@ -1,9 +1,9 @@
 use super::*;
 
-impl tool::WorkspaceTool for Review {
-    fn presentation(&self, editor: &Editor) -> tool::Presentation {
-        let calibrated = editor.input().ready();
-        let same_frame = self.same_frame(editor);
+impl<T: ?Sized + tool::Surface> tool::Tool for Review<T> {
+    fn presentation(&self) -> tool::Presentation {
+        let calibrated = self.photo.calibrated();
+        let same_frame = self.same_frame();
         let phase = self.phase.borrow();
         tool::Presentation {
             identity: ui::ToolIdentity {
@@ -11,7 +11,7 @@ impl tool::WorkspaceTool for Review {
                 title: "Find dust",
             },
             actions: if let Phase::Choosing(choice) = &*phase {
-                let n = Self::checked(&choice.candidates, self.sensitivity).count();
+                let n = checked(&choice.candidates, self.sensitivity).count();
                 tool::Actions::Confirm(tool::Primary {
                     label: format!("Create {n} repair{}", if n == 1 { "" } else { "s" }).into(),
                     enabled: n > 0 && calibrated && same_frame,
@@ -20,7 +20,7 @@ impl tool::WorkspaceTool for Review {
                 tool::Actions::Cancel
             },
             guidance: None,
-            warning: if let Phase::Finished(message) = &*phase {
+            warning: if let Phase::Failed(message) = &*phase {
                 Some(message.clone())
             } else if !same_frame {
                 Some("Framing changed. Cancel and run Find dust again.".into())
@@ -35,24 +35,23 @@ impl tool::WorkspaceTool for Review {
             inspection: Default::default(),
         }
     }
-    fn drawer(
-        &mut self,
-        body: &mut ui::DrawerBody<'_>,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
-    ) {
-        self.show_candidates(body, editor, cx);
+
+    fn drawer(&mut self, body: &mut ui::DrawerBody<'_>, cx: &Context<'_>) {
+        self.show_candidates(body, cx);
     }
+
+    fn roll_preview(&self) -> tool::RollPreview {
+        tool::RollPreview::default()
+    }
+
     fn canvas(
         &mut self,
         canvas: &mut crate::canvas::Canvas<'_>,
-        selected: Option<Composition>,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
+        cx: &Context<'_>,
     ) -> Option<canvas::Paint> {
-        let composition = selected?;
+        let composition = self.photo.view.drawable_composition()?;
         let rect = canvas.response.rect;
-        let mut viewport = editor.document.view().viewport();
+        let mut viewport = self.photo.view.viewport()?;
         self.inspect(&mut viewport, composition);
         let layout = canvas.layout(&mut viewport, composition);
         let mut phase = self.phase.borrow_mut();
@@ -97,8 +96,8 @@ impl tool::WorkspaceTool for Review {
         } else {
             canvas.navigate(&mut viewport, layout)
         };
-        editor.document.view().set_viewport(viewport);
-        let viewer = editor.document.view().handle();
+        let viewer = &self.photo.view;
+        viewer.set_viewport(viewport);
         let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
         if let Some(choice) = choice {
             if layout.image != previous_image {
@@ -144,12 +143,17 @@ impl tool::WorkspaceTool for Review {
         }
         Some(canvas::Paint { layout, displayed })
     }
-    fn action(&mut self, action: tool::Action, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
-        if action == tool::Action::Primary {
-            self.approve(editor, cx);
-        } else {
-            editor.end_tool();
-            editor.status.set("Dust review closed; no repairs created");
+
+    fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {
+        match action {
+            tool::Action::Primary => {
+                self.approve(cx);
+                tool::Outcome::Stay
+            }
+            tool::Action::Dismiss => {
+                cx.status("Dust review closed; no repairs created");
+                tool::Outcome::Finish
+            }
         }
     }
 }

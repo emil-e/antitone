@@ -1,7 +1,22 @@
 use super::*;
 use crate::application::test_support::with_application;
+use crate::editor::{DVec3, history};
 use antitone_dust_detection::{CALIBRATED_SCORE, search::Outline};
 use std::time::Duration;
+
+fn open(
+    editor: &mut Editor,
+    cx: &UiContext<'_, Editor>,
+) -> Rc<RefCell<Review<dyn tool::WorkspaceTool>>> {
+    Review::open(
+        editor.document.view(),
+        editor.document.editing.writer(),
+        editor.dust_services(),
+        &editor.document.visit.tools.handle(),
+        &editor.context(cx),
+    )
+    .unwrap()
+}
 
 #[test]
 fn candidate_inspection_keeps_its_button_and_focus_across_preview_states() {
@@ -73,18 +88,19 @@ fn review_candidate(point: [u32; 2], spot_score: Option<f64>, checked: bool) -> 
 
 #[test]
 fn changed_framing_prevents_stale_inspection_and_approval() {
-    let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+    let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+    editor.set_dmin(Some(DVec3::splat(0.8)));
     let area = editor.document.view().area().unwrap();
     let original = editor.document.view().framing(area).unwrap();
     let mut crop = original.crop();
     crop.size = crop.size.map(|v| v / 2);
     with_application(editor, |app| {
-        let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+        let review = app.enter(open);
         app.run_until(Duration::from_secs(30), |_| {
-            !matches!(*review.phase.borrow(), Phase::Finding)
+            !matches!(*review.borrow().phase.borrow(), Phase::Finding)
         });
-        set_review_candidate(&review, [area.x + 1, area.y + 1]);
-        review.inspect = Some([area.x + 1, area.y + 1]);
+        set_review_candidate(&review.borrow(), [area.x + 1, area.y + 1]);
+        review.borrow_mut().inspect = Some([area.x + 1, area.y + 1]);
         app.enter(|e, cx| {
             e.edit_photo_geometry("Reframe", |_, c| {
                 *c = Some(crop);
@@ -92,19 +108,28 @@ fn changed_framing_prevents_stale_inspection_and_approval() {
             })
             .unwrap();
             e.restore_history(history::Direction::Undo, cx);
-            assert!(review.same_frame(e));
+            assert!(review.borrow().same_frame());
             e.restore_history(history::Direction::Redo, cx);
-            assert!(!review.same_frame(e));
+            assert!(!review.borrow().same_frame());
             let mut view = Viewport::default();
-            review.inspect(&mut view, e.document.view().framing(area).unwrap());
+            review
+                .borrow_mut()
+                .inspect(&mut view, e.document.view().framing(area).unwrap());
             assert_eq!(view, Viewport::default());
-            review.approve(e, cx);
-            assert!(matches!(*review.phase.borrow(), Phase::Choosing(_)));
+            review.borrow_mut().approve(&e.context(cx));
+            assert!(
+                !e.activities.has_modal(),
+                "stale framing must not launch donor search"
+            );
+            assert!(matches!(
+                *review.borrow().phase.borrow(),
+                Phase::Choosing(_)
+            ));
         })
     });
 }
 
-fn set_review_candidate(review: &Review, point: [u32; 2]) {
+fn set_review_candidate(review: &Review<dyn tool::WorkspaceTool>, point: [u32; 2]) {
     let mut phase = review.phase.borrow_mut();
     let Phase::Choosing(choice) = &mut *phase else {
         panic!("expected a completed dust search");
@@ -136,33 +161,37 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
     editor.commit_project(edit).unwrap();
 
     with_application(editor, |app| {
-        let (mut review, recipe, native, renderer) = app.enter(|e, cx| {
+        let (review, recipe, native, renderer) = app.enter(|e, cx| {
             (
-                Review::start(e, cx).unwrap(),
+                open(e, cx),
                 e.document.photograph().unwrap(),
                 e.document.view().loaded().unwrap().developed.clone(),
                 e.display.renderer.clone().unwrap(),
             )
         });
         app.run_until(Duration::from_secs(30), |_| {
-            !matches!(*review.phase.borrow(), Phase::Finding)
+            !matches!(*review.borrow().phase.borrow(), Phase::Finding)
         });
         let point = [area.x + area.width / 2, area.y + area.height / 2];
-        set_review_candidate(&review, point);
+        set_review_candidate(&review.borrow(), point);
         let ui = egui::Context::default();
         app.enter(|e, cx| {
             assert!(e.document.accepted().project.input.flat_field().is_some());
             e.restore_history(history::Direction::Undo, cx);
             assert!(e.document.accepted().project.input.flat_field().is_none());
-            assert!(review.same_frame(e));
-            review.request_patches(vec![(0, point)], e, &ui, cx);
+            assert!(review.borrow().same_frame());
+            review
+                .borrow_mut()
+                .request_patches(vec![(0, point)], &ui, &e.context(cx));
         });
         app.run_until(Duration::from_secs(30), |_| {
             review
+                .borrow()
                 .thumbnails
                 .as_ref()
                 .is_some_and(|task| task.is_finished())
         });
+        let review = review.borrow();
         let phase = review.phase.borrow();
         let Phase::Choosing(choice) = &*phase else {
             panic!("expected an open review");
@@ -238,9 +267,9 @@ fn nominations_do_not_wait_for_correction_or_display() {
                     e.document.view().set_loaded(None);
                 });
             }
-            let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+            let review = app.enter(open);
             app.run_until(Duration::from_secs(30), |_| {
-                !matches!(*review.phase.borrow(), Phase::Finding)
+                !matches!(*review.borrow().phase.borrow(), Phase::Finding)
             });
             if !failed {
                 assert!(correction.pending(), "nominations did not poll correction");
@@ -262,15 +291,21 @@ fn nominations_do_not_wait_for_correction_or_display() {
                 }
                 choice.candidates[0].suggestion.point
             };
-            let point = check(&review.phase.borrow());
+            let point = check(&review.borrow().phase.borrow());
             let ui = egui::Context::default();
-            app.enter(|e, cx| review.request_patches(vec![(0, point)], e, &ui, cx));
+            app.enter(|e, cx| {
+                review
+                    .borrow_mut()
+                    .request_patches(vec![(0, point)], &ui, &e.context(cx))
+            });
             app.run_until(Duration::from_secs(30), |_| {
                 review
+                    .borrow()
                     .thumbnails
                     .as_ref()
                     .is_some_and(|task| task.is_finished())
             });
+            let review = review.borrow();
             let phase = review.phase.borrow();
             check(&phase);
             let Phase::Choosing(choice) = &*phase else {
@@ -286,6 +321,7 @@ fn nominations_do_not_wait_for_correction_or_display() {
 #[test]
 fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
     let mut editor = crate::editor::tests::authored_fixture(&["dust-pair.dng"]);
+    editor.set_dmin(Some(DVec3::splat(0.8)));
     let source = editor.document.view().id().unwrap();
     editor.document.view().set_loaded(None);
     editor
@@ -319,11 +355,12 @@ fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
     ));
 
     with_application(editor, |app| {
-        let review = app.enter(|e, cx| Review::start(e, cx).unwrap());
-        assert_eq!(review.composition, frame);
+        let review = app.enter(open);
+        assert_eq!(review.borrow().composition, frame);
         app.run_until(Duration::from_secs(30), |_| {
-            !matches!(*review.phase.borrow(), Phase::Finding)
+            !matches!(*review.borrow().phase.borrow(), Phase::Finding)
         });
+        let review = review.borrow();
         let phase = review.phase.borrow();
         let Phase::Choosing(choice) = &*phase else {
             panic!(
@@ -347,12 +384,12 @@ fn authored_dng_finishes_review_without_modifying_the_project() {
     editor.set_dmin(Some(DVec3::splat(0.8)));
     with_application(editor, |app| {
         let before = app.read(|e| e.document.accepted().project.clone());
-        let review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+        let review = app.enter(open);
         app.run_until(Duration::from_secs(30), |_| {
-            !matches!(*review.phase.borrow(), Phase::Finding)
+            !matches!(*review.borrow().phase.borrow(), Phase::Finding)
         });
         assert!(
-            matches!(*review.phase.borrow(), Phase::Choosing(_)),
+            matches!(*review.borrow().phase.borrow(), Phase::Choosing(_)),
             "{}",
             app.read(|e| e.status.get())
         );
@@ -368,27 +405,32 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
     let source = editor.document.view().id().unwrap();
     with_application(editor, |app| {
         let before = app.read(|e| e.document.accepted().project.clone());
-        let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+        let review = app.enter(open);
         app.run_until(Duration::from_secs(30), |_| {
-            !matches!(*review.phase.borrow(), Phase::Finding)
+            !matches!(*review.borrow().phase.borrow(), Phase::Finding)
         });
-        review.sensitivity = 100.;
+        review.borrow_mut().sensitivity = 100.;
         let (display, ready) = app.enter(|e, cx| {
-            let gpu = e.gpu.take().unwrap();
-            review.approve(e, cx);
+            let gpu = review.borrow_mut().gpu.take().unwrap();
+            review.borrow_mut().approve(&e.context(cx));
             assert_eq!(e.status.get(), "Missing repair services");
-            assert!(matches!(*review.phase.borrow(), Phase::Choosing(_)));
+            assert!(matches!(
+                *review.borrow().phase.borrow(),
+                Phase::Choosing(_)
+            ));
             assert_eq!(before, e.document.accepted().project);
 
-            e.gpu = Some(gpu);
-            let display = e.display.renderer.take().unwrap();
+            review.borrow_mut().gpu = Some(gpu);
+            let display = review.borrow_mut().renderer.take().unwrap();
             let ready = e.document.view().take_loaded().unwrap();
-            review.approve(e, cx);
+            review.borrow_mut().approve(&e.context(cx));
             (display, ready)
         });
-        app.run_until(Duration::from_secs(30), |_| review.task.is_finished());
+        app.run_until(Duration::from_secs(30), |_| {
+            review.borrow().task.as_ref().unwrap().is_finished()
+        });
         app.enter(|e, cx| {
-            e.display.renderer = Some(display);
+            review.borrow_mut().renderer = Some(display);
             e.document.view().set_loaded(Some(ready));
             let document = e.document.accepted();
             let repairs = document.repairs(source).unwrap().repairs();
@@ -450,7 +492,7 @@ fn tightening_spot_admission_keeps_strands_and_does_not_retarget_checked_items()
     .map(|(i, spot_score)| review_candidate([i as u32, 0], spot_score, i != 0))
     .collect::<Vec<_>>();
     let checked = |s| {
-        Review::checked(&items, s)
+        checked(&items, s)
             .map(|(rank, c)| (rank, c.suggestion.point[0]))
             .collect::<Vec<_>>()
     };
@@ -468,12 +510,15 @@ fn private_scan_review_approval_and_single_undo() {
     editor.document.view().set_source(false);
     with_application(editor, |app| {
         let before = app.read(|e| e.document.accepted().project.clone());
-        let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+        let review = app.enter(open);
         app.run_until(Duration::from_secs(90), |_| {
-            !matches!(*review.phase.borrow(), Phase::Finding)
+            !matches!(*review.borrow().phase.borrow(), Phase::Finding)
         });
-        let selected = match &*review.phase.borrow() {
-            Phase::Choosing(Choosing { candidates: c, .. }) => {
+        let (selected, native) = match &*review.borrow().phase.borrow() {
+            Phase::Choosing(Choosing {
+                candidates: c,
+                patches,
+            }) => {
                 assert!(
                     c.iter()
                         .filter(|c| c
@@ -483,22 +528,30 @@ fn private_scan_review_approval_and_single_undo() {
                         .count()
                         >= 3
                 );
-                c.iter()
-                    .enumerate()
-                    .take(12)
-                    .map(|(i, c)| (i + 1, c.suggestion.point, c.suggestion.mask.clone()))
-                    .collect()
+                (
+                    c.iter()
+                        .enumerate()
+                        .take(12)
+                        .map(|(i, c)| (i + 1, c.suggestion.point, c.suggestion.mask.clone()))
+                        .collect(),
+                    patches.source.clone(),
+                )
             }
             _ => panic!("{}", app.read(|e| e.status.get())),
         };
         assert_eq!(before, app.read(|e| e.document.accepted().project.clone()));
         let graded = app.enter(|e, cx| {
-            review.apply(e, cx, selected).unwrap();
+            review
+                .borrow_mut()
+                .apply(&e.context(cx), selected, native)
+                .unwrap();
             e.set_test_photo_settings(|photo| photo.exposure += 0.5);
             e.document.accepted().project.clone()
         });
         assert_ne!(before, graded);
-        app.run_until(Duration::from_secs(180), |_| !review.active());
+        app.run_until(Duration::from_secs(180), |_| {
+            !review.borrow().installation.is_active()
+        });
         app.read(|e| {
             eprintln!("{}", e.status);
             let id = e.document.view().id().unwrap();

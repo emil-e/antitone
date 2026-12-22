@@ -58,12 +58,12 @@ pub(super) fn load_visible(
     needed: Vec<(usize, [u32; 2])>,
     phase: Rc<RefCell<Phase>>,
     capture: Arc<Capture>,
-    editor: &Editor,
+    renderer: Option<Arc<PreviewRenderer>>,
+    photo: Photo,
     ui: egui::Context,
-    cx: &UiContext<'_, Editor>,
+    cx: &Context<'_>,
 ) -> Option<crate::application::Task<()>> {
-    let renderer = editor.display.renderer.clone();
-    cx.spawn(move |cx| async move {
+    cx.spawn(async move |cx| {
         let result = async {
             let renderer = renderer.ok_or("Missing display services")?;
             let points = needed.iter().map(|(_, p)| *p).collect();
@@ -73,7 +73,7 @@ pub(super) fn load_visible(
                 .map_err(|e| e.to_string())
         }
         .await;
-        cx.update(|_| {
+        if photo.live() {
             if let Phase::Choosing(Choosing { candidates, .. }) = &mut *phase.borrow_mut() {
                 match result {
                     Ok(images) => {
@@ -95,8 +95,8 @@ pub(super) fn load_visible(
                     }
                 }
             }
-            ui.request_repaint();
-        });
+            cx.request_repaint();
+        }
     })
 }
 
