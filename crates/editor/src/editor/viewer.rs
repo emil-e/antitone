@@ -408,6 +408,10 @@ impl PhotoHandle {
         self.0.strong_count() != 0
     }
 
+    pub(super) fn composition(&self) -> Option<Composition> {
+        PhotoView(self.0.upgrade()?).composition()
+    }
+
     pub(super) fn area(&self) -> Option<Rect> {
         PhotoView(self.0.upgrade()?).area()
     }

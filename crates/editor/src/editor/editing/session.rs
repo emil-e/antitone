@@ -135,6 +135,7 @@ impl Editing {
         self.0.borrow().working.active()
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn edit_photo(
         &self,
         label: &'static str,

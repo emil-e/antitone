@@ -28,6 +28,7 @@ use crate::rendering::OutputTarget;
 use crate::rendering::preview::OriginalViewRequest as ViewRequest;
 use crate::rendering::preview::Presentation;
 use crate::scan::DevelopedSource;
+#[cfg(test)]
 use crate::viewport::Viewport;
 #[cfg(test)]
 use glam::DVec3;

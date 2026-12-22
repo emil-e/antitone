@@ -223,6 +223,7 @@ impl Surface for dyn Tool {
     }
 }
 
+#[cfg(test)]
 impl ToolHost<dyn WorkspaceTool> {
     pub(super) fn install(&self, tool: impl WorkspaceTool) -> Installation<dyn WorkspaceTool> {
         self.install_shared(Rc::new(RefCell::new(tool)))

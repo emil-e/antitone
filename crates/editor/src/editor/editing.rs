@@ -212,6 +212,7 @@ impl Editor {
         self.document.editing.writer().edit(label)
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn edit_photo(&self, label: &'static str) -> Result<ProjectEdit, Error> {
         self.document
             .editing
