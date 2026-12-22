@@ -1,7 +1,7 @@
 //! Reduced, ungraded camera samples for a resolved source development.
 use crate::{
-    CameraPixels, DevelopedSource, Error, PixelCache, Priority, ProxyLoad, SourceKey,
-    SourceProvider, run_blocking,
+    DevelopedSource, Error, PixelCache, Priority, ProxyLoad, SourceKey, SourceProvider,
+    SourceProxy, run_blocking,
 };
 use std::{sync::Arc, time::Instant};
 
@@ -9,7 +9,7 @@ pub mod disk;
 use disk::DiskCache;
 
 #[derive(Clone)]
-pub struct CameraPreviews {
+pub struct SourceProxies {
     sources: Arc<dyn SourceProvider>,
     cache: Arc<PixelCache>,
     disk: Option<DiskCache>,
@@ -22,7 +22,7 @@ pub struct Lookup {
     pub disk_seconds: f64,
 }
 
-impl CameraPreviews {
+impl SourceProxies {
     pub fn new(
         sources: Arc<dyn SourceProvider>,
         cache: Arc<PixelCache>,
@@ -39,18 +39,13 @@ impl CameraPreviews {
         self.disk.as_ref()
     }
 
-    /// Keep a consumer's samples resident independently of optional retention.
-    pub fn protect(&self, key: &SourceKey) -> crate::ProxyProtection {
-        self.cache.protect_proxies(vec![key.clone()])
-    }
-
     /// Immediate access for a caller that can use a resident image in the current pass.
-    pub fn resident(&self, key: &SourceKey) -> Option<Arc<CameraPixels>> {
+    pub fn resident(&self, key: &SourceKey) -> Option<Arc<SourceProxy>> {
         self.cache.get_proxy(key)
     }
 
     /// Check memory and disk without starting RAW development.
-    pub async fn cached(&self, key: &SourceKey) -> Result<Option<Arc<CameraPixels>>, Error> {
+    pub async fn cached(&self, key: &SourceKey) -> Result<Option<Arc<SourceProxy>>, Error> {
         self.lookup(key, &mut Lookup::default()).await
     }
 
@@ -58,7 +53,7 @@ impl CameraPreviews {
         &self,
         key: &SourceKey,
         lookup: &mut Lookup,
-    ) -> Result<Option<Arc<CameraPixels>>, Error> {
+    ) -> Result<Option<Arc<SourceProxy>>, Error> {
         if let Some(pixels) = self.resident(key) {
             lookup.source_hit = true;
             return Ok(Some(pixels));
@@ -85,7 +80,7 @@ impl CameraPreviews {
         &self,
         key: &SourceKey,
         source: Arc<DevelopedSource>,
-    ) -> Result<Arc<CameraPixels>, Error> {
+    ) -> Result<Arc<SourceProxy>, Error> {
         if !key.matches(&source) || source.identity().file() != key.file().path() {
             return Err(Error::Acquisition(
                 "preview source differs from requested development".into(),
@@ -100,11 +95,7 @@ impl CameraPreviews {
         self.retain(key, pixels)
     }
 
-    fn retain(
-        &self,
-        key: &SourceKey,
-        pixels: Arc<CameraPixels>,
-    ) -> Result<Arc<CameraPixels>, Error> {
+    fn retain(&self, key: &SourceKey, pixels: Arc<SourceProxy>) -> Result<Arc<SourceProxy>, Error> {
         Ok(self
             .cache
             .publish_proxy(key.clone(), pixels.clone())?

@@ -1,11 +1,13 @@
 //! Camera samples and photographic recipes for consumers that can reuse a raster.
 use super::{PhotoFacts, Photos};
+#[cfg(feature = "render")]
+use crate::rendering::preview::{GpuSourceProxies, GpuSourceProxy, PreviewRenderer};
 use crate::{
     Error,
     image_recipe::ImageRecipe,
     source::{
-        CameraPixels, CameraPreviews, DevelopmentWhiteBalance, Priority, ProxyLoad, SourceKey,
-        camera_previews::Lookup,
+        DevelopmentWhiteBalance, Priority, ProxyLoad, SourceKey, SourceProxies, SourceProxy,
+        source_proxies::Lookup,
     },
 };
 use std::{path::Path, sync::Arc};
@@ -39,9 +41,9 @@ impl Photos {
 impl ProxyRequest<'_> {
     pub async fn acquire(
         &self,
-        previews: &CameraPreviews,
+        proxies: &SourceProxies,
         recipe: Option<&mut Arc<ImageRecipe>>,
-    ) -> Result<(Arc<CameraPixels>, Lookup), Error> {
+    ) -> Result<(Arc<SourceProxy>, Lookup), Error> {
         if let Some(recipe) = &recipe {
             self.check_binding(recipe)?;
         }
@@ -49,26 +51,38 @@ impl ProxyRequest<'_> {
             pixels,
             developed,
             lookup,
-        } = previews.acquire(self.key.clone(), self.priority).await?;
-        if let Some(recipe) = recipe {
-            if !self.key.matches_proxy(&pixels)
-                || !pixels.matches_provenance(self.key.file(), self.key.development())
-            {
-                return Err(Error::Raw("proxy differs from requested source".into()));
-            }
-            self.resolve(recipe, developed).await?;
-        } else if developed.is_some() && self.photos.sources.known_viewing(&self.key).is_none() {
-            self.photos
-                .inspect(self.key.path(), &self.facts, self.key.development().mode)
-                .await?;
+        } = proxies.acquire(self.key.clone(), self.priority).await?;
+        if recipe.is_some()
+            && (!self.key.matches_proxy(&pixels)
+                || !pixels.matches_provenance(self.key.file(), self.key.development()))
+        {
+            return Err(Error::Raw("proxy differs from requested source".into()));
         }
+        self.finish(recipe, developed).await?;
         Ok((pixels, lookup))
     }
 
-    /// A retained camera raster can supply pixels, never a registration's grade.
-    pub async fn reuse(&self, recipe: &mut Arc<ImageRecipe>) -> Result<(), Error> {
-        self.check_binding(recipe)?;
-        self.resolve(recipe, None).await
+    /// Resolve this registration and return the shared upload separately: a retired
+    /// GPU ticket need not cancel useful source acquisition or disk publication.
+    #[cfg(feature = "render")]
+    pub async fn prepare_gpu(
+        &self,
+        proxies: &GpuSourceProxies,
+        renderer: &PreviewRenderer,
+        recipe: Option<&mut Arc<ImageRecipe>>,
+    ) -> Result<
+        (
+            impl Future<Output = Result<Arc<GpuSourceProxy>, Error>> + use<>,
+            Option<Lookup>,
+        ),
+        Error,
+    > {
+        if let Some(recipe) = &recipe {
+            self.check_binding(recipe)?;
+        }
+        let load = proxies.acquire(renderer, &self.key, self.priority).await?;
+        self.finish(recipe, load.developed).await?;
+        Ok((load.upload, load.lookup))
     }
 
     fn check_binding(&self, recipe: &ImageRecipe) -> Result<(), Error> {
@@ -83,11 +97,19 @@ impl ProxyRequest<'_> {
         Ok(())
     }
 
-    async fn resolve(
+    async fn finish(
         &self,
-        recipe: &mut Arc<ImageRecipe>,
+        recipe: Option<&mut Arc<ImageRecipe>>,
         developed: Option<Arc<crate::scan::DevelopedSource>>,
     ) -> Result<(), Error> {
+        let Some(recipe) = recipe else {
+            if developed.is_some() && self.photos.sources.known_viewing(&self.key).is_none() {
+                self.photos
+                    .inspect(self.key.path(), &self.facts, self.key.development().mode)
+                    .await?;
+            }
+            return Ok(());
+        };
         if !recipe.neutral.input().is_negative() && recipe.neutral.starting_exposure().is_none() {
             let value = self
                 .photos

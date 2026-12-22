@@ -1,6 +1,6 @@
 //! Identity shared by source acquisition and retained pixel storage.
 use super::{FileKey, identity::SourceFile};
-use crate::{CameraPixels, DevelopedSource, Development};
+use crate::{DevelopedSource, Development, SourceProxy};
 use std::path::Path;
 
 /// Capture before development; grade/crop/correction/target/priority and SourceId are excluded.
@@ -55,7 +55,7 @@ impl SourceKey {
             .is_ok_and(|actual| self.development == actual)
     }
 
-    pub fn matches_proxy(&self, proxy: &CameraPixels) -> bool {
+    pub fn matches_proxy(&self, proxy: &SourceProxy) -> bool {
         proxy.camera_to_ap1().to_cols_array_2d() == self.development.camera_to_ap1
     }
 }

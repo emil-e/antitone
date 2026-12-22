@@ -1,14 +1,17 @@
 //! Photographic and camera acquisition over the same document-scoped provider.
 use crate::{
     photo_acquisition::Photos,
-    source::{CameraPreviews, PixelCache, SourceProvider, camera_previews::disk::DiskCache},
+    rendering::preview::GpuSourceProxies,
+    source::{PixelCache, SourceProvider, SourceProxies, source_proxies::disk::DiskCache},
 };
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub(crate) struct Acquisition {
+    #[cfg(test)]
+    pub(crate) cache: Arc<PixelCache>,
     pub(crate) photos: Photos,
-    pub(crate) previews: CameraPreviews,
+    pub(crate) proxies: GpuSourceProxies,
 }
 
 impl Acquisition {
@@ -19,7 +22,9 @@ impl Acquisition {
     ) -> Self {
         let sources = cache.provider(backend);
         Self {
-            previews: CameraPreviews::new(sources.clone(), cache, disk),
+            #[cfg(test)]
+            cache: cache.clone(),
+            proxies: GpuSourceProxies::new(SourceProxies::new(sources.clone(), cache, disk)),
             photos: Photos { sources },
         }
     }

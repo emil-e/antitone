@@ -1,19 +1,18 @@
 use super::{DisplayFrame, FrameRaster, OutputTarget, PhotographRequest, rendering};
 use crate::processing::InputSettings;
 use crate::project::{Project, Source, SourceId};
-use crate::rendering::preview::readback::image_pixels;
+use crate::rendering::preview::{GpuSourceProxy, PreviewRenderer, readback::image_pixels};
+use crate::scan::{DevelopedSource, SourceProxy};
 use crate::source::Development;
 use std::sync::{Arc, atomic::Ordering, mpsc};
 use std::time::Duration;
 
 #[test]
 fn preview_paths_reject_a_different_file_with_the_same_development() {
-    use crate::rendering::preview::PreviewRenderer;
     use crate::{
         Error,
         evaluation::Context,
         photographic::{parameters::ProcessingParameters, stages::look::Looks},
-        scan::{CameraPixels, DevelopedSource},
         source::FileKey,
     };
 
@@ -66,32 +65,33 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
         matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
     );
 
-    let resident = |samples: &CameraPixels| {
-        renderer
-            .resident_proxy(samples, source.layout().unwrap().active_area, target)
-            .unwrap()
+    let area = source.layout().unwrap().active_area;
+    let upload = |samples: &SourceProxy| {
+        GpuSourceProxy::fixture(&device, renderer.queue(), samples, area).unwrap()
     };
-    let card = resident(&CameraPixels::from_source(&source).unwrap());
+    let samples = SourceProxy::from_source(&source).unwrap();
+    let card = renderer.resident_proxy(upload(&samples), target).unwrap();
     let inspection = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
     for request in [&capture, &inspection] {
         let root = pollster::block_on(card.capture_calculation(request)).unwrap();
         card.require_calculation(&root).unwrap();
     }
 
-    let sampled = CameraPixels::from_source(&different).unwrap();
-    let result = pollster::block_on(resident(&sampled).capture_calculation(&capture));
+    let sampled = SourceProxy::from_source(&different).unwrap();
+    let wrong = renderer.resident_proxy(upload(&sampled), target).unwrap();
+    let result = pollster::block_on(wrong.capture_calculation(&capture));
     assert!(
         matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
     );
 
-    let restored = CameraPixels::from_verified_cache(
+    let restored = SourceProxy::from_verified_cache(
         FileKey::new(other.path()),
         sampled.dimensions(),
         sampled.encoded().to_vec(),
         different.camera_to_ap1(),
     )
     .unwrap();
-    let result = pollster::block_on(renderer.camera_thumbnail(&restored, recipe, target));
+    let result = pollster::block_on(renderer.thumbnail(upload(&restored), recipe, target));
     assert!(
         matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
     );
@@ -212,16 +212,15 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
 
 #[test]
 fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter() {
-    use crate::rendering::preview::PreviewRenderer;
-    use crate::scan::{CameraPixels, DevelopedSource};
-
     let (device, queue) = crate::gpu::test_device();
     let evaluation = crate::evaluation::Context::new(&device, Default::default());
     let looks = Arc::new(crate::photographic::stages::look::Looks::new(&device));
     let renderer = PreviewRenderer::new(evaluation.clone(), queue.clone(), looks.clone());
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let developed = DevelopedSource::open_fixture(file.path(), None).unwrap();
-    let proxy = CameraPixels::from_source(&developed).unwrap();
+    let samples = SourceProxy::from_source(&developed).unwrap();
+    let area = developed.layout().unwrap().active_area;
+    let upload = || GpuSourceProxy::fixture(&device, &queue, &samples, area).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()
@@ -241,9 +240,8 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
         .unwrap();
 
     let target = OutputTarget::Srgb;
-    let resident = renderer
-        .resident_proxy(&proxy, developed.layout().unwrap().active_area, target)
-        .unwrap();
+    let proxy = upload();
+    let resident = renderer.resident_proxy(proxy.clone(), target).unwrap();
     let mut encoder = device.create_command_encoder(&Default::default());
     resident.encode(
         &device,
@@ -264,12 +262,14 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     recipe.neutral.require_source(&developed).unwrap();
     let baseline = renderer
         .render_thumbnail(
-            pollster::block_on(renderer.camera_thumbnail(&proxy, recipe, target)).unwrap(),
+            pollster::block_on(renderer.thumbnail(proxy.clone(), recipe, target)).unwrap(),
             &|| false,
         )
         .unwrap()
         .unwrap();
-    assert_eq!(baseline.texture.size(), proxy.dimensions());
+    assert!(Arc::ptr_eq(&baseline.camera, &proxy));
+    assert_eq!(baseline.texture.size(), samples.dimensions());
+    drop(proxy);
     let before = image_pixels(&device, &queue, &baseline.texture);
 
     project.source_mut(id).unwrap().adjustment_layers = Some(
@@ -288,12 +288,8 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     evaluation.set_retention_limit(0);
     let changed = renderer
         .render_thumbnail(
-            pollster::block_on(renderer.retained_thumbnail(
-                baseline.camera.clone(),
-                recipe.clone(),
-                target,
-            ))
-            .unwrap(),
+            pollster::block_on(renderer.thumbnail(baseline.camera.clone(), recipe.clone(), target))
+                .unwrap(),
             &|| false,
         )
         .unwrap()
@@ -307,14 +303,14 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
 
     let fresh = renderer
         .render_thumbnail(
-            pollster::block_on(renderer.camera_thumbnail(&proxy, recipe.clone(), target)).unwrap(),
+            pollster::block_on(renderer.thumbnail(upload(), recipe.clone(), target)).unwrap(),
             &|| false,
         )
         .unwrap()
         .unwrap();
     assert!(!Arc::ptr_eq(&changed.camera, &fresh.camera));
     assert_eq!(after, image_pixels(&device, &queue, &fresh.texture));
-    assert_eq!(changed.camera.spec.frame(), fresh.camera.spec.frame());
+    assert_eq!(changed.camera.raster(), fresh.camera.raster());
     assert!(before[centre][1] > 0. && after[centre][1] > before[centre][1]);
     assert_eq!(after[centre][3], 1.);
 
@@ -327,12 +323,8 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     let recipe = Arc::new(recipe);
     let intent = Arc::downgrade(&recipe);
     let calculate = || {
-        pollster::block_on(renderer.retained_thumbnail(
-            changed.camera.clone(),
-            recipe.clone(),
-            target,
-        ))
-        .unwrap()
+        pollster::block_on(renderer.thumbnail(changed.camera.clone(), recipe.clone(), target))
+            .unwrap()
     };
     let first = renderer
         .render_thumbnail(calculate(), &|| false)
@@ -368,9 +360,15 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             .unwrap(),
     );
     assert!(matches!(
-        pollster::block_on(other.retained_thumbnail(first.camera, recipe, target)),
+        other.resident_proxy(first.camera.clone(), target),
         Err(crate::Error::InvalidParameter(
-            "thumbnail belongs to a different GPU device"
+            "proxy belongs to a different GPU device"
+        ))
+    ));
+    assert!(matches!(
+        pollster::block_on(other.thumbnail(first.camera, recipe, target)),
+        Err(crate::Error::InvalidParameter(
+            "proxy belongs to a different GPU device"
         ))
     ));
 }

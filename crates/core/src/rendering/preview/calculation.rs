@@ -20,16 +20,32 @@ use crate::{photographic::raster::Raster, rendering::OutputTarget};
 use glam::DMat3;
 use std::sync::Arc;
 
+enum Input {
+    Samples(Arc<ProcessingSource>),
+    #[cfg(all(feature = "raw", feature = "project"))]
+    Proxy(Arc<super::GpuSourceProxy>),
+}
+
+impl std::ops::Deref for Input {
+    type Target = ProcessingSource;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Samples(source) => source,
+            #[cfg(all(feature = "raw", feature = "project"))]
+            Self::Proxy(proxy) => &proxy.source,
+        }
+    }
+}
+
 pub struct CameraCalculation {
     texture: Arc<DisplayTexture>,
     evaluation: evaluation::Context,
     looks: Arc<Looks>,
     transform: drt::Target,
-    source: Arc<ProcessingSource>,
+    source: Input,
     #[cfg(all(feature = "raw", feature = "project"))]
     corrections: Arc<crate::photographic::stages::flat_field::resources::Cache>,
-    #[cfg(all(feature = "raw", feature = "project"))]
-    identity: Option<crate::photographic::camera::identity::Identity>,
     working: wgpu::Buffer,
     camera: std::sync::Mutex<Option<crate::evaluation::Value>>,
     last_calculation: std::sync::Mutex<Option<crate::evaluation::Value>>,
@@ -109,7 +125,14 @@ impl CameraCalculation {
             ));
         }
         let source = ProcessingSource::new(evaluation.device(), pixels, camera_to_ap1, geometry)?;
-        Self::from_camera(evaluation, looks, transform, Arc::new(source), size).await
+        Self::from_camera(
+            evaluation,
+            looks,
+            transform,
+            Input::Samples(Arc::new(source)),
+            size,
+        )
+        .await
     }
 
     /// Continuous-camera counterpart to [`Self::new_shared`].
@@ -129,14 +152,21 @@ impl CameraCalculation {
         }
         let source =
             ProcessingSource::new_continuous(evaluation.device(), pixels, camera_to_ap1, geometry)?;
-        Self::from_camera(evaluation, looks, transform, Arc::new(source), size).await
+        Self::from_camera(
+            evaluation,
+            looks,
+            transform,
+            Input::Samples(Arc::new(source)),
+            size,
+        )
+        .await
     }
 
-    pub(super) async fn from_camera(
+    async fn from_camera(
         evaluation: evaluation::Context,
         looks: Arc<Looks>,
         transform: &drt::Target,
-        source: Arc<ProcessingSource>,
+        source: Input,
         size: [u32; 2],
     ) -> Result<Self, Error> {
         let device = evaluation.device();
@@ -155,8 +185,6 @@ impl CameraCalculation {
             corrections: Arc::new(
                 crate::photographic::stages::flat_field::resources::Cache::new(device),
             ),
-            #[cfg(all(feature = "raw", feature = "project"))]
-            identity: None,
             evaluation,
             looks,
             transform: transform.clone(),
@@ -273,14 +301,26 @@ impl CameraCalculation {
     }
 
     #[cfg(all(feature = "raw", feature = "project"))]
-    pub(super) fn with_source(
-        mut self,
+    pub(super) async fn from_proxy(
+        evaluation: evaluation::Context,
+        looks: Arc<Looks>,
+        transform: &drt::Target,
         corrections: Arc<crate::photographic::stages::flat_field::resources::Cache>,
-        identity: crate::photographic::camera::identity::Identity,
-    ) -> Self {
-        self.corrections = corrections;
-        self.identity = Some(identity);
-        self
+        proxy: Arc<super::GpuSourceProxy>,
+    ) -> Result<Self, Error> {
+        let size = proxy.size();
+        let mut image =
+            Self::from_camera(evaluation, looks, transform, Input::Proxy(proxy), size).await?;
+        image.corrections = corrections;
+        Ok(image)
+    }
+
+    #[cfg(all(feature = "raw", feature = "project"))]
+    pub fn source_proxy(&self) -> Option<&Arc<super::GpuSourceProxy>> {
+        match &self.source {
+            Input::Proxy(proxy) => Some(proxy),
+            Input::Samples(_) => None,
+        }
     }
 
     #[cfg(all(feature = "raw", feature = "project"))]
@@ -298,7 +338,7 @@ impl CameraCalculation {
             capture,
             &self.source,
             self.texture.size(),
-            self.identity.as_ref(),
+            self.source_proxy().map(|proxy| &proxy.identity),
         )
         .await
     }

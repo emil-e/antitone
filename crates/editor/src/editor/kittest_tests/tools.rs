@@ -179,15 +179,14 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 // A uniform placeholder cannot supply the authored native patch colours.
                 let preview = e.display.renderer.as_ref().unwrap();
                 let ready = e.document.view().loaded().unwrap();
-                let pixels = crate::scan::CameraPixels::from_cached(
+                let pixels = crate::scan::SourceProxy::from_cached(
                     [2, 2],
                     vec![[8192., 8192., 8192., 0.]; 4],
                     ready.developed.camera_to_ap1(),
                 )
                 .unwrap();
-                let proxy = preview
-                    .camera_proxy(&pixels, ready.key.development().layout.active_area)
-                    .unwrap();
+                let proxy =
+                    crate::editor::tests::fixture_proxy(preview, Arc::new(pixels), &ready.key);
                 e.document.view().preview_mut().set_proxy(proxy);
             });
             let (tab, label, kind) = if angle == 0. {

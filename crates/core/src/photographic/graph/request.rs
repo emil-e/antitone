@@ -242,20 +242,6 @@ impl PhotographRequest {
         Ok(())
     }
 
-    pub(crate) fn require_proxy(&self, proxy: &crate::scan::CameraPixels) -> Result<(), Error> {
-        let recipe = self.recipe().expect("sampled positive has a recipe");
-        let identity = crate::photographic::camera::identity::Identity::proxy(proxy);
-        Self::require_sampled_source(recipe, &identity)?;
-        if glam::DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1)
-            != proxy.camera_to_ap1()
-        {
-            return Err(Error::Gpu(
-                "camera proxy does not match thumbnail source raster".into(),
-            ));
-        }
-        Ok(())
-    }
-
     #[cfg(test)]
     pub(crate) fn filtered_fixture(
         spec: &SourceRequest,

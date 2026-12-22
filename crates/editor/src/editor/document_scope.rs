@@ -92,12 +92,14 @@ impl DocumentScope {
         let disk = self
             .acquisition
             .as_ref()
-            .and_then(|a| a.previews.disk())
+            .and_then(|a| a.proxies.samples().disk())
             .cloned();
         let mut next = Self::new(state, self.view().fresh_preview(), backend, disk);
-        next.thumbnails = self
-            .thumbnails
-            .for_document(next.cache.clone(), next.acquisition.clone());
+        next.thumbnails = self.thumbnails.for_document(
+            #[cfg(test)]
+            next.cache.clone(),
+            next.acquisition.clone(),
+        );
         next
     }
 
@@ -203,7 +205,7 @@ impl DocumentScope {
         state: Document,
         preview: super::canvas::preview::PhotoPreview,
         backend: Option<Arc<dyn crate::source::SourceProvider>>,
-        disk: Option<crate::source::camera_previews::disk::DiskCache>,
+        disk: Option<crate::source::source_proxies::disk::DiskCache>,
     ) -> Self {
         let cache = Arc::new(crate::source::PixelCache::new(0));
         let tools = super::tool::ToolHost::default();
@@ -233,7 +235,10 @@ impl DocumentScope {
             super::auto_crop::AutoCrop::new(viewer.handle(), editing.writer(), tools.handle());
         let visit = PhotoScope::new(&tools, view, editing.writer());
         Self {
+            #[cfg(test)]
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
+            #[cfg(not(test))]
+            thumbnails: Default::default(),
             control: Default::default(),
 
             correction,

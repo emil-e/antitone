@@ -1,7 +1,7 @@
 #![cfg(all(feature = "raw", feature = "project"))]
 use antitone::{
     project::{Source, SourceId},
-    scan::{CameraPixels, DevelopedSource},
+    scan::{DevelopedSource, SourceProxy},
     source::{Charges, PixelCache, SourceKey},
     source::{Development, DevelopmentRequest, DevelopmentWhiteBalance},
 };
@@ -93,11 +93,11 @@ fn allocation_snapshot_is_stable_across_consumers_and_charged_once() {
 }
 
 #[test]
-fn native_and_proxy_ownership_compete_in_one_oldest_unprotected_byte_lru() {
+fn native_and_proxy_ownership_compete_in_one_byte_lru() {
     let input = Input::new();
     let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
     let source = scan.clone();
-    let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
+    let proxy = Arc::new(SourceProxy::from_source(&scan).unwrap());
     let n = source.retained_bytes().unwrap();
     let p = proxy.retained_bytes();
     let store = Arc::new(PixelCache::new(n + p - 1));
@@ -167,84 +167,57 @@ fn native_and_proxy_ownership_compete_in_one_oldest_unprotected_byte_lru() {
 }
 
 #[test]
-fn zero_limits_preserve_protected_proxies_but_never_exempt_full_native_ownership() {
+fn an_oversized_native_lease_does_not_displace_a_proxy_or_keep_it_alive() {
     let input = Input::new();
-    let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
-    let source = scan.clone();
-    let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
-    let p = proxy.retained_bytes();
-    // The tiny fixture's actual native allocation can be smaller than its float proxy.
-    let n = p + 1;
-    let store = Arc::new(PixelCache::new(p));
+    let source = input.source();
+    let proxy = source.camera_proxy().unwrap();
+    let proxy_bytes = proxy.retained_bytes();
+    let native_charge = proxy_bytes + 1;
+    let store = PixelCache::new(proxy_bytes);
+    store.publish_proxy(input.key.clone(), proxy).unwrap();
     store
-        .publish_proxy(input.key.clone(), proxy.clone())
-        .unwrap()
-        .unwrap();
-    // The oversized native by-product does not displace the useful proxy.
-    store
-        .publish(input.key.clone(), source.clone(), n)
-        .unwrap()
+        .publish(input.key.clone(), source.clone(), native_charge)
         .unwrap();
     assert_eq!(
         store.charges(),
         Charges {
-            retained: p,
-            leased_only: n
+            retained: proxy_bytes,
+            leased_only: native_charge,
         }
     );
-    let guard = store.protect_proxies(vec![input.key.clone()]);
+
+    let lease = store.get_proxy(&input.key).unwrap();
     store.set_budget(0);
     assert_eq!(
         store.charges(),
         Charges {
             retained: 0,
-            leased_only: n
+            leased_only: native_charge + proxy_bytes,
         }
     );
-    assert_eq!(store.protected_bytes(), p);
-    drop(proxy);
-    assert!(store.get_proxy(&input.key).is_some());
-    assert!(store.get(&input.key).is_some());
-    assert_eq!(store.charges().retained, 0);
-    drop(guard);
-    assert_eq!(store.protected_bytes(), 0);
+    assert!(Arc::ptr_eq(&store.get_proxy(&input.key).unwrap(), &lease));
+    drop(lease);
     assert!(store.get_proxy(&input.key).is_none());
+    assert!(Arc::ptr_eq(&store.get(&input.key).unwrap(), &source));
+    drop(source);
+    assert_eq!(store.charges(), Charges::default());
 }
 
 #[test]
-fn cache_destruction_drops_protected_proxy_ownership_not_active_leases() {
+fn proxy_leases_survive_cache_destruction_without_retaining_the_cache() {
     let input = Input::new();
-    let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
-    let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
+    let proxy = input.source().camera_proxy().unwrap();
+    let pixels = Arc::downgrade(&proxy);
     let store = Arc::new(PixelCache::new(proxy.retained_bytes()));
-    let _guard = store.protect_proxies(vec![input.key.clone()]);
-    store
-        .publish_proxy(input.key.clone(), proxy.clone())
-        .unwrap()
-        .unwrap();
-    let access = Arc::downgrade(&store);
     let owner = Arc::downgrade(&store);
+    store.publish_proxy(input.key.clone(), proxy).unwrap();
+    let lease = store.get_proxy(&input.key).unwrap();
+
     drop(store);
     assert!(owner.upgrade().is_none());
-    assert!(
-        access
-            .upgrade()
-            .and_then(|cache| cache.get_proxy(&input.key))
-            .is_none()
-    );
-    assert!(
-        !proxy.encoded().is_empty(),
-        "the active camera samples survive cache retirement"
-    );
-    assert!(
-        access
-            .upgrade()
-            .map(|cache| cache.publish_proxy(input.key.clone(), proxy.clone()))
-            .is_none()
-    );
-    let lease = Arc::downgrade(&proxy);
-    drop(proxy);
-    assert!(lease.upgrade().is_none());
+    assert!(!lease.encoded().is_empty());
+    drop(lease);
+    assert!(pixels.upgrade().is_none());
 }
 
 #[test]
@@ -253,7 +226,7 @@ fn concurrent_mixed_publications_never_exceed_one_optional_limit() {
     let input = Input::new();
     let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
     let source = scan.clone();
-    let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
+    let proxy = Arc::new(SourceProxy::from_source(&scan).unwrap());
     let budget = source.retained_bytes().unwrap() + proxy.retained_bytes() - 1;
     let store = Arc::new(PixelCache::new(budget));
     let barrier = Arc::new(Barrier::new(5));
@@ -301,7 +274,7 @@ fn concurrent_mixed_publications_never_exceed_one_optional_limit() {
 fn proxy_basis_rejection_does_not_replace_a_working_entry() {
     let input = Input::new();
     let scan = DevelopedSource::open_fixture(input.file.path(), Some(WB)).unwrap();
-    let proxy = Arc::new(CameraPixels::from_source(&scan).unwrap());
+    let proxy = Arc::new(SourceProxy::from_source(&scan).unwrap());
     let store = PixelCache::new(proxy.retained_bytes());
     store
         .publish_proxy(input.key.clone(), proxy.clone())

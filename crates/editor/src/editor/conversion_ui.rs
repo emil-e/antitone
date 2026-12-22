@@ -64,7 +64,7 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         let context = self.context(cx);
-        let sources = self.source_provider();
+        let sources = self.document.acquisition.clone();
         if self
             .document
             .flat

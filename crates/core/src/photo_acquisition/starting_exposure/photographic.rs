@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     embedded_preview,
     processing::InputInterpretation,
-    scan::CameraPixels,
+    scan::SourceProxy,
     source::{Development, PixelCache},
 };
 use crate::{ocio::CpuRenderer, rendering::OutputTarget};
@@ -62,7 +62,7 @@ fn photographic_reference_initialization() {
         let (Some(output), Some(preview)) = (&output, preview) else {
             continue;
         };
-        let proxy = CameraPixels::from_source(&source).unwrap();
+        let proxy = SourceProxy::from_source(&source).unwrap();
         let renderer = CpuRenderer::new(OutputTarget::Srgb).unwrap();
         let camera = proxy
             .expand()

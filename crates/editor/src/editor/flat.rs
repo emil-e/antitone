@@ -13,9 +13,7 @@ use crate::{
     raw::Rect,
     rendering::preview::{PhotographRequest, PreviewRenderer},
     scan::DevelopedSource,
-    source::{
-        DevelopmentRequest, DevelopmentWhiteBalance, InspectionRequest, Priority, SourceProvider,
-    },
+    source::{DevelopmentRequest, DevelopmentWhiteBalance, InspectionRequest, Priority},
     viewport::Viewport,
 };
 use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
@@ -208,7 +206,7 @@ impl<T: ?Sized + tool::Surface> FlatField<T> {
         &mut self,
         path: PathBuf,
         region: Option<Rect>,
-        sources: Option<Arc<dyn SourceProvider>>,
+        sources: Option<crate::acquisition::Acquisition>,
         view: canvas::SourceView,
         cx: &Context<'_>,
     ) -> Option<()> {
@@ -234,7 +232,7 @@ impl<T: ?Sized + tool::Surface> FlatField<T> {
         let installation = self.installation.clone();
         let task = cx.spawn(async move |cx| {
             let result = match sources.zip(display) {
-                Some((sources, display)) => preview(path, sources.as_ref(), display).await,
+                Some((sources, display)) => preview(path, sources, display).await,
                 None => Err("Reference services unavailable".to_owned()),
             };
             drop(activity);
@@ -471,45 +469,47 @@ async fn prepare(
 
 async fn preview(
     path: PathBuf,
-    sources: &dyn SourceProvider,
+    acquisition: crate::acquisition::Acquisition,
     display: Arc<PreviewRenderer>,
 ) -> Result<(canvas::ReferenceImage, Option<Rect>), String> {
     let development = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
     let request = InspectionRequest::capture(path.clone(), development)
         .await
         .map_err(|error| error.to_string())?;
+    let sources = &acquisition.photos.sources;
     let header = sources
         .inspect(request)
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    let area = header.key().development().layout.active_area;
+    let key = header.into_key();
     let source = sources
-        .load_source(header.into_key(), Priority::Foreground)
+        .load_source(key.clone(), Priority::Foreground)
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
 
-    crate::background::run(move |stop| {
+    let scan = source.clone();
+    let region = crate::background::run(move |stop| {
         if stop.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let region = reference_field::suggest_region(&source)?;
-        if stop.is_cancelled() {
-            return Err(Error::Cancelled);
-        }
-        let pixels = source.camera_proxy()?;
-        let proxy = display.camera_proxy(&pixels, area)?;
-        Ok((
-            canvas::ReferenceImage {
-                path,
-                source,
-                proxy,
-            },
-            region,
-        ))
+        reference_field::suggest_region(&scan)
     })
     .await
     .map_err(|_| "Reference support worker panicked".to_owned())?
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+    let proxy = acquisition
+        .proxies
+        .sample(&display, &key, source.clone())
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok((
+        canvas::ReferenceImage {
+            path,
+            source,
+            proxy,
+        },
+        region,
+    ))
 }
 
 pub(super) fn reference_failed(details: String) -> dialogs::Message {

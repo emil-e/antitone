@@ -262,7 +262,7 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
 #[test]
 fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card_delivery() {
     use crate::editor::source::provider_fixture::ProviderFixture;
-    use crate::source::camera_previews::disk::DiskCache;
+    use crate::source::source_proxies::disk::DiskCache;
 
     let directory = tempfile::tempdir().unwrap();
     let disk = DiskCache::at(directory.path().join("previews"));
@@ -338,7 +338,8 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
                     .document
                     .cache
                     .get_proxy(&editor.document.accepted().source_key(id).unwrap())
-                    .is_some()
+                    .is_none(),
+                "painting the disk hit does not require a retained CPU copy"
             );
             editor.document.view().pending_proxy().unwrap()
         });

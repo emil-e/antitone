@@ -1,13 +1,12 @@
 //! Native pixels, camera proxies and embedded previews share one byte-bounded LRU.
 use super::{CaptureTime, FileKey, SourceKey};
-use crate::{CameraPixels, DevelopedSource, Error, embedded_preview::Preview};
+use crate::{DevelopedSource, Error, SourceProxy, embedded_preview::Preview};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex, Weak},
 };
 
 /// Optional retained ownership and evicted-but-leased storage, not process footprint.
-/// Protected proxy ownership is reported separately by `protected_bytes`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Charges {
     pub retained: u64,
@@ -24,13 +23,13 @@ enum Kind {
 #[derive(Clone)]
 enum Owned {
     Native(Arc<DevelopedSource>),
-    Proxy(Arc<CameraPixels>),
+    Proxy(Arc<SourceProxy>),
     Preview(Arc<Preview>),
 }
 
 enum Borrowed {
     Native(Weak<DevelopedSource>),
-    Proxy(Weak<CameraPixels>),
+    Proxy(Weak<SourceProxy>),
     Preview(Weak<Preview>),
 }
 
@@ -118,7 +117,6 @@ struct Entry {
 
 struct State {
     entries: VecDeque<Entry>,
-    proxy_guards: Vec<Arc<[SourceKey]>>,
     budget: u64,
     bytes: u64,
 }
@@ -128,26 +126,9 @@ impl State {
         self.entries.retain(|entry| entry.resource.live());
     }
 
-    fn proxy_protected(&self, key: &SourceKey) -> bool {
-        self.proxy_guards.iter().any(|keys| keys.contains(key))
-    }
-
-    fn essential(&self, entry: &Entry) -> bool {
-        entry.resource.kind() == Kind::Proxy
-            && matches!(&entry.key, ResourceKey::Source(key) if self.proxy_protected(key))
-    }
-
-    fn protected_bytes(&self) -> u64 {
-        self.entries
-            .iter()
-            .filter(|entry| entry.retained.is_some() && self.essential(entry))
-            .map(|entry| entry.bytes)
-            .sum()
-    }
-
     fn charges(&self) -> Charges {
         Charges {
-            retained: self.bytes - self.protected_bytes(),
+            retained: self.bytes,
             leased_only: self
                 .entries
                 .iter()
@@ -166,18 +147,16 @@ impl State {
     }
 
     fn trim(&mut self, removed: &mut Vec<Owned>) {
-        while self.charges().retained > self.budget {
-            let index = self
-                .entries
-                .iter()
-                .position(|entry| entry.retained.is_some() && !self.essential(entry))
-                .unwrap();
+        for index in 0..self.entries.len() {
+            if self.bytes <= self.budget {
+                break;
+            }
             self.remove_ownership(index, removed);
         }
     }
 
     fn keep(&mut self, entry: &mut Entry, resource: Owned) {
-        if entry.retained.is_none() && (entry.bytes <= self.budget || self.essential(entry)) {
+        if entry.retained.is_none() && entry.bytes <= self.budget {
             self.bytes += entry.bytes;
             entry.retained = Some(resource);
         }
@@ -199,41 +178,12 @@ pub struct PixelCache {
     pub(super) headers: Arc<super::header::Headers>,
 }
 
-/// One consumer's protection from proxy eviction under the optional byte budget.
-/// The protection does not keep the cache alive.
-#[must_use = "retain the guard while the camera proxies are needed"]
-pub struct ProxyProtection {
-    cache: Weak<PixelCache>,
-    keys: Arc<[SourceKey]>,
-}
-
-impl Drop for ProxyProtection {
-    fn drop(&mut self) {
-        let Some(cache) = self.cache.upgrade() else {
-            return;
-        };
-        let mut removed = Vec::new();
-        {
-            let mut state = cache.state.lock().unwrap();
-            // Equal keys share protection, but each registration has its own lifetime.
-            state
-                .proxy_guards
-                .retain(|guard| !Arc::ptr_eq(guard, &self.keys));
-            if state.bytes > state.budget {
-                state.trim(&mut removed);
-            }
-        }
-        drop(removed);
-    }
-}
-
 impl PixelCache {
     pub fn new(budget: u64) -> Self {
         Self {
             headers: Default::default(),
             state: Mutex::new(State {
                 entries: VecDeque::new(),
-                proxy_guards: Vec::new(),
                 budget,
                 bytes: 0,
             }),
@@ -279,7 +229,7 @@ impl PixelCache {
         }
     }
 
-    pub fn get_proxy(&self, key: &SourceKey) -> Option<Arc<CameraPixels>> {
+    pub fn get_proxy(&self, key: &SourceKey) -> Option<Arc<SourceProxy>> {
         match self.get_resource(KeyRef::Source(key), Kind::Proxy)? {
             Owned::Proxy(proxy) => Some(proxy),
             _ => unreachable!(),
@@ -366,8 +316,8 @@ impl PixelCache {
     pub fn publish_proxy(
         &self,
         key: SourceKey,
-        proxy: Arc<CameraPixels>,
-    ) -> Result<Option<Arc<CameraPixels>>, Error> {
+        proxy: Arc<SourceProxy>,
+    ) -> Result<Option<Arc<SourceProxy>>, Error> {
         if !key.matches_proxy(&proxy) {
             return Err(Error::Acquisition(
                 "camera proxy differs from its development key".into(),
@@ -482,36 +432,10 @@ impl PixelCache {
         drop(removed);
     }
 
-    /// Protect live proxies and subsequent publications for these keys.
-    /// Each proxy rejoins the shared byte LRU when its last protection ends.
-    pub fn protect_proxies(self: &Arc<Self>, keys: Vec<SourceKey>) -> ProxyProtection {
-        let keys: Arc<[SourceKey]> = keys.into();
-        let mut state = self.state.lock().unwrap();
-        // A consumer may already hold a lease acquired before protection began.
-        let mut admitted = 0;
-        for entry in &mut state.entries {
-            if entry.retained.is_none()
-                && entry.resource.kind() == Kind::Proxy
-                && matches!(&entry.key, ResourceKey::Source(key) if keys.contains(key))
-                && let Some(proxy) = entry.resource.upgrade()
-            {
-                entry.retained = Some(proxy);
-                admitted += entry.bytes;
-            }
-        }
-        state.bytes += admitted;
-        state.proxy_guards.push(keys.clone());
-        ProxyProtection {
-            cache: Arc::downgrade(self),
-            keys,
-        }
-    }
-
     pub fn can_retain(&self, extra: u64) -> bool {
         let state = self.state.lock().unwrap();
         state
-            .charges()
-            .retained
+            .bytes
             .checked_add(extra)
             .is_some_and(|bytes| bytes <= state.budget)
     }
@@ -520,10 +444,6 @@ impl PixelCache {
         let mut state = self.state.lock().unwrap();
         state.prune();
         state.charges()
-    }
-
-    pub fn protected_bytes(&self) -> u64 {
-        self.state.lock().unwrap().protected_bytes()
     }
 }
 
@@ -565,7 +485,7 @@ mod retention_tests {
             .unwrap();
         assert!(
             old.upgrade().is_none(),
-            "oldest unprotected preview must be evicted"
+            "least recently used preview must be evicted"
         );
         assert_eq!(store.charges().retained, bytes * 2);
         let owner = Arc::downgrade(&store);

@@ -175,7 +175,7 @@ fn workload(
     let mut editor = Editor::state();
     let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
     let disk =
-        crate::source::camera_previews::disk::DiskCache::at(directory.path().join("thumbnails"));
+        crate::source::source_proxies::disk::DiskCache::at(directory.path().join("thumbnails"));
     editor.document.thumbnails = (thumbnails::Thumbnails::with_provider(
         device,
         queue,

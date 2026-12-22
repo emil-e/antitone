@@ -16,7 +16,7 @@ use crate::{
         preview::{PhotographRequest, PreviewRenderer},
     },
     scan::DevelopedSource,
-    source::camera_previews::disk::DiskCache,
+    source::source_proxies::disk::DiskCache,
     source::{PixelCache, Priority, SourceLoader},
 };
 use egui_kittest::TestRenderer;
@@ -119,9 +119,9 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         assert_eq!(original.priority, Priority::Foreground);
         app.run_until(WAIT, |_| left.pending_proxy().is_some());
         assert!(left.loading() && left.loaded().is_none());
-        let bytes = cache.get_proxy(&native_key).unwrap().retained_bytes();
+        let upload = Arc::downgrade(&left.pending_proxy().unwrap());
         assert_eq!(cache.charges().retained, 0);
-        assert_eq!(cache.protected_bytes(), bytes);
+        assert!(cache.get_proxy(&native_key).is_none());
         paint_selection(app, &left);
         assert!(
             control.take().is_none(),
@@ -137,11 +137,10 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         assert!(left.pending_proxy().is_none());
         let away = control.wait_in(app, WAIT);
         assert_eq!(away.key, editing.accepted().source_key(b).unwrap());
-        assert_eq!(
-            cache.protected_bytes(),
-            bytes,
-            "the other viewer still needs A"
-        );
+        assert!(Arc::ptr_eq(
+            &right.pending_proxy().unwrap(),
+            &upload.upgrade().unwrap()
+        ));
         select(&mut left, a);
         let pending = left
             .pending_proxy()
@@ -152,11 +151,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         app.run_until(WAIT, |_| {
             original.is_retired() && away.is_retired() && peer.is_retired()
         });
-        assert_eq!(
-            cache.protected_bytes(),
-            bytes,
-            "the new visit now protects A"
-        );
+        assert!(Arc::ptr_eq(&pending, &upload.upgrade().unwrap()));
 
         assert!(returning.resume());
         app.run_until(WAIT, |_| !left.loading());
@@ -170,7 +165,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         );
         paint_selection(app, &left);
         assert!(left.pending_proxy().is_none());
-        assert_eq!(cache.protected_bytes(), bytes);
+        assert!(cache.get_proxy(&native_key).is_none());
 
         // The native lease is reusable even when the optional byte budget is zero.
         select(&mut right, a);
@@ -187,14 +182,15 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         ));
         drop(left);
         drop(right);
-        assert_eq!(cache.protected_bytes(), 0);
+        drop(pending);
+        assert!(upload.upgrade().is_none());
         assert_eq!(cache.charges().retained, 0);
     });
     loader.close();
 }
 
 #[test]
-fn switching_protects_the_next_resident_hit_before_releasing_the_previous_one() {
+fn switching_visits_reuses_resident_samples_without_reserving_cpu_space() {
     let files = [12000, 18000]
         .map(|level| crate::raw_fixture::bayer_dng_with_as_shot_samples([1; 3], |_, _| [level; 3]));
     let mut document = Document::default();
@@ -232,14 +228,21 @@ fn switching_protects_the_next_resident_hit_before_releasing_the_previous_one() 
         cache.publish_proxy(first.clone(), left).unwrap();
         select(&mut viewer, a);
         cache.publish_proxy(next.clone(), right).unwrap();
-        // A is most recently used, so releasing it would evict B.
-        assert!(cache.get_proxy(&first).is_some());
+        assert!(
+            cache.get_proxy(&first).is_none(),
+            "A's upload needs no CPU copy"
+        );
         select(&mut viewer, b);
+        let upload = Arc::downgrade(&viewer.pending_proxy().unwrap());
         cache.set_budget(0);
-        assert!(cache.get_proxy(&first).is_none());
-        select(&mut viewer, b);
-        viewer.reset(None);
         assert!(cache.get_proxy(&next).is_none());
+        select(&mut viewer, b);
+        assert!(Arc::ptr_eq(
+            &viewer.pending_proxy().unwrap(),
+            &upload.upgrade().unwrap()
+        ));
+        viewer.reset(None);
+        assert!(upload.upgrade().is_none());
     });
     loader.close();
 }
@@ -287,7 +290,7 @@ fn a_warm_digital_preview_cannot_supply_another_registrations_starting_exposure(
         let executor = app.access().executor();
         left.select(a, &executor, |_| panic!("retired visit"))
             .unwrap();
-        assert!(left.pending_proxy().is_some());
+        let upload = left.pending_proxy().unwrap();
         left.reset(None);
         right
             .select(b, &executor, |result| {
@@ -307,6 +310,11 @@ fn a_warm_digital_preview_cannot_supply_another_registrations_starting_exposure(
         );
         assert!(original.resume());
         app.run_until(WAIT, |_| !right.loading());
+        app.run_until(WAIT, |_| right.preview().developed_proxy().is_some());
+        assert!(Arc::ptr_eq(
+            &upload,
+            right.preview().developed_proxy().unwrap()
+        ));
         let reference = right.loaded().unwrap().reference.unwrap();
         assert_eq!(
             right.photograph().unwrap().neutral.starting_exposure(),

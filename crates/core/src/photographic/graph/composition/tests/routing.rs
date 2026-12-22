@@ -1,5 +1,4 @@
 use super::*;
-use crate::photographic::camera::{ProcessingSource, SourceGeometry};
 use crate::photographic::graph::request::PhotographRequest;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::recipe_fixture::RecipeFixture;
@@ -109,30 +108,16 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let capture = PhotographRequest::Recipe(recipe.clone());
     let codes = crate::photographic::camera::camera_source(&scan).unwrap();
     let limits = device.limits();
-    let proxy = crate::scan::CameraPixels::from_source(&scan).unwrap();
-    let camera = ProcessingSource::new_continuous(
+    let proxy = crate::scan::SourceProxy::from_source(&scan).unwrap();
+    let camera = crate::rendering::preview::GpuSourceProxy::fixture(
         &device,
-        &proxy.expand(),
-        proxy.camera_to_ap1(),
-        Some(
-            SourceGeometry::new(
-                [
-                    scan.area().x,
-                    scan.area().y,
-                    scan.area().width,
-                    scan.area().height,
-                ],
-                proxy.dimensions(),
-            )
-            .unwrap(),
-        ),
+        &queue,
+        &proxy,
+        scan.layout().unwrap().active_area,
     )
     .unwrap();
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     frame.output = proxy.dimensions();
-    let thumbnail_camera =
-        crate::rendering::preview::ThumbnailSource::upload(&device, &queue, &proxy, scan.area())
-            .unwrap();
     let mut view = frame;
     view.output = [32, 24];
     let spatial = SourceRequest::for_frame(view).unwrap();
@@ -147,12 +132,12 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let corrections =
         Arc::new(crate::photographic::stages::flat_field::resources::Cache::new(&device));
     let physical = preview(&limits, None, &scan, &recipe, view).unwrap();
-    let thumbnail = thumbnail(&limits, &camera, None, &recipe, frame).unwrap();
+    let thumbnail = thumbnail(&limits, &camera.source, None, &recipe, frame).unwrap();
     let navigation = capture
-        .proxy_processed(&limits, &camera, None, view)
+        .proxy_processed(&limits, &camera.source, None, view)
         .unwrap();
     let resident = capture
-        .resident_processed(&device.limits(), &camera, proxy.dimensions(), None)
+        .resident_processed(&device.limits(), &camera.source, proxy.dimensions(), None)
         .unwrap();
     let target = OutputTarget::Srgb;
     let display = Some(target);
@@ -198,8 +183,8 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                     thumbnail,
                     pollster::block_on(output.thumbnail(
                         &recipe,
-                        &thumbnail_camera.source,
-                        &thumbnail_camera.spec,
+                        &camera.source,
+                        &camera.thumbnail_request().unwrap(),
                     ))
                     .unwrap(),
                     display,
@@ -207,7 +192,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                 (
                     "proxy",
                     navigation,
-                    pollster::block_on(output.proxy(&capture, &camera, &spatial)).unwrap(),
+                    pollster::block_on(output.proxy(&capture, &camera.source, &spatial)).unwrap(),
                     display,
                 ),
                 (
@@ -215,7 +200,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                     resident,
                     pollster::block_on(output.resident(
                         &capture,
-                        &camera,
+                        &camera.source,
                         proxy.dimensions(),
                         None,
                     ))

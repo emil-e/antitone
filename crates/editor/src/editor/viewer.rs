@@ -15,7 +15,7 @@ use crate::{
     geometry::{Composition, Orientation},
     image_recipe::ImageRecipe,
     raw::Rect,
-    rendering::preview::{GpuProxy, PhotographRequest},
+    rendering::preview::{GpuSourceProxy, PhotographRequest},
     source::SourceKey,
     viewport::{CanvasLayout, ImageView, Viewport},
 };
@@ -221,7 +221,7 @@ impl PhotoView {
         let worker = executor.clone();
         let acquisition = self.0.shared.acquisition.borrow().clone();
         let provider = acquisition.as_ref().map(|p| p.photos.sources.clone());
-        let previews = acquisition.as_ref().map(|a| a.previews.clone());
+        let proxies = acquisition.as_ref().map(|a| a.proxies.clone());
         let source = source::State::start(&document, id, provider, executor, move |result| {
             let Some(state) = handle.0.upgrade() else {
                 return;
@@ -240,12 +240,12 @@ impl PhotoView {
 
             // The arrival callback may itself replace the visit or close the viewer.
             if let Some(state) = handle.0.upgrade()
-                && let Some(previews) = previews
+                && let Some(proxies) = proxies
             {
                 state
                     .visit
                     .borrow_mut()
-                    .prepare_camera(photo, previews, &worker);
+                    .prepare_camera(photo, proxies, &worker);
             }
         })?;
         self.0.visit.borrow_mut().source = source;

@@ -7,7 +7,7 @@ use crate::{
     source::Development,
 };
 use crate::{
-    scan::CameraPixels,
+    scan::SourceProxy,
     source::{PixelCache, SourceKey},
 };
 use std::sync::Arc;
@@ -38,7 +38,7 @@ fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
         .unwrap(),
     );
     let original = scan.clone();
-    let pixels = Arc::new(CameraPixels::from_source(&scan).unwrap());
+    let pixels = Arc::new(SourceProxy::from_source(&scan).unwrap());
     let development =
         Development::from_developed(&original, crate::source::DevelopmentWhiteBalance::AsShot)
             .unwrap();

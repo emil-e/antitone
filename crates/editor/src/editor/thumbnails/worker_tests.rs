@@ -63,7 +63,7 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
             camera.clone(),
         );
         let render = |key| {
-            let job = super::tests::service_job(&thumbnails, key, file.path().into(), true);
+            let job = super::tests::service_job(key, file.path().into(), true);
             let outcome = super::tests::run_service_request(&thumbnails, job).unwrap();
             outcome.image.unwrap().unwrap();
             outcome.key
@@ -142,9 +142,8 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
         None,
         loader.clone(),
     );
-    let render = |ev: f64, previous| {
+    let render = |ev: f64| {
         let mut job = super::tests::service_job(
-            &thumbnails,
             super::tests::key(&document, id),
             file.path().to_owned(),
             true,
@@ -169,7 +168,6 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
             .reference
             .set(reference.clone())
             .unwrap();
-        job.camera = previous;
         let outcome = super::tests::run_service_request(&thumbnails, job)
             .expect("completed thumbnail service");
         let product = outcome.image.unwrap().unwrap();
@@ -194,9 +192,10 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
             view.camera.clone(),
         )
     };
-    let (full, previous) = render(0., None);
+    let (full, previous) = render(0.);
     // Matching camera pixels do not make the first registration's exposure authoritative.
-    let (reduced, _) = render(-1., Some(previous));
+    let (reduced, reused) = render(-1.);
+    assert!(Arc::ptr_eq(&previous, &reused));
     assert_eq!(full.len(), reduced.len());
     assert!(full.iter().zip(&reduced).any(|(a, b)| a[0] - b[0] > 0.001));
     loader.close();
@@ -222,7 +221,6 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
     );
     let job = |document: &Document| {
         super::tests::service_job(
-            &thumbnails,
             super::tests::key(document, id),
             file.path().to_owned(),
             true,
@@ -249,7 +247,7 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
         id,
         crate::source::Development::from_developed(&scan, AsShot).unwrap(),
     );
-    let mut digital = job(&document);
+    let digital = job(&document);
     assert_eq!(native_key, digital.key.source.store_key().unwrap());
     assert!(
         digital
@@ -261,9 +259,11 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
             .starting_exposure()
             .is_none()
     );
-    digital.camera = Some(previous.positive().unwrap().camera.clone());
     let outcome = super::tests::run_service_request(&thumbnails, digital).unwrap();
-    assert!(outcome.image.unwrap().unwrap().positive().is_some());
+    assert!(Arc::ptr_eq(
+        &previous.positive().unwrap().camera,
+        &outcome.image.unwrap().unwrap().positive().unwrap().camera
+    ));
     let recipe = outcome.key.version.recipe().unwrap();
     assert!(!recipe.neutral.input().is_negative());
     assert!(recipe.neutral.starting_exposure().is_some());
@@ -354,8 +354,8 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
             std::thread::yield_now();
         }
         assert!(
-            pixels.upgrade().is_some(),
-            "the running call still owns its needed pixels"
+            pixels.upgrade().is_none(),
+            "the running GPU call no longer needs CPU pixels"
         );
         release.send(()).unwrap();
         finishes.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -452,7 +452,6 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
     let worker = worker.clone();
     let job = |id, priority| {
         let mut job = super::tests::service_job(
-            &thumbnails,
             super::tests::key(&document, id),
             document.source_path(id).unwrap(),
             true,

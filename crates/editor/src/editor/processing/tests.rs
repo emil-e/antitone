@@ -48,7 +48,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     let display = crate::editor::display::DisplayFixture::for_device(&device);
     let pixels = Arc::new(
-        crate::scan::CameraPixels::from_cached(
+        crate::scan::SourceProxy::from_cached(
             [7, 5],
             vec![[1100., 900., 750., 0.]; 35],
             glam::DMat3::IDENTITY,
@@ -59,9 +59,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     editor.initialize_viewer(renderer.clone());
     // The local-layer samples below exist only on the synthetic proxy grid.
     editor.document.view().preview_mut().working.proxy_only = true;
-    let proxy = renderer
-        .camera_proxy(&pixels, key.development().layout.active_area)
-        .unwrap();
+    let proxy = crate::editor::tests::fixture_proxy(&renderer, pixels, &key);
     editor.document.view().set_loaded(Some(NativePhoto {
         reference: None,
         developed: crate::editor::tests::developed_fixture(),

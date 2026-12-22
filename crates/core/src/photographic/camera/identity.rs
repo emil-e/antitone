@@ -55,7 +55,7 @@ impl Identity {
         }
     }
 
-    pub fn proxy(proxy: &crate::scan::CameraPixels) -> Self {
+    pub fn proxy(proxy: &crate::scan::SourceProxy) -> Self {
         proxy
             .identity()
             .cloned()

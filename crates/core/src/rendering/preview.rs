@@ -10,6 +10,10 @@ mod presentation;
 #[cfg(all(feature = "raw", feature = "project"))]
 mod renderer;
 #[cfg(all(feature = "raw", feature = "project"))]
+mod source_proxies;
+#[cfg(all(feature = "raw", feature = "project"))]
+pub use source_proxies::{GpuSourceProxies, GpuSourceProxy};
+#[cfg(all(feature = "raw", feature = "project"))]
 mod view;
 
 #[cfg(all(feature = "raw", feature = "project"))]
@@ -21,8 +25,7 @@ pub use calculation::{CameraCalculation, PreparedCamera};
 pub use presentation::{Draw, Presentation};
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use renderer::{
-    FinishedThumbnail, GpuProxy, PreparedView, PreviewRenderer, ThumbnailCalculation,
-    ThumbnailSource, ViewImages, ViewWork,
+    FinishedThumbnail, PreparedView, PreviewRenderer, ThumbnailCalculation, ViewImages, ViewWork,
 };
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use view::{DisplayFrame, FrameDraw, PaintedFrame, ViewCompositor};

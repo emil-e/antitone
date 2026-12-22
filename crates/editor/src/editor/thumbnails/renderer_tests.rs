@@ -332,13 +332,10 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         seeded.seed_proxy(ready.key.clone(), proxy.clone());
         let key = tests::key(&document, source.id);
 
-        let image = renderers
-            .renderer(&queue)
-            .resident_proxy(
-                &proxy,
-                document.fixture_area(source.id),
-                OutputTarget::DisplayP3,
-            )
+        let renderer = renderers.renderer(&queue);
+        let upload = crate::editor::tests::fixture_proxy(&renderer, proxy, &ready.key);
+        let image = renderer
+            .resident_proxy(upload, OutputTarget::DisplayP3)
             .unwrap();
         let photograph = PhotographRequest::Recipe(key.version.recipe().unwrap().clone());
         let calculation = image.capture_calculation(&photograph).await.unwrap();
@@ -373,7 +370,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             egui::Context::default(),
         )
         .unwrap();
-        let job = tests::service_job(&seeded, key.clone(), paths[2].clone(), true);
+        let job = tests::service_job(key.clone(), paths[2].clone(), true);
         let mut encoder = device.create_command_encoder(&Default::default());
         scope.prepare_frame(&device, &mut encoder);
         assert!(
@@ -419,7 +416,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             Some(disk::DiskCache::at(directory.path().into())),
             provider,
         );
-        let job = tests::service_job(&restarted, key, paths[2].clone(), true);
+        let job = tests::service_job(key, paths[2].clone(), true);
         tests::complete_service_request(&mut restarted, &document, job);
         assert_eq!(restarted.ready_count(&document, OutputTarget::DisplayP3), 1);
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -469,7 +466,7 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
             Some(disk::DiskCache::at(directory.path().join("cache"))),
         );
         let key = tests::key(&document, id);
-        let job = tests::service_job(&thumbnails, key, document.source_path(id).unwrap(), true);
+        let job = tests::service_job(key, document.source_path(id).unwrap(), true);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert_eq!(
             thumbnails.ready_count(&document, OutputTarget::DisplayP3),

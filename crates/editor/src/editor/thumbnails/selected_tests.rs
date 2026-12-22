@@ -328,14 +328,7 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
                 .with_sources(editor.document.cache.clone());
         let path = directory.path().join("selected.ARW");
         let id = add_source(&mut editor, path.clone());
-        let image = renderers
-            .renderer(&queue)
-            .resident_proxy(
-                &proxy(),
-                editor.document.accepted().fixture_area(id),
-                OutputTarget::DisplayP3,
-            )
-            .unwrap();
+        let display = renderers.renderer(&queue);
         crate::application::test_support::with_application(editor, |app| {
             let _native = app.enter(|editor, cx| {
                 editor.browse_photo(id, cx);
@@ -343,6 +336,10 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
                 editor.document.view().set_source_exposure(2.);
                 crate::editor::source::testing::pending(editor, cx)
             });
+            let upload = app.read(|editor| editor.document.view().pending_proxy().unwrap());
+            let image = display
+                .resident_proxy(upload, OutputTarget::DisplayP3)
+                .unwrap();
             let context = egui::Context::default();
             let mut renderer = egui_wgpu::Renderer::new(
                 &device,
@@ -779,12 +776,8 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                         document.project.source(id).unwrap(),
                         &document,
                     );
-                    let retained = editor
-                        .document
-                        .thumbnails
-                        .sources
-                        .get_proxy(&source_key.store_key_at(&path).unwrap())
-                        .unwrap();
+                    let key = source_key.store_key_at(&path).unwrap();
+                    let retained = editor.document.thumbnails.sources.get_proxy(&key).unwrap();
 
                     let mut layers = AdjustmentLayers::default();
                     layers
@@ -820,8 +813,8 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                     assert!(editor.document.view().loaded().is_none());
                     let captured = positive_capture(editor);
 
-                    let area = editor.document.accepted().fixture_area(id);
-                    let control = display.camera_proxy(&retained, area).unwrap();
+                    let control =
+                        crate::editor::tests::fixture_proxy(&display, retained.clone(), &key);
                     (
                         id,
                         display,

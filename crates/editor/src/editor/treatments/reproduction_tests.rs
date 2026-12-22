@@ -68,19 +68,15 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
 
     let id = accepted.source_ids().next().unwrap();
     let recipe = Arc::new(editor.document.accepted().image_recipe(id).unwrap());
-    let proxy = crate::scan::CameraPixels::from_cached(
+    let proxy = crate::scan::SourceProxy::from_cached(
         [12, 8],
         vec![[0.3, 0.2, 0.1, 0.]; 12 * 8],
         glam::DMat3::IDENTITY,
     )
     .unwrap();
     let display = editor.display.renderer.clone().unwrap();
-    let camera = display
-        .camera_proxy(
-            &Arc::new(proxy),
-            recipe.neutral.binding.development().layout.active_area,
-        )
-        .unwrap();
+    let key = editor.document.accepted().source_key(id).unwrap();
+    let camera = crate::editor::tests::fixture_proxy(&display, Arc::new(proxy), &key);
     let mut raster = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     raster.output = camera.size();
     let frame = pollster::block_on(display.request_frame(

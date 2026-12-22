@@ -616,6 +616,35 @@ pub(super) fn developed_fixture() -> Arc<crate::scan::DevelopedSource> {
     DevelopedSource::open(file.path(), Some([1.; 4])).unwrap()
 }
 
+pub(super) fn fixture_proxy(
+    renderer: &crate::rendering::preview::PreviewRenderer,
+    pixels: Arc<crate::scan::SourceProxy>,
+    key: &crate::source::SourceKey,
+) -> Arc<crate::rendering::preview::GpuSourceProxy> {
+    use crate::{
+        rendering::preview::GpuSourceProxies,
+        source::{PixelCache, Priority, SourceFuture, SourceKey, SourceProvider, SourceProxies},
+    };
+    use futures_util::FutureExt;
+
+    struct NoRaw;
+    impl SourceProvider for NoRaw {
+        fn load_source(&self, _: SourceKey, _: Priority) -> SourceFuture<'_> {
+            panic!("supplied proxy samples must not require RAW development")
+        }
+    }
+
+    let cache = Arc::new(PixelCache::new(0));
+    cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
+    let cpu = SourceProxies::new(Arc::new(NoRaw), cache, None);
+    GpuSourceProxies::new(cpu)
+        .cached(renderer, key)
+        .now_or_never()
+        .expect("resident samples upload in the same pass")
+        .unwrap()
+        .expect("the fixture holds a live proxy")
+}
+
 // A valid paused area-editing phase for presentation/input tests. Lifecycle and
 // service behavior use begin_flat_edit with a live application instead.
 pub(super) fn paused_reference_fixture(
@@ -657,14 +686,13 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
     editor.document.view().preview_mut().working.proxy_only = proxy_only;
     let renderer = editor.display.renderer.clone().unwrap();
     let pixels = Arc::new(
-        crate::scan::CameraPixels::from_cached(
+        crate::scan::SourceProxy::from_cached(
             [1, 1],
             vec![[1000., 1000., 1000., 0.]],
             glam::DMat3::IDENTITY,
         )
         .unwrap(),
     );
-    let proxy = renderer.camera_proxy(&pixels, [12, 7, 864, 576]).unwrap();
     let development = crate::source::Development {
         mode: crate::source::DevelopmentWhiteBalance::Unity,
         white_balance: [1.; 4],
@@ -693,10 +721,12 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         .unwrap();
     editor.document.view().set_id(Some(id));
     crate::editor::source::testing::capture_selected_demand(editor);
+    let key = editor.document.accepted().source_key(id).unwrap();
+    let proxy = fixture_proxy(&renderer, pixels, &key);
     editor.document.view().set_loaded(Some(NativePhoto {
         reference: None,
         developed: developed_fixture(),
-        key: editor.document.accepted().source_key(id).unwrap(),
+        key,
     }));
     if proxy_only {
         // Controller-only surfaces have no executor. Supply a ready synthetic

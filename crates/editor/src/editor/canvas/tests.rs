@@ -197,7 +197,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
     editor.document.thumbnails.seed(
         ready.key.development(),
         ready.key.file().clone(),
-        Arc::new(crate::scan::CameraPixels::from_source(&ready.developed).unwrap()),
+        Arc::new(crate::scan::SourceProxy::from_source(&ready.developed).unwrap()),
     );
     editor.document.view().restore_cached();
     let context = egui::Context::default();
@@ -568,12 +568,11 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
     let device = preview.evaluation().device().clone();
     let queue = preview.queue().clone();
     let photo = editor.document.view().loaded().unwrap();
-    let proxy = preview
-        .camera_proxy(
-            &photo.developed.camera_proxy().unwrap(),
-            photo.key.development().layout.active_area,
-        )
-        .unwrap();
+    let proxy = crate::editor::tests::fixture_proxy(
+        preview,
+        photo.developed.camera_proxy().unwrap(),
+        &photo.key,
+    );
 
     let layout = editor.document.view().viewport_mut().layout(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),

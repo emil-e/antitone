@@ -6,7 +6,7 @@ use super::{
     recent_projects::RecentProjects,
     ui,
 };
-use crate::source::camera_previews::disk;
+use crate::source::source_proxies::disk;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::{collections::BTreeMap, io::Write, path::PathBuf};
@@ -220,7 +220,7 @@ impl Editor {
             .document
             .acquisition
             .as_ref()
-            .and_then(|p| p.previews.disk())
+            .and_then(|p| p.proxies.samples().disk())
         {
             cache.set_budget(self.preferences.disk_cache_bytes);
         }

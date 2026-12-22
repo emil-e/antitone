@@ -11,11 +11,11 @@ use crate::{
     rendering::{
         OutputTarget,
         preview::{
-            GpuProxy, PaintedFrame, PhotographRequest, Presentation, PreviewRenderer,
+            GpuSourceProxy, PaintedFrame, PhotographRequest, Presentation, PreviewRenderer,
             ViewCompositor,
         },
     },
-    scan::{CameraPixels, DevelopedSource},
+    scan::DevelopedSource,
     viewport::ImageView,
 };
 use std::sync::Arc;
@@ -26,7 +26,7 @@ mod tests;
 /// A cached upload may be available before native acquisition finishes.
 pub(in crate::editor) struct Pixels<'a> {
     pub native: Option<&'a Arc<DevelopedSource>>,
-    pub cached: Option<&'a GpuProxy>,
+    pub cached: Option<&'a Arc<GpuSourceProxy>>,
 }
 
 /// Shared GPU and window resources. Previews own their calculations, not the
@@ -140,7 +140,7 @@ pub(in crate::editor) struct PhotoPreview {
     pub(in crate::editor) presentation: Result<Presentation, Error>,
     pub working: WorkingView,
     pub fallback: fallback::Preview,
-    proxy: Option<Task<Result<GpuProxy, Error>>>,
+    proxy: Option<Task<Result<Arc<GpuSourceProxy>, Error>>>,
     #[cfg(test)]
     pub proxy_gate: Option<futures_channel::oneshot::Receiver<Result<(), Error>>>,
 }
@@ -181,7 +181,7 @@ impl PhotoPreview {
         self.proxy.as_ref().is_some_and(|task| task.get().is_none())
     }
 
-    pub(in crate::editor) fn developed_proxy(&self) -> Option<&GpuProxy> {
+    pub(in crate::editor) fn developed_proxy(&self) -> Option<&Arc<GpuSourceProxy>> {
         self.proxy.as_ref()?.get()?.as_ref().ok()
     }
 
@@ -189,7 +189,7 @@ impl PhotoPreview {
         self.proxy.as_ref()?.get()?.as_ref().err()
     }
 
-    pub(in crate::editor) fn set_proxy(&mut self, proxy: GpuProxy) {
+    pub(in crate::editor) fn set_proxy(&mut self, proxy: Arc<GpuSourceProxy>) {
         self.proxy = Some(Task::completed(Ok(proxy)));
     }
 
@@ -212,42 +212,24 @@ impl PhotoPreview {
             .or(self.proxy_error().filter(|_| !displayed))
     }
 
-    pub(in crate::editor) async fn upload(
-        renderer: Arc<PreviewRenderer>,
-        pixels: Arc<CameraPixels>,
-        area: [u32; 4],
-    ) -> Result<GpuProxy, Error> {
-        crate::background::run(move |stop| {
-            if stop.is_cancelled() {
-                return Err(Error::Cancelled);
-            }
-            renderer.camera_proxy(&pixels, area)
-        })
-        .await
-        .map_err(|_| Error::Gpu("Canvas proxy worker panicked".into()))?
-    }
-
     pub(in crate::editor) fn prepare_proxy<'scope>(
         &mut self,
-        area: [u32; 4],
-        samples: impl Future<Output = Result<Arc<CameraPixels>, Error>> + 'scope,
+        upload: impl Future<Output = Result<Arc<GpuSourceProxy>, Error>> + 'scope,
         executor: &Executor<'scope>,
     ) {
-        let Some(renderer) = self.working.renderer.clone() else {
-            return;
-        };
         #[cfg(test)]
-        let gate = self.proxy_gate.take();
-        let repaint = executor.clone();
-        self.proxy = executor.spawn(async move {
-            let result = async {
-                #[cfg(test)]
+        let upload = {
+            let gate = self.proxy_gate.take();
+            async move {
                 if let Some(gate) = gate {
                     gate.await.map_err(|_| Error::Cancelled)??;
                 }
-                Self::upload(renderer, samples.await?, area).await
+                upload.await
             }
-            .await;
+        };
+        let repaint = executor.clone();
+        self.proxy = executor.spawn(async move {
+            let result = upload.await;
             repaint.request_repaint();
             result
         });
