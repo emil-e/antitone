@@ -89,6 +89,16 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         });
         wait_for(&mut h, |e| shows_settings(e, second, None));
         assert!(h.query_by_role_and_label(Role::Button, LABEL).is_none());
+        assert!(
+            h.query_by_role_and_label(Role::Button, "Scan light")
+                .is_none()
+        );
+        for choice in ["Colour", "B&W"] {
+            assert!(
+                h.query_by_role_and_label(Role::RadioButton, choice)
+                    .is_none()
+            );
+        }
 
         use super::super::history::Direction;
         h.enter(|e, cx| e.restore_history(Direction::Undo, cx));

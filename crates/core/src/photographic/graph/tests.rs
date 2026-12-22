@@ -269,11 +269,11 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
     assert_ne!(original.graded.identity(), changed.graded.identity());
     let mut gamma = settings;
     if let InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+        interpretation: crate::processing::FilmInterpretation::Negative { characteristic, .. },
         ..
     } = &mut gamma
     {
-        *gamma = 0.8;
+        characteristic.gamma = 0.8;
     }
     let interpreted = make(&gamma, FilmBaseline::default(), layers);
     assert_eq!(original.codes.identity(), interpreted.codes.identity());
@@ -297,21 +297,16 @@ impl Source for ConstantCodes {
 fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let region = SourceRegion::from([11, 17, 3, 2]);
-    let mut input = InputSettings::negative(Calibration {
-        dmin: DVec3::splat(0.7),
-    });
-    if let InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
-        ..
-    } = &mut input
-    {
-        *gamma = 0.125;
-    }
-    let matrix = DMat3::from_diagonal(DVec3::splat(1e33));
+    // Digital conversion applies the source matrix directly to the positive.
+    // Probe the matrix operation at its arithmetic limit, independently of
+    // continuous-source admission (tested separately).
+    let input = InputSettings::Digital {};
+    let matrix = DMat3::from_diagonal(DVec3::splat(1e37));
     let scalar = crate::processing::InputPipeline::new(&input, matrix).unwrap();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
 
-    for raw in [DVec3::ZERO, DVec3::new(0.20, 0.22, 0.24)] {
+    let extreme = DVec3::splat(64.);
+    for raw in [extreme, DVec3::new(0.20, 0.22, 0.24)] {
         let codes = (raw * 65535.).as_vec3();
         let camera = source(Arc::new(ConstantCodes {
             domain: Domain {
@@ -322,9 +317,7 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
         }));
         let program = InputTransform::new(&input, matrix).unwrap();
         let corrected = camera_image(camera, None, Mapping::Originals);
-        let image =
-            composition::interpret_camera(corrected, Interpretation::Program(program), matrix)
-                .unwrap();
+        let image = program.positive(corrected).unwrap();
         let expected = scalar.apply(codes.as_dvec3() / 65535.).unwrap();
         let mut sum = DVec3::ZERO;
         let mut cells = 0;
@@ -361,7 +354,7 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
             .unwrap();
         assert_eq!(cells, 6);
         let mean = sum / f64::from(cells);
-        if raw == DVec3::ZERO {
+        if raw == extreme {
             assert!(
                 expected.rgb.max_element() > f64::from(f32::MAX),
                 "the fixture must exercise actual f32 overflow, not ordinary HDR"
@@ -389,6 +382,19 @@ fn camera_range_includes_continuous_source_headroom() {
     assert!(validate_camera_range(large, None, false).is_ok());
     assert!(validate_camera_range(large, None, true).is_err());
     assert!(validate_camera_range(DMat3::IDENTITY, None, true).is_ok());
+
+    // Only Digital applies the camera basis to f32 pixels. Neither the
+    // colour scanner fit nor a silver record needs a packed camera matrix.
+    let basis = DMat3::IDENTITY * 1e40;
+    assert!(InputTransform::new(InputSettings::Digital {}, basis).is_err());
+    let calibration = Calibration { dmin: DVec3::ONE };
+    for negative in [
+        crate::processing::NegativeInput::from(calibration),
+        crate::processing::NegativeInput::black_and_white(calibration),
+    ] {
+        let program = InputTransform::new(negative, basis).unwrap();
+        program.validate_range(None, true).unwrap();
+    }
 }
 
 #[test]

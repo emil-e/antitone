@@ -30,7 +30,6 @@ fn process(
     kernel: &CameraFixture,
     source: &ProcessingSource,
     count: usize,
-    parameters: ProcessingParameters,
     grade: Option<&antitone::photographic::test_inputs::AuthoredPhotograph>,
 ) -> Vec<[f32; 4]> {
     let output = device.create_buffer(&wgpu::BufferDescriptor {
@@ -53,7 +52,13 @@ fn process(
             .encode_grade(device, &mut encoder, source, &output, grade)
             .unwrap();
     } else {
-        kernel.encode(device, &mut encoder, source, &output, parameters);
+        kernel.encode(
+            device,
+            &mut encoder,
+            source,
+            &output,
+            ProcessingParameters::source(),
+        );
     }
     encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, output.size());
     queue.submit([encoder.finish()]);
@@ -88,15 +93,7 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
         let source =
             ProcessingSource::new_continuous(&device, &pixels, DMat3::IDENTITY, None).unwrap();
         assert_eq!(source.byte_len(), pixels.len() as u64 * 16);
-        let inspected = process(
-            &device,
-            &queue,
-            &kernel,
-            &source,
-            pixels.len(),
-            ProcessingParameters::source(),
-            None,
-        );
+        let inspected = process(&device, &queue, &kernel, &source, pixels.len(), None);
         for (pixel, actual) in pixels.iter().zip(inspected) {
             for c in 0..3 {
                 assert_eq!(actual[c], (f64::from(pixel[c]) / 65535.) as f32);
@@ -111,8 +108,6 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
             exposure: 4.,
             ..Default::default()
         };
-        let parameters =
-            ProcessingParameters::positive(calibration, roll, DMat3::IDENTITY).unwrap();
         let grade = antitone::photographic::test_inputs::AuthoredPhotograph::new(
             &device.limits(),
             calibration,
@@ -131,7 +126,6 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
             &kernel,
             &source,
             pixels.len(),
-            parameters,
             Some(&grade),
         );
         let reference = antitone::grade::GradingSnapshot::new(vec![
@@ -211,7 +205,6 @@ fn camera_gain_headroom_is_checked_before_a_compensating_matrix() {
                     &kernel,
                     &source,
                     1,
-                    ProcessingParameters::source(),
                     Some(
                         &crate::photographic::test_inputs::AuthoredPhotograph::from(
                             ProcessingParameters::source(),
@@ -243,28 +236,17 @@ fn integer_values_preserve_output_bits_in_native_and_continuous_transport() {
         let calibration = Calibration {
             dmin: DVec3::splat(0.7),
         };
-        let parameters =
-            ProcessingParameters::positive(calibration, FilmBaseline::default(), DMat3::IDENTITY)
-                .unwrap();
-        assert_eq!(
-            process(
-                &device,
-                &queue,
-                &kernel,
-                &integer,
-                codes.len(),
-                parameters,
-                None
-            ),
-            process(
-                &device,
-                &queue,
-                &kernel,
-                &continuous,
-                codes.len(),
-                parameters,
-                None
-            )
-        );
+        let grade = antitone::photographic::test_inputs::AuthoredPhotograph::new(
+            &device.limits(),
+            calibration,
+            FilmBaseline::default(),
+            antitone::grade::GradingSnapshot::new(vec![]).unwrap(),
+            DMat3::IDENTITY,
+            [0, 0, codes.len() as u32, 1].into(),
+        )
+        .unwrap();
+        let process_source =
+            |source| process(&device, &queue, &kernel, source, codes.len(), Some(&grade));
+        assert_eq!(process_source(&integer), process_source(&continuous));
     });
 }

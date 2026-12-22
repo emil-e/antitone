@@ -460,7 +460,8 @@ fn authored_repair_save_new_open_restores_intent_exact_results_and_looked_view_s
         h.update(|editor| {
             // Keep the f64/f32 consistency check well-conditioned at film base;
             // the save/reopen comparison below remains bit-exact.
-            editor.set_response(crate::processing::Response {
+            editor.set_characteristic(crate::processing::Characteristic {
+                gamma: editor.gamma(),
                 toe: 1.,
                 shoulder: 0.,
             });

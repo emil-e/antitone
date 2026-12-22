@@ -51,7 +51,8 @@ fn starting_ev_round_trips_as_one_optional_number_on_its_source() {
             .fixture_recipe(id, [0, 0, 64, 64].into())
             .unwrap()
             .neutral
-            .reference;
+            .starting_exposure()
+            .cloned();
         assert_eq!(reference, expected.map(ReferenceExposure::Recorded));
     }
 }
@@ -72,8 +73,8 @@ fn recorded_extreme_ev_round_trips_and_only_digital_processing_requires_a_suppor
             assert_eq!(loaded, project);
             let recipe = loaded.fixture_recipe(id, area).unwrap();
             assert_eq!(
-                recipe.neutral.reference,
-                Some(ReferenceExposure::Recorded(ev))
+                recipe.neutral.starting_exposure().cloned(),
+                (!loaded.input.is_negative()).then_some(ReferenceExposure::Recorded(ev))
             );
             let transform = recipe.neutral.processing_transform();
             if loaded.input.is_negative() {

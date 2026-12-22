@@ -11,6 +11,7 @@ mod analyze;
 mod authoring;
 mod auto_crop;
 mod colour_treatments;
+mod conversion;
 mod correction;
 mod crop;
 mod departure;

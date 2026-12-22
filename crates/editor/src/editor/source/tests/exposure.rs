@@ -22,7 +22,7 @@ fn an_edit_in_progress_observes_discovery_without_republishing_or_copying_facts(
     pollster::block_on(acquire(&scope.accepted(), id, loader.provider(None)).unwrap()).unwrap();
     loader.close();
     let recipe = candidate.image_recipe(id).unwrap();
-    assert!((recipe.neutral.reference.as_ref().unwrap().ev() - 1.3).abs() < 0.03);
+    assert!((recipe.neutral.starting_exposure().unwrap().ev() - 1.3).abs() < 0.03);
     scope.install(candidate);
     let accepted = scope.accepted();
     assert_eq!(accepted.image_recipe(id).unwrap(), recipe);

@@ -6,41 +6,35 @@ use glam::DVec2;
 const WB_SAMPLES_PER_FRAME: usize = 1024;
 
 pub(super) fn estimate(
-    picture: &SampleBatch,
-    negative: NegativeInput,
-    matrices: &[DMat3],
-    model: &mut impl ForwardModel,
-    cancelled: &mut impl FnMut() -> bool,
+    positives: &[Vec<DVec3>],
+    cancelled: &impl Fn() -> bool,
 ) -> Result<Option<(Balance, Vec<usize>)>, Error> {
     let ap1_to_cones = ap1_to_cones();
     let white = (ap1_to_cones * DVec3::ONE).ln();
-    let mut chroma = vec![Vec::new(); picture.groups.len()];
-    if !picture.read(model, negative, cancelled, |frame, _, positive| {
-        let cones = ap1_to_cones * matrices[frame] * positive;
-        if !cones.is_finite() {
-            return Err(Error::NumericalOverflow);
-        }
-        if cones.min_element() > 0. {
-            chroma[frame].push(opponent_coordinates(cones.ln() - white));
-        }
-        Ok(())
-    })? {
-        return Ok(None);
-    }
-
     let mut warmth = Vec::new();
     let mut tint = Vec::new();
-    let mut counts = Vec::with_capacity(chroma.len());
-    for frame in &chroma {
+    let mut counts = Vec::with_capacity(positives.len());
+    let mut chroma = Vec::new();
+    for frame in positives {
         if cancelled() {
             return Ok(None);
         }
-        let count = frame.len().min(WB_SAMPLES_PER_FRAME);
+        chroma.clear();
+        for &positive in frame {
+            let cones = ap1_to_cones * positive;
+            if !cones.is_finite() {
+                return Err(Error::NumericalOverflow);
+            }
+            if cones.min_element() > 0. {
+                chroma.push(opponent_coordinates(cones.ln() - white));
+            }
+        }
+        let count = chroma.len().min(WB_SAMPLES_PER_FRAME);
         counts.push(count);
         if count == 0 {
             continue;
         }
-        let sum: DVec2 = (0..count).map(|i| centre_sample(frame, count, i)).sum();
+        let sum: DVec2 = (0..count).map(|i| centre_sample(&chroma, count, i)).sum();
         // In log-cone opponents, photographic WB adds its two coordinates.
         let correction = -sum / count as f64;
         warmth.push(correction.x);

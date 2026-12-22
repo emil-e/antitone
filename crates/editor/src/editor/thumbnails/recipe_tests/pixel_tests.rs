@@ -209,13 +209,13 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     ));
     let mut changed_gamma = document.project.input.clone();
     let crate::processing::InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+        interpretation: crate::processing::FilmInterpretation::Negative { characteristic, .. },
         ..
     } = &mut changed_gamma
     else {
         panic!("negative fixture");
     };
-    *gamma = 0.79;
+    characteristic.gamma = 0.79;
     for input in [
         document.project.input.clone(),
         changed_gamma,
@@ -227,7 +227,8 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
                 document.project.rendering.lut = selected.clone();
                 let recipe = document.image_recipe(id).unwrap();
                 let pipeline =
-                    Pipeline::new(recipe.neutral.input, recipe.baseline, DMat3::IDENTITY).unwrap();
+                    Pipeline::new(recipe.neutral.input(), recipe.baseline, DMat3::IDENTITY)
+                        .unwrap();
                 let layers = &recipe.grade;
                 let expected = pixels
                     .iter()

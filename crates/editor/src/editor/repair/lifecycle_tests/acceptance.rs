@@ -684,7 +684,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     assert!(crate::scan::ImageSource::from_recipe(&reference_scan, &recipe.neutral).is_err());
     let wrong_source = crate::scan::ImageSource::new(
         &reference_scan,
-        recipe.neutral.input,
+        recipe.neutral.input(),
         reference_scan_reference
             .as_ref()
             .map(|reference| reference.ev()),
@@ -695,7 +695,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     let uncorrected_reference = photo.reference.clone();
     let wrong_correction = crate::scan::ImageSource::new(
         &uncorrected,
-        recipe.neutral.input,
+        recipe.neutral.input(),
         uncorrected_reference
             .as_ref()
             .map(|reference| reference.ev()),

@@ -1,10 +1,11 @@
 //! Fixture graph authoring uses the ordinary operation functions.
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 use super::composition::reconstruct_neutral;
-use super::composition::{PresentationMapping, film_effects, interpret_camera, repair_neutral};
+use super::composition::{PresentationMapping, film_effects, repair_neutral};
 use super::*;
 #[cfg(feature = "project")]
 use crate::image_recipe::ImageRecipe;
+use crate::photographic::stages::interpretation::{InputTransform, InspectionView};
 use crate::photographic::test_inputs::AuthoredPhotograph;
 
 /// Named calculation endpoints used by photographic fixtures.
@@ -50,22 +51,12 @@ impl SourceImages {
         codes: Value,
         field: Option<Arc<GpuFlatField>>,
         mapping: Mapping,
-        matrix: glam::DMat3,
         continuous: bool,
-        interpretation: Interpretation,
+        program: &InputTransform,
     ) -> Result<Self, Error> {
-        validate_camera_range(matrix, field.as_deref(), continuous)?;
+        program.validate_range(field.as_deref(), continuous)?;
         let camera = camera_image(codes.clone(), field, mapping);
-        Self::from_camera(codes, camera, interpretation, matrix)
-    }
-
-    pub(super) fn from_camera(
-        codes: Value,
-        camera: Value,
-        interpretation: Interpretation,
-        matrix: glam::DMat3,
-    ) -> Result<Self, Error> {
-        let unrepaired = interpret_camera(camera, interpretation, matrix)?;
+        let unrepaired = program.positive(camera)?;
         Ok(Self { codes, unrepaired })
     }
 
@@ -394,22 +385,24 @@ impl PhotographTaps {
         continuous: bool,
         input: &AuthoredPhotograph,
     ) -> Result<(Assembly, SourceImages), Error> {
-        if input
-            .source_transform()
-            .is_some_and(|program| program.matrix() != matrix)
-        {
-            return Err(Error::InvalidParameter(
-                "photographic conversion matrix differs from captured input",
-            ));
-        }
-
-        let interpretation = match input.source_transform() {
-            Some(program) => Interpretation::Program(program.clone()),
-            None if !input.is_positive() => Interpretation::Packed(input.packed_parameters()?),
-            None => Interpretation::Unavailable,
+        let images = if let Some(program) = input.source_transform() {
+            if program.matrix() != matrix {
+                return Err(Error::InvalidParameter(
+                    "photographic conversion matrix differs from captured input",
+                ));
+            }
+            SourceImages::from_codes(codes, field, mapping, continuous, program)?
+        } else {
+            if input.is_positive() {
+                return Err(Error::InvalidParameter(
+                    "neutral prefix requires captured input interpretation",
+                ));
+            }
+            let view = InspectionView::from_parameters(input.packed_parameters()?)?;
+            let unrepaired =
+                composition::inspection(codes.clone(), field, mapping, matrix, continuous, view)?;
+            SourceImages { codes, unrepaired }
         };
-        let images =
-            SourceImages::from_codes(codes, field, mapping, matrix, continuous, interpretation)?;
         let mut assembly = input.definition();
         if input.is_positive() {
             assembly.repairs = input.repairs.clone();
@@ -438,14 +431,7 @@ impl PhotographTaps {
         definition: &Assembly,
     ) -> Result<Self, Error> {
         super::composition::require_original_grid(&source, &grading)?;
-        let images = SourceImages::from_codes(
-            source,
-            field,
-            Mapping::Originals,
-            program.matrix(),
-            true,
-            Interpretation::Program(program),
-        )?;
+        let images = SourceImages::from_codes(source, field, Mapping::Originals, true, &program)?;
         let fixture = Assembly {
             grading: Some(grading),
             repairs,
@@ -498,11 +484,11 @@ pub(crate) fn resident_camera_bytes(image: &Value) -> u64 {
     feature = "render"
 ))]
 pub(crate) fn has_correction(image: &Value, field: Option<&Arc<GpuFlatField>>) -> bool {
+    use crate::photographic::stages::flat_field::operation::CorrectionIdentity;
+
     let mut found = false;
     for node in image.ancestors() {
-        if let Some(camera) =
-            node.parameters::<crate::photographic::stages::flat_field::operation::CameraIdentity>()
-        {
+        if let Some(camera) = node.parameters::<CorrectionIdentity>() {
             if camera.field.as_ref() != field.map(|field| field.field()) {
                 return false;
             }

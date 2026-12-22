@@ -248,7 +248,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
         DevelopmentWhiteBalance::AsShot
     );
     assert_eq!(
-        recipe.neutral.input,
+        recipe.neutral.input(),
         InputSettings::Digital {}.interpretation()
     );
     assert_eq!(key.source.mode, DevelopmentWhiteBalance::AsShot);

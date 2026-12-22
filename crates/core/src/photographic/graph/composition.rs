@@ -11,7 +11,6 @@ pub(crate) mod preview;
 use crate::frame_raster::FrameRaster;
 use crate::photographic::stages::healing::operation as healing;
 use crate::photographic::stages::interpretation::InputTransform;
-use crate::photographic::stages::interpretation::operation::{Native, Working};
 use crate::photographic::stages::{
     grain::GrainResponse, halation::HalationParameters, image_mtf::ImageMtfParameters,
 };
@@ -66,12 +65,12 @@ pub(crate) fn original_unrepaired(
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    let matrix = original_basis(&codes, recipe)?;
-    recipe_unrepaired(codes, field, recipe, matrix, Mapping::Originals, true)
+    require_original_cells(&codes, recipe)?;
+    recipe_unrepaired(codes, field, recipe, Mapping::Originals, true)
 }
 
 #[cfg(feature = "project")]
-fn original_basis(codes: &Value, recipe: &ImageRecipe) -> Result<glam::DMat3, Error> {
+fn require_original_cells(codes: &Value, recipe: &ImageRecipe) -> Result<(), Error> {
     if codes.domain().grid != Grid::axis_aligned([0.; 2], [1.; 2])
         || crate::geometry::source_region(codes.domain().finite()?)?
             != recipe
@@ -86,14 +85,12 @@ fn original_basis(codes: &Value, recipe: &ImageRecipe) -> Result<glam::DMat3, Er
             "recipe requires its original camera cells",
         ));
     }
-    recipe_basis(recipe)
+    Ok(())
 }
 
-#[cfg(feature = "project")]
-fn recipe_basis(recipe: &ImageRecipe) -> Result<glam::DMat3, Error> {
-    Ok(glam::DMat3::from_cols_array_2d(
-        &recipe.neutral.binding.development().camera_to_ap1,
-    ))
+#[cfg(all(feature = "project", feature = "render", any(feature = "raw", test)))]
+fn recipe_basis(recipe: &ImageRecipe) -> glam::DMat3 {
+    glam::DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1)
 }
 
 #[cfg(all(test, feature = "project"))]
@@ -102,22 +99,10 @@ pub(crate) fn original_camera(
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    let matrix = original_basis(&codes, recipe)?;
-    recipe_camera(codes, field, recipe, matrix, Mapping::Originals, true)
-}
-
-#[cfg(feature = "project")]
-fn recipe_camera(
-    codes: Value,
-    field: Option<Arc<GpuFlatField>>,
-    recipe: &ImageRecipe,
-    matrix: glam::DMat3,
-    mapping: Mapping,
-    continuous: bool,
-) -> Result<Value, Error> {
+    require_original_cells(&codes, recipe)?;
     require_field(field.as_ref(), recipe)?;
-    validate_camera_range(matrix, field.as_deref(), continuous)?;
-    Ok(camera_image(codes, field, mapping))
+    validate_camera_range(glam::DMat3::IDENTITY, field.as_deref(), true)?;
+    Ok(camera_image(codes, field, Mapping::Originals))
 }
 
 #[cfg(feature = "project")]
@@ -125,15 +110,13 @@ fn recipe_unrepaired(
     codes: Value,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
-    matrix: glam::DMat3,
     mapping: Mapping,
     continuous: bool,
 ) -> Result<Value, Error> {
     let program = InputTransform::from_recipe(&recipe.neutral)?;
-    validate_camera_range(program.matrix(), field.as_deref(), continuous)?;
-    let camera = recipe_camera(codes, field, recipe, matrix, mapping, continuous)?;
-    let matrix = program.matrix();
-    interpret_camera(camera, Interpretation::Program(program), matrix)
+    require_field(field.as_ref(), recipe)?;
+    program.validate_range(field.as_deref(), continuous)?;
+    program.positive(camera_image(codes, field, mapping))
 }
 
 #[cfg(feature = "project")]
@@ -141,7 +124,7 @@ pub(super) fn require_field(
     field: Option<&Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<(), Error> {
-    if recipe.neutral.correction.as_ref() != field.map(|field| field.field()) {
+    if recipe.neutral.correction() != field.map(|field| field.field()) {
         return Err(Error::Gpu(
             "recipe and GPU flat-field resources differ".into(),
         ));
@@ -213,7 +196,7 @@ pub(crate) fn native_originals(
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
     let source = native_source(developed, recipe)?;
-    let field = corrections.gpu(recipe.neutral.correction.as_ref())?;
+    let field = corrections.gpu(recipe.neutral.correction())?;
     processed_originals(&device.limits(), source, field, recipe)
 }
 
@@ -262,8 +245,7 @@ pub(super) fn sampled_unrepaired(
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    let matrix = recipe_basis(recipe)?;
-    if source.camera_matrix() != matrix {
+    if source.camera_matrix() != recipe_basis(recipe) {
         return Err(Error::Gpu(
             "recipe differs from resident camera basis".into(),
         ));
@@ -272,7 +254,6 @@ pub(super) fn sampled_unrepaired(
         codes,
         field,
         recipe,
-        matrix,
         Mapping::Resident(source.geometry()),
         source.continuous,
     )
@@ -339,9 +320,7 @@ fn physical_view(
     recipe: &ImageRecipe,
     frame: FrameRaster,
 ) -> Result<Value, Error> {
-    let matrix = original_basis(&codes, recipe)?;
-    let unrepaired = recipe_unrepaired(codes, field, recipe, matrix, Mapping::Originals, true)?;
-    let repaired = healing::compose(unrepaired, &recipe.repairs)?;
+    let repaired = original_neutral(codes, field, recipe)?;
     let neutral = if let Some(settings) = recipe.noise_reduction()
         && settings.enabled()
     {
@@ -461,26 +440,6 @@ fn reconstruct_positive(
     let mut grid = Grid::from(frame);
     grid.coverage = 8;
     Ok(crate::reconstruction::reconstruct_tiled(neutral, Domain { bounds, grid })?.for_reuse())
-}
-
-pub(super) fn native_image(camera: Value, interpretation: Interpretation) -> Result<Value, Error> {
-    Ok(Value::from_operation(
-        camera.domain(),
-        Some(camera),
-        Native::signed(interpretation)?,
-    ))
-}
-
-pub(super) fn interpret_camera(
-    camera: Value,
-    interpretation: Interpretation,
-    matrix: glam::DMat3,
-) -> Result<Value, Error> {
-    let working = Working::new(interpretation.clone(), matrix)?;
-    let domain = camera.domain();
-    let native =
-        Value::from_operation(domain, Some(camera), Native::for_rendering(interpretation)?);
-    Ok(Value::from_operation(domain, Some(native), working))
 }
 
 pub(super) fn repair_neutral(
@@ -631,9 +590,8 @@ pub(super) fn inspection(
     continuous: bool,
     view: crate::photographic::stages::interpretation::InspectionView,
 ) -> Result<Value, Error> {
-    let interpretation = Interpretation::Packed(view.parameters()?);
     validate_camera_range(matrix, field.as_deref(), continuous)?;
-    interpret_camera(camera_image(source, field, mapping), interpretation, matrix)
+    view.inspect(camera_image(source, field, mapping), matrix)
 }
 
 /// Build an original-grid working-positive calculation from explicit stage inputs.
@@ -645,7 +603,7 @@ pub fn original_image(
     repairs: &[crate::repair::Repair],
 ) -> Result<Value, Error> {
     require_original_grid(&source, &grading)?;
-    validate_camera_range(program.matrix(), field.as_deref(), true)?;
+    program.validate_range(field.as_deref(), true)?;
     let camera = camera_image(source, field, Mapping::Originals);
     graded_source(camera, program, Mapping::Originals, &grading, repairs)
 }
@@ -665,8 +623,7 @@ pub(super) fn graded_source(
     grading: &Grading,
     repairs: &[crate::repair::Repair],
 ) -> Result<Value, Error> {
-    let matrix = program.matrix();
-    let unrepaired = interpret_camera(camera, Interpretation::Program(program), matrix)?;
+    let unrepaired = program.positive(camera)?;
     let neutral = repair_neutral(
         unrepaired,
         mapping,

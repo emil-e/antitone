@@ -91,7 +91,10 @@ fn malformed_proposals_fail_at_the_fitting_boundary_without_modifying_captured_s
     for case in 0..6 {
         let mut proposal = proposal(&fit);
         match case {
-            0 => proposal.negative.gamma_balance.warmth = f64::NAN,
+            0 => proposal.negative.set_gamma_balance(crate::color::Balance {
+                warmth: f64::NAN,
+                tint: 0.,
+            }),
             1 => proposal.negative.calibration.dmin = DVec3::ZERO,
             2 => {
                 proposal.photos.pop();
@@ -120,10 +123,16 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     let (mut fit, _directory, loader) = sampled();
     let before = fit.capture.request.document.project.clone();
     assert!(fit.check_proposal(&proposal(&fit), &|| false).unwrap());
-    // The acquired f64 transform is independent, but cannot be represented by GPU constants.
+    // Sensor gains cancel in colour characterization. A large common
+    // multiplier need not fit f32: the matrix itself never runs on this input.
     fit.capture.frames[1].camera_to_ap1 = glam::DMat3::IDENTITY * 1e39;
-    assert!(fit.capture.frames[1].camera_to_ap1.is_finite());
-    assert!(!(1e39_f64 as f32).is_finite());
+    assert!(fit.check_proposal(&proposal(&fit), &|| false).unwrap());
+
+    // This independent matrix has a zero row sum in its inverse. It
+    // cannot provide a neutral axis for the colour characterization.
+    let matrix = glam::DMat3::from_cols(DVec3::X, DVec3::X + DVec3::Y, DVec3::Z);
+    crate::source::validate_camera_matrix(matrix).unwrap();
+    fit.capture.frames[1].camera_to_ap1 = matrix;
     let mut proposed = proposal(&fit);
     proposed.baseline.exposure = 16.;
     proposed.photos.last_mut().unwrap().exposure = 16.;
@@ -143,6 +152,9 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
         fit.check_proposal(&proposed, &|| false).is_err(),
         "the captured calculation's domain must be protected"
     );
+    proposed.negative =
+        crate::processing::NegativeInput::black_and_white(proposed.negative.calibration);
+    assert!(fit.check_proposal(&proposed, &|| false).unwrap());
     assert_eq!(fit.capture.request.document.project, before);
     loader.close();
 }

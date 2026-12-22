@@ -1,14 +1,15 @@
 # Analyze roll: estimating a starting grade
 
-Analyze turns a roll of negative scans into a shared colour and exposure baseline. It aims to make manual grading start from somewhere useful—not to finish every image or measure the film's physical response.
+Analyze estimates a roll’s film base and exposure as a starting point for grading. For colour negatives it also fits channel balance and photographic white balance. The selected material determines which estimates apply, even when a colour picture has little colour variation.
 
-The distinction from [processing](processing.md) matters: processing transforms pixels using supplied settings; analysis **estimates those settings** from sampled images.
+Where [processing](processing.md) transforms pixels using supplied settings, analysis estimates those settings from sample images:
 
 ```text
-eligible camera samples
-  → film-base reference and independent-channel dense tail
-  → density spans for channel balance; picture shadows for effective Dmin
-  → bounded working positive; shared photo inference for Film WB and optional turns
+eligible original camera samples with accepted flat-field correction
+  → film-base reference and picture-shadow guard for shared Dmin
+  → colour only: corrected density tails for Gamma Balance
+  → ungraded working positive
+  → colour only: shared Film WB
   → median picture luminance for shared Film EV; Photo EV zero
 ```
 
@@ -28,7 +29,7 @@ The selection maps proportionally between active source rectangles, independentl
 
 When framing supports a film-base colour, Analyze uses it to distinguish likely clear film, attenuated film and excluded cells in the spatial preview. The full sample footprint and a source-scaled safety band must fit the mask. A bright opening can be excluded without identifying a sprocket pattern. The preview supplies eligibility, never the numerical samples. A photo can supply rebate samples, picture samples, both or neither; any installed grade applies to every ordered photo.
 
-## 2. Measure film base and the dense tail
+## 2. Measure film base
 
 **Measured film base** is the per-channel median of at least 64 clear-film samples on the rebate side of measured picture boundaries, pooled across the roll.
 
@@ -36,35 +37,33 @@ When too little rebate qualifies, Analyze estimates the reference from [picture 
 
 Analyze reports when it uses shadows. Even a consistent shadow can retain dye: the picture alone cannot establish absolute film density. Prefer a manual Dmin pick on clear film when available.
 
-**Dmax** is each channel's 0.5% picture quantile, after equal-count sampling gives contributing photos equal population weight. The fit uses the largest set whose equal-count sample budget can resolve the tail, so a tiny window cannot reduce the resolution of the whole fit. Channels are estimated independently so that one object's colour does not determine the entire span.
+### Protect supported picture shadows
 
-The quantiles use finite camera readings, including near-zero values. Gamma fitting needs a positive span in every channel (`base > Dmax > 0`). A damaged dense tail or holder contamination can bias the fit.
+Residual illumination or lens shading can make picture shadows transmit more light than the reference. The [guard](../crates/core/src/roll_analysis/gpu/fit/shadows.rs) works in scan space before inversion. At each original site, colour uses the largest channel ratio `scan / base`; B&W uses `sum(scan) / sum(base)`, matching how it combines light.
+
+Analyze takes the median of those ratios in each overlapping 3×3 patch wholly inside eligible picture support. A narrow shadow can count, but an isolated speck cannot. Of the medians above one and at most 1.25, the largest across the roll sets a common multiplier for all three base channels. Analyze adds a small safety margin, capped at 1.25. With no qualifying patch the reference stays unchanged.
 
 ## 3. Fit channel gamma from the measured spans
 
-Each channel’s span is `ln(base / Dmax)`. Balance uses the relative widths of the three measured spans; it does not require a shared pixel. The black-point adjustment below does not change those spans.
+For colour negatives, the [photographic graph](../crates/core/src/photographic/graph/camera_response.rs) converts each sampled site to corrected densities using guarded Dmin, the selected scan light and that photo’s camera matrix. Scanner correction mixes channels, so combining three independent camera-light quantiles before correction would describe a different colour.
 
-Channel gammas are proportional to their spans: a channel that travelled farther gets a larger divisor when inverting. Their geometric mean stays at the selected global gamma. If the validated spans suggest a balance outside the control range, Analyze keeps the incoming balance. Different scenes or capture conditions can still set the two ends of a span; the estimate is not a measured film slope.
+Each channel’s span is its **99.5th percentile corrected density**, measured before Gamma Balance and record separation. Contributing photos supply equal sample counts. The fit uses the largest set with enough combined samples to resolve the tail, so a tiny window cannot reduce precision for the whole roll.
 
-### Protect supported picture shadows
-
-Residual illumination or lens shading can make a picture shadow transmit more light than the reference, whether measured or estimated. Analyze checks overlapping three-by-three patches on the original-sample grid with the accepted correction. Patches must fit within eligible picture support, and a majority of samples must reach the clamp. This allows narrow shadows to count without letting isolated specks drive the roll.
-
-If needed, Analyze raises all three Dmin channels by the same small factor so the supported shadow patch medians sit just above the clamp. The roll shares one effective Dmin; the gamma fit still uses the initial film-base reference and dense tail. A patch requiring more than a 25% shift cannot set the roll black point. This guards the baseline against clipping, rather than correcting residual shading.
+A channel that travelled farther gets a larger divisor. The divisors have a geometric mean of one, leaving the selected characteristic to set overall contrast. Each span must be positive and distinguishable from zero. If valid spans suggest a balance outside the control range, Analyze keeps the incoming balance.
 
 ## 4. Set shared photographic WB
 
-With effective Dmin and fitted gamma balance, the photographic evaluator applies the selected gamma and response to the corrected 384 grid, producing working AP1 before Film WB, EV and creative stages. The fixed capture pose uses the scan transform and captured photo orientation, not a crop or any accepted Photo turns. Analysis uses the supported picture window to prepare a luminance-normalized, chroma-centred RGB image for the 336-pixel DINOv2 input.
+For colour negatives, the evaluator applies the fitted inversion to the corrected 384 grid, producing working AP1 before Film WB, EV and creative stages. The fixed capture pose uses the scan transform and captured photo orientation, not a crop or any accepted Photo turns. Analysis uses the supported picture window to prepare a luminance-normalized, chroma-centred RGB image for the 336-pixel DINOv2 input.
 
 The WB head predicts patch chroma from the aligned photo tokens. Each photo supplies one vote: the mean difference between predicted and observed patch chroma. The coordinate-wise roll median normally sets Film WB, within its control range.
 
-Analyze uses the original-site statistical balance when there are no usable votes or every photo has enough measured patches with very low chroma spread. Spread is measured around each photo’s mean log-cone chroma, excluding uniform casts. Statistical WB can neutralize a cast or deliberate uniform toning; it does not convert the output to monochrome. If the statistical balance is needed but unavailable, the grade stays unchanged.
+Only when no photo supplies a usable vote does Analyze fall back to statistical WB. It centres each photo’s mean log-cone chroma from the original-site working positives and takes the median correction across photos. If that estimate is also unavailable, the grade stays unchanged.
 
-The same encoder pass supplies quarter-turn suggestions for [Auto Orient roll](editor.md#auto-orient-roll-applies-photo-turns-directly). Auto Orient uses automatic picture windows and the installed Film inversion, whether set manually or by Analyze. It doesn’t require clear rebate or refit calibration. Analyze fits its own inversion and reuses photo predictions when the picture evidence and inversion match. Auto-crop uses regions only. Find dust uses the same embedded DINOv2 backbone with separate input preparation and outputs.
+The same encoder pass supplies quarter-turn suggestions for [Auto Orient roll](editor.md#auto-orient-roll-applies-photo-turns-directly). Auto Orient uses automatic picture windows and the installed Film inversion, whether set manually or by Analyze. The commands share predictions when picture evidence and inversion match. For B&W, Auto Orient runs the orientation head alone and Analyze skips photo inference entirely.
 
 ## 5. Meter one exposure for the roll
 
-With the final Film white balance, each contributing photo supplies one median of its positive AP1 luminance samples. Analyze takes the median of those frame medians and sets the shared Film EV to place it at 0.18 in working space, within the Film exposure control’s range. It meters the [ISO-model positive](processing.md#one-shared-exposure-divisor), not the look or display rendering.
+The meter uses the ungraded AP1 samples, with the final Film WB for colour and no WB for B&W. A signed AP1 channel can still contribute positive luminance. Each photo supplies one median of its positive luminances. Analyze takes the median of those frame medians and sets Film EV to place it at 0.18 in working space, within the control’s range. Looks and display rendering come later.
 
 Every photo receives the same gain and starts at **0 Photo EV**. This preserves relative brightness across the roll. Use Conversion exposure to adjust the whole roll and Photo exposure for individual exceptions.
 
@@ -80,17 +79,17 @@ The [photo analysis service](../crates/editor/src/editor/photo_analysis.rs) join
 
 ## Install the baseline, not a partial result
 
-Analyze replaces calibration, channel balance, the Film baseline and all Photo grading. Photo exposure and WB start at zero; contrast, pivot, colour preservation, saturation and density return to their actual defaults. Each analyzed photo's layer stack is replaced with one ordinary global layer at default settings; its non-reusing ID allocator is retained.
+Analyze replaces Dmin, Film EV and all Photo grading. For colour it also sets Gamma Balance and Film WB. B&W leaves stored Film WB intact for a return to colour. Each analyzed photo starts with one global layer at default settings, including zero exposure and WB. Its non-reusing ID allocator is retained.
 
-If a photo has nondefault adjustments or additional layers, automatic Analyze asks before starting work. Manual selection shows the same consequence beside its confirmation action. Selected global gamma/response, accepted correction, scan orientation and individual framing are preserved. The result is one undoable history entry; the selection is not saved.
+If a photo has nondefault adjustments or additional layers, automatic Analyze asks before starting work. Manual selection shows the same consequence beside its confirmation action. Analyze preserves the chosen material, characteristic, scan light, correction, orientation and framing. The result is one undoable history entry; the selection is not saved.
 
-Core validates the fit using each photo’s camera matrix and correction. Analyze commits through Editing only if the fit inputs and the settings it replaces still match. An unrelated treatment edit survives. Failure or cancellation preserves accepted processing and multi-selection.
+Core checks the fit against each photo’s correction and, for colour, its camera matrix. Analyze commits through Editing only if the fit inputs and the settings it replaces still match. An unrelated treatment edit survives. Failure or cancellation preserves accepted processing and multi-selection.
 
 Replacing the tool retires its action but leaves shared region preparation running. Explicit Cancel can stop preparation that Analyze started. During area calculation and fitting, feedback stays visible until workers acknowledge cancellation.
 
 ## Where the estimate can fail
 
-Faint/off-image or scene-confounded boundaries can defeat area suggestions; holder fuzz and narrow rebates remain uncertain at bounded evidence resolution. A damaged frame can still dominate independent Dmax tails, and correlated scene colour can bias the channel spans and WB. Check the grade across the roll and retry with a shared picture area if necessary.
+Faint/off-image or scene-confounded boundaries can defeat area suggestions; holder fuzz and narrow rebates remain uncertain at bounded evidence resolution. A damaged frame can still dominate individual density tails, and correlated scene colour can bias the channel spans and WB. Check the grade across the roll and retry with a shared picture area if necessary.
 
 ## Working on this area
 
@@ -99,6 +98,6 @@ Faint/off-image or scene-confounded boundaries can defeat area suggestions; hold
 - [Spatial hypotheses](../crates/core/src/scan_regions.rs), [shared preparation](../crates/editor/src/editor/spatial/preparation.rs) and [document retention](../crates/editor/src/editor/document_scope.rs): reusable source-owned support and original sampling inputs.
 - [Editor Analyze](../crates/editor/src/editor/analysis.rs): tool interaction, review assembly, awaited preparation, cancellation acknowledgement and atomic installation of the grade.
 - [Editor fit orchestration](../crates/editor/src/editor/roll_fit.rs): captured inputs, worker scheduling and prediction reuse.
-- [Anchor and baseline tests](../crates/core/src/roll_analysis/anchor_spans/tests.rs), [GPU camera sampling tests](../crates/core/src/roll_analysis/gpu/sampling/tests.rs) and [editor tests](../crates/editor/src/editor/analysis/tests.rs): synthetic recovery, abstention, original-coordinate eligibility and transaction behavior.
+- [Density and baseline tests](../crates/core/src/roll_analysis/anchor_spans/tests.rs), [GPU camera sampling tests](../crates/core/src/roll_analysis/gpu/sampling/tests.rs) and [editor tests](../crates/editor/src/editor/analysis/tests.rs): synthetic recovery, abstention, original-coordinate eligibility and transaction behavior.
 
 Use [development checks](development.md#roll-analysis) for changes and [diagnostics](diagnostics.md#analyze-roll) for real-RAW exercises.

@@ -1,10 +1,11 @@
 //! Captured photographic intent, independent of execution quality and output target.
 use crate::{
     Error,
+    exposure_reference::ReferenceExposure,
     flat_field::FlatField,
     geometry::{Composition, Orientation},
     grade::GradingSnapshot,
-    processing::{FilmBaseline, FilmNoiseReduction, InputInterpretation},
+    processing::{Calibration, FilmBaseline, FilmNoiseReduction, InputInterpretation, Negative},
     project::{Project, Source, SourceId},
     repair::Repair,
     source::Development,
@@ -52,9 +53,18 @@ impl From<Development> for SourceBinding {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceRecipe {
     pub binding: SourceBinding,
-    pub input: InputInterpretation,
-    pub reference: Option<crate::exposure_reference::ReferenceExposure>,
-    pub correction: Option<Arc<FlatField>>,
+    pub input: SourceInput,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SourceInput {
+    Digital {
+        reference: Option<ReferenceExposure>,
+    },
+    Scan {
+        correction: Option<Arc<FlatField>>,
+        interpretation: Negative<Option<Calibration>>,
+    },
 }
 
 /// Complete photographic intent. Owners construct a value before sharing its snapshot;
@@ -70,16 +80,54 @@ pub struct ImageRecipe {
     pub grain: crate::photographic::stages::grain::GrainSettings,
     pub grain_seed: u64,
     pub halation: crate::photographic::stages::halation::HalationSettings,
-    pub luts: crate::colour_treatments::Treatments,
+    pub treatments: crate::colour_treatments::Treatments,
     pub repairs: Vec<Repair>,
 }
 
 impl SourceRecipe {
+    pub fn new(
+        binding: SourceBinding,
+        input: InputInterpretation,
+        reference: Option<ReferenceExposure>,
+        correction: Option<Arc<FlatField>>,
+    ) -> Self {
+        let input = match input {
+            InputInterpretation::Digital => SourceInput::Digital { reference },
+            InputInterpretation::Negative(interpretation) => SourceInput::Scan {
+                correction,
+                interpretation,
+            },
+        };
+        Self { binding, input }
+    }
+
+    pub fn input(&self) -> InputInterpretation {
+        match self.input {
+            SourceInput::Digital { .. } => InputInterpretation::Digital,
+            SourceInput::Scan { interpretation, .. } => {
+                InputInterpretation::Negative(interpretation)
+            }
+        }
+    }
+
+    pub fn correction(&self) -> Option<&Arc<FlatField>> {
+        match &self.input {
+            SourceInput::Scan { correction, .. } => correction.as_ref(),
+            SourceInput::Digital { .. } => None,
+        }
+    }
+
+    pub fn set_correction(&mut self, field: Option<Arc<FlatField>>) {
+        if let SourceInput::Scan { correction, .. } = &mut self.input {
+            *correction = field;
+        }
+    }
+
     /// Check the acquired camera basis against the recipe's registered development and input.
     #[cfg(feature = "raw")]
     pub fn require_source(&self, source: &crate::scan::DevelopedSource) -> Result<(), Error> {
         crate::photo_acquisition::require_compatible_white_balance(
-            crate::photo_acquisition::development_request(self.input),
+            crate::photo_acquisition::development_request(self.input()),
             source.white_balance(),
         )?;
         let binding = &self.binding;
@@ -97,16 +145,25 @@ impl SourceRecipe {
         Ok(())
     }
 
-    pub fn starting_exposure(&self) -> Option<&crate::exposure_reference::ReferenceExposure> {
-        if self.input.is_negative() {
-            return None;
+    pub fn starting_exposure(&self) -> Option<&ReferenceExposure> {
+        match &self.input {
+            SourceInput::Digital { reference } => reference.as_ref(),
+            SourceInput::Scan { .. } => None,
         }
-        self.reference.as_ref()
+    }
+
+    #[cfg(feature = "raw")]
+    pub(crate) fn supply_reference(&mut self, available: Option<&ReferenceExposure>) {
+        if let SourceInput::Digital { reference } = &mut self.input
+            && reference.is_none()
+        {
+            *reference = available.cloned();
+        }
     }
 
     pub(crate) fn require_starting_exposure(&self) -> Result<(), Error> {
         if self.binding.file.is_some()
-            && !self.input.is_negative()
+            && matches!(self.input, SourceInput::Digital { .. })
             && self.starting_exposure().is_none()
         {
             return Err(Error::UnusableSample(
@@ -118,11 +175,12 @@ impl SourceRecipe {
 
     pub fn processing_transform(&self) -> Result<(InputInterpretation, glam::DMat3), Error> {
         self.require_starting_exposure()?;
-        let matrix = self.input.positive_matrix(
+        let input = self.input();
+        let matrix = input.positive_matrix(
             glam::DMat3::from_cols_array_2d(&self.binding.development().camera_to_ap1),
             self.starting_exposure().map(|reference| reference.ev()),
         )?;
-        Ok((self.input, matrix))
+        Ok((input, matrix))
     }
 }
 
@@ -136,14 +194,12 @@ impl ImageRecipe {
     ) -> Result<Self, Error> {
         self.neutral.require_source(source)?;
         let mut recipe = self.clone();
-        if !recipe.neutral.input.is_negative() && recipe.neutral.reference.is_none() {
-            recipe.neutral.reference = available.cloned();
-        }
+        recipe.neutral.supply_reference(available);
         Ok(recipe)
     }
 
     pub fn noise_reduction(&self) -> Option<FilmNoiseReduction> {
-        self.denoise.filter(|_| self.neutral.input.is_negative())
+        self.denoise.filter(|_| self.neutral.input().is_negative())
     }
 }
 
@@ -188,12 +244,12 @@ impl Project {
             .map(crate::exposure_reference::ReferenceExposure::Recorded)
             .or(reference);
         Ok(ImageRecipe {
-            neutral: SourceRecipe {
+            neutral: SourceRecipe::new(
                 binding,
-                input: self.input.interpretation(),
+                self.input.interpretation(),
                 reference,
-                correction: self.input.flat_field().map(|field| field.map.clone()),
-            },
+                self.input.flat_field().map(|field| field.map.clone()),
+            ),
             denoise: self.input.noise_reduction(),
             baseline: self.input.film_baseline(),
             grade: source.grade_snapshot().with_project_grade(self.grade)?,
@@ -206,7 +262,7 @@ impl Project {
             grain: self.rendering.grain,
             grain_seed: source.id.0,
             halation: self.rendering.halation,
-            luts: self.rendering.luts(),
+            treatments: self.rendering.treatments(),
             repairs: source.repairs.repairs().to_vec(),
         })
     }

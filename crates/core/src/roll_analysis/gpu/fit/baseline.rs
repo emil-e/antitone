@@ -9,23 +9,23 @@ use crate::{
     grade::GradingSnapshot,
     photographic::{
         camera::SourceGeometry,
+        graph::camera_response,
         stages::{flat_field::GpuFlatField, grading::Grading, interpretation::InputTransform},
     },
     processing::NegativeInput,
     raw::Rect,
-    roll_analysis::{FrameSamples, FrameStatistics, PhotoBalance, Proposal, gpu::ResponseModel},
+    roll_analysis::{FrameSamples, FrameStatistics, Proposal, anchor_spans, gpu::ResponseModel},
 };
 use glam::{DMat3, DVec2, DVec3};
 use std::sync::Arc;
 
 const MIN_BALANCE_SAMPLES: usize = 256;
 const MIN_EXPOSURE_SAMPLES: usize = 512;
-const MAX_LOW_CHROMA_SPREAD: f64 = 0.06;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BalanceSource {
     PhotoVotes(usize),
-    LowChromaSpread,
+    BlackAndWhite,
     NoPhotoVotes,
 }
 
@@ -40,7 +40,7 @@ pub struct BaselineEvidence {
 pub struct BaselineFrame {
     pub domain: FrameDomain,
     pub picture: Vec<DVec3>,
-    pub photo_balance: PhotoBalance,
+    pub photo_balance: Option<DVec2>,
 }
 
 impl BaselineEvidence {
@@ -63,53 +63,49 @@ impl BaselineEvidence {
         negative: NegativeInput,
         cancelled: impl Fn() -> bool,
     ) -> Result<Option<(Proposal, BalanceSource)>, Error> {
+        if cancelled() {
+            return Ok(None);
+        }
         let frames = supported_frames(self.frames.iter().map(|frame| FrameSamples {
             camera_to_ap1: frame.domain.camera_to_ap1,
             picture: &frame.picture,
         }))?;
-        let mut model = ResponseModel::new(&self.evaluation, &self.queue);
-        let (wb, source) = select_balance(self.frames.iter().map(|frame| frame.photo_balance));
-        let Some(mut proposal) =
-            model.prepare_baseline(&frames, negative, wb, &mut || cancelled())?
+        let (wb, source) = if negative.is_colour() {
+            select_balance(self.frames.iter().filter_map(|frame| frame.photo_balance))
+        } else {
+            (Some(Balance::default()), BalanceSource::BlackAndWhite)
+        };
+        let model = ResponseModel::new(&self.evaluation, &self.queue);
+        let Some(positives) = model.measure(&frames, &cancelled, |camera, matrix| {
+            camera_response::positive(camera, negative, matrix)
+        })?
         else {
+            return Ok(None);
+        };
+        let Some(proposal) = anchor_spans::baseline(&positives, negative, wb, &cancelled)? else {
             return Ok(None);
         };
         if wb.is_none() {
             require_balance(&proposal.frames)?;
         }
-        if !model.meter_baseline(&mut proposal, &frames, &mut || cancelled())?
-            || !check_proposal(
-                &self.evaluation,
-                self.field.as_deref(),
-                self.frames.iter().map(|frame| frame.domain),
-                &proposal,
-                &cancelled,
-            )?
-        {
+        if !check_proposal(
+            &self.evaluation,
+            self.field.as_deref(),
+            self.frames.iter().map(|frame| frame.domain),
+            &proposal,
+            &cancelled,
+        )? {
             return Ok(None);
         }
         Ok(Some((proposal, source)))
     }
 }
 
-fn select_balance(photos: impl Iterator<Item = PhotoBalance>) -> (Option<Balance>, BalanceSource) {
-    let mut votes = Vec::new();
-    let mut all_low_chroma = true;
-    for photo in photos {
-        votes.extend(photo.vote);
-        all_low_chroma &= photo
-            .chroma_spread
-            .is_some_and(|spread| spread < MAX_LOW_CHROMA_SPREAD);
-    }
+fn select_balance(photos: impl Iterator<Item = DVec2>) -> (Option<Balance>, BalanceSource) {
+    let votes: Vec<_> = photos.collect();
     if votes.is_empty() {
         return (None, BalanceSource::NoPhotoVotes);
     }
-    // Chroma-poor positives offer little evidence for predicted scene colour.
-    // Keep the normal vote pool unless this holds for the whole roll.
-    if all_low_chroma {
-        return (None, BalanceSource::LowChromaSpread);
-    }
-
     let median = |coordinate: fn(DVec2) -> f64| {
         let mut values: Vec<_> = votes.iter().copied().map(coordinate).collect();
         values.sort_unstable_by(f64::total_cmp);
@@ -163,7 +159,7 @@ pub fn check_proposal(
             return Ok(false);
         }
         let area = frame.area;
-        InputTransform::new(proposal.negative, frame.camera_to_ap1)?;
+        InputTransform::new(proposal.negative, frame.camera_to_ap1)?.validate_range(field, true)?;
         let layers = GradingSnapshot::new(vec![AdjustmentLayer::global(*photo)])?;
         Grading::new(
             &evaluation.device().limits(),
@@ -171,8 +167,7 @@ pub fn check_proposal(
             layers,
             area,
         )?;
-        if let Some(field) = field {
-            field.validate_matrix(frame.camera_to_ap1, crate::source::MAX_SOURCE_GAIN)?;
+        if field.is_some() {
             SourceGeometry::new([area.x, area.y, area.width, area.height], [1, 1])?;
         }
     }
@@ -184,48 +179,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_whole_roll_must_support_low_chroma_before_discarding_votes() {
-        let quiet = PhotoBalance {
-            chroma_spread: Some(0.03),
-            vote: Some(DVec2::new(0.4, -0.2)),
-        };
+    fn every_photo_vote_counts_once_in_the_coordinate_medians() {
+        let vote = DVec2::new(0.4, -0.2);
+        let (balance, source) = select_balance([vote, vote, DVec2::new(0.2, 0.3)].into_iter());
+        assert_eq!(source, BalanceSource::PhotoVotes(3));
         assert_eq!(
-            select_balance([quiet, quiet].into_iter()),
-            (None, BalanceSource::LowChromaSpread),
+            balance.unwrap(),
+            Balance {
+                warmth: 0.4,
+                tint: -0.2
+            }
         );
-
-        for other in [None, Some(0.2)] {
-            let other = PhotoBalance {
-                chroma_spread: other,
-                vote: Some(DVec2::new(0.2, 0.3)),
-            };
-            let (balance, source) = select_balance([quiet, quiet, other].into_iter());
-            assert_eq!(source, BalanceSource::PhotoVotes(3));
-            assert_eq!(
-                balance.unwrap(),
-                Balance {
-                    warmth: 0.4,
-                    tint: -0.2
-                }
-            );
-        }
         assert_eq!(
-            select_balance([quiet, PhotoBalance::default()].into_iter()),
-            (
-                Some(Balance {
-                    warmth: 0.4,
-                    tint: -0.2
-                }),
-                BalanceSource::PhotoVotes(1)
-            ),
-        );
-    }
-
-    #[test]
-    fn no_votes_still_use_the_statistical_path_without_chroma_evidence() {
-        assert_eq!(
-            select_balance([PhotoBalance::default()].into_iter()),
-            (None, BalanceSource::NoPhotoVotes),
+            select_balance(std::iter::empty()),
+            (None, BalanceSource::NoPhotoVotes)
         );
     }
 
@@ -251,61 +218,62 @@ mod tests {
     }
 
     #[test]
-    fn low_chroma_uses_the_measured_cast_correction_before_metering() {
-        use crate::{
-            color::{AP1_TO_XYZ, wb_matrix},
-            processing::{Calibration, Inversion},
-        };
+    fn monochrome_material_ignores_votes_and_colour_material_uses_them_on_a_grey_ramp() {
+        use crate::color::{AP1_TO_XYZ, wb_matrix};
+        use crate::processing::{Calibration, InputPipeline};
 
         let (device, queue, _renderer) = crate::photographic::test_support::render_context();
         let evaluation = evaluation::Context::new(&device, Default::default());
-        let base = DVec3::new(0.6, 0.7, 0.8);
-        let negative = NegativeInput::from(Calibration { dmin: base });
-        let scene_cast = Balance {
-            warmth: 0.15,
-            tint: 0.08,
+        let calibration = Calibration {
+            dmin: DVec3::new(0.6, 0.7, 0.8),
         };
-        let camera_to_ap1 = wb_matrix(scene_cast).unwrap();
-        let level = |index| 0.2 + 0.5 * (index as f64 / 256.);
-        let picture: Vec<_> = (0..=256).map(|i| base * level(i)).collect();
-        let evidence = BaselineEvidence::new(
-            evaluation,
-            queue,
-            None,
-            (0..2)
-                .map(|_| BaselineFrame {
-                    domain: FrameDomain {
-                        area: Rect {
-                            x: 0,
-                            y: 0,
-                            width: 64,
-                            height: 64,
-                        },
-                        camera_to_ap1,
-                    },
-                    picture: picture.clone(),
-                    photo_balance: PhotoBalance {
-                        chroma_spread: Some(0.),
-                        vote: Some(DVec2::new(0.3, -0.3)),
-                    },
-                })
-                .collect(),
-        );
-        let (proposal, source) = evidence.estimate(negative, || false).unwrap().unwrap();
-        assert_eq!(source, BalanceSource::LowChromaSpread);
-        let wb = proposal.baseline.wb;
-        assert!((wb.warmth + scene_cast.warmth).abs() < 2e-6);
-        assert!((wb.tint + scene_cast.tint).abs() < 2e-6);
+        let vote = DVec2::new(0.3, -0.3);
+        let middle = calibration.dmin * 0.45;
+        let picture: Vec<_> = (0..=512)
+            .map(|i| calibration.dmin * (0.2 + 0.5 * (i as f64 / 512.)))
+            .collect();
+        let domain = FrameDomain {
+            area: [0, 0, 64, 64].into(),
+            camera_to_ap1: DMat3::IDENTITY,
+        };
+        for negative in [
+            NegativeInput::from(calibration),
+            NegativeInput::black_and_white(calibration),
+        ] {
+            let frame = BaselineFrame {
+                domain,
+                picture: picture.clone(),
+                photo_balance: Some(vote),
+            };
+            let evidence =
+                BaselineEvidence::new(evaluation.clone(), queue.clone(), None, vec![frame]);
+            let (proposal, source) = evidence.estimate(negative, || false).unwrap().unwrap();
+            let wb = proposal.baseline.wb;
+            if negative.is_colour() {
+                assert_eq!(source, BalanceSource::PhotoVotes(1));
+                assert_eq!(
+                    wb,
+                    Balance {
+                        warmth: vote.x,
+                        tint: vote.y
+                    }
+                );
+            } else {
+                assert_eq!(source, BalanceSource::BlackAndWhite);
+                assert_eq!(wb, Balance::default());
+            }
+            assert_eq!(proposal.frames[0].balance_samples, 0);
 
-        // The middle transmission gives the middle luminance of the neutral ramp.
-        let median = Inversion::new(negative)
-            .unwrap()
-            .apply(base * level(128))
-            .unwrap()
-            .rgb;
-        let y = AP1_TO_XYZ.row(1).dot(median);
-        assert!((y * proposal.baseline.exposure.exp2() - 0.18).abs() < 2e-6);
-        assert!(proposal.photos.iter().all(|photo| photo.exposure == 0.));
+            // The middle transmission gives the middle luminance of the neutral ramp.
+            let median = InputPipeline::new(negative, domain.camera_to_ap1)
+                .unwrap()
+                .apply(middle)
+                .unwrap()
+                .rgb;
+            let y = (AP1_TO_XYZ * wb_matrix(wb).unwrap() * median).y;
+            assert!((y * proposal.baseline.exposure.exp2() - 0.18).abs() < 2e-6);
+            assert!(proposal.photos.iter().all(|photo| photo.exposure == 0.));
+        }
     }
 
     #[test]

@@ -155,7 +155,10 @@ fn gamma_edits_refresh_pixels_and_zero_retention_preserves_completed_frames() {
             &base.pixels,
             base.frame.composition,
             crate::processing::NegativeInput {
-                gamma,
+                characteristic: crate::processing::Characteristic {
+                    gamma,
+                    ..Default::default()
+                },
                 ..calibration.into()
             },
             Default::default(),

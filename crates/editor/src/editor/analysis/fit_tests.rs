@@ -232,6 +232,63 @@ fn fresh_negative_analysis_measures_film_base_and_undo_restores_the_uncalibrated
 }
 
 #[test]
+fn black_and_white_fit_commits_calibration_and_exposure_without_overwriting_inactive_colour() {
+    use crate::{
+        color::Balance,
+        processing::{Illumination, Material},
+    };
+
+    let scheduler = source_loading::SourceLoader::new();
+    let mut editor = fixture(scheduler.clone());
+    let saved = Balance {
+        warmth: 0.27,
+        tint: -0.15,
+    };
+    {
+        let mut document = editor.document.fixture();
+        let input = &mut document.project.input;
+        input.film_baseline_mut().unwrap().wb = saved;
+        input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {};
+        input.set_material(Material::BlackAndWhite {});
+        input.film_baseline_mut().unwrap().exposure = -6.;
+    }
+    let before = editor.document.accepted().project.clone();
+    with_application(editor, |app| {
+        app.enter(|e, cx| {
+            testing::AuthoredRebate::Roll.install(e);
+            e.request_analysis(cx);
+        });
+        app.run_until(LIMIT, |e| {
+            e.document.analysis_operation().is_none() && !e.interaction_blocked()
+        });
+        let accepted = app.read(|e| {
+            assert_eq!(
+                e.history_label(Direction::Undo),
+                Some("Analyze roll"),
+                "{}",
+                e.status
+            );
+            e.document.accepted().project.clone()
+        });
+        assert!(accepted.input.is_black_and_white());
+        assert_ne!(accepted.input.calibration(), before.input.calibration());
+        assert_ne!(accepted.input.film_baseline().exposure, -6.);
+        assert_eq!(accepted.input.film_baseline().wb, Balance::default());
+        let mut colour = accepted.input.clone();
+        colour.set_material(Material::default());
+        assert_eq!(colour.film_baseline().wb, saved);
+        assert_eq!(colour.illumination(), Some(Illumination::NarrowbandRgb {}));
+        app.enter(|e, cx| e.restore_history(Direction::Undo, cx));
+        app.run_until(LIMIT, |e| !e.interaction_blocked());
+        app.read(|e| assert_eq!(e.document.accepted().project, before));
+        app.enter(|e, cx| e.restore_history(Direction::Redo, cx));
+        app.run_until(LIMIT, |e| !e.interaction_blocked());
+        app.read(|e| assert_eq!(e.document.accepted().project, accepted));
+    });
+    scheduler.close();
+}
+
+#[test]
 fn fit_source_cancellation_preserves_accepted_data_without_blocking_unrelated_cpu_work() {
     let (provider, enabled, control) = gated();
     let editor = fixture_with_provider(provider);

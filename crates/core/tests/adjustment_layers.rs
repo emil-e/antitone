@@ -743,18 +743,7 @@ fn nonfinite_pixels_coordinates_and_arithmetic_overflow_reject_without_repair() 
 }
 
 fn input_for(cal: antitone::processing::Calibration) -> antitone::processing::InputSettings {
-    antitone::processing::InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative {
-            dmin: Some(cal.dmin),
-            response: antitone::processing::Response::film(),
-            gamma: antitone::processing::DEFAULT_GAMMA,
-            gamma_balance: antitone::color::Balance::default(),
-        },
-        noise_reduction: Default::default(),
-        flat_field: None,
-        baseline: Default::default(),
-        scan_orientation: Default::default(),
-    }
+    antitone::processing::InputSettings::negative(cal)
 }
 
 #[test]

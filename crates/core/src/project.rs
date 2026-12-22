@@ -21,7 +21,7 @@ pub use json::Save;
 pub(crate) use json::zero_number;
 mod lut;
 
-pub const SCHEMA_VERSION: u32 = 54;
+pub const SCHEMA_VERSION: u32 = 55;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;
@@ -137,7 +137,7 @@ pub struct Rendering {
 }
 
 impl Rendering {
-    pub fn luts(&self) -> crate::colour_treatments::Treatments {
+    pub fn treatments(&self) -> crate::colour_treatments::Treatments {
         crate::colour_treatments::Treatments {
             lut: self.lut.clone(),
             reproduction: self.reproduction.clone(),

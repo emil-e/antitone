@@ -6,10 +6,8 @@ fn capture(base: &Demand, gamma_delta: f64, warmth: f64) -> Demand {
     let calibration = Calibration {
         dmin: DVec3::splat(0.8),
     };
-    let settings = crate::processing::NegativeInput {
-        gamma: 0.6 + gamma_delta,
-        ..calibration.into()
-    };
+    let mut settings = crate::processing::NegativeInput::from(calibration);
+    settings.characteristic.gamma += gamma_delta;
     let roll = FilmBaseline {
         wb: crate::color::Balance { warmth, tint: 0. },
         exposure: 0.,

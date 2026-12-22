@@ -4,7 +4,7 @@ use crate::{
     color::Balance,
     coverage::Coverage,
     geometry::SourceRegion,
-    processing::{FilmInterpretation, InputInterpretation},
+    processing::{FilmInterpretation, InputInterpretation, Material, NegativeKind},
 };
 use crate::{
     application::UiContext,
@@ -25,13 +25,8 @@ mod query;
 #[cfg(test)]
 mod tests;
 
-struct Reference {
-    camera_to_ap1: glam::DMat3,
-    evidence: query::Evidence,
-}
-
 type Pair = (InputInterpretation, Balance);
-type ReferenceWork = Shared<LocalBoxFuture<'static, Result<Arc<Reference>, String>>>;
+type ReferenceWork = Shared<LocalBoxFuture<'static, Result<Arc<query::Evidence>, String>>>;
 
 struct Gesture {
     id: egui::Id,
@@ -84,7 +79,8 @@ impl State {
 
 impl Editor {
     fn gamma_pivot_available(&self, input: InputInterpretation) -> bool {
-        self.document.viewer.id().is_some()
+        input.is_colour_negative()
+            && self.document.viewer.id().is_some()
             && input
                 .calibration()
                 .is_some_and(|calibration| calibration.validate().is_ok())
@@ -203,12 +199,12 @@ impl Editor {
         self.document.gamma_pivot.retire_gesture();
         match edit.update(|project| {
             if let Some(FilmInterpretation::Negative {
-                gamma,
-                gamma_balance,
+                characteristic,
+                material: Material::Colour { gamma_balance },
                 ..
             }) = project.input.film_interpretation_mut()
             {
-                write(gamma, gamma_balance);
+                write(&mut characteristic.gamma, gamma_balance);
             }
         }) {
             Ok(()) => self.commit_control(edit, response),
@@ -230,16 +226,14 @@ impl Editor {
             .map(|gesture| gesture.initial)
             .unwrap_or((input.interpretation(), input.film_baseline().wb));
         let mut candidate = initial.0;
-        let InputInterpretation::Film(FilmInterpretation::Negative {
-            gamma,
-            gamma_balance,
-            ..
-        }) = &mut candidate
-        else {
+        let InputInterpretation::Negative(negative) = &mut candidate else {
             return;
         };
-        write(gamma, gamma_balance);
-        let gamma = (*gamma, *gamma_balance);
+        let NegativeKind::Colour { gamma_balance, .. } = &mut negative.kind else {
+            return;
+        };
+        write(&mut negative.characteristic.gamma, gamma_balance);
+        let gamma = (negative.characteristic.gamma, *gamma_balance);
         if state.gesture.is_some() && state.requested_gamma() == Some(gamma) {
             return;
         }
@@ -300,7 +294,7 @@ impl Editor {
                         gate.wait(cancelled.clone()).map_err(Error::Gpu)?;
                     }
                     let gpu = measurement::query_gpu(gpu.as_ref())?;
-                    let result = captured.evidence.compensate(
+                    let result = captured.compensate(
                         gpu,
                         starting_input
                             .negative_input()
@@ -308,7 +302,6 @@ impl Editor {
                         candidate
                             .negative_input()
                             .expect("calibrated gamma proposal"),
-                        captured.camera_to_ap1,
                         starting_wb,
                         &|| cancelled.is_cancelled(),
                     );
@@ -356,8 +349,8 @@ impl Editor {
                 let crate::processing::InputSettings::Film {
                     interpretation:
                         FilmInterpretation::Negative {
-                            gamma,
-                            gamma_balance,
+                            characteristic,
+                            material: Material::Colour { gamma_balance },
                             ..
                         },
                     baseline,
@@ -365,10 +358,10 @@ impl Editor {
                 } = &mut project.input
                 else {
                     return Err(Error::InvalidParameter(
-                        "Gamma compensation requires Film input",
+                        "Gamma compensation requires a colour negative",
                     ));
                 };
-                *gamma = candidate.gamma();
+                characteristic.gamma = candidate.gamma();
                 *gamma_balance = candidate.gamma_balance();
                 baseline.wb = wb;
                 Ok(())
@@ -415,10 +408,7 @@ fn capture_reference(
                 negative,
                 &|| cancelled.is_cancelled(),
             )?;
-            Ok::<_, Error>(Arc::new(Reference {
-                camera_to_ap1: context.source.camera_to_ap1(),
-                evidence,
-            }))
+            Ok::<_, Error>(Arc::new(evidence))
         })
         .await
         .map_err(|_| "Gamma reference worker panicked".to_owned())?

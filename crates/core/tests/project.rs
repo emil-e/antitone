@@ -11,29 +11,20 @@ mod film;
 use antitone::grade::GradeSettings;
 use antitone::{
     color::Balance,
-    processing::{DEFAULT_GAMMA, InputSettings, Response},
+    processing::{Calibration, Characteristic, DEFAULT_GAMMA, InputSettings, Material},
     project::*,
 };
 use glam::DVec3;
 
 fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
     let mut project = Project {
-        input: InputSettings::Film {
-            interpretation: antitone::processing::FilmInterpretation::Negative {
-                dmin: Some(DVec3::new(
-                    0.16512039312008006,
-                    0.13295850981449217,
-                    0.11888115148085542,
-                )),
-                response: Response::film(),
-                gamma: DEFAULT_GAMMA,
-                gamma_balance: Balance::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        },
+        input: InputSettings::negative(Calibration {
+            dmin: DVec3::new(
+                0.16512039312008006,
+                0.13295850981449217,
+                0.11888115148085542,
+            ),
+        }),
         ..Default::default()
     };
     let source = |name: &str| {
@@ -56,7 +47,10 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
     if let InputSettings::Film {
         interpretation:
             antitone::processing::FilmInterpretation::Negative {
-                gamma_balance: balance,
+                material:
+                    Material::Colour {
+                        gamma_balance: balance,
+                    },
                 ..
             },
         ..
@@ -97,7 +91,9 @@ fn incomplete_calibration_still_validates_its_curve_controls() {
         if let InputSettings::Film {
             interpretation:
                 antitone::processing::FilmInterpretation::Negative {
-                    dmin, gamma: value, ..
+                    dmin,
+                    characteristic: Characteristic { gamma: value, .. },
+                    ..
                 },
             ..
         } = &mut project.input
@@ -509,7 +505,7 @@ fn shared_orientation_roundtrips_independent_edits_in_scan_then_photo_order() {
     project.source_mut(two).unwrap().orientation = None;
     project.save(&path, Save::New).unwrap();
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert!(wire["input"].get("scan_orientation").is_none());
+    assert!(wire["input"]["scan"].get("orientation").is_none());
     assert!(wire.get("orientation").is_none());
     let rows = wire["sources"].as_array().unwrap();
     assert_eq!(
@@ -567,7 +563,7 @@ fn shared_orientation_roundtrips_independent_edits_in_scan_then_photo_order() {
     );
     let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(
-        value["input"]["scan_orientation"],
+        value["input"]["scan"]["orientation"],
         serde_json::json!({"turns":"one","flip_horizontal":true,"flip_vertical":false})
     );
     let source = value["sources"]
@@ -613,7 +609,7 @@ fn both_orientation_records_reject_old_and_invalid_shapes() {
             if photo {
                 value["sources"][0]["orientation"] = bad.clone();
             } else {
-                value["input"]["scan_orientation"] = bad.clone();
+                value["input"]["scan"]["orientation"] = bad.clone();
             }
             std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
             assert!(Project::load(&path).is_err(), "photo={photo}, {bad}");
@@ -810,7 +806,7 @@ fn dmin_is_rgb_only_and_survives_removal_of_all_source_records() {
     let calibration = project.calibration().unwrap().unwrap();
     let dmin = calibration.dmin.to_array();
     let mut value = serde_json::to_value(&project).unwrap();
-    assert_eq!(value["schema"], 54);
+    assert_eq!(value["schema"], 55);
     assert!(value["sources"][0].get("fingerprint").is_none());
     assert_eq!(
         value["input"]["interpretation"]["dmin"],
@@ -955,20 +951,20 @@ fn failed_save_and_unknown_schema_never_damage_the_previous_document() {
     assert!(project.save(&path, Save::New).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), original);
     if let InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
+        interpretation: antitone::processing::FilmInterpretation::Negative { characteristic, .. },
         ..
     } = &mut project.input
     {
-        *gamma = f64::NAN;
+        characteristic.gamma = f64::NAN;
     }
     assert!(project.save(&path, Save::Replace).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), original);
     if let InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
+        interpretation: antitone::processing::FilmInterpretation::Negative { characteristic, .. },
         ..
     } = &mut project.input
     {
-        *gamma = 0.75;
+        characteristic.gamma = 0.75;
     }
     project.save(&path, Save::Replace).unwrap();
     assert_eq!(Project::load(&path).unwrap(), project);
@@ -1013,7 +1009,10 @@ fn extended_white_balance_roundtrips_only_for_the_film_baseline() {
     let InputSettings::Film {
         interpretation:
             antitone::processing::FilmInterpretation::Negative {
-                gamma_balance: balance,
+                material:
+                    Material::Colour {
+                        gamma_balance: balance,
+                    },
                 ..
             },
         ..
@@ -1134,7 +1133,7 @@ fn binding_supplied_development_does_not_change_or_require_project_sources() {
         .unwrap();
     assert_eq!(recipe.composition.area(), [0, 0, 900, 600].into());
     assert_eq!(
-        recipe.neutral.input,
+        recipe.neutral.input(),
         InputSettings::Digital {}.interpretation()
     );
 
@@ -1143,7 +1142,7 @@ fn binding_supplied_development_does_not_change_or_require_project_sources() {
     serde_json::to_value(&project).unwrap();
     for id in [first, second] {
         let recipe = project.fixture_recipe(id, [0, 0, 900, 600].into()).unwrap();
-        assert!(recipe.neutral.input.is_negative());
+        assert!(recipe.neutral.input().is_negative());
         assert_eq!(recipe.composition.area(), [0, 0, 900, 600].into());
     }
     assert_eq!(project.sources, baselines);

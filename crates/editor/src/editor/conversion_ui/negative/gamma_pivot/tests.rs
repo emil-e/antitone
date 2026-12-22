@@ -173,12 +173,10 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
                 )
             });
             let reference = pollster::block_on(source).unwrap();
-            let proposed = crate::processing::NegativeInput { gamma, ..input };
+            let mut proposed = input;
+            proposed.characteristic.gamma = gamma;
             reference
-                .evidence
-                .compensate(&gpu, input, proposed, reference.camera_to_ap1, wb, &|| {
-                    false
-                })
+                .compensate(&gpu, input, proposed, wb, &|| false)
                 .unwrap()
         };
         let start_source = app.read(|editor| editor.document.viewer.id().unwrap());
@@ -694,10 +692,10 @@ fn gamma_publication_preserves_independent_calibration_and_response_edits() {
                         project.set_dmin(Some([0.85; 3]));
                     }
                     "response" => {
-                        if let Some(FilmInterpretation::Negative { response, .. }) =
+                        if let Some(FilmInterpretation::Negative { characteristic, .. }) =
                             project.input.film_interpretation_mut()
                         {
-                            response.toe = 1.2;
+                            characteristic.toe = 1.2;
                         }
                     }
                     _ => unreachable!(),

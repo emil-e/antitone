@@ -1,11 +1,10 @@
 use super::*;
 use antitone::photographic::camera::ProcessingSource;
-use antitone::photographic::parameters::ProcessingParameters;
 use antitone::{
     flat_field::FlatField,
     photographic::camera::SourceGeometry,
     photographic::stages::flat_field::GpuFlatField,
-    processing::{DEFAULT_GAMMA, FilmBaseline, InputSettings, Response},
+    processing::{Characteristic, FilmBaseline, InputPipeline, NegativeInput},
     source::MAX_CAMERA_SOURCE_CODE,
 };
 use std::sync::Arc;
@@ -26,15 +25,7 @@ fn headroom_survives_gpu_inspection_inversion_and_residual_gains_without_lut_ind
             Some(SourceGeometry::new([0, 0, 3, 1], [3, 1]).unwrap()),
         )
         .unwrap();
-        let inspected = process(
-            &device,
-            &queue,
-            &kernel,
-            &source,
-            pixels.len(),
-            ProcessingParameters::source(),
-            None,
-        );
+        let inspected = process(&device, &queue, &kernel, &source, pixels.len(), None);
         for (input, output) in pixels.iter().zip(inspected) {
             for c in 0..3 {
                 assert_eq!(output[c], (input[c] as f64 / 65535.) as f32);
@@ -59,43 +50,31 @@ fn headroom_survives_gpu_inspection_inversion_and_residual_gains_without_lut_ind
             } else {
                 None
             };
+            // Above-one camera light must remain distinguishable after
+            // correction. A unit-capped source would invert the last pixel.
             let calibration = Calibration {
-                dmin: DVec3::splat(0.7),
+                dmin: DVec3::splat(1.75),
             };
-            for response in [
-                Response {
+            for characteristic in [
+                Characteristic {
                     toe: 1.,
-                    shoulder: 0.,
+                    ..Characteristic::colour()
                 },
-                Response {
-                    toe: 2.5,
+                Characteristic {
                     shoulder: 0.02,
+                    ..Characteristic::colour()
                 },
             ] {
-                let input = InputSettings::Film {
-                    interpretation: antitone::processing::FilmInterpretation::Negative {
-                        dmin: Some(calibration.dmin),
-                        response,
-                        gamma: DEFAULT_GAMMA,
-                        gamma_balance: Default::default(),
-                    },
-                    noise_reduction: Default::default(),
-                    flat_field: None,
-                    baseline: Default::default(),
-                    scan_orientation: Default::default(),
+                let input = NegativeInput {
+                    calibration,
+                    characteristic,
+                    kind: Default::default(),
                 };
-                let roll = FilmBaseline::default();
-                let photo = GradeSettings::default();
-                let parameters =
-                    ProcessingParameters::interpret(&input, roll, DMat3::IDENTITY).unwrap();
                 let grade = antitone::photographic::test_inputs::AuthoredPhotograph::new(
                     &device.limits(),
-                    &input,
-                    roll,
-                    antitone::grade::GradingSnapshot::new(vec![
-                        antitone::adjustment_layers::AdjustmentLayer::global(photo),
-                    ])
-                    .unwrap(),
+                    input,
+                    FilmBaseline::default(),
+                    antitone::grade::GradingSnapshot::new(vec![]).unwrap(),
                     DMat3::IDENTITY,
                     [0, 0, 3, 1].into(),
                 )
@@ -107,34 +86,23 @@ fn headroom_survives_gpu_inspection_inversion_and_residual_gains_without_lut_ind
                     &kernel,
                     &source,
                     pixels.len(),
-                    parameters,
                     Some(&grade),
                 );
-                let scalar = antitone::grade::GradingSnapshot::new(vec![
-                    antitone::adjustment_layers::AdjustmentLayer::global(photo),
-                ])
-                .and_then(|layers| {
-                    antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-                        input,
-                        roll,
-                        layers,
-                        DMat3::IDENTITY,
-                    )
-                })
-                .unwrap();
+                assert!(output[0][..3].iter().any(|v| *v > 0.));
+                assert_eq!(output[2], [0.; 4]);
+                let scalar = InputPipeline::new(input, DMat3::IDENTITY).unwrap();
                 for (input, output) in pixels.iter().zip(output) {
                     let expected = scalar
                         .apply(
                             DVec3::new(input[0] as f64, input[1] as f64, input[2] as f64) / 65535.
                                 * gain,
-                            [0, 0],
                         )
                         .unwrap();
                     for c in 0..3 {
                         assert!(
                             (output[c] as f64 - expected.rgb[c]).abs()
                                 <= 2e-6 * expected.rgb.abs().max_element().max(1.),
-                            "flat={flat} response={response:?} {output:?} expected={:?}",
+                            "flat={flat} characteristic={characteristic:?} {output:?} expected={:?}",
                             expected.rgb
                         );
                     }

@@ -6,7 +6,7 @@ use crate::{
     color::{Balance, wb_matrix},
     grade::GradingSnapshot,
     photographic::stages::healing::fixtures::{self, Replacement},
-    processing::{NegativeInput, Response},
+    processing::NegativeInput,
     repair::{Repair, RepairId, RepairMask, RepairOrigin},
 };
 
@@ -363,9 +363,11 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
         }
         let negative = NegativeInput {
             calibration: calibration(),
-            response: Response::film(),
-            gamma: 0.65,
-            gamma_balance: Balance::default(),
+            characteristic: crate::processing::Characteristic {
+                gamma: 0.65,
+                ..Default::default()
+            },
+            kind: Default::default(),
         };
         let roll = FilmBaseline::default();
         let mut input: AuthoredPhotograph = Arc::new(

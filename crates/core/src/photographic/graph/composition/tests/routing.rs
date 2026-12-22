@@ -174,7 +174,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                     native,
                     pollster::block_on(super::super::display(
                         processed,
-                        &recipe.luts,
+                        &recipe.treatments,
                         &renderer.looks,
                         renderer.drt.get(target),
                         super::super::Fidelity::RequireAll,

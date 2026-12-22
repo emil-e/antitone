@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     geometry::SourcePoint,
-    processing::{Calibration, Response},
+    processing::{Calibration, Characteristic, Illumination, InputPipeline, NegativeKind},
 };
 
 #[test]
@@ -69,18 +69,10 @@ fn automatic_reference_retains_only_the_originals_at_usable_midtones() {
         positive.push(invalid);
     }
     let expected: Vec<_> = (11..=30).map(id).collect();
-    assert_eq!(
-        midtones(samples, positive, DMat3::IDENTITY).unwrap(),
-        expected
-    );
+    assert_eq!(midtones(samples, positive).unwrap(), expected);
 
     let ties: Vec<_> = (1..=32).map(id).collect();
-    let kept = midtones(
-        ties.clone(),
-        vec![[1., 1., 1., 0.]; ties.len()],
-        DMat3::IDENTITY,
-    )
-    .unwrap();
+    let kept = midtones(ties.clone(), vec![[1., 1., 1., 0.]; ties.len()]).unwrap();
     let mut weights = kept
         .into_iter()
         .map(|(_, weight)| weight)
@@ -88,11 +80,7 @@ fn automatic_reference_retains_only_the_originals_at_usable_midtones() {
     weights.sort_by(f64::total_cmp);
     assert_eq!(weights, (1..=32).map(f64::from).collect::<Vec<_>>());
     assert!(matches!(
-        midtones(
-            ties[..31].to_vec(),
-            vec![[1., 1., 1., 0.]; 31],
-            DMat3::IDENTITY
-        ),
+        midtones(ties[..31].to_vec(), vec![[1., 1., 1., 0.]; 31]),
         Err(Error::UnusableSample(_))
     ));
 }
@@ -102,21 +90,16 @@ fn negative(gamma: f64) -> NegativeInput {
         calibration: Calibration {
             dmin: DVec3::splat(0.8),
         },
-        response: Response {
+        characteristic: Characteristic {
+            gamma,
             toe: 1.,
             shoulder: 0.,
         },
-        gamma,
-        gamma_balance: Balance::default(),
+        kind: NegativeKind::Colour {
+            illumination: Illumination::NarrowbandRgb {},
+            gamma_balance: Balance::default(),
+        },
     }
-}
-
-// For unit gamma without toe/shoulder shaping, the raw positive at the ISO speed
-// point is 10^0.15 - 1. Meter gray (0.18) lies 6.942 times above that point.
-fn unit_gamma_positive(camera: DVec3) -> DVec3 {
-    let speed_positive = 10_f64.powf(0.15) - 1.;
-    let working_speed = 0.18 / 6.942004590872447;
-    (DVec3::splat(0.8) / camera - DVec3::ONE) * (working_speed / speed_positive)
 }
 
 #[test]
@@ -124,37 +107,29 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
     let file = crate::raw_fixture::bayer_dng_with_rgb([16000, 20000, 24000]);
     let editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
     let gpu = editor.gpu.as_ref().unwrap();
-    let pixels = vec![[0.2, 0.4, 0.5, 0.], [0.6, 0.3, 0.25, 0.]];
-    let evidence = Evidence {
-        camera: evaluation::source(Arc::new(Pixels {
-            pixels: pixels.clone(),
-        })),
-        weights: vec![1., 3.],
-    };
-    let expected = (unit_gamma_positive(DVec3::new(0.2, 0.4, 0.5))
-        + unit_gamma_positive(DVec3::new(0.6, 0.3, 0.25)) * 3.)
-        / 4.;
+    // Two stops of separation make the order of response and averaging
+    // observable even when the scanner model mixes the colour records.
+    let dense = DVec3::new(0.12, 0.14, 0.18);
+    let light = dense * 4.;
+    let pixels = [dense, light].map(|rgb| rgb.as_vec3().extend(0.).to_array());
+    let evidence = Evidence::from_samples(pixels.into_iter().zip([1., 3.]), DMat3::IDENTITY);
+    let pipeline = InputPipeline::new(negative(1.), DMat3::IDENTITY).unwrap();
+    let positive = |camera| pipeline.apply(camera).unwrap().rgb;
+    let expected = (positive(dense) + positive(light) * 3.) / 4.;
     let mean = evidence.mean(gpu, negative(1.), &|| false).unwrap();
     assert!(
         (mean - expected).abs().max_element() < 2e-6,
         "{mean:?} != {expected:?}"
     );
-    let averaged_input = (DVec3::new(0.2, 0.4, 0.5) + DVec3::new(0.6, 0.3, 0.25) * 3.) / 4.;
-    let wrong = unit_gamma_positive(averaged_input);
+    let averaged_input = (dense + light * 3.) / 4.;
+    let wrong = positive(averaged_input);
     assert!((mean - wrong).abs().max_element() > 0.2 * expected.max_element());
     let wb = Balance {
         warmth: 0.12,
         tint: -0.08,
     };
     let compensated = evidence
-        .compensate(
-            gpu,
-            negative(1.),
-            negative(0.7),
-            DMat3::IDENTITY,
-            wb,
-            &|| false,
-        )
+        .compensate(gpu, negative(1.), negative(0.7), wb, &|| false)
         .unwrap();
     assert_ne!(compensated, wb);
     let next = evidence.mean(gpu, negative(0.7), &|| false).unwrap();
@@ -167,14 +142,7 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
     );
     assert_eq!(
         evidence
-            .compensate(
-                gpu,
-                negative(1.),
-                negative(1.),
-                DMat3::IDENTITY,
-                wb,
-                &|| false
-            )
+            .compensate(gpu, negative(1.), negative(1.), wb, &|| false)
             .unwrap(),
         wb
     );
@@ -187,14 +155,7 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
         tint: (compensated.tint - wb.tint).signum(),
     };
     let expanded = evidence
-        .compensate(
-            gpu,
-            negative(1.),
-            negative(0.7),
-            DMat3::IDENTITY,
-            former_limit,
-            &|| false,
-        )
+        .compensate(gpu, negative(1.), negative(0.7), former_limit, &|| false)
         .unwrap();
     assert!(
         expanded.validate().is_err(),
@@ -209,14 +170,7 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
         tint: former_limit.tint * 1.5,
     };
     assert!(matches!(
-        evidence.compensate(
-            gpu,
-            negative(1.),
-            negative(0.7),
-            DMat3::IDENTITY,
-            limit,
-            &|| false
-        ),
+        evidence.compensate(gpu, negative(1.), negative(0.7), limit, &|| false),
         Err(Error::UnusableSample(
             "gamma pivot compensation exceeds the Film WB range"
         ))
@@ -228,40 +182,33 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
             false
         })
         .unwrap(),
+        DMat3::IDENTITY,
     );
     let native = captured.mean(gpu, negative(1.), &|| false).unwrap();
     let supplied = DVec3::new(16000., 20000., 24000.) / 65535.;
-    let expected = unit_gamma_positive(supplied);
+    let expected = positive(supplied);
     assert!(
         (native - expected).abs().max_element() < 2e-5,
         "capture must use source code units, not normalized-light codes: {native:?} != {expected:?}"
     );
 
-    let extremes = Evidence {
-        camera: evaluation::source(Arc::new(Pixels {
-            pixels: vec![[0.00025, 0.9, 0.4, 0.]],
-        })),
-        weights: vec![1.],
-    };
+    let extreme_camera = DVec3::new(0.000025, 0.9, 0.4);
+    let extremes = Evidence::from_samples([([0.000025, 0.9, 0.4, 0.], 1.)], DMat3::IDENTITY);
     let extreme_mean = extremes.mean(gpu, negative(1.), &|| false).unwrap();
-    assert!(extreme_mean.x > 100. && extreme_mean.y < 0.);
+    let expected = positive(extreme_camera);
+    assert!(expected.max_element() > 1.);
+    assert!((extreme_mean - expected).abs().max_element() < 2e-5 * expected.max_element());
 
-    let dense = Evidence::from_samples([([0.00002, 0.00002, 0.00002, 0.], 1.)]);
+    let dense = Evidence::from_samples([([0.00002, 0.00002, 0.00002, 0.], 1.)], DMat3::IDENTITY);
     let before = dense.mean(gpu, negative(1.), &|| false).unwrap();
     let after = dense.mean(gpu, negative(0.7), &|| false).unwrap();
     assert!(before.max_element() < 65536. && after.min_element() > 65536.);
     let held = dense
-        .compensate(
-            gpu,
-            negative(1.),
-            negative(0.7),
-            DMat3::IDENTITY,
-            wb,
-            &|| false,
-        )
+        .compensate(gpu, negative(1.), negative(0.7), wb, &|| false)
         .unwrap();
-    assert!((held.warmth - wb.warmth).abs() < 1e-12);
-    assert!((held.tint - wb.tint).abs() < 1e-12);
+    let start = crate::color::wb_matrix(wb).unwrap() * before;
+    let end = crate::color::wb_matrix(held).unwrap() * after;
+    assert!((chromaticity(start).unwrap() - chromaticity(end).unwrap()).length() < 1e-12);
 }
 
 #[test]
@@ -308,14 +255,20 @@ fn corrected_nonuniform_source_coverage_matches_individually_transformed_origina
     .unwrap();
     let evidence = Evidence::from_samples(
         camera_samples(gpu, &scan, Some(captured.clone()), coverage, &|| false).unwrap(),
+        scan.camera_to_ap1(),
     );
-    let actual = evidence.mean(gpu, negative(1.), &|| false).unwrap();
+    let input = NegativeInput {
+        kind: NegativeKind::default(),
+        ..negative(1.)
+    };
+    let pipeline = InputPipeline::new(input, scan.camera_to_ap1()).unwrap();
+    let actual = evidence.mean(gpu, input, &|| false).unwrap();
     let mut sum = DVec3::ZERO;
     let mut camera_sum = DVec3::ZERO;
     let mut weight = 0.;
     for (point, area) in coverage.pixels(scan.area()).unwrap() {
         let camera = crate::flat_field::sample_camera_light(&scan, Some(&map), point).unwrap();
-        sum += unit_gamma_positive(camera) * area;
+        sum += pipeline.apply(camera).unwrap().rgb * area;
         camera_sum += camera * area;
         weight += area;
     }
@@ -324,7 +277,7 @@ fn corrected_nonuniform_source_coverage_matches_individually_transformed_origina
         (actual - expected).abs().max_element() < 2e-5,
         "{actual:?} != {expected:?}"
     );
-    let wrong = unit_gamma_positive(camera_sum / weight);
+    let wrong = pipeline.apply(camera_sum / weight).unwrap().rgb;
     assert!(
         (actual - wrong).abs().max_element() > 0.001,
         "fixture must distinguish averaging before inversion"

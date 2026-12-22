@@ -19,12 +19,12 @@ pub(super) fn recipe(
     let development = crate::source::Development::from_developed(pixels, mode).unwrap();
 
     crate::image_recipe::ImageRecipe {
-        neutral: crate::image_recipe::SourceRecipe {
-            binding: development.into(),
-            input: input.interpretation(),
-            reference: None,
-            correction: None,
-        },
+        neutral: crate::image_recipe::SourceRecipe::new(
+            development.into(),
+            input.interpretation(),
+            None,
+            None,
+        ),
         denoise: input.noise_reduction(),
         baseline: roll,
         grade: crate::grade::GradingSnapshot::new(Vec::new()).unwrap(),
@@ -32,7 +32,7 @@ pub(super) fn recipe(
         grain: Default::default(),
         grain_seed: 0,
         halation: Default::default(),
-        luts: Default::default(),
+        treatments: Default::default(),
         repairs: Vec::new(),
     }
 }
@@ -128,12 +128,9 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
         let original = recipe(&input, composition, cal, Default::default());
         let capture = PhotographRequest::Recipe(Arc::new(original.clone()));
         let first = demand(frame, input.clone(), capture.clone());
-        let mut changed_basis = original.clone();
-        changed_basis.neutral.input = InputSettings::from(NegativeInput {
-            gamma: 0.7,
-            ..cal.into()
-        })
-        .interpretation();
+        let mut changed = NegativeInput::from(cal);
+        changed.characteristic.gamma = 0.7;
+        let changed_basis = recipe(&input, composition, changed, Default::default());
         let mut changed_support = original;
         changed_support.grain.enabled = true;
         let replacements = [

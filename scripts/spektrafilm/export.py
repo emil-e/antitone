@@ -18,7 +18,7 @@ import tempfile
 import zlib
 
 from build import LOCK, REVISION, verify_environment
-from characteristic import PARAMETERS
+from characteristic import GRAY
 from source_materials import load_materials, trace_files
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -141,7 +141,7 @@ def export(args, scratch):
         reference_space, refprim, white, whitepoint_name="D65"
     )
 
-    gray_target = ocio([[PARAMETERS["gray"]] * 3], "forward")[0]
+    gray_target = ocio([[GRAY] * 3], "forward")[0]
     finishing = gamut.OutputGamutCompressSpec(
         algorithm="cam16ucs", knee=(0.0, 1.0, 6.0), lightness_compression=None
     )

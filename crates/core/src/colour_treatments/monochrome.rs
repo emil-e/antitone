@@ -5,7 +5,10 @@
 //! and nonspatial readout use pinned Spektrafilm code/data, not colour-stock
 //! sensitivities, dyes or DIR. See assets/papers/README.md for provenance.
 use super::{LutAsset, require, storage::Provenance};
-use crate::{Error, color};
+use crate::{
+    Error, color,
+    processing::characteristic::{Curve, MIDDLE_GREY, Reference},
+};
 use glam::{DMat3, DVec3};
 use std::sync::{OnceLock, atomic::AtomicBool};
 mod data;
@@ -142,8 +145,7 @@ fn fingerprint() -> &'static str {
         let mut hash = blake3::Hasher::new();
         for bytes in [
             include_bytes!("monochrome.rs").as_slice(),
-            include_bytes!("characteristic.rs").as_slice(),
-            super::characteristic::DEFINITION,
+            include_bytes!("../processing/characteristic.rs").as_slice(),
             include_bytes!("monochrome/data.rs").as_slice(),
             include_bytes!("lookup.rs").as_slice(),
             include_bytes!("sampling.rs").as_slice(),
@@ -162,20 +164,13 @@ fn fingerprint() -> &'static str {
 struct Filming {
     profile: &'static data::Film,
     raw: &'static [f64],
-    gray_density: f64,
 }
 impl Filming {
     fn new(negative: Negative) -> Self {
         let catalog = data::catalog();
         let profile = &catalog.negative[negative.0];
         let raw = &catalog.raw[profile.raw_offset..profile.raw_offset + profile.raw_size.pow(2)];
-        let mut result = Self {
-            profile,
-            raw,
-            gray_density: 0.,
-        };
-        result.gray_density = profile.exposure.sample(result.exposure(DVec3::splat(0.18)));
-        result
+        Self { profile, raw }
     }
     fn raw(&self, rgb: DVec3) -> f64 {
         let xyz = DMat3::from_cols_array_2d(&self.profile.matrix).transpose() * rgb;
@@ -193,32 +188,45 @@ impl Filming {
     }
 }
 
+enum Film {
+    Reference(Curve),
+    Stock(Filming),
+}
+
+impl Film {
+    fn density(&self, rgb: DVec3) -> f64 {
+        match self {
+            Self::Reference(curve) => curve.density(color::AP1_TO_XYZ.row(1).dot(rgb)),
+            Self::Stock(film) => film.profile.exposure.sample(film.exposure(rgb)),
+        }
+    }
+}
+
 pub struct Model {
     selection: Selection,
     paper: &'static data::Paper,
-    film: Option<Filming>,
+    film: Film,
+    gray_density: f64,
 }
 impl Model {
     pub fn new(selection: impl Into<Selection>) -> Self {
         let selection = selection.into();
+        let film = match selection.negative {
+            Some(stock) => Film::Stock(Filming::new(stock)),
+            None => Film::Reference(Reference::BLACK_AND_WHITE.curve()),
+        };
         Self {
             selection,
             paper: &data::catalog().paper[selection.paper.0],
-            film: selection.negative.map(Filming::new),
+            gray_density: film.density(DVec3::splat(MIDDLE_GREY)),
+            film,
         }
     }
+
     fn exposure(&self, rgb: DVec3) -> f64 {
-        if let Some(film) = &self.film {
-            let density = film.profile.exposure.sample(film.exposure(rgb));
-            // A neutral negative attenuates the fixed printing spectrum equally
-            // at every wavelength. Gray calibration changes only printing time.
-            self.paper.positive.gray_log_h + film.gray_density - density
-        } else {
-            // A neutral reference negative leaves fixed filtration unchanged.
-            let curve = super::characteristic::reference();
-            let y = color::AP1_TO_XYZ.row(1).dot(rgb);
-            self.paper.positive.gray_log_h + curve.density(curve.gray) - curve.density(y)
-        }
+        // Neutral silver attenuates every wavelength equally. Only printing
+        // time changes to place gray; the filter and paper response stay fixed.
+        self.paper.positive.gray_log_h + self.gray_density - self.film.density(rgb)
     }
     fn density(&self, log_h: f64) -> f64 {
         self.paper.exposure.sample(log_h)

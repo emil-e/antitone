@@ -42,12 +42,18 @@ fn loading_validates_records_and_cross_record_identity() {
     let encoded = serde_json::to_value(&project).unwrap();
     for (pointer, value) in [
         ("/schema", serde_json::json!(47)),
-        ("/input/interpretation/gamma", serde_json::json!(0.)),
+        (
+            "/input/interpretation/characteristic/gamma",
+            serde_json::json!(0.),
+        ),
         (
             "/input/interpretation/dmin",
             serde_json::json!([null, 0.1, 0.1]),
         ),
-        ("/input/interpretation/response/toe", serde_json::json!(4.1)),
+        (
+            "/input/interpretation/characteristic/toe",
+            serde_json::json!(4.1),
+        ),
         ("/input/baseline/exposure", serde_json::json!("many stops")),
         ("/sources/0/path", serde_json::json!("")),
         ("/sources/1/id", serde_json::json!(1)),
@@ -118,7 +124,11 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
     );
     let InputSettings::Film {
         noise_reduction,
-        interpretation: antitone::processing::FilmInterpretation::Negative { gamma_balance, .. },
+        interpretation:
+            antitone::processing::FilmInterpretation::Negative {
+                material: antitone::processing::Material::Colour { gamma_balance },
+                ..
+            },
         ..
     } = &mut expected.input
     else {
@@ -136,7 +146,7 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
     for field in [
         "/input/baseline/exposure",
         "/input/baseline/wb/warmth",
-        "/input/interpretation/gamma_balance/warmth",
+        "/input/interpretation/material/gamma_balance/warmth",
         "/sources/0/adjustment_layers/0/adjustment/grade/wb/tint",
         "/input/noise_reduction/luminance",
         "/rendering/halation/strength",
@@ -257,7 +267,11 @@ fn invalid_records_cannot_replace_a_saved_project() {
         {
             let mut p = project.clone();
             if let InputSettings::Film {
-                interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
+                interpretation:
+                    antitone::processing::FilmInterpretation::Negative {
+                        characteristic: antitone::processing::Characteristic { gamma, .. },
+                        ..
+                    },
                 ..
             } = &mut p.input
             {

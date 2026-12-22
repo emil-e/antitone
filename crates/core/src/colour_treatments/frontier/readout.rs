@@ -91,12 +91,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bank_anchors_return_the_shared_scene_grey_from_the_native_response() {
+    fn native_grey_codes_reproduce_the_printed_bank_grey() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/frontier/positive-controls.json"
+        ))
+        .unwrap();
         for variant in Variant::all() {
             let readout = Readout::get(variant).unwrap();
             let response = super::super::density::load(variant).unwrap();
+            let expected: DVec3 =
+                serde_json::from_value(fixture["outputs"][variant.id()]["grey_ap1"].clone())
+                    .unwrap();
             assert!(
-                (response.sample(readout.grey_codes) - DVec3::splat(readout.scene_grey))
+                (response.sample(readout.grey_codes) - expected)
                     .abs()
                     .max_element()
                     < 1e-12

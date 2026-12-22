@@ -6,7 +6,6 @@ fn compression_matches_independent_chart_drives_and_keeps_the_neutral_axis() {
         "../../../../../../tests/fixtures/frontier/positive-controls.json"
     ))
     .unwrap();
-    let c = Definition::get().unwrap();
     let chart: Vec<DVec3> = serde_json::from_value(fixture["normal_inputs"].clone()).unwrap();
     assert_eq!(chart.len(), 144);
     let mixed_controls: Vec<DVec3> =
@@ -24,72 +23,22 @@ fn compression_matches_independent_chart_drives_and_keeps_the_neutral_axis() {
         .zip(compressed_controls)
         .zip(active)
     {
-        let mixed = AP1_TO_LINEAR_REC709 * x;
-        let compressed = c.compression.apply(mixed);
-        assert!((mixed - expected_mixed).abs().max_element() < 1e-12);
+        let compressed = records::scanner(x);
         assert!((compressed - expected_compressed).abs().max_element() < 1e-12);
-        if active {
-            assert_ne!(compressed, mixed);
-        } else {
-            assert_eq!(compressed, mixed);
-        }
+        assert_eq!(
+            (compressed - expected_mixed).abs().max_element() > 1e-12,
+            active
+        );
     }
     for n in [-1000., -1., 0., 0.18, 356.] {
         let x = DVec3::splat(n);
-        assert_eq!(c.compression.apply(x), x);
+        assert!(
+            (records::scanner(x) - x.max(DVec3::ZERO))
+                .abs()
+                .max_element()
+                < 1e-12
+        );
     }
-}
-
-#[test]
-fn positive_basis_is_bradford_adapted_linear_rec709() {
-    let primary = |x: f64, y: f64| DVec3::new(x / y, 1., (1. - x - y) / y);
-    let primaries = DMat3::from_cols(
-        primary(0.64, 0.33),
-        primary(0.30, 0.60),
-        primary(0.15, 0.06),
-    );
-    let white = primary(0.3127, 0.3290);
-    let rec709_to_xyz = primaries * DMat3::from_diagonal(primaries.inverse() * white);
-    let ap1_to_xyz = crate::color::AP1_TO_XYZ;
-    let bradford = crate::color::BRADFORD;
-    let adaptation = bradford.inverse()
-        * DMat3::from_diagonal((bradford * white) / (bradford * ap1_to_xyz * DVec3::ONE))
-        * bradford;
-    let expected = rec709_to_xyz.inverse() * adaptation * ap1_to_xyz;
-    for (actual, expected) in AP1_TO_LINEAR_REC709
-        .to_cols_array()
-        .into_iter()
-        .zip(expected.to_cols_array())
-    {
-        assert!((actual - expected).abs() < 1e-12);
-    }
-}
-
-#[test]
-fn extreme_compression_is_radial_scale_equivariant_and_smooth_at_its_knee() {
-    let c = Definition::get().unwrap().compression;
-    for x in [
-        DVec3::new(1., 0., 0.3),
-        DVec3::new(1., -0.2, 0.4),
-        DVec3::new(0.01, -1., -0.5),
-    ] {
-        let mapped = c.apply(x);
-        assert!(mapped.min_element() > 0.);
-        assert_eq!(mapped.max_element(), x.max_element());
-        let a = x - DVec3::splat(x.max_element());
-        let b = mapped - DVec3::splat(x.max_element());
-        assert!(a.cross(b).length() < 1e-12);
-        for scale in [1e-4, 1., 1e4] {
-            assert!(
-                (c.apply(scale * x) - scale * mapped).abs().max_element()
-                    < 1e-10 * (1. + scale * mapped.abs().max_element())
-            );
-        }
-    }
-    let h = 1e-6;
-    let distance = |r| 1. - c.apply(DVec3::new(1., 1. - r, 0.5)).y;
-    assert!(((distance(c.knee + h) - distance(c.knee - h)) / (2. * h) - 1.).abs() < 1e-6);
-    assert!((distance(c.knee) - c.knee).abs() < 1e-14);
 }
 
 #[test]
@@ -118,23 +67,25 @@ fn neutral_readout_matches_independently_sampled_bank_controls() {
 }
 
 #[test]
-fn positive_readout_keeps_black_and_grey_fixed_across_different_straight_line_slopes() {
+fn both_banks_place_scene_grey_and_read_the_same_reference_density_above_black() {
+    use std::f64::consts::{FRAC_PI_4, SQRT_2};
+
+    let definition = Definition::get().unwrap();
     for variant in Variant::all() {
         let readout = Readout::get(variant).unwrap();
-        let definition = Definition::get().unwrap();
         let entry = Entry::new(variant).unwrap();
-        let black = *definition.native_black_codes.get(variant);
-        assert_eq!(entry.coordinates(DVec3::ZERO).unwrap(), black);
-        assert_eq!(entry.coordinates(-DVec3::ONE).unwrap(), black);
-        let grey = entry.coordinates(DVec3::splat(readout.scene_grey)).unwrap();
-        assert!((grey - readout.grey_codes).abs().max_element() < 1e-12);
+        let at = |x| entry.coordinates(DVec3::splat(x)).unwrap();
+        assert!((at(0.18) - readout.grey_codes).abs().max_element() < 1e-12);
+        assert_eq!(at(-1.), at(0.));
+
+        // At the colour speed point the negative adds 0.15 OD over base.
+        let speed = 0.18 * SQRT_2 / (12.5 * FRAC_PI_4);
+        let scale = definition.codes_per_od * readout.gains * *definition.neutral_rows.get(variant);
+        let density = (at(speed) - at(0.)) / scale;
+        assert!((density - DVec3::splat(0.15)).abs().max_element() < 1e-12);
 
         // A stop well above the knee and below native code compression.
-        let at = |x| entry.coordinates(DVec3::splat(x)).unwrap();
-        let expected = std::f64::consts::LN_2
-            * definition.codes_per_log
-            * readout.gains
-            * *definition.neutral_rows.get(variant);
+        let expected = 0.6 * 2_f64.log10() * scale;
         assert!(
             ((at(4.) - at(2.)) / expected - DVec3::ONE)
                 .abs()

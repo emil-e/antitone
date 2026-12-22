@@ -1,5 +1,5 @@
 use super::*;
-use antitone::processing::{Calibration, DEFAULT_GAMMA, InputSettings, Response};
+use antitone::processing::{Calibration, InputSettings};
 
 fn vignette(order: Order, coefficients: &[i16]) -> Entry {
     (0x7032, 8, order.signed(coefficients))
@@ -192,18 +192,9 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     let neutral = scan.camera_to_ap1() * (center_camera * estimated.gain([32., 32.]).unwrap());
     assert!((neutral - DVec3::splat(neutral.y)).abs().max_element() < 1e-12);
     let mut project = Project {
-        input: InputSettings::Film {
-            interpretation: antitone::processing::FilmInterpretation::Negative {
-                dmin: Some(DVec3::splat(0.7)),
-                response: Response::film(),
-                gamma: DEFAULT_GAMMA,
-                gamma_balance: Default::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        },
+        input: InputSettings::negative(Calibration {
+            dmin: DVec3::splat(0.7),
+        }),
         ..Default::default()
     };
     let id = project
@@ -225,7 +216,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
             .image_recipe_for_native(id, &scan, None)
             .unwrap()
             .neutral
-            .input
+            .input()
             .calibration()
             .unwrap(),
         base
@@ -239,10 +230,10 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
     assert_eq!(
         (base).validate().unwrap(),
-        recipe.neutral.input.calibration().unwrap()
+        recipe.neutral.input().calibration().unwrap()
     );
     recipe.neutral.require_source(&scan).unwrap();
-    assert_eq!(recipe.neutral.correction.as_ref(), Some(&field));
+    assert_eq!(recipe.neutral.correction(), Some(&field));
     let directory = tempfile::tempdir().unwrap();
     let saved = directory.path().join("shaded.antitone");
     project.save(&saved, Save::New).unwrap();
@@ -258,10 +249,10 @@ fn headroom_measurements_compose_with_residual_flat_field() {
             .image_recipe_for_native(id, &scan, None)
             .unwrap()
             .neutral
-            .correction
+            .correction()
             .is_none()
     );
-    assert_eq!(recipe.neutral.correction.as_ref(), Some(&field));
+    assert_eq!(recipe.neutral.correction(), Some(&field));
     let mut low_light = reopened;
     if let InputSettings::Film {
         interpretation: antitone::processing::FilmInterpretation::Negative { dmin, .. },

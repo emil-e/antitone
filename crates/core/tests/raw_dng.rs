@@ -252,7 +252,7 @@ fn authored_dng_scan_keeps_crop_proxy_centres_and_original_reference_values() {
 
 #[test]
 fn authored_raw_uses_measured_dmin_and_keeps_libraw_matrix_agreement() {
-    use antitone::processing::{Calibration, Inversion, NegativeInput, Response};
+    use antitone::processing::{Calibration, Characteristic, InputPipeline, NegativeInput};
     let scan = DevelopedSource::open_fixture(&fixture(), None).unwrap();
     let calibration = Calibration {
         dmin: antitone::sampling::camera::reference(
@@ -273,12 +273,17 @@ fn authored_raw_uses_measured_dmin_and_keeps_libraw_matrix_agreement() {
         antitone::sampling::camera::reference(&scan, None, [80, 16, 32, 32].into()).unwrap();
     assert!(dense.cmplt(calibration.dmin * 10_f64.powf(-0.15)).all());
     for gamma in [0.1, 0.65, 1., 3.] {
-        let inversion = Inversion::new(NegativeInput {
-            calibration,
-            response: Response::film(),
-            gamma,
-            gamma_balance: antitone::color::Balance::default(),
-        })
+        let inversion = InputPipeline::new(
+            NegativeInput {
+                calibration,
+                characteristic: Characteristic {
+                    gamma,
+                    ..Default::default()
+                },
+                kind: Default::default(),
+            },
+            scan.camera_to_ap1(),
+        )
         .unwrap();
         assert!(
             inversion
@@ -393,7 +398,10 @@ fn authored_export_image() -> (antitone::export::ImageSize, Vec<DVec3>) {
         }
     }
     assert!(working.iter().any(|v| v.max_element() > 1.));
-    assert!(working.iter().any(|v| v.min_element() < 0.));
+    // Add a signed grading probe: the authored camera patches alone need not
+    // produce a negative component, especially after conversion to AP0.
+    working[0] = DVec3::new(-0.5, 0.04, 0.15);
+    assert!((antitone::color::ap1_to_ap0() * working[0]).min_element() < 0.);
     let size = ImageSize {
         width: scan.area().width,
         height: scan.area().height,
@@ -403,7 +411,7 @@ fn authored_export_image() -> (antitone::export::ImageSize, Vec<DVec3>) {
 
 #[cfg(all(feature = "export", feature = "ocio-reference"))]
 #[test]
-fn authored_dng_model5_exports_reopen_as_rgb16_tiff_and_ap0_exr() {
+fn authored_dng_negative_exports_reopen_as_rgb16_tiff_and_ap0_exr() {
     use crate::ocio::CpuRenderer;
     use antitone::{
         color::ap1_to_ap0,

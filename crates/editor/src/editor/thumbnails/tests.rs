@@ -314,7 +314,7 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
     let mut recreated = corrected.clone();
     Arc::make_mut(recreated.version.recipe_mut().unwrap())
         .neutral
-        .correction = Some(Arc::new((**corrected.field().unwrap()).clone()));
+        .set_correction(Some(Arc::new((**corrected.field().unwrap()).clone())));
     assert_eq!(corrected, recreated);
     *document.project.input.flat_field_mut().unwrap() = None;
     assert_eq!(key(&document, id), plain);
@@ -2166,18 +2166,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         let id = document
             .register_with_development(source, [0, 0, 2, 1], development)
             .unwrap();
-        document.project.input = crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative {
-                dmin: None,
-                response: crate::processing::Response::film(),
-                gamma: crate::processing::DEFAULT_GAMMA,
-                gamma_balance: Default::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        };
+        document.project.input = crate::processing::InputSettings::default();
         let disk = disk::DiskCache::at(directory.path().join("cache"));
         disk.store(
             &document.source_key(id).unwrap(),

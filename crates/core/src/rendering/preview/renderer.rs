@@ -144,7 +144,7 @@ impl PreviewRenderer {
 
     /// Source inspection has no display effects. A positive may still show an earlier edit.
     pub fn preview_issue(&self, frame: &super::DisplayFrame) -> Option<super::DisplayIssue> {
-        Self::display_issue(Some(self), &frame.capture().recipe()?.luts)
+        Self::display_issue(Some(self), &frame.capture().recipe()?.treatments)
     }
 
     pub async fn display_output(

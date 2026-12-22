@@ -216,7 +216,7 @@ fn amount_identity_is_exact_at_every_preserve_and_pivot() {
 }
 
 #[test]
-fn grade_follows_exposure_wb_and_preserves_camera_floor_flags() {
+fn grade_follows_exposure_and_wb_even_with_zero_or_above_base_camera_light() {
     let calibration = Calibration {
         dmin: DVec3::splat(0.2),
     };
@@ -245,30 +245,16 @@ fn grade_follows_exposure_wb_and_preserves_camera_floor_flags() {
         },
         ..base
     };
-    let original = antitone::grade::GradingSnapshot::new(vec![
-        antitone::adjustment_layers::AdjustmentLayer::global(base),
-    ])
-    .and_then(|layers| {
-        antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-            input_for(calibration),
-            roll,
-            layers,
-            matrix,
-        )
-    })
-    .unwrap();
-    let pipeline = antitone::grade::GradingSnapshot::new(vec![
-        antitone::adjustment_layers::AdjustmentLayer::global(photo),
-    ])
-    .and_then(|layers| {
-        antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-            input_for(calibration),
-            roll,
-            layers,
-            matrix,
-        )
-    })
-    .unwrap();
+    let pipeline = |settings| {
+        let layers = antitone::grade::GradingSnapshot::new(vec![
+            antitone::adjustment_layers::AdjustmentLayer::global(settings),
+        ])
+        .unwrap();
+        antitone::adjustment_layers::AdjustmentLayerPipeline::new(calibration, roll, layers, matrix)
+            .unwrap()
+    };
+    let original = pipeline(base);
+    let pipeline = pipeline(photo);
     let grade = Grade::new(photo).unwrap();
     for scan in [DVec3::new(0., 0.05, 0.03), DVec3::new(0.3, 0.1, 0.05)] {
         let before = original.apply(scan, [0, 0]).unwrap();
@@ -512,20 +498,5 @@ fn grade_sections_roundtrip_exactly_and_reject_unknown_fields() {
         let mut value = serde_json::to_value(photo).unwrap();
         value.pointer_mut(path).unwrap()["unknown"] = 1.into();
         assert!(serde_json::from_value::<GradeSettings>(value).is_err());
-    }
-}
-
-fn input_for(cal: antitone::processing::Calibration) -> antitone::processing::InputSettings {
-    antitone::processing::InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative {
-            dmin: Some(cal.dmin),
-            response: antitone::processing::Response::film(),
-            gamma: antitone::processing::DEFAULT_GAMMA,
-            gamma_balance: antitone::color::Balance::default(),
-        },
-        noise_reduction: Default::default(),
-        flat_field: None,
-        baseline: Default::default(),
-        scan_orientation: Default::default(),
     }
 }

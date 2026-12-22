@@ -1,5 +1,6 @@
 //! Captured photographic input transforms and source-inspection interpretation.
 
+use super::model::Conversion;
 #[cfg(feature = "render")]
 use crate::evaluation::{Function, Value, value};
 use crate::{Error, processing::InputInterpretation};
@@ -8,11 +9,12 @@ use crate::{
     photographic::parameters::{CameraMatrix, ProcessingParameters},
 };
 use glam::DMat3;
+use std::hash::{Hash, Hasher};
 
 /// The source viewer's transform over ungraded working light.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InspectionView {
-    matrix: DMat3,
+    pub(super) matrix: DMat3,
 }
 
 impl InspectionView {
@@ -111,17 +113,32 @@ pub struct InputTransform(std::sync::Arc<PreparedInput>);
 struct PreparedInput {
     input: InputInterpretation,
     matrix: DMat3,
-    parameters: ProcessingParameters,
-    camera: CameraMatrix,
+    conversion: Conversion,
 }
 
 impl PartialEq for InputTransform {
     fn eq(&self, other: &Self) -> bool {
-        self.input() == other.input() && self.matrix() == other.matrix()
+        self.input() == other.input() && self.colour_basis() == other.colour_basis()
+    }
+}
+
+impl Hash for InputTransform {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.input().hash(state);
+        if let Some(matrix) = self.colour_basis() {
+            for coefficient in matrix.to_cols_array() {
+                crate::float_hash::f64(coefficient, state);
+            }
+        }
     }
 }
 
 impl InputTransform {
+    // The source retains its camera basis for inspection, but B&W uses no colour transform.
+    fn colour_basis(&self) -> Option<DMat3> {
+        (!self.input().is_black_and_white()).then(|| self.matrix())
+    }
+
     #[cfg(feature = "project")]
     pub(crate) fn from_recipe(recipe: &crate::image_recipe::SourceRecipe) -> Result<Self, Error> {
         let (input, matrix) = recipe.processing_transform()?;
@@ -130,16 +147,25 @@ impl InputTransform {
 
     pub fn new(input: impl Into<InputInterpretation>, matrix: DMat3) -> Result<Self, Error> {
         let input = input.into();
-        crate::source::validate_camera_matrix(matrix)?;
-        let camera = CameraMatrix::new(matrix)?;
-        let parameters =
-            ProcessingParameters::interpret(input, Default::default(), DMat3::IDENTITY)?;
+        let conversion = Conversion::new(input, matrix)?;
+        match conversion {
+            Conversion::Digital(matrix) => {
+                CameraMatrix::new(matrix)?;
+            }
+            Conversion::Colour { calibration, .. }
+            | Conversion::BlackAndWhite { calibration, .. } => {
+                super::operation::require_base(calibration)?;
+            }
+        }
         Ok(Self(std::sync::Arc::new(PreparedInput {
             input,
             matrix,
-            parameters,
-            camera,
+            conversion,
         })))
+    }
+
+    pub(super) fn conversion(&self) -> &Conversion {
+        &self.0.conversion
     }
 
     pub(crate) fn input(&self) -> InputInterpretation {
@@ -172,14 +198,6 @@ impl InputTransform {
         ProcessingSource::new_continuous(device, pixels, self.matrix(), geometry)
     }
 
-    pub(crate) fn neutral_parameters(&self) -> ProcessingParameters {
-        self.0.parameters
-    }
-
-    pub(super) fn packed_camera(&self) -> CameraMatrix {
-        self.0.camera
-    }
-
     #[cfg(all(test, feature = "raw", feature = "project", feature = "render"))]
     pub(crate) fn matches_developed(
         &self,
@@ -190,43 +208,5 @@ impl InputTransform {
             .input()
             .positive_matrix(source.camera_to_ap1(), reference_ev)?
             == self.matrix())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn input_content_is_not_the_packed_shader_encoding() {
-        let input = crate::processing::InputInterpretation::Film(
-            crate::processing::FilmInterpretation::Negative {
-                dmin: Some(glam::DVec3::splat(0.8)),
-                response: crate::processing::Response::film(),
-                gamma: 0.75,
-                gamma_balance: Default::default(),
-            },
-        );
-        let a = InputTransform::new(input, DMat3::IDENTITY).unwrap();
-        let mut changed = input;
-        if let crate::processing::InputInterpretation::Film(
-            crate::processing::FilmInterpretation::Negative { gamma, .. },
-        ) = &mut changed
-        {
-            *gamma = gamma.next_up();
-        }
-        let b = InputTransform::new(changed, DMat3::IDENTITY).unwrap();
-        let packed_a = a.neutral_parameters();
-        let packed_b = b.neutral_parameters();
-        assert_eq!(
-            bytemuck::bytes_of(&packed_a),
-            bytemuck::bytes_of(&packed_b),
-            "control must collide after packing"
-        );
-        assert_ne!(
-            a, b,
-            "captured input content must distinguish the original parameters"
-        );
-        assert_eq!(a, InputTransform::new(input, DMat3::IDENTITY).unwrap());
     }
 }

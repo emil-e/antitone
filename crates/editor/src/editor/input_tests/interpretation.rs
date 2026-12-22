@@ -139,16 +139,18 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
                 if let InputSettings::Film {
                     interpretation:
                         crate::processing::FilmInterpretation::Negative {
-                            gamma,
-                            response,
-                            gamma_balance: balance,
+                            characteristic,
+                            material:
+                                crate::processing::Material::Colour {
+                                    gamma_balance: balance,
+                                },
                             ..
                         },
                     ..
                 } = &mut project.input
                 {
-                    *gamma = 0.9;
-                    *response = crate::processing::Response {
+                    *characteristic = crate::processing::Characteristic {
+                        gamma: 0.9,
                         toe: 3.,
                         shoulder: 0.01,
                     };

@@ -158,8 +158,11 @@ fn stock_readout_has_only_diagonal_neutral_slopes_and_keeps_native_grey() {
                 &AtomicBool::new(false),
             )
             .unwrap();
+            let expected = model
+                .response
+                .sample(Readout::get(variant).unwrap().grey_codes);
             assert!(
-                (model.ap1(DVec3::splat(0.18)).unwrap() - DVec3::splat(0.18))
+                (model.ap1(DVec3::splat(0.18)).unwrap() - expected)
                     .abs()
                     .max_element()
                     < 1e-12

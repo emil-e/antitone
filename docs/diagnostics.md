@@ -141,10 +141,10 @@ mkdir -p .cache/roll-check
 .cache/roll-check/image-contacts sheet .cache/roll-check/source-contact.png .cache/roll-check/source/*.png
 ```
 
-Group scans deliberately; frame counts do not establish physical roll identity. Supply a private JSON array (`sources` are ordered photos; optional `reference` supplies correction; optional `area` sets the shared window in the displayed scan’s source coordinates as `[x,y,width,height]`):
+Group scans deliberately; frame counts do not establish physical roll identity. Supply a private JSON array with ordered `sources` per roll. Set `black_and_white` to `true` for B&W; the default is colour. Optional `reference` supplies correction and `area` sets the shared window in the displayed scan’s source coordinates as `[x,y,width,height]`:
 
 ```json
-[{"name":"roll-name","sources":["/absolute/photo.ARW"],"reference":null,"area":null}]
+[{"name":"roll-name","sources":["/absolute/photo.ARW"],"black_and_white":false,"reference":null,"area":null}]
 ```
 
 ```sh
@@ -156,7 +156,7 @@ cargo test --locked --offline --release -p antitone-editor --lib diagnose_sample
   .cache/roll-check/FRESH_OUTPUT/roll-name/*.tif
 ```
 
-This runs Analyze offscreen after import and optional correction. Without an override, the first displayed photo’s automatic window bounds the preview statistics. These measurements describe the diagnostic preview grid, not the samples admitted by Analyze. [Implementation](../crates/editor/src/editor/analysis/diagnostics.rs) owns report fields.
+This runs Analyze offscreen after import and optional correction. Without an override, the first displayed photo’s automatic window bounds the preview statistics. The reported lower tails describe preview camera light, not the [corrected density tails](roll-analysis.md#3-fit-channel-gamma-from-the-measured-spans) used for Gamma Balance. [Implementation](../crates/editor/src/editor/analysis/diagnostics.rs) owns report fields.
 
 ## Responsive image scopes
 

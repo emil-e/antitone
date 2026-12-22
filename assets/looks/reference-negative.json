@@ -1,6 +1,15 @@
 {
-  "gamma": 0.6,
-  "toe": 2.5,
-  "knee": 0.0044459647893383926,
-  "gray": 0.18
+  "meter_constant": 12.5,
+  "colour": {
+    "gamma": 0.6,
+    "toe": 2.5,
+    "speed_density": 0.15,
+    "speed_exposure": 1.4142135623730951
+  },
+  "black_and_white": {
+    "gamma": 0.65,
+    "toe": 2.5,
+    "speed_density": 0.1,
+    "speed_exposure": 0.8
+  }
 }

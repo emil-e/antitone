@@ -32,7 +32,3 @@ fn matrix_product(columns: array<vec4f, 3>, rgb: array<f32, 3>) -> array<f32, 3>
     }
     return output;
 }
-
-fn camera_positive_to_ap1(rgb: array<f32, 3>) -> array<f32, 3> {
-    return matrix_product(camera_matrix.columns, rgb);
-}

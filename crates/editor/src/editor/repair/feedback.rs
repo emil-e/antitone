@@ -180,13 +180,12 @@ mod tests {
         .unwrap();
         assert!(state.repair(&changed, &changed.repairs[0]) == RepairFeedback::Pending);
         let mut changed = recipe.clone();
-        let crate::processing::InputInterpretation::Film(
-            crate::processing::FilmInterpretation::Negative { gamma, .. },
-        ) = &mut changed.neutral.input
+        let crate::image_recipe::SourceInput::Scan { interpretation, .. } =
+            &mut changed.neutral.input
         else {
             panic!("fixture must supply a negative interpretation");
         };
-        *gamma += 0.1;
+        interpretation.characteristic.gamma += 0.1;
         assert!(state.repair(&changed, &changed.repairs[0]) == RepairFeedback::Pending);
         assert!(state.repair(&changed, &changed.repairs[1]) == RepairFeedback::Pending);
     }

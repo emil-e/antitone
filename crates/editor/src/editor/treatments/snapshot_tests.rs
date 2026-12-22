@@ -126,7 +126,12 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
                 request
             });
             assert_eq!(
-                captured.photos[0].test_recipe().unwrap().luts.lut.as_ref(),
+                captured.photos[0]
+                    .test_recipe()
+                    .unwrap()
+                    .treatments
+                    .lut
+                    .as_ref(),
                 Some(if accept_before_capture {
                     &chosen
                 } else {
@@ -145,7 +150,12 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
                 editor.capture_export(&draft).unwrap()
             });
             assert_eq!(
-                after.photos[0].test_recipe().unwrap().luts.lut.as_ref(),
+                after.photos[0]
+                    .test_recipe()
+                    .unwrap()
+                    .treatments
+                    .lut
+                    .as_ref(),
                 Some(&chosen)
             );
             let captured_path = captured.photos[0].path.clone();

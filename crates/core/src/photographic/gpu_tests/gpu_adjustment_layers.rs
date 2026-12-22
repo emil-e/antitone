@@ -2,7 +2,6 @@
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::test_support::CameraFixture;
-use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::reference;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
@@ -18,11 +17,10 @@ use antitone::geometry::SourceRegion;
 use antitone::grade::GradeSettings;
 use antitone::grade::GradingSnapshot;
 use antitone::processing::Calibration;
-use antitone::processing::DEFAULT_GAMMA;
 use antitone::processing::FilmBaseline;
 use antitone::processing::InputSettings;
+use antitone::processing::NegativeInput;
 use antitone::processing::Pipeline;
-use antitone::processing::Response;
 use glam::{DMat3, DVec2, DVec3};
 use std::sync::Arc;
 
@@ -40,7 +38,9 @@ fn context() -> (wgpu::Device, crate::gpu::submission::Queue, CameraFixture) {
 
 fn calibration() -> Calibration {
     Calibration {
-        dmin: DVec3::new(0.19, 0.14, 0.12),
+        // Anchor in native codes. The near-base probe then has one code of
+        // blue attenuation, not a fractional-code mismatch magnified by the toe.
+        dmin: DVec3::new(12452., 9175., 7865.) / 65535.,
     }
 }
 
@@ -68,9 +68,8 @@ fn codes(point: [u32; 2]) -> [u16; 4] {
         1 => [65535, 0, 65535, 42],
         2 => [65535; 4],
         3 => [12452, 9175, 7864, 65535],
-        // Dense green stays below base in every channel and drives blue negative
-        // through the camera matrix, independently of above-base clipping.
-        4 => [8000, 256, 5000, 123],
+        // Dense blue produces signed AP1 even before grading.
+        4 => [8000, 5000, 16, 123],
         _ => [
             point[0].wrapping_mul(1871) as u16,
             point[1].wrapping_mul(7919) as u16,
@@ -105,7 +104,6 @@ fn source(
     (source, pixels)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn read(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
@@ -113,7 +111,6 @@ fn read(
     source: &ProcessingSource,
     n: usize,
     grade: &AuthoredPhotograph,
-    legacy: Option<ProcessingParameters>,
 ) -> Vec<[f32; 4]> {
     let size = n as u64 * 16;
     assert_eq!(size, source.byte_len() * 2);
@@ -132,13 +129,9 @@ fn read(
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
-    if let Some(parameters) = legacy {
-        kernel.encode(device, &mut encoder, source, &output, parameters);
-    } else {
-        kernel
-            .encode_grade(device, &mut encoder, source, &output, grade)
-            .unwrap();
-    }
+    kernel
+        .encode_grade(device, &mut encoder, source, &output, grade)
+        .unwrap();
     encoder.copy_buffer_to_buffer(&output, 0, &read, 0, size);
     queue.submit([encoder.finish()]);
     let (tx, rx) = std::sync::mpsc::channel();
@@ -369,15 +362,7 @@ fn analytic_linear_radial_and_ordered_weighted_controls_match_independent_refere
             .unwrap();
             assert_eq!(grade.snapshot(), &snapshot);
             let grade = grade.with_flat_field(corrected.then(|| gpu_field.clone()));
-            let actual = read(
-                &device,
-                &queue,
-                &kernel,
-                &source,
-                pixels.len(),
-                &grade,
-                None,
-            );
+            let actual = read(&device, &queue, &kernel, &source, pixels.len(), &grade);
             assert_reference(
                 &actual,
                 &pixels,
@@ -447,15 +432,7 @@ fn roll_and_photo_wb_precede_local_grading_at_the_current_default_gamma() {
     )
     .unwrap();
     let (source, pixels) = source(&device, area, size, matrix());
-    let actual = read(
-        &device,
-        &queue,
-        &kernel,
-        &source,
-        pixels.len(),
-        &grade,
-        None,
-    );
+    let actual = read(&device, &queue, &kernel, &source, pixels.len(), &grade);
     assert_reference(
         &actual,
         &pixels,
@@ -492,18 +469,9 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
             ),
         ]
     }) {
-        let input = InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative {
-                dmin: Some(calibration().dmin),
-                response: Response::film(),
-                gamma,
-                gamma_balance: Balance::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        };
+        let mut input = NegativeInput::from(calibration());
+        input.characteristic.gamma = gamma;
+        let input = InputSettings::from(input);
         let roll = FilmBaseline::default();
         let layers: Vec<_> = (0..count)
             .map(|i| AdjustmentLayer {
@@ -560,15 +528,7 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
                 panic!("gamma={gamma} global={global:?} count={count} matrix={matrix:?}: {error}")
             });
             let (source, pixels) = source(&device, area, size, matrix);
-            let actual = read(
-                &device,
-                &queue,
-                &kernel,
-                &source,
-                pixels.len(),
-                &grade,
-                None,
-            );
+            let actual = read(&device, &queue, &kernel, &source, pixels.len(), &grade);
             assert_reference(
                 &actual,
                 &pixels,
@@ -616,7 +576,6 @@ fn default_response_ordered_locals_preserve_corrected_noisy_shadows() {
         })
         .collect();
     let roll = FilmBaseline::default();
-    assert_eq!(DEFAULT_GAMMA, antitone::processing::DEFAULT_GAMMA);
     for corrected in [false, true] {
         let cal = if corrected {
             (calibration()).validate().unwrap()
@@ -682,15 +641,7 @@ fn default_response_ordered_locals_preserve_corrected_noisy_shadows() {
                 AuthoredPhotograph::new(&device.limits(), cal, roll, snapshot, matrix(), area)
                     .unwrap();
             let grade = grade.with_flat_field(gpu_field.clone());
-            let actual = read(
-                &device,
-                &queue,
-                &kernel,
-                &source,
-                pixels.len(),
-                &grade,
-                None,
-            );
+            let actual = read(&device, &queue, &kernel, &source, pixels.len(), &grade);
             let global = Pipeline::new(cal, roll, matrix()).unwrap();
             let mut signed = false;
             let mut hdr = false;
@@ -761,15 +712,7 @@ fn local_bypasses_preserve_bits_and_only_active_masks_require_geometry() {
     )
     .unwrap();
 
-    let baseline = read(
-        &device,
-        &queue,
-        &kernel,
-        &source,
-        pixels.len(),
-        &prepared,
-        None,
-    );
+    let baseline = read(&device, &queue, &kernel, &source, pixels.len(), &prepared);
     assert_reference(
         &baseline,
         &pixels,
@@ -848,15 +791,7 @@ fn local_bypasses_preserve_bits_and_only_active_masks_require_geometry() {
             )
             .unwrap();
         }
-        let actual = read(
-            &device,
-            &queue,
-            &kernel,
-            &source,
-            pixels.len(),
-            &prepared,
-            None,
-        );
+        let actual = read(&device, &queue, &kernel, &source, pixels.len(), &prepared);
         assert_eq!(bits(&actual), bits(&baseline));
     }
 }
@@ -900,15 +835,7 @@ fn source_centres_at_nonzero_origins_preserve_fractional_mask_geometry() {
             area,
         )
         .unwrap();
-        let actual = read(
-            &device,
-            &queue,
-            &kernel,
-            &source,
-            pixels.len(),
-            &grade,
-            None,
-        );
+        let actual = read(&device, &queue, &kernel, &source, pixels.len(), &grade);
         assert_reference(
             &actual,
             &pixels,
@@ -985,15 +912,7 @@ fn proxy_and_padded_tiles_agree_with_same_full_source_pixels() {
     )
     .unwrap();
     let (full, full_pixels) = source(&device, area, [27, 24], matrix());
-    let full_output = read(
-        &device,
-        &queue,
-        &kernel,
-        &full,
-        full_pixels.len(),
-        &grade,
-        None,
-    );
+    let full_output = read(&device, &queue, &kernel, &full, full_pixels.len(), &grade);
     for (region, size) in [
         (area, [7, 5]),
         (SourceRegion::from([120, 80, 10, 24]), [10, 24]),
@@ -1002,15 +921,7 @@ fn proxy_and_padded_tiles_agree_with_same_full_source_pixels() {
     ] {
         let raster = SourceRaster::new(region, size).unwrap();
         let (source, pixels) = source(&device, region, size, matrix());
-        let output = read(
-            &device,
-            &queue,
-            &kernel,
-            &source,
-            pixels.len(),
-            &grade,
-            None,
-        );
+        let output = read(&device, &queue, &kernel, &source, pixels.len(), &grade);
         for (i, pixel) in output.iter().enumerate() {
             let xy = raster
                 .source_pixel([i as u32 % size[0], i as u32 / size[0]])
@@ -1034,18 +945,9 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
         start: SourcePoint([0., 0.]),
         end: SourcePoint([1., 0.]),
     };
-    let input = InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative {
-            dmin: Some(calibration().dmin),
-            response: Response::film(),
-            gamma: 0.65,
-            gamma_balance: Balance::default(),
-        },
-        noise_reduction: Default::default(),
-        flat_field: None,
-        baseline: Default::default(),
-        scan_orientation: Default::default(),
-    };
+    let mut input = NegativeInput::from(calibration());
+    input.characteristic.gamma = 0.65;
+    let input = InputSettings::from(input);
     let roll = FilmBaseline::default();
     let camera_matrix = matrix();
     let (source, pixels) = source(&device, area, [8, 8], camera_matrix);
@@ -1059,15 +961,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
         area,
     )
     .unwrap();
-    let baseline = read(
-        &device,
-        &queue,
-        &kernel,
-        &source,
-        pixels.len(),
-        &upstream,
-        None,
-    );
+    let baseline = read(&device, &queue, &kernel, &source, pixels.len(), &upstream);
     let raster = SourceRaster::new(area, [8, 8]).unwrap();
     assert_reference(
         &baseline,
@@ -1107,15 +1001,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
                 area,
             )
             .unwrap();
-            let actual = read(
-                &device,
-                &queue,
-                &kernel,
-                &source,
-                pixels.len(),
-                &prepared,
-                None,
-            );
+            let actual = read(&device, &queue, &kernel, &source, pixels.len(), &prepared);
             // Film-base inversion rounding is amplified by nonlinear grading.
             // Check inversion independently above, then grade its actual f32 samples.
             for (i, (actual, baseline)) in actual.iter().zip(&baseline).enumerate() {
@@ -1188,24 +1074,8 @@ fn ordered_attenuation_and_amplification_restore_the_input() {
         area,
     )
     .unwrap();
-    let expected = read(
-        &device,
-        &queue,
-        &kernel,
-        &source,
-        pixels.len(),
-        &identity,
-        None,
-    );
-    let actual = read(
-        &device,
-        &queue,
-        &kernel,
-        &source,
-        pixels.len(),
-        &grade,
-        None,
-    );
+    let expected = read(&device, &queue, &kernel, &source, pixels.len(), &identity);
+    let actual = read(&device, &queue, &kernel, &source, pixels.len(), &grade);
     for (a, b) in actual.iter().zip(expected) {
         for c in 0..3 {
             assert!((a[c] - b[c]).abs() <= 1e-5 * b[c].abs().max(1.));
@@ -1246,15 +1116,7 @@ fn unrepresentable_masks_are_no_ops_even_when_inverted() {
             area,
         )
         .unwrap();
-        read(
-            &device,
-            &queue,
-            &kernel,
-            &camera,
-            pixels.len(),
-            &grade,
-            None,
-        )
+        read(&device, &queue, &kernel, &camera, pixels.len(), &grade)
     };
     let ungraded = render(vec![]);
     let expected = render(vec![global]);
@@ -1318,7 +1180,6 @@ fn extreme_stacks_render_but_mismatched_camera_basis_rejects() {
             &deep_source,
             deep_pixels.len(),
             &deep_grade,
-            None,
         );
         assert!(actual.iter().flatten().all(|value| value.is_finite()));
         assert!(

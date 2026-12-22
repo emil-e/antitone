@@ -7,7 +7,7 @@ use crate::{
     geometry::{Composition, Orientation, QuarterTurns, SourcePoint},
     grade::{GradeSettings, GradingSnapshot},
     photographic::stages::flat_field::GpuFlatField,
-    processing::{Calibration, FilmBaseline},
+    processing::{Calibration, Characteristic, FilmBaseline, NegativeInput},
     render_fixture::RenderFixture,
     rendering::execution::test_support::OutputReference,
     scan::DevelopedSource,
@@ -290,6 +290,49 @@ fn scene_processing_matches_scalar_model_before_storage_on_exact_and_rotated_pat
             composition,
             &pixels,
         );
+    }
+}
+
+#[test]
+fn monochrome_originals_measure_total_transmitted_light_before_grading() {
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let (scan, calibration, _) = source();
+    let area = scan.area();
+    let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
+    let mut request = controls(
+        &scan,
+        calibration,
+        GradingSnapshot::new(vec![]).unwrap(),
+        None,
+        composition,
+        OutputReference::SceneReferred,
+    );
+    let negative = NegativeInput {
+        characteristic: Characteristic {
+            gamma: 1.,
+            toe: 1.,
+            shoulder: 0.,
+        },
+        ..NegativeInput::black_and_white(calibration)
+    };
+    request.input = negative.into();
+    request.baseline.exposure = 1.;
+    let pixels = capture(&device, &queue, &renderer, request);
+
+    // In the unshaped gamma-one case the inverse at these patch centres
+    // reduces to a ratio of sums. Mixed-channel patches distinguish summing
+    // before inversion from averaging three positive records afterwards.
+    let divisor = crate::photographic::test_inputs::silver_divisor(1.);
+    for [x, y] in [[24, 24], [88, 24], [224, 32], [96, 96], [160, 96]] {
+        let t = scan.pixel(x, y).unwrap().element_sum() / calibration.dmin.element_sum();
+        let expected = 2. * (1. / t - 1.).max(0.) / divisor;
+        let actual = pixels[((y - area.y) * area.width + x - area.x) as usize];
+        for channel in &actual[..3] {
+            assert!(
+                (f64::from(*channel) - expected).abs() <= working_precision::allowance(expected),
+                "patch [{x}, {y}]: {actual:?} vs {expected}"
+            );
+        }
     }
 }
 

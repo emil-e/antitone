@@ -16,6 +16,8 @@ struct Case {
     name: String,
     sources: Vec<PathBuf>,
     #[serde(default)]
+    black_and_white: bool,
+    #[serde(default)]
     reference: Option<PathBuf>,
     #[serde(default)]
     area: Option<[u32; 4]>,
@@ -157,6 +159,16 @@ fn diagnose_sample_rolls() {
                 Duration::from_secs(300),
                 |editor, cx| editor.add_raws(case.sources.clone(), cx),
             );
+            if case.black_and_white {
+                let mut edit = editor.edit_project("Film material").unwrap();
+                edit.update(|project| {
+                    project
+                        .input
+                        .set_material(crate::processing::Material::BlackAndWhite {})
+                })
+                .unwrap();
+                editor.commit_project(edit).unwrap();
+            }
             let mut prepared = editor.document.viewer.loaded().is_some();
             if prepared && let Some(reference) = &case.reference {
                 editor = crate::editor::tests::complete_reference_operation(
@@ -176,6 +188,7 @@ fn diagnose_sample_rolls() {
                 }
             }
             let before = editor.document.accepted().project.clone();
+            assert_eq!(before.input.is_black_and_white(), case.black_and_white);
             let started = std::time::Instant::now();
             let mut picture = case.area.map(rect);
             if prepared {
@@ -201,9 +214,18 @@ fn diagnose_sample_rolls() {
             }
             let installed = editor.status.get().starts_with("Analyzed ");
             if installed {
-                for (mut after, prior) in editor
-                    .document
-                    .accepted()
+                let accepted = editor.document.accepted();
+                assert_eq!(
+                    accepted.project.input.is_black_and_white(),
+                    case.black_and_white
+                );
+                if case.black_and_white {
+                    assert_eq!(
+                        accepted.project.input.film_baseline().wb,
+                        Balance::default()
+                    );
+                }
+                for (mut after, prior) in accepted
                     .project
                     .sources
                     .clone()
@@ -234,6 +256,7 @@ fn diagnose_sample_rolls() {
             };
             let report = json!({
                 "name": case.name, "sources": case.sources, "reference": case.reference,
+                "black_and_white": case.black_and_white,
                 "explicit_area": case.area, "status": editor.status.get(), "installed": installed,
                 "seconds_analysis_and_render": started.elapsed().as_secs_f64(),
                 "project": editor.document.accepted().project, "frames": frames, "render_error": render_error,

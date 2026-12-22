@@ -1,11 +1,11 @@
 {
   "upstream_revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
   "inputs": {
-    "scripts/spektrafilm/monochrome.py": "17632c1105114e726b918ed2de9fa0f5ebb6d5adcc03940f1842b0239bccefc2",
+    "scripts/spektrafilm/monochrome.py": "398db9810e76003912770ea7ec477ed2045c53fc553d4229b676711861c972d6",
     "scripts/spektrafilm/build.py": "b48a7bd12bf29025c0de3643610e9e7dc805aa51dab67fc6f0cb75c26a7b999a",
     "scripts/spektrafilm/requirements.lock": "e1182ee0eb7b0aeb29fa75a4b11ec33ba776570f60cebba10bd74cbd2d1841f8",
-    "scripts/spektrafilm/characteristic.py": "45b0784723093edfb0715e88fa1f74c8fb5b51491b5ec0f0100c562cd86c9d4d",
-    "assets/looks/reference-negative.json": "efdca4026d604ea042019778730ffaf6bb3e47f03f3f5160db2e78f91c11cc5b",
+    "scripts/spektrafilm/characteristic.py": "beb34a60ca347da1a0cc9a2ebd0ebd2542b8d3c7bac0e6a8e0604f5e7793e74f",
+    "assets/looks/reference-negative.json": "91ffe0dbf133e0994b777dd8d42f8822bd8943a3f0a8d5b27f146a0f77e5e779",
     "assets/papers/fomabrom-variant-glossy-filter-0/source.json": "b75c8d0eed4a9004bee4902dcbc9c51426e06551d7bc3b6de19da6b26ee622ed",
     "assets/papers/fomabrom-variant-glossy-filter-1/source.json": "d04764fbac09c9a9070d545692d96a7223d5ac2257491de8e793715ed4f08f6c",
     "assets/papers/fomabrom-variant-glossy-filter-2/source.json": "f35dbadf0088bfef3064a7870f4d8cc1b5cedcca19cdc897fe6aadf759b7c51d",
@@ -457,12 +457,12 @@
       "shoulder": "Not measured to a plateau; constant numerical extension outside the published curve extent."
     }
   },
-  "model": "Scalar total film density with neutral transmission; filter-specific paper total reflection density, no extra base. Paper-only uses AP1 luminance and the reference negative. No colour-stock data, DIR, invented paper sensitivities or tint.",
+  "model": "Scalar total film density with neutral transmission; filter-specific paper total reflection density, no extra base. Paper-only uses AP1 luminance and the B&W reference negative. No colour-stock data, DIR, invented paper sensitivities or tint.",
   "spectral": "Shared Hanatos family, no stock-adaptation window/surface, CAT16/D55 input and configured input-gamut compression; published sensitivity support only. Estimated scene spectrum, not recovered radiance.",
   "viewing": "D50/CIE 1931 reflection; CIECAM16 J match from a 500 lux average-surround print to a D65 100 cd/m\u00b2 dim-surround display. 20% background and adaptation luminance fraction, fully discounted illuminants. Inverse neutral authoring DRT.",
   "calibration": {
     "paper_gray_density": 0.856975326631975,
-    "film_gray_placement_stops_above_Dmin_plus_0_1": 4,
+    "named_film_gray_placement_stops_above_Dmin_plus_0_1": 4,
     "print_time": "Paper gray logH plus developed film density at AP1 gray 0.18; only scalar printing exposure changes."
   },
   "approximation": {
@@ -642,6 +642,17 @@
     "components.json.z": "495d03eac351b4442cd388cf70e3e9670a468f3faf0dee0e3e3a4226db3529a5",
     "spectral.f32.z": "7c538f1b8ec36deb4bced3ae68d33aec57fa2bb2d0512c93a16a701f97fb1c73",
     "index.json": "59e1ee113da43dc51885d75400be292f7def841d0b463182f7eb58cf8f713e8e",
-    "conformance.json.z": "8c3e663c648e6f2b2bef3d18a34e7d7aa55b389ec64e9585a4d59f1867c060be"
+    "conformance.json.z": "af3ab1359c48917213416f7b097461d329267e48715ddaf4630802a4772c70a5"
+  },
+  "paper_only_fixture": {
+    "source_fixture_sha256": "8c3e663c648e6f2b2bef3d18a34e7d7aa55b389ec64e9585a4d59f1867c060be",
+    "scope": "Inputs and named-negative cases retained from the pinned upstream run. Cases with negative=null independently evaluated from the B&W reference and paper sources.",
+    "method": "AP1 luminance from primaries and ACES white; linear interpolation of 4097 spline samples per paper. Neutral reflection Y = 10^-D. Fully adapted neutral CIECAM16 uses A/Aw = f(Y)/f(1), f(Y) = (FL Y)^0.42 / ((FL Y)^0.42 + 27.13). Same viewing conditions, sampling axes and OCIO helper as full generation.",
+    "dependencies": {
+      "python": "3.12.13",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "OpenColorIO": "2.6.0"
+    }
   }
 }

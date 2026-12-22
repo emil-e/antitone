@@ -60,6 +60,11 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
             0.,
         ),
     ] {
+        let scan_field = if input.is_negative() {
+            scan_field.clone()
+        } else {
+            None
+        };
         let scan_reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
             crate::exposure_reference::StartingExposure {
                 ev,
@@ -76,8 +81,12 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         .unwrap();
         let uncorrected = crate::scan::ImageSource::new(&scan, &input, Some(ev), None).unwrap();
         let mut recipe = recipe(&scan, input.clone());
-        recipe.neutral.correction = scan_field.clone();
-        recipe.neutral.reference = scan_reference;
+        recipe.neutral = crate::image_recipe::SourceRecipe::new(
+            recipe.neutral.binding,
+            input.interpretation(),
+            scan_reference,
+            scan_field.clone(),
+        );
         let gpu_field = scan_field
             .clone()
             .map(|map| Arc::new(GpuFlatField::new(&device, map).unwrap()));
@@ -119,8 +128,8 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
             }
         }
         assert!(
-            correction_difference > 1e-4,
-            "the fixture must distinguish correction omission"
+            (correction_difference > 1e-4) == input.is_negative(),
+            "only scans have a field correction"
         );
         if !input.is_negative() {
             assert!(
@@ -171,7 +180,8 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
 }
 
 #[test]
-fn repair_inputs_keep_masked_values_zero_and_saturate_extreme_required_values() {
+fn repair_inputs_keep_masked_values_zero_and_dense_negatives_finite_independently_of_camera_scale()
+{
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0; 3]);
     let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
@@ -179,18 +189,23 @@ fn repair_inputs_keep_masked_values_zero_and_saturate_extreme_required_values() 
         dmin: DVec3::splat(0.7),
     });
     if let InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+        interpretation:
+            crate::processing::FilmInterpretation::Negative {
+                characteristic: crate::processing::Characteristic { gamma, .. },
+                ..
+            },
         ..
     } = &mut input
     {
         *gamma = 0.1;
     }
     let region = SourceRegion::from([scan.area().x + 16, scan.area().y + 16, 2, 2]);
-    // Model 6 is finite at zero light. This declared camera conversion makes the
-    // complete neutral calculation exceed f32 while its shader remains bounded.
+    // The camera profile describes scanner sensitivities. Its overall scale must
+    // not blow up the positive when the characteristic reaches its finite endpoint.
     let matrix = DMat3::from_diagonal(DVec3::splat(1e33));
-    let scalar = crate::processing::InputPipeline::new(&input, matrix).unwrap();
-    assert!(scalar.apply(DVec3::ZERO).unwrap().rgb.min_element() > f64::from(f32::MAX));
+    let scalar = crate::processing::InputPipeline::new(&input, DMat3::IDENTITY).unwrap();
+    let endpoint = scalar.apply(DVec3::ZERO).unwrap().rgb;
+    assert!(endpoint.min_element() > 65536.);
     let graph = crate::photographic::graph::authoring::PhotographTaps::authored_original(
         crate::photographic::camera::camera_source(&scan).unwrap(),
         None,
@@ -216,13 +231,13 @@ fn repair_inputs_keep_masked_values_zero_and_saturate_extreme_required_values() 
     );
     let required = source.read(region, None, &|| false).unwrap().unwrap();
     assert_eq!(required.len(), 4);
-    assert!(
-        required
-            .iter()
-            .flatten()
-            .all(|value| value.is_finite() && *value > 1e20),
-        "extreme required positives remain finite HDR, rather than rejecting the repair"
-    );
+    for value in required {
+        let actual = DVec3::from_array(value.map(f64::from));
+        assert!(
+            (actual / endpoint - DVec3::ONE).abs().max_element() < 1e-5,
+            "{actual} vs {endpoint}"
+        );
+    }
     assert_eq!(
         source
             .read(region, Some(&[false; 4]), &|| false)
@@ -322,13 +337,9 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
     .write();
     let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
     let mut recipe = recipe(&scan, InputSettings::Digital {});
-    recipe.neutral.reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
-        crate::exposure_reference::StartingExposure {
-            ev: 2.,
-            samples: 1024,
-            spread: 0.,
-        },
-    ));
+    recipe.neutral.input = crate::image_recipe::SourceInput::Digital {
+        reference: Some(crate::exposure_reference::ReferenceExposure::Recorded(2.)),
+    };
     recipe.baseline.exposure = 1.;
     let mut layers = recipe.grade.layers().to_vec();
     layers[0].grade.exposure = 1.;
@@ -339,9 +350,12 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
         mask: RepairMask::new([66, 86], [9, 9], vec![true; 81]).unwrap(),
         offset: [40, 0],
     }];
-    let recipe_reference = recipe.neutral.reference.clone();
+    let recipe_reference = recipe.neutral.starting_exposure().cloned();
     let mut recipe = recipe.with_acquired_reference(&scan, None).unwrap();
-    assert_eq!(recipe.neutral.reference, recipe_reference);
+    assert_eq!(
+        recipe.neutral.starting_exposure().cloned(),
+        recipe_reference
+    );
     let region = SourceRegion::from([66, 86, 9, 9]);
     use crate::photographic::graph::composition::{
         original_neutral, original_unrepaired, processed_originals,

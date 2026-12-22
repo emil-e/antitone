@@ -30,6 +30,8 @@ pub(in crate::editor) enum Icon {
     Crop,
     BatchCrop,
     FilmFrame,
+    Colour,
+    Monochrome,
     Conversion,
     Photo,
     Rendering,
@@ -84,6 +86,25 @@ impl Icon {
             ));
         };
         match self {
+            Self::Colour => {
+                for (x, y) in [(8., 5.), (5., 10.), (11., 10.)] {
+                    ui.painter().circle_stroke(point(x, y), 4. * scale, stroke);
+                }
+            }
+            Self::Monochrome => {
+                ui.painter().circle_stroke(center, 6. * scale, stroke);
+                let half = (0..=16)
+                    .map(|i| {
+                        let angle = std::f32::consts::PI * (i as f32 / 16. - 0.5);
+                        center + Vec2::angled(angle) * (6. * scale)
+                    })
+                    .collect();
+                ui.painter().add(egui::Shape::convex_polygon(
+                    half,
+                    stroke.color,
+                    Stroke::NONE,
+                ));
+            }
             Self::Lightbox => {
                 for (x, y) in [(1.5, 1.5), (9., 1.5), (1.5, 9.), (9., 9.)] {
                     ui.painter().rect_stroke(

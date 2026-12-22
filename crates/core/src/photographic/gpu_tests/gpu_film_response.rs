@@ -1,27 +1,24 @@
 #![cfg(feature = "gpu")]
 use crate::photographic::graph::test_support::CameraFixture;
-use crate::photographic::test_inputs::AuthoredPhotograph;
+use crate::photographic::test_inputs::{AuthoredPhotograph, SILVER_SPEED_LIGHT};
+use crate::{
+    color::Balance,
+    gpu::source::ProcessingSource,
+    photographic::stages::interpretation::InputTransform,
+    processing::{
+        Calibration, Characteristic, FilmBaseline, Illumination, InputPipeline, NegativeInput,
+        NegativeKind,
+    },
+};
 use antitone::{
     adjustment_layers::AdjustmentLayer,
     grade::{GradeSettings, GradingSnapshot},
 };
 use glam::{DMat3, DVec3};
-use {
-    crate::gpu::{parameters::ProcessingParameters, source::ProcessingSource},
-    antitone::{
-        color::Balance,
-        processing::{Calibration, FilmBaseline, Inversion, NegativeInput, Response},
-    },
-};
 
-fn negative(cal: Calibration, response: Response, gamma: f64, balance: Balance) -> NegativeInput {
-    NegativeInput {
-        calibration: cal,
-        response,
-        gamma,
-        gamma_balance: balance,
-    }
-}
+#[path = "../../../tests/support/negative_response.rs"]
+mod negative_response;
+use negative_response::{TO_AP1, scan_for_records};
 
 fn read(
     device: &wgpu::Device,
@@ -63,33 +60,13 @@ fn read(
     result
 }
 
-// The ideal-lens K=12.5 model places meter gray 6.942004590872447 times
-// above the ISO 5800 speed point. Express that point in working light.
-const ISO_SPEED_WORKING: f64 = 0.18 / 6.942004590872447;
-
 fn divisor(gamma: f64, toe: f64, shoulder: f64) -> f64 {
-    let exponent = toe * 0.15 * std::f64::consts::LN_10 / (gamma - shoulder * 0.15);
-    exponent.exp_m1().powf(1. / toe) / ISO_SPEED_WORKING
-}
-
-// Construct sensor inputs from declared native positives by algebraically reversing the
-// one-dimensional curve. This fixture has no image assembly, matrix, WB or grading evaluator.
-fn sensor_for(negative: NegativeInput, positive: DVec3) -> DVec3 {
-    let calibration = negative.calibration;
-    let gammas = negative.channel_gammas().unwrap();
-    let toe = negative.response.toe;
-    let shoulder = negative.response.shoulder;
-    let divisor = divisor(negative.gamma, toe, shoulder);
-    DVec3::from_array(std::array::from_fn(|c| {
-        let exponent = (positive[c] * divisor).powf(toe).ln_1p();
-        let attenuation =
-            gammas[c] * exponent / (toe + shoulder * exponent / std::f64::consts::LN_10);
-        calibration.dmin[c] * (-attenuation).exp()
-    }))
+    let exponent = toe * 0.10 * std::f64::consts::LN_10 / (gamma - shoulder * 0.10);
+    exponent.exp_m1().powf(1. / toe) / SILVER_SPEED_LIGHT
 }
 
 #[test]
-fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
+fn shaped_responses_recover_declared_record_exposures_before_ap1_wb_and_exposure() {
     pollster::block_on(async {
         let adapter = antitone::gpu::instance()
             .request_adapter(&Default::default())
@@ -99,27 +76,6 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
             .await
             .unwrap();
         let fixture = CameraFixture::new(&device).await.unwrap();
-        let matrices = [
-            DMat3::from_cols(
-                DVec3::new(
-                    0.6062051167485374,
-                    0.01610845369283179,
-                    -0.003058878537448056,
-                ),
-                DVec3::new(0.38024835632147796, 1.192683246450255, -0.14899261591291027),
-                DVec3::new(
-                    0.013546559132378455,
-                    -0.20879153479206025,
-                    1.1520515014561068,
-                ),
-            ),
-            DMat3::IDENTITY,
-            DMat3::from_cols(
-                DVec3::new(1.7, -0.13, 0.1),
-                DVec3::new(-0.32, 1.2, -0.11),
-                DVec3::new(0.09, -0.25, 1.4),
-            ),
-        ];
         let positives = [
             DVec3::ZERO,
             DVec3::ONE,
@@ -143,26 +99,33 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
                 tint: -0.678901234,
             },
         ];
-        let mut accepted = 0;
-        let mut rejected = 0;
         let mut signed = false;
         let mut hdr = false;
-        for matrix in matrices {
+        // Column gains change the supplied camera basis but not its normalized
+        // narrowband projection. Applying this matrix to AP1 would fail.
+        for gains in [
+            DVec3::ONE,
+            DVec3::new(1.2, 0.8, 0.6),
+            DVec3::new(0.7, 1., 2.),
+        ] {
+            let matrix = DMat3::from_diagonal(gains);
             for case in 0..120 {
                 let calibration = Calibration {
-                    // Exact binary fractions keep the zero-positive sample at the anchor
-                    // through f32 sensor-code transport, even for steep toes.
+                    // Binary fractions keep the anchor exact through f32 code transport.
                     dmin: DVec3::new(0.25, 0.1875, 0.125),
                 };
-                let interpretation = negative(
+                let interpretation = NegativeInput {
                     calibration,
-                    Response {
+                    characteristic: Characteristic {
                         toe: [1., 1.125, 2.5, 3.875, 4.][case % 5],
                         shoulder: [0., 0.0043210987, 0.02][case / 5 % 3],
+                        gamma: [0.4, 0.65, 1.][case / 15 % 3],
                     },
-                    [0.4, 0.65, 1.][case / 15 % 3],
-                    balances[case / 13 % 4],
-                );
+                    kind: NegativeKind::Colour {
+                        illumination: Illumination::NarrowbandRgb {},
+                        gamma_balance: balances[case / 13 % 4],
+                    },
+                };
                 let exposure = [-2., -0.731234567, 0., 2.345678901, 3., 4.][case / 7 % 6];
                 let roll = FilmBaseline {
                     wb: balances[case / 19 % 4],
@@ -173,23 +136,18 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
                     exposure: exposure / 2.,
                     ..Default::default()
                 };
-                let input = match AuthoredPhotograph::new(
+                let input = AuthoredPhotograph::new(
                     &device.limits(),
                     interpretation,
                     roll,
                     GradingSnapshot::new(vec![AdjustmentLayer::global(photo)]).unwrap(),
                     matrix,
                     [0, 0, positives.len() as u32 + 2, 1].into(),
-                ) {
-                    Ok(input) => input,
-                    Err(_) => {
-                        rejected += 1;
-                        continue;
-                    }
-                };
+                )
+                .unwrap();
                 let mut sensors: Vec<_> = positives
                     .iter()
-                    .map(|p| sensor_for(interpretation, *p))
+                    .map(|p| scan_for_records(interpretation, *p))
                     .collect();
                 sensors.extend([calibration.dmin * 1.1, DVec3::ZERO]);
                 let values: Vec<_> = sensors
@@ -201,7 +159,7 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
                 let actual = read(&device, &queue, &fixture, &source, &input, values.len());
                 let transform = antitone::color::wb_matrix(photo.wb).unwrap()
                     * antitone::color::wb_matrix(roll.wb).unwrap()
-                    * matrix;
+                    * TO_AP1;
                 for (i, expected) in positives.into_iter().enumerate() {
                     let expected = transform * expected * exposure.exp2();
                     signed |= expected.min_element() < 0.;
@@ -219,19 +177,15 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
                 }
                 let above_base = actual[positives.len()];
                 assert_eq!(above_base[3], 0.);
-                if case == 0 && matrix == DMat3::IDENTITY {
-                    assert_eq!(above_base, [0.; 4], "above-base neutral maps to black");
-                }
+                assert_eq!(above_base, [0.; 4], "above-base neutral maps to black");
                 let zero_light = actual[positives.len() + 1];
                 assert_eq!(zero_light[3], 0.);
                 assert!(
                     zero_light[..3].iter().all(|v| v.is_finite()),
                     "zero-light response remains finite"
                 );
-                accepted += 1;
             }
         }
-        assert!(accepted > 200, "accepted={accepted} rejected={rejected}");
         assert!(
             signed && hdr,
             "matrix/WB controls must exercise signed and HDR working output"
@@ -240,19 +194,125 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
 }
 
 #[test]
+fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1() {
+    pollster::block_on(async {
+        let adapter = antitone::gpu::instance()
+            .request_adapter(&Default::default())
+            .await
+            .unwrap();
+        let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
+            .await
+            .unwrap();
+        let kernel = CameraFixture::new(&device).await.unwrap();
+        // Colour probe from the independent simulated scanner fit. Expected
+        // AP1 uses the fitted densities, log-opponent offsets and K matrix pair.
+        let camera = DMat3::from_cols_array_2d(&[
+            [0.8767175580708746, 0.3018477786064227, -0.1785653305505068],
+            [-0.02715515093509285, 1.388610987488144, -0.3614556452257823],
+            [0.001892225308476811, -0.15268496171037918, 1.15079274266198],
+        ])
+        .transpose();
+        let probe = DVec3::new(0.51, 0.44, 0.38);
+        let balance = Balance {
+            warmth: 0.2,
+            tint: -0.1,
+        };
+        for (matrix, illumination, gamma_balance, density, expected) in [
+            (
+                camera,
+                Illumination::White { temperature: 2700 },
+                balance,
+                probe,
+                [
+                    0.14777325143168624,
+                    0.08372591143472849,
+                    0.07121376186863458,
+                ],
+            ),
+            (
+                camera,
+                Illumination::default(),
+                balance,
+                probe,
+                [0.17743041347642038, 0.0951313550002441, 0.08229541161147359],
+            ),
+            (
+                camera,
+                Illumination::White { temperature: 11000 },
+                balance,
+                probe,
+                [0.1875012218635603, 0.09907661975255848, 0.08515323384719341],
+            ),
+            (
+                camera,
+                Illumination::NarrowbandRgb {},
+                balance,
+                probe,
+                [0.0828554255121891, 0.0692528662346913, 0.07084202458340601],
+            ),
+            // Only the negative green record clips. The AP1 result itself
+            // remains signed and substantially above unity.
+            (
+                DMat3::IDENTITY,
+                Illumination::NarrowbandRgb {},
+                Balance {
+                    warmth: 0.,
+                    tint: -0.4,
+                },
+                DVec3::new(0., 0., 2.5),
+                [0.36015001640800887, -0.2078925506486703, 21.05818211511366],
+            ),
+        ] {
+            let interpretation = NegativeInput {
+                calibration: Calibration { dmin: DVec3::ONE },
+                characteristic: Characteristic {
+                    gamma: 0.68,
+                    toe: 3.875,
+                    shoulder: 0.02,
+                },
+                kind: NegativeKind::Colour {
+                    illumination,
+                    gamma_balance,
+                },
+            };
+            let codes = density
+                .map(|d| 65535. * 10_f64.powf(-d))
+                .as_vec3()
+                .extend(0.)
+                .to_array();
+            let source = ProcessingSource::new_continuous(&device, &[codes], matrix, None).unwrap();
+            let input = AuthoredPhotograph::new(
+                &device.limits(),
+                interpretation,
+                FilmBaseline::default(),
+                GradingSnapshot::new(vec![]).unwrap(),
+                matrix,
+                [0, 0, 1, 1].into(),
+            )
+            .unwrap();
+            let pixel = read(&device, &queue, &kernel, &source, &input, 1)[0];
+            assert_eq!(pixel[3], 0.);
+            for c in 0..3 {
+                assert!(
+                    (f64::from(pixel[c]) - expected[c]).abs() <= 2e-6 + 2e-5 * expected[c].abs(),
+                    "{interpretation:?} GPU={pixel:?} expected={expected:?}"
+                );
+            }
+        }
+    });
+}
+
+#[test]
 fn iso_speed_point_has_fixed_working_light_and_zero_light_stays_finite_on_gpu() {
-    let interpretation = negative(
-        Calibration { dmin: DVec3::ONE },
-        Response {
+    let interpretation = NegativeInput {
+        calibration: Calibration { dmin: DVec3::ONE },
+        characteristic: Characteristic {
+            gamma: 0.65,
             toe: 2.5,
             shoulder: 0.02,
         },
-        0.65,
-        Balance::default(),
-    );
-    interpretation.parameters().unwrap();
-    ProcessingParameters::positive(interpretation, FilmBaseline::default(), DMat3::IDENTITY)
-        .unwrap();
+        kind: NegativeKind::BlackAndWhite,
+    };
     pollster::block_on(async {
         let instance = antitone::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
@@ -260,7 +320,7 @@ fn iso_speed_point_has_fixed_working_light_and_zero_light_stays_finite_on_gpu() 
             .await
             .unwrap();
         let kernel = CameraFixture::new(&device).await.unwrap();
-        let speed_point_code = (10_f32.powf(-0.15)) * 65535.;
+        let speed_point_code = (10_f32.powf(-0.10)) * 65535.;
         let source = ProcessingSource::new_continuous(
             &device,
             &[
@@ -283,22 +343,12 @@ fn iso_speed_point_has_fixed_working_light_and_zero_light_stays_finite_on_gpu() 
         let samples = read(&device, &queue, &kernel, &source, &grade, 2);
         assert_eq!(samples[1][3], 0.);
         for value in &samples[1][..3] {
-            assert!((f64::from(*value) - ISO_SPEED_WORKING).abs() < 1e-7);
+            assert!((f64::from(*value) - SILVER_SPEED_LIGHT).abs() < 1e-7);
         }
         let actual = samples[0];
         assert_eq!(actual[3], 0.);
-        for value in &actual[..3] {
-            let expected = Inversion::new(interpretation)
-                .unwrap()
-                .apply(DVec3::ZERO)
-                .unwrap()
-                .rgb
-                .x;
-            assert!(
-                value.is_finite() && (f64::from(*value) / expected - 1.).abs() < 2e-5,
-                "{actual:?}"
-            );
-        }
+        assert!(actual[..3].iter().all(|v| v.is_finite() && *v > 65536.));
+        assert!(actual[..3].iter().all(|v| *v == actual[0]));
     });
 }
 
@@ -323,12 +373,15 @@ fn gpu_strong_shoulder_reaches_the_transmission_tangent_before_its_pole() {
         let join = (-join_density).exp();
         let at_pole = (-gamma / h).exp();
         let samples = [join * 1.01, join, join * 0.99, at_pole, at_pole / 2., 0.];
-        let interpretation = negative(
-            Calibration { dmin: DVec3::ONE },
-            Response { toe, shoulder },
-            gamma,
-            Balance::default(),
-        );
+        let interpretation = NegativeInput {
+            calibration: Calibration { dmin: DVec3::ONE },
+            characteristic: Characteristic {
+                gamma,
+                toe,
+                shoulder,
+            },
+            kind: NegativeKind::BlackAndWhite,
+        };
         let pixels = samples.map(|sample| {
             let code = (sample * 65535.) as f32;
             [code, code, code, 0.]
@@ -381,17 +434,17 @@ fn analytic_highlight_tail_and_camera_unit_scaling_reach_the_gpu_unchanged() {
         let join = 1. / (1. + divisor * 65536.);
         let samples = [1., 0.01, 0.005, join * 1.01, join * 0.99, join * 0.5, 0.];
         for scale in [1e-30, 1e-6, 1., 32.] {
-            let interpretation = negative(
-                Calibration {
+            let interpretation = NegativeInput {
+                calibration: Calibration {
                     dmin: DVec3::splat(scale),
                 },
-                Response {
+                characteristic: Characteristic {
+                    gamma: 1.,
                     toe: 1.,
                     shoulder: 0.,
                 },
-                1.,
-                Balance::default(),
-            );
+                kind: NegativeKind::BlackAndWhite,
+            };
             let pixels: Vec<_> = samples
                 .iter()
                 .map(|sample| {
@@ -433,46 +486,30 @@ fn analytic_highlight_tail_and_camera_unit_scaling_reach_the_gpu_unchanged() {
 #[test]
 fn gpu_references_need_representable_arithmetic_not_a_decoder_precision_floor() {
     for base in [1e-40, 1e-100] {
-        let interpretation = negative(
-            Calibration {
-                dmin: DVec3::splat(base),
-            },
-            Response::film(),
-            0.65,
-            Balance::default(),
-        );
-        assert!(
-            Inversion::new(interpretation)
-                .unwrap()
-                .apply(DVec3::splat(base * 0.1))
-                .unwrap()
-                .rgb
-                .is_finite()
-        );
-        assert!(
-            ProcessingParameters::positive(
-                interpretation,
-                FilmBaseline::default(),
-                DMat3::IDENTITY
-            )
-            .is_err()
-        );
+        let cal = Calibration {
+            dmin: DVec3::splat(base),
+        };
+        for interpretation in [
+            NegativeInput::from(cal),
+            NegativeInput::black_and_white(cal),
+        ] {
+            let scalar = InputPipeline::new(interpretation, DMat3::IDENTITY).unwrap();
+            assert!(scalar.apply(cal.dmin * 0.1).unwrap().rgb.is_finite());
+            assert!(InputTransform::new(interpretation, DMat3::IDENTITY).is_err());
+        }
     }
 }
 
 #[test]
 fn shoulder_settings_prepare_without_a_source_precision_domain() {
-    let interpretation = negative(
-        Calibration { dmin: DVec3::ONE },
-        Response {
+    let interpretation = NegativeInput {
+        calibration: Calibration { dmin: DVec3::ONE },
+        characteristic: Characteristic {
+            gamma: 0.1,
             toe: 2.5,
             shoulder: 0.02,
         },
-        0.1,
-        Balance::default(),
-    );
-    assert!(
-        ProcessingParameters::positive(interpretation, FilmBaseline::default(), DMat3::IDENTITY)
-            .is_ok()
-    );
+        kind: NegativeKind::default(),
+    };
+    InputTransform::new(interpretation, DMat3::IDENTITY).unwrap();
 }

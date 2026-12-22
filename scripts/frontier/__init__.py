@@ -1,0 +1,1 @@
+"""Offline Frontier response authoring."""

@@ -1,7 +1,5 @@
 //! Developed camera samples and their source geometry for photographic evaluation.
 
-use crate::photographic::parameters::CameraMatrix;
-
 pub(crate) mod coordinates;
 use crate::{Error, geometry::SourceRaster};
 pub(crate) use coordinates::Mapping;
@@ -143,6 +141,16 @@ impl ProcessingSource {
         matrix: DMat3,
         geometry: Option<SourceGeometry>,
     ) -> Result<Self, Error> {
+        // Graph range checks assume bounded camera codes before scan correction.
+        if pixels.iter().any(|pixel| {
+            pixel[..3]
+                .iter()
+                .any(|code| !(0. ..=crate::source::MAX_CAMERA_SOURCE_CODE).contains(code))
+        }) {
+            return Err(Error::Gpu(
+                "continuous camera sample outside the supported range".into(),
+            ));
+        }
         Self::from_bytes(
             device,
             bytemuck::cast_slice(pixels),
@@ -174,7 +182,7 @@ impl ProcessingSource {
                 "source geometry differs from sample storage".into(),
             ));
         }
-        CameraMatrix::require_source(matrix, continuous)?;
+        crate::source::validate_camera_matrix(matrix)?;
         let camera_to_ap1 = matrix;
         Ok(Self {
             input: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

@@ -966,10 +966,11 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                 interpretation:
                     crate::processing::FilmInterpretation::Negative {
                         dmin,
-                        gamma,
-                        gamma_balance: balance,
-                        response,
-                        ..
+                        characteristic,
+                        material:
+                            crate::processing::Material::Colour {
+                                gamma_balance: balance,
+                            },
                     },
                 ..
             } = &mut document.project.input
@@ -978,14 +979,9 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
             };
             match case {
                 0 => *dmin = Some(glam::DVec3::splat(0.8)),
-                1 => *gamma = 0.9,
+                1 => characteristic.gamma = 0.9,
                 2 => balance.warmth = 0.1,
-                3 => {
-                    *response = crate::processing::Response {
-                        toe: 3.,
-                        shoulder: 0.,
-                    }
-                }
+                3 => characteristic.toe = 3.,
                 4 => {
                     let map = std::sync::Arc::new(
                         crate::flat_field::FlatField::from_nodes(

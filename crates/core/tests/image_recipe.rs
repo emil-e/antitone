@@ -2,9 +2,8 @@
 #[path = "../../../tests/support/recipe.rs"]
 mod recipe_fixture;
 use antitone::{
-    color::Balance,
     flat_field::{FlatField, FlatFieldSettings},
-    processing::{DEFAULT_GAMMA, InputSettings, Response},
+    processing::InputSettings,
     project::{Project, Save, Source, SourceId},
     repair::{RepairMask, RepairOrigin},
 };
@@ -13,18 +12,9 @@ use std::sync::Arc;
 
 fn project() -> (Project, SourceId) {
     let mut project = Project {
-        input: InputSettings::Film {
-            interpretation: antitone::processing::FilmInterpretation::Negative {
-                dmin: Some(glam::DVec3::splat(0.8)),
-                response: Response::film(),
-                gamma: DEFAULT_GAMMA,
-                gamma_balance: Balance::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        },
+        input: InputSettings::negative(antitone::processing::Calibration {
+            dmin: glam::DVec3::splat(0.8),
+        }),
         ..Default::default()
     };
     let id = project
@@ -152,6 +142,56 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
 }
 
 #[test]
+fn source_identity_includes_only_active_interpretation_controls() {
+    use antitone::processing::{Illumination, Material};
+
+    let (mut project, id) = project();
+    let capture = |project: &Project| {
+        project
+            .fixture_recipe(id, [12, 12, 864, 576].into())
+            .unwrap()
+    };
+    let white = capture(&project);
+    project.input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {};
+    let rgb = capture(&project);
+    assert_ne!(white.neutral, rgb.neutral);
+    project.input.film_baseline_mut().unwrap().exposure = -1.5;
+    project.input.film_baseline_mut().unwrap().wb.tint = 0.45;
+    let InputSettings::Film {
+        noise_reduction, ..
+    } = &mut project.input
+    else {
+        unreachable!()
+    };
+    noise_reduction.chroma = 0.75;
+    noise_reduction.luminance = 0.2;
+    let graded = capture(&project);
+    assert_eq!(rgb.neutral, graded.neutral);
+    assert_ne!(rgb.baseline, graded.baseline);
+    project.input.set_material(Material::BlackAndWhite {});
+    let silver = capture(&project);
+    assert_ne!(rgb.neutral, silver.neutral);
+    assert_eq!(silver.baseline.exposure, -1.5);
+    assert_eq!(silver.baseline.wb, Default::default());
+    assert_eq!(silver.denoise.unwrap().chroma, 0.);
+    assert_eq!(silver.denoise.unwrap().luminance, 0.2);
+    project.source_mut(id).unwrap().starting_ev = Some(2.);
+    project.input.scan_mut().unwrap().illumination = Illumination::default();
+    project.input.film_baseline_mut().unwrap().wb.tint = -0.5;
+    assert_eq!(silver, capture(&project));
+    project.input.set_material(Material::default());
+    let colour = capture(&project);
+    assert_eq!(white.neutral, colour.neutral);
+    assert_eq!(colour.denoise.unwrap().chroma, 0.75);
+    assert_eq!(colour.baseline.wb.tint, -0.5);
+    project.input = InputSettings::Digital {};
+    let digital = capture(&project);
+    assert_eq!(digital.neutral.starting_exposure().unwrap().ev(), 2.);
+    assert!(digital.neutral.correction().is_none());
+    assert_eq!(digital.baseline, Default::default());
+}
+
+#[test]
 fn uncalibrated_intent_can_be_captured_without_claiming_a_positive_is_ready() {
     let (mut project, id) = project();
     project.input = InputSettings::default();
@@ -159,8 +199,8 @@ fn uncalibrated_intent_can_be_captured_without_claiming_a_positive_is_ready() {
     let recipe = project
         .fixture_recipe(id, [12, 12, 864, 576].into())
         .unwrap();
-    assert_eq!(recipe.neutral.input, project.input.interpretation());
-    assert!(recipe.neutral.input.calibration().is_none());
+    assert_eq!(recipe.neutral.input(), project.input.interpretation());
+    assert!(recipe.neutral.input().calibration().is_none());
 
     let captured = recipe.neutral.clone();
     project.input = InputSettings::Digital {};
@@ -172,7 +212,7 @@ fn uncalibrated_intent_can_be_captured_without_claiming_a_positive_is_ready() {
             .neutral
     );
     assert!(
-        !captured.input.ready(),
+        !captured.input().ready(),
         "later calibration cannot change captured intent"
     );
 }
@@ -226,7 +266,11 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
     );
     let original_gamma = project.input.clone();
     if let InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
+        interpretation:
+            antitone::processing::FilmInterpretation::Negative {
+                characteristic: antitone::processing::Characteristic { gamma, .. },
+                ..
+            },
         ..
     } = &mut project.input
     {
@@ -473,7 +517,10 @@ fn accepted_look_identity_is_numeric_immutable_and_downstream_of_neutral_repairs
     assert_ne!(none, looked);
     assert_eq!(none.neutral, looked.neutral);
     assert_eq!(none.repairs, looked.repairs);
-    assert!(Arc::ptr_eq(looked.luts.lut.as_ref().unwrap().lut(), &lut));
+    assert!(Arc::ptr_eq(
+        looked.treatments.lut.as_ref().unwrap().lut(),
+        &lut
+    ));
     project.rendering.lut = Some(Arc::new(LutAsset::new("Renamed".into(), lut.clone())));
     assert_eq!(
         looked,
@@ -488,5 +535,5 @@ fn accepted_look_identity_is_numeric_immutable_and_downstream_of_neutral_repairs
             .fixture_recipe(id, [12, 12, 864, 576].into())
             .unwrap()
     );
-    assert_eq!(looked.luts.lut.as_ref().unwrap().id(), lut.id());
+    assert_eq!(looked.treatments.lut.as_ref().unwrap().id(), lut.id());
 }

@@ -42,7 +42,7 @@ impl PhotographRequest {
 
     pub fn correction_map(&self) -> Option<&Arc<crate::flat_field::FlatField>> {
         match self {
-            Self::Recipe(recipe) => recipe.neutral.correction.as_ref(),
+            Self::Recipe(recipe) => recipe.neutral.correction(),
             Self::Inspection(_, map) => map.as_ref(),
             #[cfg(test)]
             Self::Fixture(input) => input.field.as_ref().map(|field| field.field()),
@@ -112,22 +112,25 @@ impl PhotographRequest {
             #[cfg(test)]
             Self::Fixture(input) => (input.source_transform().cloned(), input.repairs.as_slice()),
         };
-        let (matrix, interpretation) = if let Some(program) = program {
-            (program.matrix(), Interpretation::Program(program))
-        } else {
-            (
-                matrix,
-                Interpretation::Packed(ProcessingParameters::source()),
-            )
-        };
         #[cfg(test)]
         let replacements = match self {
             Self::Fixture(input) => input.replacements.as_slice(),
             _ => &[],
         };
-        validate_camera_range(matrix, field.as_deref(), continuous)?;
-        let camera = camera_image(source, field, mapping);
-        let unrepaired = composition::interpret_camera(camera, interpretation, matrix)?;
+        let unrepaired = if let Some(program) = program {
+            program.validate_range(field.as_deref(), continuous)?;
+            program.positive(camera_image(source, field, mapping))?
+        } else {
+            // The viewing transform follows reconstruction on the presentation grid.
+            composition::inspection(
+                source,
+                field,
+                mapping,
+                matrix,
+                continuous,
+                InspectionView::new(glam::DMat3::IDENTITY, 0.)?,
+            )?
+        };
         composition::repair_neutral(
             unrepaired,
             mapping,

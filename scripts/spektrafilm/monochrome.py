@@ -22,14 +22,14 @@ import zlib
 
 if __package__:
     from . import build
-    from .characteristic import DEFINITION, PARAMETERS, density as reference_density
+    from .characteristic import BLACK_AND_WHITE, DEFINITION, GRAY
 else:
     spec = importlib.util.spec_from_file_location(
         "paper_generation_build", Path(__file__).with_name("build.py")
     )
     build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build)
-    from characteristic import DEFINITION, PARAMETERS, density as reference_density
+    from characteristic import BLACK_AND_WHITE, DEFINITION, GRAY
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets/monochrome"
@@ -392,10 +392,9 @@ def generate(upstream, output, scratch):
             raise ValueError("neutral signal outside logarithmic ACEScct branch")
         return y, (log_signal + 9.72) / 17.52
 
-    gray = PARAMETERS["gray"]
     # Match bypass in AP1 after viewing compensation. Each paper curve
     # reaches this common density at its own printing exposure.
-    gray_code = (np.log2(gray) + 9.72) / 17.52
+    gray_code = (np.log2(GRAY) + 9.72) / 17.52
     gray_density = optimize.brentq(lambda d: readout(10.0**-d)[1] - gray_code, 0.1, 1.5, xtol=1e-13)
     catalogue = {"paper": [], "negative": []}
     index = {"paper": [], "negative": []}
@@ -453,7 +452,7 @@ def generate(upstream, output, scratch):
                     tc_lut=lut,
                 )[0, :, 0]
 
-            raw_gray = float(raw_response([[gray] * 3])[0])
+            raw_gray = float(raw_response([[GRAY] * 3])[0])
             h_axis = np.linspace(exposure["min"], exposure["max"], len(exposure["density"]))
             # Keep exposure placement tied to the retained reading when its
             # developed response is reconstructed, rather than moving the film
@@ -500,7 +499,7 @@ def generate(upstream, output, scratch):
             [0, 0, 0],
             [0.001] * 3,
             [0.01] * 3,
-            [0.18] * 3,
+            [GRAY] * 3,
             [1] * 3,
             [16] * 3,
             [-1] * 3,
@@ -522,24 +521,27 @@ def generate(upstream, output, scratch):
         (encoded_inputs - 0.0729055341958355) / 10.5402377416545,
         2 ** (17.52 * encoded_inputs - 9.72),
     )
-    equal_y = np.array([gray + 0.2, gray - 0.2 * ap1_y[0] / ap1_y[1], gray])
+    equal_y = np.array([GRAY + 0.2, GRAY - 0.2 * ap1_y[0] / ap1_y[1], GRAY])
     inputs = np.vstack(
         [inputs, equal_y, random_inputs, np.linspace(-0.02, 4, 257)[:, None] * np.ones(3)]
     )
     fixture = {
         "inputs": inputs.tolist(),
         "cases": [],
-        "reference": "Pinned upstream unwindowed Hanatos projection, scalar develop_simple, neutral transmission/reflection, D50/CIE1931, CIECAM16 lightness match and inverse neutral authoring DRT. Numerical reference, not physical measurements.",
+        "reference": (
+            "Pinned upstream unwindowed Hanatos projection and scalar development for "
+            "named negatives; AP1 luminance and the B&W reference curve otherwise. "
+            "Neutral transmission/reflection, D50/CIE1931, CIECAM16 lightness match and "
+            "inverse neutral authoring DRT. Numerical reference, not physical measurements."
+        ),
     }
+    reference_gray = BLACK_AND_WHITE.density(GRAY)
+    reference_density = np.array([BLACK_AND_WHITE.density(y) for y in inputs @ ap1_y])
     for paper, paper_density in paper_models:
         for film_model in [None, *film_models]:
             if film_model is None:
                 film_id, raw, film_h, film_d = None, None, None, None
-                h = (
-                    paper["positive"]["gray_log_h"]
-                    + reference_density(gray)
-                    - np.array([reference_density(y) for y in inputs @ ap1_y])
-                )
+                h = paper["positive"]["gray_log_h"] + reference_gray - reference_density
             else:
                 film, film_density, response, raw_gray = film_model
                 film_id = film["material"]["id"]
@@ -583,12 +585,12 @@ def generate(upstream, output, scratch):
         "inputs": {p.relative_to(ROOT).as_posix(): sha(p) for p in PRODUCERS},
         "dependencies": dependencies,
         "conditions": {s["material"]["id"]: s["conditions"] for s in sources},
-        "model": "Scalar total film density with neutral transmission; filter-specific paper total reflection density, no extra base. Paper-only uses AP1 luminance and the reference negative. No colour-stock data, DIR, invented paper sensitivities or tint.",
+        "model": "Scalar total film density with neutral transmission; filter-specific paper total reflection density, no extra base. Paper-only uses AP1 luminance and the B&W reference negative. No colour-stock data, DIR, invented paper sensitivities or tint.",
         "spectral": "Shared Hanatos family, no stock-adaptation window/surface, CAT16/D55 input and configured input-gamut compression; published sensitivity support only. Estimated scene spectrum, not recovered radiance.",
         "viewing": "D50/CIE 1931 reflection; CIECAM16 J match from a 500 lux average-surround print to a D65 100 cd/m² dim-surround display. 20% background and adaptation luminance fraction, fully discounted illuminants. Inverse neutral authoring DRT.",
         "calibration": {
             "paper_gray_density": gray_density,
-            "film_gray_placement_stops_above_Dmin_plus_0_1": 4,
+            "named_film_gray_placement_stops_above_Dmin_plus_0_1": 4,
             "print_time": "Paper gray logH plus developed film density at AP1 gray 0.18; only scalar printing exposure changes.",
         },
         "approximation": {

@@ -4,10 +4,9 @@ use crate::{
     Error, evaluation,
     geometry::{Orientation, QuarterTurns, SourceOrientation, SourcePoint, SourceRegion},
     gpu::submission::Queue,
-    photo_inference::PhotoAnalysis,
+    photo_inference::{Heads, PhotoAnalysis},
     photographic::stages::flat_field::GpuFlatField,
     processing::NegativeInput,
-    roll_analysis::PhotoBalance,
     scan::AnalysisInput,
     scan_regions::Areas,
 };
@@ -25,11 +24,11 @@ pub struct PhotoEvidence<'a> {
 
 #[derive(Clone, Copy)]
 pub struct PhotoPrediction {
-    pub balance: PhotoBalance,
+    pub vote: Option<glam::DVec2>,
     pub pose: Option<Orientation>,
 }
 
-/// The backend supplies both heads via one forward. A failed model is a per-photo
+/// The backend supplies requested heads via one forward. A failed model is a per-photo
 /// abstention, distinct from a failed camera read or a cancelled preparation.
 pub type ModelPrediction = Result<Option<PhotoPrediction>, Error>;
 
@@ -39,7 +38,7 @@ pub fn predict_photo(
     correction: Option<Arc<GpuFlatField>>,
     evidence: PhotoEvidence<'_>,
     cancelled: &impl Fn() -> bool,
-    infer: impl FnOnce([usize; 2], &[Vec3], &[bool]) -> Result<Option<PhotoAnalysis>, Error>,
+    infer: impl FnOnce([usize; 2], &[Vec3], &[bool], Heads) -> Result<Option<PhotoAnalysis>, Error>,
 ) -> Result<Option<ModelPrediction>, Error> {
     let PhotoEvidence {
         grid,
@@ -91,9 +90,14 @@ pub fn predict_photo(
         return Ok(None);
     }
 
-    Ok(Some(infer(size, &picture, &support).map(|result| {
+    let heads = if negative.is_colour() {
+        Heads::Both
+    } else {
+        Heads::Orientation
+    };
+    Ok(Some(infer(size, &picture, &support, heads).map(|result| {
         result.map(|photo| PhotoPrediction {
-            balance: photo.balance,
+            vote: photo.vote,
             pose: capture_pose.zip(photo.turn).map(|(mut pose, turn)| {
                 let turns = match turn {
                     QuarterTurns::Zero => 0,

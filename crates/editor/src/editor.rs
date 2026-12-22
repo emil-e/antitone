@@ -434,54 +434,30 @@ impl Editor {
 
     #[cfg(test)]
     fn gamma_balance(&self) -> Balance {
-        match self.document.accepted().project.input {
-            InputSettings::Film {
-                interpretation:
-                    crate::processing::FilmInterpretation::Negative {
-                        gamma_balance: balance,
-                        ..
-                    },
-                ..
-            } => balance,
-            InputSettings::Digital {} => Balance::default(),
-        }
+        self.document.accepted().project.input.gamma_balance()
     }
 
     #[cfg(test)]
     fn set_balance(&mut self, value: Balance) {
-        if let InputSettings::Film {
-            interpretation:
-                crate::processing::FilmInterpretation::Negative {
-                    gamma_balance: balance,
-                    ..
-                },
+        let mut input = self.negative_mut();
+        let Some(crate::processing::FilmInterpretation::Negative {
+            material: crate::processing::Material::Colour { gamma_balance },
             ..
-        } = &mut *self.negative_mut()
-        {
-            *balance = value;
-        }
+        }) = input.film_interpretation_mut()
+        else {
+            panic!("gamma balance requires a colour negative")
+        };
+        *gamma_balance = value;
     }
 
     #[cfg(test)]
     fn set_gamma(&mut self, value: f64) {
-        if let InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
-            ..
-        } = &mut *self.negative_mut()
-        {
-            *gamma = value;
-        }
+        self.document.fixture().project.set_gamma(value);
     }
 
     #[cfg(test)]
-    fn set_response(&mut self, value: crate::processing::Response) {
-        if let InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
-            ..
-        } = &mut *self.negative_mut()
-        {
-            *response = value;
-        }
+    fn set_characteristic(&mut self, value: crate::processing::Characteristic) {
+        self.document.fixture().project.set_characteristic(value);
     }
 
     #[cfg(test)]
@@ -495,31 +471,24 @@ impl Editor {
     }
 
     #[cfg(test)]
-    fn response(&self) -> crate::processing::Response {
-        Self::response_of(&self.document.accepted().project.input)
-            .expect("negative fixture has an interpretation response")
+    fn characteristic(&self) -> crate::processing::Characteristic {
+        Self::characteristic_of(&self.document.accepted().project.input)
+            .expect("negative fixture has a characteristic")
     }
 
     #[cfg(test)]
-    fn response_of(input: &InputSettings) -> Option<crate::processing::Response> {
-        match input {
-            InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
-                ..
-            } => Some(*response),
-            InputSettings::Digital {} => None,
+    fn characteristic_of(input: &InputSettings) -> Option<crate::processing::Characteristic> {
+        match input.interpretation() {
+            crate::processing::InputInterpretation::Negative(negative) => {
+                Some(negative.characteristic)
+            }
+            crate::processing::InputInterpretation::Digital => None,
         }
     }
 
     #[cfg(test)]
     fn gamma(&self) -> f64 {
-        match self.document.accepted().project.input {
-            InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
-                ..
-            } => gamma,
-            InputSettings::Digital {} => crate::processing::DEFAULT_GAMMA,
-        }
+        self.document.accepted().project.input.gamma()
     }
 
     fn calibration(&self) -> Option<Calibration> {

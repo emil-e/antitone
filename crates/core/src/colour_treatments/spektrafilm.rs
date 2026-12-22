@@ -137,11 +137,11 @@ fn fingerprint(direct: bool) -> &'static str {
             hash.update(bytes);
         }
         let model = if direct {
+            hash.update(include_bytes!("records.rs"));
             hash.update(include_bytes!("spektrafilm/direct_paper.rs"));
             hash.update(direct_paper::DEFINITION);
-            hash.update(include_bytes!("characteristic.rs"));
-            hash.update(super::characteristic::DEFINITION);
-            "spektrafilm-direct-paper-a-v1"
+            hash.update(include_bytes!("../processing/characteristic.rs"));
+            "spektrafilm-direct-paper-apd-v2"
         } else {
             hash.update(include_bytes!("spektrafilm/negative.rs"));
             "spektrafilm-native-v1"
@@ -260,7 +260,7 @@ impl Model {
         let paper = &data::catalog().paper[selection.paper.0];
         let input = match selection.negative {
             Some(negative) => Input::Negative(Filming::new(negative, selection.paper, cancel)?),
-            None => Input::Direct(direct_paper::Driver::new(paper.positive_gray_log_h)),
+            None => Input::Direct(direct_paper::Driver::new(paper)),
         };
         Ok(Self {
             selection,

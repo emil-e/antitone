@@ -12,10 +12,9 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::processing::{FilmBaseline, InputSettings};
 use crate::{
     adjustment_layers::AdjustmentLayer,
-    color::Balance,
     geometry::SourceRegion,
     grade::{GradeSettings, GradingSnapshot},
-    processing::{Calibration, NegativeInput, Response},
+    processing::{Calibration, Characteristic, InputPipeline, NegativeInput},
 };
 use glam::{DMat3, DVec3, Vec4};
 use std::sync::Arc;
@@ -274,12 +273,7 @@ fn packed_camera_constants_do_not_stand_in_for_a_captured_photograph() {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let parameters = ProcessingParameters::interpret(
-            InputSettings::Digital {},
-            Default::default(),
-            DMat3::IDENTITY,
-        )
-        .unwrap();
+        let parameters = ProcessingParameters::photographic(Default::default()).unwrap();
         let mut encoder = device.create_command_encoder(&Default::default());
         assert!(matches!(
             fixture.encode_grade(
@@ -318,17 +312,17 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
         })])
         .unwrap();
         let grade = Arc::new(Grading::new(&device.limits(), roll, layers, area).unwrap());
-        let negative = InputSettings::from(NegativeInput {
-            calibration: Calibration {
-                dmin: DVec3::splat(0.8),
-            },
-            response: Response {
+        let calibration = Calibration {
+            dmin: DVec3::splat(0.8),
+        };
+        let mono = NegativeInput {
+            characteristic: Characteristic {
+                gamma: 1.,
                 toe: 1.,
                 shoulder: 0.,
             },
-            gamma: 1.,
-            gamma_balance: Balance::default(),
-        });
+            ..NegativeInput::black_and_white(calibration)
+        };
         let pixels = [[0.9_f32, 0.015, 0.11, 0.], [0.04, 0.3, 0.21, 0.]]
             .map(|p| [p[0] * 65535., p[1] * 65535., p[2] * 65535., 0.]);
         let bytes = (pixels.len() * 16) as u64;
@@ -348,7 +342,11 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
         });
         let mut saw_signed = false;
         let mut saw_hdr = false;
-        for input in [InputSettings::Digital {}, negative] {
+        for input in [
+            InputSettings::Digital {},
+            InputSettings::from(calibration),
+            InputSettings::from(mono),
+        ] {
             for matrix in [
                 DMat3::from_diagonal(DVec3::new(0.8, 1.1, 0.7)),
                 DMat3::from_cols(
@@ -367,6 +365,7 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
                 ];
                 for (geometry, source_area) in cases {
                     let program = InputTransform::new(&input, matrix).unwrap();
+                    let ungraded = InputPipeline::new(&input, matrix).unwrap();
                     let source = program
                         .source_continuous(&device, &pixels, Some(geometry))
                         .unwrap();
@@ -401,17 +400,15 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
                                 f64::from(code[1]),
                                 f64::from(code[2]),
                             ) / 65535.;
-                            let positive = if input.is_negative() {
-                                let divisor = (10_f64.powf(0.15) - 1.) * 6.942004590872447 / 0.18;
-                                if camera.max_element() > 0.8 {
-                                    DVec3::ZERO
-                                } else {
-                                    camera.map(|v| (0.8 / v - 1.) / divisor)
-                                }
+                            let positive = if input.is_black_and_white() {
+                                let divisor = crate::photographic::test_inputs::silver_divisor(1.);
+                                DVec3::splat((2.4 / camera.element_sum() - 1.) / divisor)
+                            } else if input.is_negative() {
+                                ungraded.apply(camera).unwrap().rgb
                             } else {
-                                camera
+                                matrix * camera
                             };
-                            let expected = matrix * positive * 0.75_f64.exp2();
+                            let expected = positive * 0.75_f64.exp2();
                             saw_signed |= expected.min_element() < 0.;
                             saw_hdr |= expected.max_element() > 1.;
                             for c in 0..3 {

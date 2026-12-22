@@ -407,7 +407,7 @@ impl Product {
 impl ImageKey {
     #[cfg(test)]
     pub(crate) fn field(&self) -> Option<&Arc<crate::flat_field::FlatField>> {
-        self.version.recipe()?.neutral.correction.as_ref()
+        self.version.recipe()?.neutral.correction()
     }
 
     fn storage_bytes(&self) -> usize {

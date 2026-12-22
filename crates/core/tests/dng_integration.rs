@@ -351,9 +351,12 @@ fn large_corner_gain_keeps_picture_samples_usable() {
             && pixel.max_element() - pixel.min_element() > 0.05,
         "{pixel:?}"
     );
-    let interpretation = antitone::processing::Inversion::new(antitone::processing::Calibration {
-        dmin: DVec3::splat(0.7),
-    })
+    let interpretation = antitone::processing::InputPipeline::new(
+        antitone::processing::Calibration {
+            dmin: DVec3::splat(0.7),
+        },
+        scan.camera_to_ap1(),
+    )
     .unwrap();
     assert!(interpretation.apply(pixel).unwrap().rgb.is_finite());
 }

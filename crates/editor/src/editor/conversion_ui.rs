@@ -5,6 +5,7 @@ use super::{
 
 use crate::processing::{FilmBaseline, FilmNoiseReduction, InputSettings};
 
+mod film;
 mod geometry;
 pub(super) mod negative;
 
@@ -18,27 +19,25 @@ impl Editor {
                 ui.disable();
             }
             let input = self.input();
-            let InputSettings::Film {
-                scan_orientation, ..
-            } = input
-            else {
+            let Some(scan) = input.scan() else {
                 return;
             };
-
+            self.material_control(ui, input.is_colour_negative());
+            let colour = self.document.project_snapshot().input.is_colour_negative();
+            if colour {
+                self.scan_light_controls(ui, scan.illumination);
+            }
             let capabilities = input.capabilities();
             if capabilities.flat_field {
                 self.flat_controls(ui, cx);
             }
-            if input.is_negative() {
-                self.calibration_controls(ui, cx);
+            self.calibration_controls(ui, cx);
+            self.scan_geometry_controls(ui, cx, scan.orientation, capabilities.auto_crop);
+            self.negative_response_controls(ui);
+            self.noise_reduction_controls(ui, colour);
+            if colour {
+                self.film_white_balance_controls(ui, cx);
             }
-            self.scan_geometry_controls(ui, cx, scan_orientation, capabilities.auto_crop);
-            if input.is_negative() {
-                self.negative_response_controls(ui);
-            }
-
-            self.noise_reduction_controls(ui);
-            self.film_white_balance_controls(ui, cx);
             self.film_exposure_controls(ui);
         });
     }
@@ -160,7 +159,7 @@ impl Editor {
         }
     }
 
-    fn noise_reduction_controls(&mut self, ui: &mut egui::Ui) {
+    fn noise_reduction_controls(&mut self, ui: &mut egui::Ui, colour: bool) {
         let Some(settings) = self.input().noise_reduction() else {
             return;
         };
@@ -205,6 +204,9 @@ impl Editor {
                     );
                     edit_noise_reduction(self, response, |settings| settings.luminance = luminance);
 
+                    if !colour {
+                        return;
+                    }
                     let (response, chroma) = noise_reduction_amount(
                         ui,
                         "denoise-chroma",
@@ -222,7 +224,13 @@ impl Editor {
                         ui.make_persistent_id("reset-noise-reduction"),
                         true,
                     ),
-                    |settings| *settings = defaults,
+                    |settings| {
+                        settings.scale = defaults.scale;
+                        settings.luminance = defaults.luminance;
+                        if colour {
+                            settings.chroma = defaults.chroma;
+                        }
+                    },
                 );
             }
         });

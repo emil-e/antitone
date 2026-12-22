@@ -118,7 +118,7 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
             } else {
                 let mut recipe = e.expected_preview().unwrap();
                 if e.document.flat.preview_bypassed() {
-                    recipe.neutral.correction = None;
+                    recipe.neutral.set_correction(None);
                 }
                 PhotographRequest::Recipe(Arc::new(recipe))
             };

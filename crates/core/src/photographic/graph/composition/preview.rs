@@ -24,7 +24,7 @@ pub(crate) async fn preview_display(
         PhotographRequest::Recipe(recipe) => {
             composition::display(
                 image,
-                &recipe.luts,
+                &recipe.treatments,
                 looks,
                 target,
                 composition::Fidelity::AllowOmissions,

@@ -603,13 +603,15 @@ fn interpretation_numeric_edits_accept_extreme_valid_processing_and_reject_inval
         harness.update(|editor| {
             {
                 let crate::processing::InputSettings::Film {
-                    interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
+                    interpretation:
+                        crate::processing::FilmInterpretation::Negative { characteristic, .. },
                     ..
                 } = &mut editor.document.fixture().project.input
                 else {
                     panic!("calibrated negative fixture");
                 };
-                *response = crate::processing::Response {
+                *characteristic = crate::processing::Characteristic {
+                    gamma: characteristic.gamma,
                     toe: 2.5,
                     shoulder: 0.02,
                 };
@@ -718,13 +720,8 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         enter_numeric(&mut harness, "Toe", "2.789123456789");
         enter_numeric(&mut harness, "Shoulder", "0.003123456789");
         harness.read(|editor| {
-            assert_eq!(
-                editor.response(),
-                crate::processing::Response {
-                    toe: 2.789123456789,
-                    shoulder: 0.003123456789
-                }
-            )
+            assert_eq!(editor.characteristic().toe, 2.789123456789);
+            assert_eq!(editor.characteristic().shoulder, 0.003123456789);
         });
         // Supply a reordered roll to exercise source-owned Save/Open behavior.
         harness.update(|e| {
@@ -833,7 +830,9 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         }
         save_existing_project(&mut harness);
         let mut adjusted = harness.read(|editor| editor.document.accepted().project.clone());
-        adjusted.set_response(crate::processing::Response {
+        let gamma = adjusted.input.gamma();
+        adjusted.set_characteristic(crate::processing::Characteristic {
+            gamma,
             toe: 3.25,
             shoulder: 0.004,
         });

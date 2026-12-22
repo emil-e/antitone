@@ -462,25 +462,12 @@ mod tests {
 
     #[test]
     fn grain_is_visible_only_for_digital_input() {
-        use crate::color::Balance;
-        use crate::processing::{DEFAULT_GAMMA, InputSettings, Response};
+        use crate::processing::InputSettings;
 
         let digital = InputSettings::Digital {}.capabilities();
         assert!(digital.grain);
 
-        let negative = InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative {
-                dmin: None,
-                response: Response::film(),
-                gamma: DEFAULT_GAMMA,
-                gamma_balance: Balance::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        }
-        .capabilities();
+        let negative = InputSettings::default().capabilities();
         assert!(!negative.grain);
     }
 

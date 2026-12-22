@@ -147,21 +147,18 @@ fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
     assert_ne!(photo.size(), statistical.size());
     let field = variable_field(developed.area());
     let matrix = developed.camera_to_ap1();
-    let negative = NegativeInput {
+    let mut negative = NegativeInput::from(crate::processing::Calibration {
+        dmin: DVec3::new(0.82, 0.86, 0.85),
+    });
+    negative.characteristic = crate::processing::Characteristic {
         gamma: 0.84,
-        gamma_balance: crate::color::Balance {
-            warmth: 0.12,
-            tint: -0.07,
-        },
-        response: crate::processing::Response {
-            toe: 1.8,
-            shoulder: 0.009,
-        },
-        ..crate::processing::Calibration {
-            dmin: DVec3::new(0.82, 0.86, 0.85),
-        }
-        .into()
+        toe: 1.8,
+        shoulder: 0.009,
     };
+    negative.set_gamma_balance(crate::color::Balance {
+        warmth: 0.12,
+        tint: -0.07,
+    });
     let reference = crate::adjustment_layers::AdjustmentLayerPipeline::new(
         negative,
         Default::default(),
@@ -232,6 +229,7 @@ fn gathered_work_reads_only_selected_cached_centres_after_the_original_is_releas
     let count = crate::roll_analysis::MAX_SAMPLES_PER_FRAME;
     let image = sampler.gathered(vec![0; count]).unwrap();
     let request = sampler
+        .model
         .context
         .request(
             image.clone(),
@@ -244,6 +242,7 @@ fn gathered_work_reads_only_selected_cached_centres_after_the_original_is_releas
         .unwrap();
     let mut delivered = 0;
     let stats = sampler
+        .model
         .context
         .read(
             &queue,

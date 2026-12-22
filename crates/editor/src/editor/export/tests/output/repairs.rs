@@ -209,7 +209,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         )
         .unwrap();
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
-            recipe.neutral.input,
+            recipe.neutral.input(),
             recipe.baseline,
             recipe.grade.clone(),
             scan.camera_to_ap1(),

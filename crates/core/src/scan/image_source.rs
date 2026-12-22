@@ -48,7 +48,7 @@ impl ImageSource<'_> {
     ) -> Result<ImageSource<'a>> {
         recipe.require_source(source)?;
         let (input, matrix) = recipe.processing_transform()?;
-        Self::with_transform(source, input, matrix, recipe.correction.clone())
+        Self::with_transform(source, input, matrix, recipe.correction().cloned())
     }
 
     fn with_transform(

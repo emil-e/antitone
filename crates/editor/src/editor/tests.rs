@@ -1992,45 +1992,7 @@ fn scan_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
         editor.dmin(),
     );
     let context = egui::Context::default();
-    for _ in 0..3 {
-        app_frame(&mut editor, &context, vec![]);
-    }
-    let labels = app_frame(&mut editor, &context, vec![]);
-    let geometry = labels
-        .iter()
-        .find(|(label, _)| label == "Scan geometry")
-        .unwrap()
-        .1
-        .center();
-    for pressed in [true, false] {
-        app_frame(
-            &mut editor,
-            &context,
-            ui::test_support::pointer(geometry, pressed),
-        );
-    }
-    let labels = app_frame(&mut editor, &context, vec![]);
-    let button = labels
-        .iter()
-        .find(|(label, _)| label == "Turn scans right")
-        .unwrap()
-        .1
-        .center();
-    for pressed in [true, false] {
-        app_frame(
-            &mut editor,
-            &context,
-            vec![
-                egui::Event::PointerMoved(button),
-                egui::Event::PointerButton {
-                    pos: button,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-        );
-    }
+    click_section_button(&mut editor, &context, "Scan geometry", "Turn scans right");
     let turned = Orientation {
         turns: QuarterTurns::One,
         flip_horizontal: false,
@@ -2055,48 +2017,13 @@ fn scan_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
         unchanged
     );
     editor.preview_picker(PickerCase::Wb);
-    for pressed in [true, false] {
-        app_frame(
-            &mut editor,
-            &context,
-            vec![
-                egui::Event::PointerMoved(button),
-                egui::Event::PointerButton {
-                    pos: button,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-        );
-    }
+    click_control(&mut editor, &context, "Turn scans right");
     assert_eq!(
         editor.document.accepted().project.input.scan_orientation(),
         turned
     );
     editor.finish_pick(&crate::application::UiContext::render_only());
-    let labels = app_frame(&mut editor, &context, vec![]);
-    let reset = labels
-        .iter()
-        .find(|(label, _)| label == "Reset scan orientation")
-        .unwrap()
-        .1
-        .center();
-    for pressed in [true, false] {
-        app_frame(
-            &mut editor,
-            &context,
-            vec![
-                egui::Event::PointerMoved(reset),
-                egui::Event::PointerButton {
-                    pos: reset,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-        );
-    }
+    click_control(&mut editor, &context, "Reset scan orientation");
     assert!(
         editor
             .document
@@ -2667,14 +2594,16 @@ fn section_and_color_resets_preserve_other_edit_scopes() {
         }
     });
     let photo = editor.photo_settings();
-    let shape = crate::processing::Response {
+    let shape = crate::processing::Characteristic {
+        gamma: editor.gamma(),
         toe: 3.,
         shoulder: 0.01,
     };
-    editor.set_response(shape);
+    editor.set_characteristic(shape);
     click_section_reset(&mut editor, &context, "Calibration");
     assert_eq!(editor.dmin(), None);
-    assert_eq!(editor.response(), shape);
+    assert_eq!(editor.characteristic().toe, shape.toe);
+    assert_eq!(editor.characteristic().shoulder, shape.shoulder);
     assert_eq!(editor.gamma(), crate::processing::DEFAULT_GAMMA);
     assert_eq!(editor.gamma_balance(), Balance::default());
     assert_eq!(
@@ -2690,7 +2619,10 @@ fn section_and_color_resets_preserve_other_edit_scopes() {
     assert_eq!(editor.photo_settings(), photo);
 
     click_section_reset(&mut editor, &context, "Toe & shoulder");
-    assert_eq!(editor.response(), crate::processing::Response::film());
+    assert_eq!(
+        editor.characteristic(),
+        crate::processing::Characteristic::colour()
+    );
     assert_eq!(editor.gamma_balance(), Balance::default());
     assert_eq!(
         editor
@@ -2822,18 +2754,7 @@ fn input_stage_switch_requires_confirmation_before_discarding_negative_settings(
 #[test]
 fn digital_can_be_selected_after_an_empty_negative_import_failure() {
     let mut editor = Editor::state();
-    let negative = InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative {
-            dmin: None,
-            response: crate::processing::Response::film(),
-            gamma: crate::processing::DEFAULT_GAMMA,
-            gamma_balance: Balance::default(),
-        },
-        noise_reduction: Default::default(),
-        flat_field: None,
-        baseline: Default::default(),
-        scan_orientation: Default::default(),
-    };
+    let negative = InputSettings::default();
     editor.document.fixture().project.input = negative.clone();
     editor.load_input(negative);
     assert!(editor.document.accepted().project.sources.is_empty());

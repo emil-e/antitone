@@ -91,7 +91,9 @@ fn synthetic(kind: &str) -> Source {
                 "signed-hdr-zero-light" => match (x + 3 * y) % 4 {
                     0 => DVec3::new(0., 0.002, 0.003),
                     1 => calibration.dmin * DVec3::new(1.03, 1.06, 1.02),
-                    2 => DVec3::new(0.002, 0.01, 0.05),
+                    // Only blue has density, even after flat-field correction.
+                    // Its linear contribution to AP1 green is negative.
+                    2 => DVec3::new(0.25, 0.25, 0.00025),
                     _ => thin,
                 },
                 _ => panic!("unknown fixture"),

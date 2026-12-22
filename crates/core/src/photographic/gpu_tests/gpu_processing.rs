@@ -11,18 +11,18 @@ use crate::{
     photographic::camera::ProcessingSource, photographic::parameters::ProcessingParameters,
 };
 use antitone::color::Balance;
-use antitone::processing::{Calibration, FilmBaseline, InputSettings, NegativeInput, Response};
+use antitone::processing::{
+    Calibration, Characteristic, FilmBaseline, InputPipeline, InputSettings, NegativeInput,
+};
 use glam::{DMat3, DVec3, Vec4};
 
 use crate::photographic::reference;
 
 fn negative(cal: Calibration, gamma: f64, balance: Balance) -> NegativeInput {
-    NegativeInput {
-        calibration: cal,
-        response: Response::film(),
-        gamma,
-        gamma_balance: balance,
-    }
+    let mut input = NegativeInput::from(cal);
+    input.characteristic.gamma = gamma;
+    input.set_gamma_balance(balance);
+    input
 }
 
 fn capture(
@@ -30,7 +30,7 @@ fn capture(
     queue: &crate::gpu::submission::Queue,
     fixture: &CameraFixture,
     source: &ProcessingSource,
-    parameters: ProcessingParameters,
+    photograph: &AuthoredPhotograph,
     count: usize,
 ) -> Vec<[f32; 4]> {
     let bytes = count as u64 * 16;
@@ -49,7 +49,9 @@ fn capture(
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
-    fixture.encode(device, &mut encoder, source, &output, parameters);
+    fixture
+        .encode_grade(device, &mut encoder, source, &output, photograph)
+        .unwrap();
     encoder.copy_buffer_to_buffer(&output, 0, &staging, 0, bytes);
     let submission = queue.submit([encoder.finish()]);
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -88,12 +90,13 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
         let calibration = Calibration {
             dmin: base / 65535.,
         };
-        let interpretation = NegativeInput {
-            response: Response {
+        let mono = NegativeInput {
+            characteristic: Characteristic {
+                gamma: 1.,
                 toe: 1.,
                 shoulder: 0.,
             },
-            ..negative(calibration, 1., Balance::default())
+            ..NegativeInput::black_and_white(calibration)
         };
         let codes = [
             [40000, 45000, 50000, 0],
@@ -108,6 +111,8 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
             [65535, 0, 0, 0],
             [5000, 60000, 9000, 0],
             [5000, 7000, 55000, 0],
+            [40000, 45000, 1, 0],
+            [0; 4],
         ];
         let matrices = [
             DMat3::IDENTITY,
@@ -120,15 +125,16 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
         ];
         let mut signed = false;
         let mut hdr = false;
-        let mut negative_clamped_despite_positive_y = false;
-        let mut negative_preserved_despite_negative_y = false;
+        let mut retained_mixed_density = false;
         let mut digital_preserved_below_black = false;
         for matrix in matrices {
             let source = ProcessingSource::new(&device, &codes, matrix, None).unwrap();
             for input in [
-                InputSettings::from(interpretation),
+                InputSettings::from(calibration),
+                InputSettings::from(mono),
                 InputSettings::Digital {},
             ] {
+                let ungraded = InputPipeline::new(&input, matrix).unwrap();
                 for roll in [
                     FilmBaseline::default(),
                     FilmBaseline {
@@ -139,40 +145,46 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
                         },
                     },
                 ] {
-                    let parameters = ProcessingParameters::interpret(&input, roll, matrix).unwrap();
+                    let photograph = AuthoredPhotograph::new(
+                        &device.limits(),
+                        &input,
+                        roll,
+                        GradingSnapshot::new(vec![]).unwrap(),
+                        matrix,
+                        [0, 0, codes.len() as u32, 1].into(),
+                    )
+                    .unwrap();
                     let actual =
-                        capture(&device, &queue, &fixture, &source, parameters, codes.len());
-                    let transform = antitone::color::wb_matrix(roll.wb).unwrap() * matrix;
+                        capture(&device, &queue, &fixture, &source, &photograph, codes.len());
+                    let wb = antitone::color::wb_matrix(roll.wb).unwrap();
                     for (pixel, code) in actual.iter().zip(codes) {
                         let camera = DVec3::new(code[0] as f64, code[1] as f64, code[2] as f64);
-                        let native = if input.is_negative() {
-                            // Gamma-one, unshaped inversion is an elementary ratio in code units.
-                            let divisor = (10_f64.powf(0.15) - 1.) * 6.942004590872447 / 0.18;
-                            let join = base / (1. + 65536. * divisor);
-                            DVec3::from_array(std::array::from_fn(|c| {
-                                if camera[c] <= join[c] {
-                                    65536.
-                                        + (65536. + 1. / divisor)
-                                            * (1. - camera[c].max(0.) / join[c])
-                                } else {
-                                    (base[c] / camera[c] - 1.) / divisor
-                                }
-                            }))
+                        let working = if input.is_black_and_white() {
+                            // For toe=gamma=1, use a single ratio of code sums.
+                            let divisor = crate::photographic::test_inputs::silver_divisor(1.);
+                            let t = camera.element_sum() / base.element_sum();
+                            let join = 1. / (1. + 65536. * divisor);
+                            DVec3::splat(if t <= join {
+                                65536. + (65536. + 1. / divisor) * (1. - t / join)
+                            } else {
+                                (1. / t - 1.).max(0.) / divisor
+                            })
+                        } else if input.is_negative() {
+                            let ap1 = ungraded.apply(camera / 65535.).unwrap().rgb;
+                            if camera.cmpge(base).all() {
+                                assert_eq!(*pixel, [0.; 4], "black at {code:?}");
+                            }
+                            retained_mixed_density |=
+                                camera.cmpgt(base).any() && ap1.max_element() > 0.;
+                            signed |= ap1.min_element() < 0.;
+                            ap1
                         } else {
-                            camera / 65535.
+                            let ap1 = matrix * (camera / 65535.);
+                            digital_preserved_below_black |=
+                                antitone::color::AP1_TO_XYZ.row(1).dot(ap1) < 0.;
+                            ap1
                         };
-                        let working = matrix * native;
-                        let y = antitone::color::AP1_TO_XYZ.row(1).dot(working);
-                        let expected = if input.is_negative() && native.min_element() < 0. {
-                            negative_clamped_despite_positive_y |= y > 0.;
-                            assert_eq!(*pixel, [0.; 4], "negative black must be exact at {code:?}");
-                            DVec3::ZERO
-                        } else {
-                            negative_preserved_despite_negative_y |= input.is_negative() && y < 0.;
-                            digital_preserved_below_black |= !input.is_negative() && y < 0.;
-                            transform * native * roll.exposure.exp2()
-                        };
-                        signed |= input.is_negative() && expected.min_element() < 0.;
+                        let expected = wb * working * roll.exposure.exp2();
                         hdr |= expected.max_element() > 1.;
                         assert_eq!(pixel[3], 0.);
                         let allowed = 2e-5 + 2e-4 * expected.abs().max_element();
@@ -191,7 +203,7 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
                 &queue,
                 &fixture,
                 &source,
-                ProcessingParameters::source(),
+                &AuthoredPhotograph::from(ProcessingParameters::source()),
                 codes.len(),
             );
             for (pixel, code) in inspection.into_iter().zip(codes) {
@@ -207,13 +219,13 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
             signed && hdr,
             "fixture must detect clipping of signed/HDR results"
         );
-        assert!(negative_clamped_despite_positive_y && negative_preserved_despite_negative_y);
+        assert!(retained_mixed_density);
         assert!(digital_preserved_below_black);
     });
 }
 
 #[test]
-fn film_base_and_neighbours_follow_represented_camera_values_and_black_cutoff() {
+fn film_base_and_neighbours_clamp_only_the_overshooting_channel() {
     let (device, queue) = pollster::block_on(async {
         let adapter = antitone::gpu::instance()
             .request_adapter(&Default::default())
@@ -255,8 +267,15 @@ fn film_base_and_neighbours_follow_represented_camera_values_and_black_cutoff() 
         &queue,
         &fixture,
         &source,
-        ProcessingParameters::positive(calibration, FilmBaseline::default(), DMat3::IDENTITY)
-            .unwrap(),
+        &AuthoredPhotograph::new(
+            &device.limits(),
+            calibration,
+            FilmBaseline::default(),
+            GradingSnapshot::new(vec![]).unwrap(),
+            DMat3::IDENTITY,
+            [0, 0, pixels.len() as u32, 1].into(),
+        )
+        .unwrap(),
         pixels.len(),
     );
     assert_eq!(result[0], [0.; 4], "represented film base anchors zero");
@@ -264,8 +283,10 @@ fn film_base_and_neighbours_follow_represented_camera_values_and_black_cutoff() 
         result[1][..3].iter().all(|&value| value > 0.),
         "denser represented light remains positive"
     );
-    assert_eq!(result[2], [0.; 4], "one above-base channel maps to black");
-    assert_eq!(result[3][0], 0.);
+    assert_eq!(
+        result[2], result[3],
+        "overshoot contributes zero measured density"
+    );
     assert!(result[3][1..3].iter().all(|&value| value > 0.));
     assert!(result.iter().flatten().all(|value| value.is_finite()));
     assert!(result.iter().all(|pixel| pixel[3] == 0.));

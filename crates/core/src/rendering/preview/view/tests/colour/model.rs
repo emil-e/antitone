@@ -4,6 +4,7 @@ use crate::evaluation as e;
 use crate::grade::GradeSettings;
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::camera::SourceGeometry;
+use crate::processing::{Characteristic, Illumination, NegativeInput, NegativeKind};
 
 #[test]
 fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_dimensions() {
@@ -13,8 +14,8 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
         let size = [31, 21];
         let codes: Vec<[u16; 4]> = (0..651)
             .map(|i| {
-                let code = if i % 31 < 15 { 52428 } else { 13107 };
-                [code, code, code, 0]
+                let blue = if i % 31 < 15 { 52428 } else { 256 };
+                [52428, 52428, blue, 0]
             })
             .collect();
         let source = ProcessingSource::new(
@@ -26,12 +27,28 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
         .unwrap();
 
         let source = Arc::new(source);
-        let input = InputSettings::negative(Calibration {
-            dmin: DVec3::splat(0.8),
-        });
-        // The codes represent 0.8 and 0.2 exactly. At default gamma/toe the
-        // response to one quarter of base light is the latter divided by the ISO scale.
-        let dense = (4_f64.powf(2.5 / 0.6) - 1.).powf(1. / 2.5) / 61.54473806190074;
+        let input = NegativeInput {
+            calibration: Calibration {
+                dmin: DVec3::splat(0.8),
+            },
+            characteristic: Characteristic {
+                gamma: 1.,
+                toe: 1.,
+                shoulder: 0.,
+            },
+            kind: NegativeKind::Colour {
+                illumination: Illumination::NarrowbandRgb {},
+                gamma_balance: Default::default(),
+            },
+        };
+        // At the identity camera basis the scanner study maps 2.311323325445344
+        // OD in blue to [-0.03323292, -0.09728934, 2.09673815]. Apply the K
+        // pair with (10^D - 1) / ISO divisor on nonnegative records.
+        let dense = DVec3::new(
+            0.03833683253176546,
+            -0.02083016838786514,
+            2.1287141039880564,
+        );
         for (region, expected) in [
             (area, dense * 16. / 31.),
             ([1508, 1012, 3000, 2000].into(), dense * 8.25 / 15.5),
@@ -45,7 +62,7 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
             .unwrap();
             let mut frame = FrameRaster::full(composition).unwrap();
             frame.output = [1, 1];
-            let spec = SourceRequest::new(frame, &input, DMat3::IDENTITY, None).unwrap();
+            let spec = SourceRequest::new(frame, input, DMat3::IDENTITY, None).unwrap();
             let image = PreparedRaster::from_processing(
                 &device,
                 &queue,
@@ -57,7 +74,7 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
             .unwrap();
             let actual = read(&device, &queue, image.pixels());
             // Film base maps to zero; only the area weight of the dense patch varies.
-            for value in &actual[0][..3] {
+            for (value, expected) in actual[0][..3].iter().zip(expected.to_array()) {
                 assert!(
                     (f64::from(*value) - expected).abs() < 2e-6,
                     "{actual:?} expected={expected}"

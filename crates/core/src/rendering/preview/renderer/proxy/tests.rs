@@ -202,8 +202,7 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
         flat_field::FlatField,
         geometry::Composition,
         photographic::{
-            graph::authoring::shares_resident_camera,
-            stages::flat_field::operation::CameraCorrection,
+            graph::authoring::shares_resident_camera, stages::flat_field::operation::ScanCorrection,
         },
     };
     use glam::DVec3;
@@ -254,7 +253,7 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
         let definition = &product.product().unwrap().definition;
         let correction = definition
             .ancestors()
-            .find(|node| node.operation_as::<CameraCorrection>().is_some())
+            .find(|node| node.operation_as::<ScanCorrection>().is_some())
             .expect("the proxy frame uses a camera correction");
         drop(field);
         let domain = correction.domain();

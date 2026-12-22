@@ -233,13 +233,13 @@ fn slanted_chromatic_edge_retains_its_independent_red_and_blue_changes() {
 
 #[cfg(all(feature = "gpu", feature = "export", feature = "project"))]
 #[test]
-fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_camera_basis() {
+fn reconstructed_luminance_detail_reaches_original_sample_silver_negative_export() {
     use antitone::{
         color::ap1_to_ap0,
         crop::Crop,
         export::{ExrPrecision, Overwrite},
         geometry::{Composition, SourceRegion},
-        processing::{InputSettings, Response},
+        processing::{Calibration, Characteristic, NegativeInput},
     };
     use glam::DVec3;
     use output::{self as gpu_export, Format, Request};
@@ -258,21 +258,15 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
         (device.clone(), queue.clone(), renderer)
     });
     let base = DVec3::from_array(BASE) / RANGE;
-    let input = InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative {
-            dmin: Some(base * 2.),
-            response: Response {
-                toe: 1.,
-                shoulder: 0.,
-            },
+    let input = NegativeInput {
+        characteristic: Characteristic {
             gamma: 1.,
-            gamma_balance: Default::default(),
+            toe: 1.,
+            shoulder: 0.,
         },
-        noise_reduction: Default::default(),
-        flat_field: None,
-        baseline: Default::default(),
-        scan_orientation: Default::default(),
-    };
+        ..NegativeInput::black_and_white(Calibration { dmin: base * 2. })
+    }
+    .into();
     let composition = Composition::with_crop(
         scan.area(),
         Default::default(),
@@ -309,8 +303,8 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
     )
     .unwrap();
     let image = exr::prelude::read_first_flat_layer_from_file(path).unwrap();
-    let matrix = ap1_to_ap0() * scan.camera_to_ap1();
-    let divisor = (10_f64.powf(0.15) - 1.) * 6.942004590872447 / 0.18;
+    let matrix = ap1_to_ap0();
+    let divisor = (10_f64.powf(0.10) - 1.) * std::f64::consts::FRAC_PI_4 * 12.5 / (0.18 * 0.8);
     assert_eq!(image.layer_data.channel_data.list.len(), 3);
     for channel in &image.layer_data.channel_data.list {
         let c = match channel.name.to_string().as_str() {
@@ -338,7 +332,7 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
             .sum();
         let rms = (squared / values.len() as f64).sqrt();
         // Scale the reconstruction budget with the response, so changing
-        // exposure normalization does not loosen detail or blue gain checks.
+        // exposure normalization does not loosen the detail check.
         let allowance = 0.06 / divisor * matrix.row(c).abs().element_sum();
         assert!(rms <= allowance, "{c}: {rms} > {allowance}");
     }

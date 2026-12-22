@@ -131,12 +131,8 @@ fn physical_view_original_footprints_match_scalar_correction_base_clipping_and_h
         let correction = field(area);
         let scan_field = Some(correction.clone());
         // A steeper curve keeps dense patches HDR even after footprint averaging.
-        let input = crate::processing::NegativeInput {
-            calibration: calibration(),
-            gamma: 0.22,
-            response: crate::processing::Response::film(),
-            gamma_balance: Default::default(),
-        };
+        let mut input = crate::processing::NegativeInput::from(calibration());
+        input.characteristic.gamma = 0.22;
         let roll = FilmBaseline::default();
         let region = SourceRegion {
             x: area.x + area.width / 8,
@@ -191,9 +187,8 @@ fn physical_view_original_footprints_match_scalar_correction_base_clipping_and_h
             close(expected / footprint.area(), *result);
             assert_eq!(result[3] as u32, flags);
         }
-        // This DNG's linear-sRGB to AP1 matrix has nonnegative coefficients.
-        // Above-base patches must reach black, not produce signed camera light.
-        assert!(actual.iter().all(|p| p[..3].iter().all(|v| *v >= 0.)));
+        // Fully above-base footprints stay black. Single-channel overshoot can
+        // still leave density in other channels and yield signed working light.
         assert!(actual.iter().any(|p| p[..3] == [0.; 3]));
         assert!(actual.iter().any(|p| p[..3].iter().any(|v| *v > 1.)));
     });

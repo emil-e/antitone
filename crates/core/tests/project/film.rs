@@ -1,28 +1,15 @@
 use antitone::{
     color::Balance,
-    processing::{DEFAULT_GAMMA, InputSettings, Response},
+    processing::{Calibration, Characteristic, FilmInterpretation, InputSettings, Material},
     project::{Project, Save},
 };
 use glam::DVec3;
 
 fn project() -> Project {
     Project {
-        input: InputSettings::Film {
-            interpretation: antitone::processing::FilmInterpretation::Negative {
-                dmin: Some(DVec3::new(
-                    0.1685663501546697,
-                    0.13359162596075455,
-                    0.11715123642832656,
-                )),
-                response: Response::film(),
-                gamma: DEFAULT_GAMMA,
-                gamma_balance: Balance::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-            baseline: Default::default(),
-            scan_orientation: Default::default(),
-        },
+        input: InputSettings::negative(Calibration {
+            dmin: DVec3::new(0.1685663501546697, 0.13359162596075455, 0.11715123642832656),
+        }),
         ..Project::default()
     }
 }
@@ -36,7 +23,7 @@ fn film_baseline_and_scan_orientation_are_not_accepted_for_digital() {
 
     let wire = serde_json::to_value(&film).unwrap();
     assert_eq!(wire["input"]["baseline"]["exposure"], 0.75);
-    assert_eq!(wire["input"]["scan_orientation"]["turns"], "one");
+    assert_eq!(wire["input"]["scan"]["orientation"]["turns"], "one");
     assert!(wire.get("roll").is_none());
     assert!(wire.get("orientation").is_none());
     assert_eq!(
@@ -52,7 +39,7 @@ fn film_baseline_and_scan_orientation_are_not_accepted_for_digital() {
     assert!(digital.input.scan_orientation_mut().is_none());
     let digital = serde_json::to_value(&digital).unwrap();
     assert_eq!(digital["input"], serde_json::json!({"kind": "digital"}));
-    for field in ["baseline", "scan_orientation"] {
+    for field in ["baseline", "scan"] {
         let mut malformed = digital.clone();
         malformed["input"][field] = wire["input"][field].clone();
         assert!(
@@ -89,58 +76,97 @@ fn either_film_baseline_control_or_scan_orientation_alone_counts_as_authored() {
     }
 }
 
-fn negative(project: &Project) -> &InputSettings {
-    assert!(project.input.is_negative());
-    &project.input
-}
-
 #[test]
-fn camera_model_roundtrips_explicit_response_and_rejects_missing_or_unknown_shape() {
+fn film_characteristic_roundtrips_and_rejects_missing_or_unknown_shape() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("film.antitone.json");
     let mut film = project();
     assert_eq!(
-        match negative(&film) {
-            InputSettings::Film {
-                interpretation: antitone::processing::FilmInterpretation::Negative { response, .. },
-                ..
-            } => *response,
-            InputSettings::Digital {} => unreachable!(),
-        },
-        Response::film()
+        film.input.negative_input().unwrap().characteristic,
+        Characteristic::colour()
     );
-    for response in [
-        Response::film(),
-        Response {
+    for shape in [
+        Characteristic::colour(),
+        Characteristic {
+            gamma: 0.61,
             toe: 2.543210987654321,
             shoulder: 0.003210987654321,
         },
     ] {
-        if let InputSettings::Film {
-            interpretation:
-                antitone::processing::FilmInterpretation::Negative {
-                    response: selected, ..
-                },
-            ..
-        } = &mut film.input
-        {
-            *selected = response;
-        }
+        let FilmInterpretation::Negative { characteristic, .. } =
+            film.input.film_interpretation_mut().unwrap();
+        *characteristic = shape;
         film.save(&path, Save::Replace).unwrap();
         assert_eq!(Project::load(&path).unwrap(), film);
         let mut missing = serde_json::to_value(&film).unwrap();
         missing["input"]["interpretation"]
             .as_object_mut()
             .unwrap()
-            .remove("response");
+            .remove("characteristic");
         assert!(serde_json::from_value::<Project>(missing).is_err());
         let mut unknown = serde_json::to_value(&film).unwrap();
-        unknown["input"]["interpretation"]["response"]["kind"] = "unknown".into();
-        assert!(serde_json::from_value::<Project>(unknown).is_err());
-        let mut unknown = serde_json::to_value(&film).unwrap();
-        unknown["input"]["interpretation"]["response"]["unexpected"] = true.into();
+        unknown["input"]["interpretation"]["characteristic"]["unexpected"] = true.into();
         assert!(serde_json::from_value::<Project>(unknown).is_err());
     }
+}
+
+#[test]
+fn scan_light_and_material_roundtrip_without_cross_variant_fields() {
+    use antitone::processing::Illumination;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("negative.antitone");
+    let mut film = project();
+    let dmin = film.input.calibration();
+    assert_eq!(
+        film.input.illumination(),
+        Some(Illumination::White { temperature: 6500 })
+    );
+    film.input.film_baseline_mut().unwrap().wb.tint = -0.3;
+    film.input.film_baseline_mut().unwrap().exposure = 0.75;
+    film.input.set_material(Material::BlackAndWhite {});
+    assert_eq!(film.input.calibration(), dmin);
+    assert_eq!(film.input.film_baseline().wb, Balance::default());
+    assert_eq!(film.input.film_baseline().exposure, 0.75);
+    for light in [
+        Illumination::White { temperature: 9430 },
+        Illumination::NarrowbandRgb {},
+    ] {
+        film.input.scan_mut().unwrap().illumination = light;
+        film.save(&path, Save::Replace).unwrap();
+        let mut restored = Project::load(&path).unwrap();
+        assert_eq!(restored, film);
+        assert_eq!(
+            restored.input.negative_input().unwrap().illumination(),
+            None
+        );
+        restored.input.set_material(Material::default());
+        assert_eq!(restored.input.illumination(), Some(light));
+        assert_eq!(restored.input.film_baseline().wb.tint, -0.3);
+    }
+    let wire = serde_json::to_value(&film).unwrap();
+    assert_eq!(
+        wire["input"]["interpretation"]["material"],
+        serde_json::json!({"kind": "black_and_white"})
+    );
+    assert_eq!(
+        wire["input"]["scan"]["illumination"],
+        serde_json::json!({"kind": "narrowband_rgb"})
+    );
+    let mut stale = wire.clone();
+    stale["input"]["interpretation"]["material"]["gamma_balance"] =
+        serde_json::json!({"warmth":0., "tint":0.});
+    assert!(serde_json::from_value::<Project>(stale).is_err());
+    let mut stale = wire;
+    stale["input"]["scan"]["illumination"]["temperature"] = 6500.into();
+    assert!(serde_json::from_value::<Project>(stale).is_err());
+
+    film.input.scan_mut().unwrap().illumination = Illumination::White { temperature: 11001 };
+    assert!(film.save(&path, Save::Replace).is_err());
+    assert_eq!(
+        Project::load(&path).unwrap().input.illumination(),
+        Some(Illumination::NarrowbandRgb {})
+    );
 }
 
 #[test]
@@ -191,7 +217,9 @@ fn film_gamma_balance_roundtrips_under_its_own_key() {
         tint: 0.625,
     };
     let Some(antitone::processing::FilmInterpretation::Negative {
-        gamma_balance: stored,
+        material: Material::Colour {
+            gamma_balance: stored,
+        },
         ..
     }) = film.input.film_interpretation_mut()
     else {
@@ -209,7 +237,9 @@ fn film_gamma_balance_roundtrips_under_its_own_key() {
 
     let mut wire: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let negative = wire["input"]["interpretation"].as_object_mut().unwrap();
+    let negative = wire["input"]["interpretation"]["material"]
+        .as_object_mut()
+        .unwrap();
     let saved = negative.remove("gamma_balance").unwrap();
     assert_eq!(saved, serde_json::json!({"warmth": -0.375, "tint": 0.625}));
     negative.insert("balance".into(), saved);
@@ -222,59 +252,47 @@ fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combi
     let mut p = project();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("controls.antitone");
-    if let InputSettings::Film {
-        interpretation:
-            antitone::processing::FilmInterpretation::Negative {
-                response,
-                gamma,
-                gamma_balance: balance,
-                ..
-            },
-        ..
-    } = &mut p.input
-    {
-        *response = Response {
+    let set = |p: &mut Project, shape, balance| {
+        let FilmInterpretation::Negative {
+            characteristic,
+            material,
+            ..
+        } = p.input.film_interpretation_mut().unwrap();
+        *characteristic = shape;
+        *material = Material::Colour {
+            gamma_balance: balance,
+        };
+    };
+    set(
+        &mut p,
+        Characteristic {
             toe: 4.1,
-            shoulder: 0.,
-        };
-        *gamma = DEFAULT_GAMMA;
-        *balance = Balance::default();
-    }
+            ..Default::default()
+        },
+        Balance::default(),
+    );
     assert!(p.save(&path, Save::Replace).is_err());
-    if let InputSettings::Film {
-        interpretation:
-            antitone::processing::FilmInterpretation::Negative {
-                response,
-                gamma,
-                gamma_balance: balance,
-                ..
-            },
-        ..
-    } = &mut p.input
-    {
-        *response = Response {
-            toe: 2.5,
-            shoulder: 0.02,
-        };
-        *gamma = 0.1;
-        *balance = Balance {
+    let shape = Characteristic {
+        gamma: 0.1,
+        toe: 2.5,
+        shoulder: 0.02,
+    };
+    set(
+        &mut p,
+        shape,
+        Balance {
             warmth: -1.,
             tint: 1.,
-        };
-    }
+        },
+    );
     p.save(&path, Save::New).unwrap();
-    if let InputSettings::Film {
-        interpretation:
-            antitone::processing::FilmInterpretation::Negative {
-                gamma,
-                gamma_balance: balance,
-                ..
-            },
-        ..
-    } = &mut p.input
-    {
-        *gamma = 0.65;
-        *balance = Balance::default();
-    }
+    set(
+        &mut p,
+        Characteristic {
+            gamma: 0.65,
+            ..shape
+        },
+        Balance::default(),
+    );
     p.save(&path, Save::Replace).unwrap();
 }
