@@ -15,11 +15,11 @@ mod correction;
 mod crop;
 mod departure;
 mod display_reference;
-mod dust;
 mod export;
 #[cfg(target_os = "macos")]
 mod exposure;
 mod external_edit;
+mod find_dust;
 mod flat_view;
 mod fullscreen;
 mod gamma_pivot;
@@ -37,6 +37,7 @@ mod picking;
 mod preview_failure;
 mod progress;
 mod project;
+mod repair;
 mod roll_changes;
 mod roll_order;
 mod roll_selection;
@@ -778,7 +779,7 @@ fn wait_for_with_timeout(
                 editor.status,
                 preview.working.updating,
                 preview.working.error(),
-                editor.dust_signature().map(|_| editor.dust_images().len()),
+                editor.repair_signature().map(|_| editor.repair_images().len()),
                 preview.working.preparing(),
                 editor.document.viewer.id(),
                 editor.document.crop_edit().is_some_and(|edit| edit.layout.is_some()),
@@ -1261,6 +1262,29 @@ fn save_existing_project(harness: &mut Harness<'_, Editor>) {
     assert_eq!(crate::project::Project::load(&path).unwrap(), persisted);
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(json.get("spatial_metadata").is_none());
+}
+
+fn click_photo_at(h: &mut Harness<'_, Editor>, p: egui::Pos2, modifiers: egui::Modifiers) {
+    let at = h.read(|editor| editor.canvas_frame.layout.unwrap().0.screen_point(p));
+    h.hover_at(at);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        });
+    }
+    h.step();
+}
+
+fn wait_for_repairs(h: &mut Harness<'_, Editor>, count: usize) {
+    wait_for(h, |e| {
+        !e.donor_search_pending()
+            && e.repair_signature()
+                .is_some_and(|_| e.repair_images().len() == count)
+            && e.document.viewer.preview().working.idle()
+    });
 }
 
 // Consumer fixtures wait for the initial visit too; metadata acceptance has separate coverage.

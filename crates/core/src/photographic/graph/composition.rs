@@ -486,7 +486,7 @@ pub(super) fn interpret_camera(
 pub(super) fn repair_neutral(
     image: Value,
     mapping: Mapping,
-    repairs: &[crate::dust_repair::Repair],
+    repairs: &[crate::repair::Repair],
     #[cfg(test)] replacements: &[crate::photographic::stages::healing::fixtures::Replacement],
 ) -> Result<Value, Error> {
     let needed = !repairs.is_empty();
@@ -642,7 +642,7 @@ pub fn original_image(
     field: Option<Arc<GpuFlatField>>,
     program: crate::photographic::stages::interpretation::InputTransform,
     grading: Grading,
-    repairs: &[crate::dust_repair::Repair],
+    repairs: &[crate::repair::Repair],
 ) -> Result<Value, Error> {
     require_original_grid(&source, &grading)?;
     validate_camera_range(program.matrix(), field.as_deref(), true)?;
@@ -663,7 +663,7 @@ pub(super) fn graded_source(
     program: InputTransform,
     mapping: Mapping,
     grading: &Grading,
-    repairs: &[crate::dust_repair::Repair],
+    repairs: &[crate::repair::Repair],
 ) -> Result<Value, Error> {
     let matrix = program.matrix();
     let unrepaired = interpret_camera(camera, Interpretation::Program(program), matrix)?;

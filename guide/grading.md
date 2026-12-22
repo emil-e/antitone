@@ -107,20 +107,21 @@ the suggestions before creating repairs.
    to repair the checked suggestions currently shown. **Cancel** leaves the photo
    unchanged. If a location can't be repaired, the status message tells you.
 
-Use [Dust repair](#dust-repair) to adjust an individual result or paint over a
+Use [Repair](#repair) to adjust an individual result or paint over a
 missed speck or hair. To remove the whole batch at once, use **Undo** immediately
 after creating it.
 
-## Dust repair
+## Repair
 
-**Dust repair** is a manual healing brush. Paint over a speck, then check the
-result. Repairs are saved in the project and rendered before the grade.
+Use **Repair** on film or digital photos. Click a speck or paint over a scratch.
+When you release the brush, Antitone finds a **donor**: an area of the photo it
+uses to fill the mark. Check the result and drag the donor outline if a different
+area would blend in better. Repairs are saved in the project and applied before grading.
 
 - **Brush size** is measured in source pixels. Use the wheel while the tool is
   active to change it.
 - Click a repair to select it. Hold **Shift** to add to its area or **Option / Alt**
-  to subtract. Drag the donor to sample from a different area. **Delete / Backspace**
-  removes the selected repair.
+  to subtract. **Delete / Backspace** removes the selected repair.
 - **Show repair outlines** shows the marks; hold **H** to hide them temporarily.
-  **Reset dust repairs** removes all repairs on the current photo. **Done** exits
-  the tool.
+- **Reset all repairs** removes every repair on this photo, including those created
+  with **Find dust**. **Done** keeps completed repairs and discards unfinished strokes.

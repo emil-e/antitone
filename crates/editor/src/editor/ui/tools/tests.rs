@@ -163,22 +163,22 @@ fn assert_icon_before_title(output: &FullOutput, title: &egui::accesskit::Node) 
 #[test]
 fn toolbar_distinguishes_commands_active_tools_and_changed_state() {
     let context = Context::default();
-    let ((turn, crop, dust), output) = frame(&context, 315., true, vec![], |ui| {
+    let ((turn, crop, repair), output) = frame(&context, 315., true, vec![], |ui| {
         ToolBar::INSPECTOR.show(ui, |ui| {
             let turn = ToolButton::command(Icon::TurnLeft, "Turn left", "Turn the photo.").show(ui);
             ToolBar::separator(ui);
             let crop =
                 ToolButton::tool(Icon::Crop, "Crop & straighten", "Edit crop.", true).show(ui);
-            let dust = ToolButton::tool(Icon::Dust, "Dust repair", "Remove dust.", false)
+            let repair = ToolButton::tool(Icon::Repair, "Repair", "Paint over a blemish.", false)
                 .changed(true)
                 .show(ui);
-            (turn, crop, dust)
+            (turn, crop, repair)
         })
     });
-    assert_eq!(node(&output, "Dust repair").description(), Some("Modified"));
+    assert_eq!(node(&output, "Repair").description(), Some("Modified"));
     assert!(turn.enabled());
     assert!(crop.enabled());
-    assert!(dust.enabled());
+    assert!(repair.enabled());
     assert_eq!(node(&output, "Crop & straighten").is_selected(), Some(true));
     assert_eq!(node(&output, "Turn left").toggled(), None);
     assert_eq!(
@@ -186,14 +186,14 @@ fn toolbar_distinguishes_commands_active_tools_and_changed_state() {
         Some(egui::accesskit::Toggled::True)
     );
     assert_eq!(
-        node(&output, "Dust repair").toggled(),
+        node(&output, "Repair").toggled(),
         Some(egui::accesskit::Toggled::False)
     );
     assert_eq!(turn.rect.height(), INSPECTOR_ROW_HEIGHT);
     assert_eq!(crop.rect.height(), INSPECTOR_ROW_HEIGHT);
-    assert_eq!(dust.rect.height(), INSPECTOR_ROW_HEIGHT);
+    assert_eq!(repair.rect.height(), INSPECTOR_ROW_HEIGHT);
     let between_groups = crop.rect.left() - turn.rect.right();
-    let within_group = dust.rect.left() - crop.rect.right();
+    let within_group = repair.rect.left() - crop.rect.right();
     assert!(between_groups > within_group);
 }
 
@@ -204,8 +204,8 @@ fn session_actions_measure_and_return_only_the_supplied_done_action() {
         frame(&context, 315., true, vec![], |ui| {
             let group = ToolGroup {
                 identity: ToolIdentity {
-                    icon: Icon::Dust,
-                    title: "Dust repair",
+                    icon: Icon::Repair,
+                    title: "Repair",
                 },
                 busy: !enabled,
                 dismiss: TextAction::new("Done").enabled(enabled).primary(),
@@ -450,7 +450,7 @@ fn docked_actions_keep_the_tool_identifiable_and_respect_availability() {
         for (title, primary, dismiss) in [
             ("Find dust", Some("Create 124 repairs"), "Cancel"),
             ("Analyze", Some("Analyze roll"), "Cancel"),
-            ("Dust repair", None, "Done"),
+            ("Repair", None, "Done"),
             ("New radial gradient", None, "Cancel"),
         ] {
             for busy in [false, true] {

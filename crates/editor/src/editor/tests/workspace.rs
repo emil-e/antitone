@@ -528,7 +528,7 @@ fn crop_inspector_provides_draft_transaction_controls() {
             "Flip horizontal",
             "Flip vertical",
             "Crop & straighten",
-            "Dust repair",
+            "Repair",
         ] {
             assert!(labels.iter().any(|(s, _)| s == action));
         }

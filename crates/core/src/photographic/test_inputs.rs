@@ -28,7 +28,7 @@ pub struct AuthoredPhotograph {
     processing: Processing,
     luts: crate::colour_treatments::LutChain,
     definition: Arc<crate::photographic::graph::authoring::Assembly>,
-    pub(crate) repairs: Vec<crate::dust_repair::Repair>,
+    pub(crate) repairs: Vec<crate::repair::Repair>,
     pub(crate) replacements: Vec<crate::photographic::stages::healing::fixtures::Replacement>,
     pub(crate) field: Option<Arc<super::stages::flat_field::GpuFlatField>>,
 }

@@ -1,8 +1,8 @@
 //! Repair evaluation from resolved working-positive samples.
 use crate::{
     Error,
-    dust_repair::{Execution, Repair},
     photographic::stages::healing::{EvaluatedRepair, evaluate_with as heal},
+    repair::{Execution, Repair},
     scan::ImageSource,
 };
 
@@ -40,8 +40,8 @@ mod tests {
     use super::*;
     use crate::scan::DevelopedSource;
     use crate::{
-        dust_repair::{RepairId, RepairMask, RepairOrigin},
         processing::{Calibration, FilmBaseline, InputSettings, Pipeline},
+        repair::{RepairId, RepairMask, RepairOrigin},
     };
     use glam::DVec3;
 

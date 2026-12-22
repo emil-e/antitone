@@ -39,8 +39,8 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
             editor.begin_radial_mask(None);
             assert!(editor.has_hosted_tool());
             editor.end_tool();
-            editor.begin_dust_cleanup();
-            assert!(editor.dusting());
+            editor.begin_repair();
+            assert!(editor.repairing());
             editor.end_tool();
             let previous = editor.photo_orientation();
             editor.apply_photo_action(crate::editor::photo_toolbar::Action::TurnRight, cx);

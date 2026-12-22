@@ -228,7 +228,10 @@ impl Viewer {
     }
 
     pub(super) fn photograph(&self) -> Result<ImageRecipe, Error> {
-        self.0.photograph()
+        let id = self
+            .id()
+            .ok_or(Error::UnusableSample("no photographic source selected"))?;
+        self.0.reader.photograph(id)
     }
 
     /// Registered geometry can be usable before the native pixels arrive.
@@ -404,7 +407,7 @@ impl Handle {
     }
 
     pub(super) fn photograph(&self) -> Result<ImageRecipe, Error> {
-        self.0.upgrade().ok_or(Error::Cancelled)?.photograph()
+        Viewer(self.0.upgrade().ok_or(Error::Cancelled)?).photograph()
     }
 
     pub(super) fn inspection_input(
@@ -447,15 +450,6 @@ impl State {
             orientation: document.photo_orientation_for(source),
             loaded: visit.source.loaded().map(|ready| ready.key.clone()),
         })
-    }
-
-    fn photograph(&self) -> Result<ImageRecipe, Error> {
-        let id = self
-            .visit
-            .borrow()
-            .id
-            .ok_or(Error::UnusableSample("no photographic source selected"))?;
-        self.reader.photograph(id)
     }
 }
 

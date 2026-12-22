@@ -1,6 +1,5 @@
 use super::*;
 
-use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
 use crate::geometry::SourcePoint;
 use crate::geometry::SourceRegion;
 use crate::numeric_fixture::NumericKey;
@@ -12,6 +11,7 @@ use crate::processing::BaselineTransform;
 use crate::processing::Calibration;
 use crate::processing::InputPipeline;
 use crate::processing::InputSettings;
+use crate::repair::{Repair, RepairId, RepairMask, RepairOrigin};
 use glam::{DMat3, DVec3};
 
 #[derive(Debug, PartialEq)]
@@ -90,14 +90,14 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
         area,
         pixels: vec![[20000., 30000., 10000., 0.]; 128 * 128],
     });
-    let repair = crate::dust_repair::Repair {
-        id: crate::dust_repair::RepairId(1),
-        origin: crate::dust_repair::RepairOrigin::Manual,
-        mask: crate::dust_repair::RepairMask::new([32, 48], [16, 16], vec![true; 256]).unwrap(),
+    let repair = crate::repair::Repair {
+        id: crate::repair::RepairId(1),
+        origin: crate::repair::RepairOrigin::Manual,
+        mask: crate::repair::RepairMask::new([32, 48], [16, 16], vec![true; 256]).unwrap(),
         offset: [48, 0],
     };
     let evaluated =
-        Arc::new(crate::dust_repair::evaluate(&repair, area, |_| Ok([0.25, 0.5, 0.75])).unwrap());
+        Arc::new(crate::repair::evaluate(&repair, area, |_| Ok([0.25, 0.5, 0.75])).unwrap());
     let mut input = AuthoredPhotograph::new(
         &device.limits(),
         InputSettings::Digital {},
@@ -524,7 +524,7 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
         offset: [25, 18],
     };
     let repaired =
-        Arc::new(crate::dust_repair::evaluate(&repair, area, |_| Ok([-0.4, 2.6, 0.7])).unwrap());
+        Arc::new(crate::repair::evaluate(&repair, area, |_| Ok([-0.4, 2.6, 0.7])).unwrap());
     let snapshot = crate::photographic::stages::healing::fixtures::replacements(
         std::slice::from_ref(&repaired),
     )

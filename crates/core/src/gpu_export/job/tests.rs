@@ -19,9 +19,9 @@ fn fixture_render(format: Format, renderer: &crate::render_fixture::RenderFixtur
     .unwrap()
 }
 use crate::{
-    dust_repair::{RepairMask, RepairOrigin},
     photographic::test_inputs::AuthoredPhotograph,
     project::{Project, Source, SourceId},
+    repair::{RepairMask, RepairOrigin},
     scan::DevelopedSource,
     source::Development,
 };
@@ -231,7 +231,7 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
     let field = scan_field.clone().map(|map| {
         Arc::new(crate::photographic::stages::flat_field::GpuFlatField::new(&device, map).unwrap())
     });
-    let mut local_source = crate::dust_repair::image_source::Source::from_recipe(
+    let mut local_source = crate::repair::image_source::Source::from_recipe(
         field,
         renderer.evaluation(),
         &queue,
@@ -239,7 +239,7 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
         &recipe,
     )
     .unwrap();
-    let local = crate::dust_repair::BaseImage::read(
+    let local = crate::repair::BaseImage::read(
         &mut local_source,
         crate::geometry::SourceRegion::from([area.x + 16, area.y + 16, 1, 1]),
         None,
@@ -699,7 +699,7 @@ fn cold_exports_with_a_failed_heal_match_unrepaired_tiff_and_exr_pixels() {
     let field = None.map(|map| {
         Arc::new(crate::photographic::stages::flat_field::GpuFlatField::new(&device, map).unwrap())
     });
-    let reader = crate::dust_repair::image_source::Source::from_recipe(
+    let reader = crate::repair::image_source::Source::from_recipe(
         field,
         renderer.evaluation(),
         &queue,

@@ -136,7 +136,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
             !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
         });
         stage(&mut h, "Photo");
-        for exit in ["Cancel", "Dust repair", "Escape while dragging"] {
+        for exit in ["Cancel", "Repair", "Escape while dragging"] {
             h.get_by_label("patches.dng").click();
             h.step();
             wait_for(&mut h, |editor| {
@@ -255,7 +255,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
                         "a fresh normal-view drag must still pan"
                     )
                 });
-            } else if exit == "Dust repair" {
+            } else if exit == "Repair" {
                 h.get_by_role_and_label(egui::accesskit::Role::Button, "Done")
                     .click();
                 h.step();
@@ -347,9 +347,8 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 .unwrap()
                 .repairs
                 .insert(
-                    crate::dust_repair::RepairMask::new([155, 91], [10, 10], vec![true; 100])
-                        .unwrap(),
-                    crate::dust_repair::RepairOrigin::Manual,
+                    crate::repair::RepairMask::new([155, 91], [10, 10], vec![true; 100]).unwrap(),
+                    crate::repair::RepairOrigin::Manual,
                     [0, 64],
                 )
                 .unwrap();
@@ -369,11 +368,11 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                     .is_empty()
             );
             assert!(!e.document.viewer.showing_source() && e.document.flat_edit().is_none());
-            assert!(e.dust_signature().is_some());
+            assert!(e.repair_signature().is_some());
             assert_eq!(
                 e.document
                     .accepted()
-                    .dust_repairs(e.document.viewer.id().unwrap())
+                    .repairs(e.document.viewer.id().unwrap())
                     .unwrap()
                     .repairs()
                     .len(),
@@ -477,7 +476,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 e.document.crop_edit().is_some(),
                 working.idle(),
                 working.updating,
-                e.dust_signature().map(|_| e.dust_images().len()),
+                e.repair_signature().map(|_| e.repair_images().len()),
                 working.displayed.as_ref().and_then(|v| v.capture().recipe()).map(|recipe| recipe.repairs.len()),
                 e.canvas_frame.displayed.as_ref().and_then(|p| p.view().capture().recipe()).map(|recipe| recipe.repairs.len()),
                 e.canvas_frame.displayed.as_ref().map(|p| p.view().frame()),
@@ -643,7 +642,7 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
 
 #[test]
 fn accepted_grading_survives_crop_apply_cancel_and_tool_replacement() {
-    for exit in ["Apply", "Cancel", "Dust repair", "Add linear"] {
+    for exit in ["Apply", "Cancel", "Repair", "Add linear"] {
         editor_harness(|mut h, _| {
             h.update(|editor| {
                 editor.document.fixture().project.input =
@@ -714,14 +713,14 @@ fn accepted_grading_survives_crop_apply_cancel_and_tool_replacement() {
             h.read(|editor| {
                 assert_eq!(editor.document.accepted().project, expected);
                 assert_eq!(editor.photo_settings().exposure, 0.5);
-                if exit == "Dust repair" {
-                    assert!(editor.dusting());
+                if exit == "Repair" {
+                    assert!(editor.repairing());
                 }
                 if exit == "Add linear" {
                     assert!(editor.creating_mask());
                 }
             });
-            if exit == "Dust repair" {
+            if exit == "Repair" {
                 h.get_by_role_and_label(egui::accesskit::Role::Button, "Done")
                     .click();
                 h.step();

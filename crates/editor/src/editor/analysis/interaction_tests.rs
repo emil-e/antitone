@@ -31,12 +31,12 @@ fn tool_entry_replaces_the_owned_interaction_without_accepting_its_draft() {
                 .borrow_mut()
                 .draft
                 .size = [100, 100];
-            editor.begin_dust_cleanup();
-            assert!(editor.dusting());
+            editor.begin_repair();
+            assert!(editor.repairing());
             assert!(editor.mask_preview_geometry().is_none());
             editor.begin_linear_mask(None);
             assert!(editor.creating_mask());
-            assert!(!editor.dusting());
+            assert!(!editor.repairing());
             assert!(editor.mask_preview_geometry().is_none());
             editor.begin_test_picker(PickerCase::Dmin, cx);
         });

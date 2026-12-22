@@ -1,7 +1,7 @@
 use super::*;
-use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
 use crate::evaluation as e;
 use crate::photographic::stages::healing::{fixtures, operation as definition};
+use crate::repair::{Repair, RepairId, RepairMask, RepairOrigin};
 use crate::{
     crop::Crop,
     geometry::{Orientation, QuarterTurns},
@@ -672,7 +672,7 @@ fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_unt
         offset: [-64, 0],
     };
     let evaluated =
-        Arc::new(crate::dust_repair::evaluate(&repair, area, |_| Ok([-0.125, 2., 0.25])).unwrap());
+        Arc::new(crate::repair::evaluate(&repair, area, |_| Ok([-0.125, 2., 0.25])).unwrap());
     let base = fixtures::image(
         e::Domain {
             bounds: Some(crate::geometry::cell_region(area).unwrap()),

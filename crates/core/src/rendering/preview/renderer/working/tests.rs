@@ -111,7 +111,7 @@ fn ready_output(view: &PreparedView) -> Image<ImageLayout> {
 
 #[test]
 fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
-    use crate::dust_repair::{RepairMask, RepairOrigin};
+    use crate::repair::{RepairMask, RepairOrigin};
 
     let (device, queue) = crate::gpu::test_device();
     let looks = Arc::new(Looks::new(&device));
@@ -464,7 +464,7 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
     use crate::rendering::preview::readback::image_pixels;
     use crate::{
         colour_treatments::LutAsset,
-        dust_repair::{RepairMask, RepairOrigin},
+        repair::{RepairMask, RepairOrigin},
     };
 
     let (device, queue) = crate::gpu::test_device();

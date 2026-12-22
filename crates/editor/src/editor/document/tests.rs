@@ -1,8 +1,8 @@
 use super::*;
 use crate::{
     color::Balance,
-    dust_repair::{RepairId, RepairMask, RepairOrigin},
     grade::GradeSettings,
+    repair::{RepairId, RepairMask, RepairOrigin},
     scan::DevelopedSource,
     source::{DevelopmentRequest, DevelopmentWhiteBalance},
 };

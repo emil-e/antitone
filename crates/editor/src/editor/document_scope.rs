@@ -49,7 +49,7 @@ pub(super) struct DocumentScope {
     pub external_edit: super::external_edit::State,
     pub lut: super::treatments::LutState,
     pub dialog_action: Option<crate::application::Task<()>>,
-    pub dust: super::dust::State,
+    pub repair_selection: super::repair::Selection,
 }
 
 impl DocumentScope {
@@ -96,6 +96,7 @@ impl DocumentScope {
     }
 
     /// Capture the effective project version before a tool applies its private draft.
+    #[cfg(test)]
     pub(super) fn photograph(&self) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
         self.viewer.photograph()
     }
@@ -244,7 +245,7 @@ impl DocumentScope {
             external_edit: super::external_edit::State::default(),
             lut: Default::default(),
             dialog_action: None,
-            dust: super::dust::State::default(),
+            repair_selection: Default::default(),
         }
     }
 }

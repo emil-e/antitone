@@ -20,7 +20,7 @@ pub(crate) struct PhotographTaps {
 #[derive(Clone, Default)]
 pub(crate) struct Assembly {
     pub grading: Option<Grading>,
-    pub repairs: Vec<crate::dust_repair::Repair>,
+    pub repairs: Vec<crate::repair::Repair>,
     pub grain: Option<crate::photographic::stages::grain::GrainResponse>,
     pub halation: Option<crate::photographic::stages::halation::HalationParameters>,
     pub seed: u64,
@@ -434,7 +434,7 @@ impl PhotographTaps {
         field: Option<Arc<GpuFlatField>>,
         program: crate::photographic::stages::interpretation::InputTransform,
         grading: Grading,
-        repairs: Vec<crate::dust_repair::Repair>,
+        repairs: Vec<crate::repair::Repair>,
         definition: &Assembly,
     ) -> Result<Self, Error> {
         super::composition::require_original_grid(&source, &grading)?;

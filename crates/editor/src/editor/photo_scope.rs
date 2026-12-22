@@ -10,7 +10,8 @@ pub(super) struct PhotoScope {
     pub grade_control: super::editing::controls::Control,
     pub tools: super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
     pub crop: super::crop_editor::ManualCrop<dyn super::tool::WorkspaceTool>,
-    pub dust: super::dust::PhotoState,
+    pub repair: super::repair::ManualRepair<dyn super::tool::WorkspaceTool>,
+    pub find_dust: super::tool::Installation,
 
     pub selection_timing: Option<std::sync::Arc<super::SelectionTiming>>,
 
@@ -31,6 +32,11 @@ impl PhotoScope {
         let tools = host.another_scope();
         Self {
             picker: Rc::new(super::picking::Picker::new(viewer.clone(), tools.handle())),
+            repair: super::repair::ManualRepair::new(
+                viewer.clone(),
+                writer.clone(),
+                tools.handle(),
+            ),
             adjustment_layers: super::adjustment_layers::Layers::new(
                 viewer,
                 writer,
@@ -40,7 +46,7 @@ impl PhotoScope {
             tools,
             crop: Default::default(),
 
-            dust: Default::default(),
+            find_dust: Default::default(),
 
             selection_timing: None,
             return_notice: None,

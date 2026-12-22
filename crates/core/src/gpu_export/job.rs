@@ -1,8 +1,8 @@
 //! Render the accepted photographic recipe for file export.
 use super::*;
-#[cfg(test)]
-use crate::dust_repair::Execution;
 use crate::photographic::stages::{display_rendering as drt, look::Looks};
+#[cfg(test)]
+use crate::repair::Execution;
 use crate::{image_recipe::ImageRecipe, scan::DevelopedSource};
 
 pub(crate) struct Render<'a> {

@@ -77,6 +77,10 @@ impl Viewer {
 }
 
 impl Handle {
+    pub(in crate::editor) fn showing_source(&self) -> bool {
+        self.0.upgrade().is_some_and(|state| state.source.get())
+    }
+
     pub(in crate::editor) fn viewing(&self) -> Option<SourceViewing> {
         Some(self.0.upgrade()?.viewing.get())
     }

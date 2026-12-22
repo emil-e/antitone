@@ -5,8 +5,8 @@ use crate::photographic::graph::view_source::SourceRequest;
 use crate::recipe_fixture::RecipeFixture;
 use crate::rendering::OutputTarget;
 use crate::{
-    dust_repair::{RepairMask, RepairOrigin},
     processing::{FilmNoiseReduction, InputSettings},
+    repair::{RepairMask, RepairOrigin},
 };
 
 #[derive(Debug, PartialEq)]

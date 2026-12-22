@@ -1,7 +1,7 @@
 use crate::{
     Error,
-    dust_repair::RepairId,
     project::{AdjustmentLayerId, Project, Source, SourceId},
+    repair::RepairId,
 };
 use std::{
     collections::HashMap,

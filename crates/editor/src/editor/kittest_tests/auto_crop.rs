@@ -482,8 +482,8 @@ fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
             h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
             h.read(|editor| assert_eq!(editor.photo_crop(), Some(proposed)));
             wait_crop(&mut h, proposed);
-            click_action(&mut h, "Dust repair");
-            h.read(|editor| assert!(editor.dusting()));
+            click_action(&mut h, "Repair");
+            h.read(|editor| assert!(editor.repairing()));
             click_action(&mut h, "Done");
             h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         });
@@ -604,7 +604,7 @@ fn scopes_and_tool_actions_stay_fixed_while_drawer_contents_and_tabs_scroll() {
 }
 
 #[test]
-fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to_crop() {
+fn photo_auto_crop_drawer_updates_only_its_draft_and_repair_can_switch_directly_to_crop() {
     for (size, width) in [
         (egui::vec2(1100., 800.), 315.),
         (egui::vec2(800., 600.), 270.),
@@ -619,13 +619,13 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
                     editor.document.viewer.viewport(),
                 )
             });
-            click_action(&mut h, "Dust repair");
-            h.read(|editor| assert!(editor.dusting()));
+            click_action(&mut h, "Repair");
+            h.read(|editor| assert!(editor.repairing()));
             scroll_to_control(&mut h, egui::accesskit::Role::Button, "Crop & straighten");
             h.get_by_label("Crop & straighten").click();
             h.step();
             let before = h.read(|editor| {
-                assert!(!editor.dusting());
+                assert!(!editor.repairing());
                 let edit = editor.document.crop_edit().unwrap();
                 assert!(
                     edit.layout.is_some(),

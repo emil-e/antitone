@@ -48,9 +48,9 @@ The recipe evaluates that field as exact integer ratios before rounding to senso
 
 LibRaw can extract the JPEG without unpacking/developing RAW. Decoding with orientation produces an 8×16 display-referred placeholder with two known grey bands. It is a deterministic decoder/worker input, not a realistic proprietary-camera preview.
 
-## Dust repairs
+## Repair fixture
 
-`dust-pair.dng` has two dark spots centred at (96,96) and (224,128) in a 320×224 uniform field. Each has a clean surround for donor search. Use it to exercise finding and approving multiple repairs, editing one, and undoing the batch.
+`dust-pair.dng` has two dark spots centred at (96,96) and (224,128) in a 320×224 uniform field. Each has a clean surround for donor search. Use Find dust to review the detected locations, create repairs by searching for donors, then exercise editing one and undoing the batch.
 
 ## Checks and maintenance
 

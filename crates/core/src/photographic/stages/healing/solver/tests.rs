@@ -1,5 +1,5 @@
 use super::*;
-use crate::dust_repair::{donor_target, nearest_offset, test_support::*};
+use crate::repair::{donor_target, nearest_offset, test_support::*};
 
 #[test]
 fn healing_extreme_signed_context_remains_finite_without_range_preflight() {

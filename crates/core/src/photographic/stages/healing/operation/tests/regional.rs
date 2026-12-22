@@ -1,7 +1,7 @@
 use super::*;
 use crate::reconstruction::reconstruct_tiled as reconstruct;
 mod retention;
-use crate::dust_repair::{RepairId, RepairOrigin};
+use crate::repair::{RepairId, RepairOrigin};
 use std::sync::Mutex;
 
 struct ObservedPlate(Arc<Mutex<Vec<CellRegion>>>);
@@ -319,7 +319,7 @@ fn admitted_repairs_keep_partial_views_renderable() {
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let captured = repair(100, 32);
-    let mut repairs = crate::dust_repair::RepairSet::default();
+    let mut repairs = crate::repair::RepairSet::default();
     let id = repairs
         .insert(captured.mask, captured.origin, [10000, 32])
         .unwrap();

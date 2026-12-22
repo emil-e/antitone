@@ -1,8 +1,8 @@
 //! Explicit neutral image values for mathematical fixtures, not runtime repair preparation.
 use crate::{
     Error,
-    dust_repair::{EvaluatedRepair, RepairMask},
     evaluation::*,
+    repair::{EvaluatedRepair, RepairMask},
 };
 use std::sync::Arc;
 

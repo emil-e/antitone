@@ -1,12 +1,12 @@
 //! Captured photographic intent, independent of execution quality and output target.
 use crate::{
     Error,
-    dust_repair::Repair,
     flat_field::FlatField,
     geometry::{Composition, Orientation},
     grade::GradingSnapshot,
     processing::{FilmBaseline, FilmNoiseReduction, InputInterpretation},
     project::{Project, Source, SourceId},
+    repair::Repair,
     source::Development,
 };
 use std::{

@@ -498,7 +498,7 @@ fn selection_makes_itself_valid_after_arbitrary_stack_changes_without_resurrecti
 #[test]
 fn independent_tool_start_preserves_layer_workspace() {
     pollster::block_on(async {
-        for dust in [false, true] {
+        for repairing in [false, true] {
             let (mut editor, _, _) = processing::tests::fixture().await;
             let id = ids(&editor)[1];
             let source = editor.document.viewer.id().unwrap();
@@ -509,9 +509,9 @@ fn independent_tool_start_preserves_layer_workspace() {
             layers.set_show_coverage(true);
             let before = editor.document.accepted().project.clone();
 
-            if dust {
-                editor.begin_dust_cleanup();
-                assert!(editor.dusting());
+            if repairing {
+                editor.begin_repair();
+                assert!(editor.repairing());
             } else {
                 editor.begin_crop();
                 assert!(editor.cropping());

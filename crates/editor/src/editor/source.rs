@@ -24,6 +24,25 @@ pub(super) struct Context {
     pub correction: super::correction::Resources,
 }
 
+impl Context {
+    /// Manual strokes and checked suggestions both search the unrepaired photograph.
+    pub(super) fn repair_source<'a>(
+        &self,
+        gpu: &'a super::GpuHandles,
+        recipe: &crate::image_recipe::ImageRecipe,
+    ) -> Result<crate::repair::image_source::Source<'a>, Error> {
+        let developed = &self.source;
+        let recipe = recipe.with_acquired_reference(developed, self.reference.as_ref())?;
+        crate::repair::image_source::Source::from_recipe(
+            self.correction.gpu()?,
+            &gpu.evaluation,
+            &gpu.queue,
+            developed,
+            &recipe,
+        )
+    }
+}
+
 /// Resolve the current photograph and correction together at submission.
 /// Only the returned work retains the captured inputs across awaits.
 pub(super) struct Capture {
@@ -34,6 +53,20 @@ pub(super) struct Capture {
 }
 
 impl Capture {
+    pub(super) fn new(
+        viewer: super::viewer::Handle,
+        reader: super::editing::session::Reader,
+        provider: Option<Arc<dyn source_loading::SourceProvider>>,
+        correction: super::correction::Handle,
+    ) -> Self {
+        Self {
+            viewer,
+            reader,
+            provider,
+            correction,
+        }
+    }
+
     pub(super) fn capture(
         &self,
     ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {
@@ -64,12 +97,12 @@ impl Capture {
 
 impl Editor {
     pub(super) fn source_capture(&self) -> Capture {
-        Capture {
-            viewer: self.document.viewer.handle(),
-            reader: self.document.editing.reader(),
-            provider: self.source_provider(),
-            correction: self.document.correction.handle(self.correction_cache()),
-        }
+        Capture::new(
+            self.document.viewer.handle(),
+            self.document.editing.reader(),
+            self.source_provider(),
+            self.document.correction.handle(self.correction_cache()),
+        )
     }
 
     pub(super) fn capture_source_context(

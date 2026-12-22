@@ -265,7 +265,7 @@ fn exercise(
         );
         if end.is_power_of_two() || end == photo.count() {
             eprintln!(
-                "DUST clicks={end} batch={batch} elapsed={elapsed:?} submissions={submissions}"
+                "HEALING clicks={end} batch={batch} elapsed={elapsed:?} submissions={submissions}"
             );
         }
         durations.push(elapsed);
@@ -282,7 +282,7 @@ fn exercise(
     }
     durations.sort();
     eprintln!(
-        "DUST total={} batch={batch} updates={} p50={:?} p95={:?} max={:?}",
+        "HEALING total={} batch={batch} updates={} p50={:?} p95={:?} max={:?}",
         photo.count(),
         durations.len(),
         durations[durations.len() / 2],

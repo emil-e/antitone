@@ -1,6 +1,6 @@
 use super::*;
-use crate::dust_repair::{RepairMask, RepairOrigin};
 use crate::editor::*;
+use crate::repair::{RepairMask, RepairOrigin};
 use tiff::decoder::{Decoder, DecodingResult};
 
 mod repairs;

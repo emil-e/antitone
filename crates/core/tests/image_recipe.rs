@@ -3,10 +3,10 @@
 mod recipe_fixture;
 use antitone::{
     color::Balance,
-    dust_repair::{RepairMask, RepairOrigin},
     flat_field::{FlatField, FlatFieldSettings},
     processing::{DEFAULT_GAMMA, InputSettings, Response},
     project::{Project, Save, Source, SourceId},
+    repair::{RepairMask, RepairOrigin},
 };
 use recipe_fixture::RecipeFixture;
 use std::sync::Arc;
