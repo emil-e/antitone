@@ -33,9 +33,13 @@ fn close(a: DVec3, b: DVec3) {
 }
 
 // The scanner study's chromatic probe under 6500 K white light. Projecting
-// its corrected densities [0.854504820108, 0.504999428724, 0.355625218957]
+// its corrected densities [0.854594385736, 0.504833574266, 0.355472103858]
 // through the K pair and default characteristic gives this ungraded AP1.
-const PROBE_AP1: DVec3 = DVec3::new(0.3003113805891471, 0.14188984974889735, 0.08972885852000606);
+const PROBE_AP1: DVec3 = DVec3::new(
+    0.30034174032567074,
+    0.14182806640145593,
+    0.08968691621570737,
+);
 
 fn probe() -> DVec3 {
     calibration().dmin * DVec3::new(0.51, 0.44, 0.38).map(|d| 10_f64.powf(-d))
@@ -91,7 +95,11 @@ fn gamma_balance_scales_corrected_densities_before_record_separation() {
     });
     // Same study probe with log-opponent offsets removed from the corrected
     // densities, then the K pair with the above non-default characteristic.
-    let expected = DVec3::new(0.17743041347642038, 0.0951313550002441, 0.08229541161147359);
+    let expected = DVec3::new(
+        0.17744359843811358,
+        0.09509558762083337,
+        0.08225404323911305,
+    );
     for gains in [DVec3::ONE, DVec3::new(2., 0.75, 0.4)] {
         let basis = matrix() * DMat3::from_diagonal(gains);
         let pipeline = InputPipeline::new(negative, basis).unwrap();
@@ -147,7 +155,7 @@ fn gamma_fit_recovers_corrected_spans_across_densities_not_camera_light_or_ap1()
     let light = Illumination::NarrowbandRgb {};
     let cal = calibration();
     let axis = DVec3::new(0.51, 0.44, 0.38);
-    let corrected = DVec3::new(0.5495649801074982, 0.44776227308078886, 0.35487935668730813);
+    let corrected = DVec3::new(0.5495654193812257, 0.44776317954837547, 0.35487896815452774);
     let expected = balance_from_spans(corrected).unwrap().unwrap();
     assert_ne!(expected, balance_from_spans(axis).unwrap().unwrap());
     for strength in [0.025, 0.1, 0.5, 1., 2., 4.] {

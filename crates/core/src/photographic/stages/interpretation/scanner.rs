@@ -6,10 +6,12 @@ use crate::{Error, processing::Illumination};
 use glam::{DMat3, DVec2, DVec3};
 use std::f64::consts::SQRT_2;
 
+const REFERENCE_SLOPE: f64 = 0.60;
 const WHITE: [f64; 6] = [2724., 4070., 5600., 6500., 9000., 11000.];
-const RGB: usize = WHITE.len() * 45;
-const NEUTRAL: usize = RGB + 9;
-const STRIDE: usize = NEUTRAL + (WHITE.len() + 1) * 3;
+
+// Two row-major matrices (forward, bend) per white knot, one forward for RGB.
+const RGB_INDEX: usize = WHITE.len() * 2;
+const STRIDE: usize = (RGB_INDEX + 1) * 9;
 const FIT: &[u8; 10 * STRIDE * 8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../assets/scan/characterization.f64"
@@ -24,53 +26,25 @@ pub(super) struct Scanner {
 
 // Ridge fit on the inverse camera matrix. Normalizing each row removes arbitrary
 // sensor gains; normalize the original columns first to avoid inverting their scale.
-fn predict(matrix: DMat3) -> impl Fn(usize) -> DVec3 {
+fn predict(matrix: DMat3) -> impl Fn(usize) -> DMat3 {
     let columns = [matrix.x_axis, matrix.y_axis, matrix.z_axis].map(|v| v / v.abs().max_element());
     let inverse = DMat3::from_cols(columns[0], columns[1], columns[2]).inverse();
     let features = [inverse.row(0), inverse.row(1), inverse.row(2)]
         .map(|row| (row / row.element_sum()).to_array());
-    move |column| {
+    move |index| {
         std::iter::once(&1.)
             .chain(features.iter().flatten())
             .enumerate()
             .map(|(i, feature)| {
-                let offset = (i * STRIDE + column) * 8;
+                let offset = (i * STRIDE + index * 9) * 8;
                 let values = std::array::from_fn(|j| {
                     let start = offset + j * 8;
                     f64::from_le_bytes(FIT[start..start + 8].try_into().unwrap())
                 });
-                DVec3::from_array(values) * *feature
+                DMat3::from_rows_array(&values) * *feature
             })
             .sum()
     }
-}
-
-/// The quadratic forward fit uses squares followed by RG, GB and BR products.
-fn tangent(f: &[DVec3], v: DVec3) -> DMat3 {
-    let [r, g, b] = v.to_array();
-    DMat3::from_cols(
-        f[0] + f[3] * (2. * r) + f[6] * g + f[8] * b,
-        f[1] + f[4] * (2. * g) + f[6] * r + f[7] * b,
-        f[2] + f[5] * (2. * b) + f[7] * g + f[8] * r,
-    )
-}
-
-fn forward(f: &[DVec3], v: DVec3) -> DVec3 {
-    tangent(f, v * 0.5) * v
-}
-
-fn local_inverse(f: &[DVec3], relative: DVec3) -> DMat3 {
-    // Refine the inverse tangent at the calibrated neutral, not at each pixel.
-    let center = DVec3::splat(0.8);
-    let target = center * relative;
-    let initial = tangent(f, center).inverse();
-    let mut inverse = initial;
-    let mut y = center + initial * (target - forward(f, center));
-    for _ in 0..2 {
-        inverse += initial * (DMat3::IDENTITY - tangent(f, y) * inverse);
-        y += initial * (target - forward(f, y));
-    }
-    inverse
 }
 
 fn quadratic(v: DVec3) -> DVec3 {
@@ -99,64 +73,35 @@ fn rate_squared(bend: DMat3) -> f64 {
 impl Scanner {
     pub(super) fn new(illumination: Illumination, matrix: DMat3) -> Result<Self, Error> {
         let predict = predict(matrix);
-        // Each stored Jacobian row is one sensor channel's response to the three
-        // reference records. Only the polynomial and bend store output triples.
-        let (forward, white, neutral, nominal) = match illumination.validate()? {
-            Illumination::NarrowbandRgb {} => {
-                let forward =
-                    DMat3::from_cols(predict(RGB), predict(RGB + 3), predict(RGB + 6)).transpose();
-                (forward, None, predict(NEUTRAL + WHITE.len() * 3), 0.60)
-            }
+        let (forward, bend, nominal) = match illumination.validate()? {
+            Illumination::NarrowbandRgb {} => (predict(RGB_INDEX), DMat3::ZERO, REFERENCE_SLOPE),
             Illumination::White { temperature } => {
                 let t = f64::from(temperature).max(WHITE[0]);
                 let lo = WHITE.partition_point(|&k| k < t).saturating_sub(1);
                 let weight =
                     (t.recip() - WHITE[lo].recip()) / (WHITE[lo + 1].recip() - WHITE[lo].recip());
-                let interpolate = |start, step| {
-                    let index = start + step * lo;
-                    predict(index).lerp(predict(index + step), weight)
+                let interpolate = |index| {
+                    let a = predict(index);
+                    let b = predict(index + 2);
+                    a + (b - a) * weight
                 };
-                let w: [DVec3; 15] = std::array::from_fn(|i| interpolate(3 * i, 45));
-                (
-                    DMat3::from_cols(w[0], w[1], w[2]).transpose(),
-                    Some(w),
-                    interpolate(NEUTRAL, 3),
-                    0.50,
-                )
+                (interpolate(2 * lo), interpolate(2 * lo + 1), 0.50)
             }
         };
+
+        // Each forward target maps 0.60 grey to the sensor's neutral ramp.
+        // Regression and interpolation preserve that relation, but not the
+        // ramp's geometric mean. Restore nominal contrast with a single gain.
+        let neutral = forward * DVec3::splat(REFERENCE_SLOPE);
         let invalid = Error::InvalidParameter("camera outside scan characterization range");
         if !forward.is_finite() || forward.determinant() <= 1e-8 || neutral.min_element() <= 0. {
             return Err(invalid);
         }
-        let p = forward.inverse();
-        // Preserve the measured channel ratios while compensating for broadband
-        // contrast loss. Clamp the projection for a stable local fit, then restore
-        // the intended neutral axis with a diagonal scaling of measured densities.
-        let slopes = neutral * (nominal / (neutral.x * neutral.y * neutral.z).cbrt());
-        let projected = (p * slopes).clamp(DVec3::splat(0.25), DVec3::splat(1.15));
-        let fitted = forward * projected;
-        let scale = DMat3::from_diagonal(0.60 / projected);
-        let calibrated = scale * p;
-        let (linear, bend) = if let Some(w) = white {
-            let relative = fitted / 0.60;
-            let inverse = local_inverse(&w[3..12], relative);
-            let map = |z: DVec3| {
-                let neutral = (calibrated * z).element_sum() / 3.;
-                DVec3::splat(neutral) + scale * inverse * (z - relative * neutral)
-            };
-            (
-                DMat3::from_cols(map(DVec3::X), map(DVec3::Y), map(DVec3::Z)),
-                DMat3::from_cols(w[12], w[13], w[14]),
-            )
-        } else {
-            (calibrated, DMat3::ZERO)
-        };
-        let linear = linear * DMat3::from_diagonal(fitted / slopes);
+        let gain = (neutral.x * neutral.y * neutral.z).cbrt() / nominal;
+        let linear = forward.inverse() * gain;
         let rate_squared = rate_squared(bend);
         if !linear.is_finite()
             || linear.determinant() <= 0.
-            || fitted.min_element() <= 0.
             || linear.to_cols_array().iter().any(|v| v.abs() > 100.)
             || !rate_squared.is_finite()
             || rate_squared > 100.
@@ -193,6 +138,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn invertible_camera_with_no_response_to_neutral_rejects() {
+        // The inverse's first row is (1, -1, 0), so its gain is undefined.
+        let camera = DMat3::from_rows(DVec3::X + DVec3::Y, DVec3::Y, DVec3::Z);
+        for light in [Illumination::default(), Illumination::NarrowbandRgb {}] {
+            assert!(Scanner::new(light, camera).is_err());
+        }
+    }
+
+    #[test]
     fn inverse_matches_independent_neutral_ramps_and_chromatic_probes() {
         // Double-precision simulated neutral fits and reference inverse, evaluated
         // directly from the training bank for this camera, before coefficient packing.
@@ -206,22 +160,27 @@ mod tests {
             (
                 Illumination::White { temperature: 2700 },
                 [0.440528426808, 0.503007622197, 0.564107025752],
-                [0.790100057660, 0.470703825623, 0.321277242284],
+                [0.790188928585, 0.470523348360, 0.320722927721],
+            ),
+            (
+                Illumination::White { temperature: 6000 },
+                [0.425424614208, 0.510241325978, 0.575853179128],
+                [0.845579912361, 0.500631229983, 0.351872262953],
             ),
             (
                 Illumination::default(),
                 [0.423742236767, 0.511884068478, 0.576284110455],
-                [0.854504820108, 0.504999428724, 0.355625218957],
+                [0.854594385736, 0.504833574266, 0.355472103858],
             ),
             (
                 Illumination::White { temperature: 11000 },
                 [0.421407948555, 0.515273625051, 0.575664405447],
-                [0.873936200185, 0.516025737232, 0.362457757369],
+                [0.873999690374, 0.515908652700, 0.362357099687],
             ),
             (
                 Illumination::NarrowbandRgb {},
                 [0.560111029863, 0.596485747143, 0.646516413964],
-                [0.549564980107, 0.447762273081, 0.354879356687],
+                [0.549565419381, 0.447763179548, 0.354878968155],
             ),
         ] {
             for gains in [DVec3::ONE, DVec3::new(0.7, 1., 2.)] {

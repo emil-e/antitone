@@ -482,9 +482,9 @@ fn colour_records_reach_ap1_and_ap0_export_preserves_signed_hdr_xyz() {
     // 2.5 OD in blue through the narrowband scanner study and the K pair;
     // unshaped gamma-one exposure for each record is (10^D - 1)/divisor.
     let expected = DVec3::new(
-        0.051002284517217736,
-        -0.028295938895912184,
-        2.882715030374114,
+        0.051002876878553774,
+        -0.02829744319531641,
+        2.8828506313584046,
     );
     let processed = Pipeline::new(negative, FilmBaseline::default(), DMat3::IDENTITY)
         .unwrap()
