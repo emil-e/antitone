@@ -224,9 +224,9 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                 balance,
                 probe,
                 [
-                    0.14777325143168624,
-                    0.08372591143472849,
-                    0.07121376186863458,
+                    0.14777294930738735,
+                    0.08369221722668409,
+                    0.07109642785537565,
                 ],
             ),
             (
@@ -234,21 +234,29 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                 Illumination::default(),
                 balance,
                 probe,
-                [0.17743041347642038, 0.0951313550002441, 0.08229541161147359],
+                [
+                    0.17744359843811358,
+                    0.09509558762083337,
+                    0.08225404323911305,
+                ],
             ),
             (
                 camera,
                 Illumination::White { temperature: 11000 },
                 balance,
                 probe,
-                [0.1875012218635603, 0.09907661975255848, 0.08515323384719341],
+                [
+                    0.18751142294153372,
+                    0.09905039660341766,
+                    0.08512485166881864,
+                ],
             ),
             (
                 camera,
                 Illumination::NarrowbandRgb {},
                 balance,
                 probe,
-                [0.0828554255121891, 0.0692528662346913, 0.07084202458340601],
+                [0.08285555708914076, 0.0692530568069233, 0.07084199413919591],
             ),
             // Only the negative green record clips. The AP1 result itself
             // remains signed and substantially above unity.
@@ -260,7 +268,7 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                     tint: -0.4,
                 },
                 DVec3::new(0., 0., 2.5),
-                [0.36015001640800887, -0.2078925506486703, 21.05818211511366],
+                [0.3601808301987449, -0.2079121863214212, 21.060144402129627],
             ),
         ] {
             let interpretation = NegativeInput {

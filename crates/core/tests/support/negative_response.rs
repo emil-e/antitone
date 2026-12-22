@@ -5,24 +5,23 @@ use std::f64::consts::{LN_10, PI, SQRT_2};
 // Reflected-light meter (K = 12.5), ideal lens, ISO 5800 speed point.
 pub const SPEED_LIGHT: f64 = 0.18 * 4. * SQRT_2 / (PI * 12.5);
 
-// Identity-camera study projection: invert the pooled forward response
-// J_camera × inv(J_APD), then normalize on the independently fitted neutral
-// ramp. The three unit-density probes are the columns below.
+// Identity-camera projection from the offline study: fit the calibrated
+// forward maps, then solve for the three unit-density probes (columns).
 pub const NARROW: DMat3 = DMat3::from_cols(
     DVec3::new(
-        1.0963734288351272,
-        0.010052601408738438,
-        0.0047395266711046085,
+        1.0963712121087068,
+        0.010069282402836688,
+        0.004739678522658295,
     ),
     DVec3::new(
-        -0.0033847695258438105,
-        1.039613092317479,
-        0.01620562801515644,
+        -0.0033772229754120385,
+        1.0396023150411515,
+        0.016192479278358506,
     ),
     DVec3::new(
-        -0.014378308486435336,
-        -0.04209248269978469,
-        0.9071591703427526,
+        -0.014383366452308127,
+        -0.04209689262019812,
+        0.9071711768634098,
     ),
 );
 

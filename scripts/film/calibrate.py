@@ -87,7 +87,7 @@ def candidates(args):
         if any(np.min(a) < 0 for a in (css, white, bands)):
             raise ValueError("camera sensitivities and light spectra must be nonnegative")
         fit = scanner(films, apd, camera, css, white, bands, delta)
-        if fit.shape != (10, 300) or not np.isfinite(fit).all():
+        if fit.shape != (10, 117) or not np.isfinite(fit).all():
             raise ValueError("invalid scanner fit")
         files["characterization.f64"] = fit.tobytes()
 

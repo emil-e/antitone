@@ -69,7 +69,22 @@ class Calibration(unittest.TestCase):
         # whole trace. The fitted contrast is reduced by 1/(1+0.1/6).
         np.testing.assert_allclose(observed[:, 0], [2 - 60 / 61, 2 + 60 / 61])
 
-    def test_scanner_keeps_sensor_rows_distinct_from_polynomial_output_triples(self):
+    def test_white_tangent_is_refined_at_nominal_contrast_but_encodes_measured_neutral(self):
+        import numpy as np
+        from .fit import calibrated_forward
+
+        # B' = B + B(R-G)/4. Along a neutral ramp the response is identity,
+        # but the blue derivative at B = 0.8 × 0.50/0.60 adds (dR-dG)/6.
+        polynomial = np.zeros((9, 3))
+        polynomial[:3] = self.eye
+        polynomial[7:, 2] = [-0.25, 0.25]
+        neutral = np.full(3, 0.45)
+        forward = calibrated_forward(self.eye, neutral, polynomial)
+        expected = self.eye.copy()
+        expected[2, :2] = [1 / 6, -1 / 6]
+        np.testing.assert_allclose(forward, expected * (0.45 / 0.60), atol=1e-14)
+
+    def test_scanner_encodes_uncorrected_neutral_in_calibrated_sensor_rows(self):
         import numpy as np
         from .fit import scanner
 
@@ -84,16 +99,15 @@ class Calibration(unittest.TestCase):
 
         # Both cameras have the same measured sensitivities. The intercept
         # carries the whole fit, with no nonlinear terms or residual bend.
-        self.assertEqual(fit.shape, (10, 300))
+        self.assertEqual(fit.shape, (10, 117))
         np.testing.assert_allclose(fit[1:], 0, atol=1e-12)
-        for block in fit[0, :270].reshape(6, 15, 3):
-            np.testing.assert_allclose(block[:3], self.cycle, atol=1e-12)
-            np.testing.assert_allclose(block[3:6], self.cycle.T, atol=1e-12)
+        # The sensor cycles the dye slopes to (2, 4, 1), geometric mean 2.
+        rgb = np.diag([1, 2, 0.5]) @ self.cycle
+        for forward, bend in fit[0, :-9].reshape(6, 2, 3, 3):
+            np.testing.assert_allclose(forward, rgb * (0.50 / 0.60), atol=1e-12)
             # Roundoff in a second difference with step 5e-4 is amplified by 4e6.
-            np.testing.assert_allclose(block[6:], 0, atol=1e-8)
-        np.testing.assert_allclose(fit[0, 270:279], self.cycle.ravel(), atol=1e-12)
-        neutral = np.array([0.5] * 6 + [0.6])[:, None] * [1, 2, 0.5]
-        np.testing.assert_allclose(fit[0, 279:].reshape(7, 3), neutral)
+            np.testing.assert_allclose(bend, 0, atol=1e-8)
+        np.testing.assert_allclose(fit[0, -9:].reshape(3, 3), rgb, atol=1e-12)
 
     def test_adjusted_records_remove_negative_components_without_changing_the_pair(self):
         import numpy as np

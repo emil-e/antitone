@@ -9,6 +9,8 @@ import numpy as np
 from numpy.linalg import inv
 
 WAVELENGTH = np.arange(380, 781, 5)
+REFERENCE_SLOPE = 0.60
+WHITE_SLOPE = 0.50
 # Independent mixture seeds, not positions in the evolving material catalogue.
 # Retain the Frontier fit's summation order; rounding affects its optimizer.
 STOCK_SEEDS = {
@@ -97,7 +99,7 @@ class Film:
 def curvature(reference, camera, film, forward):
     # Central second differences in normalized printing density, projected to the
     # chromatic plane. The two unused mixed neutral terms are not fitted.
-    gain = 0.6 / normalize(reference.density(film.bright), 0.6)
+    gain = REFERENCE_SLOPE / normalize(reference.density(film.bright), REFERENCE_SLOPE)
     tangent = reference.reference_jacobian(film.grey) * gain[:, None]
     steps = np.array([[1.0, 0, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [2, 1, 1], [1, 1, 2]])
     step = 0.0005
@@ -131,6 +133,47 @@ def white_block(reference, camera, film, seed):
     return np.concatenate([forward, fit, bend], -2)
 
 
+def local_inverse(polynomial, relative):
+    """Linearize the pooled white-light fit at the camera's calibrated neutral."""
+    linear = polynomial[:3].T
+    squares = polynomial[3:6].T
+    rg, gb, br = polynomial[6:]
+
+    def tangent(point):
+        r, g, b = point
+        cross = np.column_stack((rg * g + br * b, rg * r + gb * b, gb * g + br * r))
+        return linear + squares * (2 * point) + cross
+
+    center = np.full(3, 0.8)
+    target = center * relative
+    initial = inv(tangent(center))
+    inverse = initial
+    point = center
+    for _ in range(2):
+        # For a quadratic without a constant, J(x/2) x is the fitted response at x.
+        point = point + initial @ (target - tangent(point / 2) @ point)
+        inverse = inverse + initial @ (np.eye(3) - tangent(point) @ inverse)
+    return inverse
+
+
+def calibrated_forward(jacobian, neutral, polynomial=None):
+    """Map a 0.60 reference ramp to the unnormalized sensor medians before ridge."""
+    inverse = inv(jacobian)
+    projected = inverse @ neutral
+    if np.min(neutral) <= 0 or np.min(projected) <= 0:
+        raise ValueError("scanner neutral must have positive sensor and reference slopes")
+    if polynomial is None:
+        return jacobian * (projected / REFERENCE_SLOPE)
+
+    # The calibrated Jacobian supplies the mean density. Only the residual
+    # after subtracting that much neutral uses the broadband tangent.
+    scale = (REFERENCE_SLOPE / projected)[:, None]
+    axis = (scale * inverse).mean(0)
+    residual = np.eye(3) - np.outer(neutral / REFERENCE_SLOPE, axis)
+    local = local_inverse(polynomial, normalize(neutral, WHITE_SLOPE) / REFERENCE_SLOPE)
+    return inv(axis + (scale * local) @ residual)
+
+
 def ridge(features, targets):
     x = features - features.mean(0)
     q = x.T @ x
@@ -143,7 +186,8 @@ def ridge(features, targets):
 def scanner(films, apd, camera, css, white, bands, delta):
     """Fit the ten intercept/feature rows consumed by interpretation/scanner.rs."""
     white_models, rgb_models = [], []
-    lights_by_family = [(white[group, :, None], 0.5) for group in FAMILIES] + [(bands, 0.6)]
+    lights_by_family = [(white[group, :, None], WHITE_SLOPE) for group in FAMILIES]
+    lights_by_family.append((bands, REFERENCE_SLOPE))
     neutral = [[] for _ in lights_by_family]
     # The scanner training set is accumulated in stock ID order.
     for name, film in sorted(films.items()):
@@ -174,12 +218,23 @@ def scanner(films, apd, camera, css, white, bands, delta):
                 obs = film.observe(css * light, film.dyes)
                 neutral[j].append(normalize(obs.density(film.bright[None])[:, 0], target))
 
-    features = rows(inv(camera)).reshape(len(camera), 9)
-    white_fit = np.mean(white_models, 0).reshape(len(camera), -1)
-    rgb_fit = np.mean(rgb_models, 0).mean(1).reshape(len(camera), -1)
+    white_fit = np.mean(white_models, 0)
+    rgb_fit = np.mean(rgb_models, 0).mean(1)
     prior = np.stack([np.median(group, axis=0) for group in neutral], 1)
-    forward = ridge(features, np.c_[white_fit, rgb_fit])
-    return np.c_[forward, ridge(features, prior.reshape(len(camera), -1))].astype("<f8")
+
+    # One row-major forward matrix and bend per white family, then RGB forward only.
+    targets = []
+    for blocks, rgb, ramps in zip(white_fit, rgb_fit, prior, strict=True):
+        matrices = []
+        for block, ramp in zip(blocks, ramps[:-1], strict=True):
+            jacobian, polynomial, bend = np.split(block, (3, 12))
+            matrices.append(calibrated_forward(jacobian, ramp, polynomial))
+            matrices.append(bend.T)
+        matrices.append(calibrated_forward(rgb, ramps[-1]))
+        targets.append(np.ravel(matrices))
+
+    features = rows(inv(camera)).reshape(len(camera), 9)
+    return ridge(features, np.stack(targets)).astype("<f8")
 
 
 def adjusted_pair(exposure, density, basis):
