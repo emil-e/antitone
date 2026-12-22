@@ -20,7 +20,7 @@ pub(super) fn display() -> Display {
     ))
 }
 
-fn paint(executor: &Executor<'_>, left: &Viewer, right: &Viewer) {
+fn paint(executor: &Executor<'_>, left: &Viewer, right: &Viewer) -> usize {
     let (device, queue) = fixture_gpu();
     let context = egui::Context::default();
     let mut renderer = crate::editor::kittest_tests::offscreen_renderer(device, queue);
@@ -40,25 +40,22 @@ fn paint(executor: &Executor<'_>, left: &Viewer, right: &Viewer) {
                     let mut canvas = Canvas::new(ui, &response, zoom, OutputTarget::Srgb);
                     let layout = viewer.navigate(&mut canvas, viewer.composition().unwrap());
                     let request = PhotographRequest::Recipe(Arc::new(viewer.photograph().unwrap()));
-                    let painted = viewer
-                        .handle()
-                        .paint(&mut canvas, layout.view(), executor)
-                        .unwrap();
+                    let Some(painted) = viewer.handle().paint(&mut canvas, layout.view(), executor)
+                    else {
+                        continue;
+                    };
                     assert!(painted.view().matches_photograph(&request));
                 }
             });
         },
     );
     renderer.handle_delta(&mut output.textures_delta);
-    assert_eq!(
-        output
-            .shapes
-            .iter()
-            .filter(|s| matches!(s.shape, egui::Shape::Callback(_)))
-            .count(),
-        2
-    );
     renderer.render(&context, &output).unwrap();
+    output
+        .shapes
+        .iter()
+        .filter(|s| matches!(s.shape, egui::Shape::Callback(_)))
+        .count()
 }
 
 #[test]
@@ -112,7 +109,13 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
         assert_eq!(right.photograph().unwrap(), changed);
         assert_eq!(editing.accepted().image_recipe(a).unwrap(), original);
 
-        paint(&executor, &left, &right);
+        assert_eq!(paint(&executor, &left, &right), 0);
+        app.run_until(Duration::from_secs(30), |_| {
+            [&left, &right]
+                .iter()
+                .all(|viewer| viewer.preview().working.support_ready())
+        });
+        assert_eq!(paint(&executor, &left, &right), 2);
         assert!(left.viewport().zoom.is_none());
         assert_eq!(right.viewport().zoom, Some(1.));
 
@@ -184,55 +187,68 @@ fn one_viewer_paints_source_on_different_surfaces_without_switching_the_normal_v
         let context = egui::Context::default();
         let (device, queue) = fixture_gpu();
         let mut renderer = crate::editor::kittest_tests::offscreen_renderer(device, queue);
-        let mut centres = Vec::new();
-        let mut output = context.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(240., 64.),
-                )),
-                ..Default::default()
-            },
-            |ui| {
-                ui.horizontal(|ui| {
-                    for (target, transform, inspect) in [
-                        (OutputTarget::Srgb, DMat3::IDENTITY, true),
-                        (OutputTarget::Srgb, DMat3::ZERO, true),
-                        (OutputTarget::Rec2020_1000, DMat3::IDENTITY, true),
-                        (OutputTarget::Srgb, DMat3::IDENTITY, false),
-                    ] {
-                        let (rect, response) =
-                            ui.allocate_exact_size(egui::vec2(40., 40.), egui::Sense::hover());
-                        centres.push(rect.center());
-                        let mut canvas = Canvas::new(
-                            ui,
-                            &response,
-                            None,
-                            Destination {
-                                target,
-                                linear_srgb_to_composite: transform,
-                            },
-                        );
-                        let layout = viewer.navigate(&mut canvas, viewer.composition().unwrap());
-                        let frame = if inspect {
-                            handle.paint_source(&mut canvas, layout.view(), &executor)
-                        } else {
-                            handle.paint(&mut canvas, layout.view(), &executor)
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        let (image, centres) = loop {
+            app.pump();
+            let mut centres = Vec::new();
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(240., 64.),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.horizontal(|ui| {
+                        for (target, transform, inspect) in [
+                            (OutputTarget::Srgb, DMat3::IDENTITY, true),
+                            (OutputTarget::Srgb, DMat3::ZERO, true),
+                            (OutputTarget::Rec2020_1000, DMat3::IDENTITY, true),
+                            (OutputTarget::Srgb, DMat3::IDENTITY, false),
+                        ] {
+                            let (rect, response) =
+                                ui.allocate_exact_size(egui::vec2(40., 40.), egui::Sense::hover());
+                            let mut canvas = Canvas::new(
+                                ui,
+                                &response,
+                                None,
+                                Destination {
+                                    target,
+                                    linear_srgb_to_composite: transform,
+                                },
+                            );
+                            let layout =
+                                viewer.navigate(&mut canvas, viewer.composition().unwrap());
+                            let frame = if inspect {
+                                handle.paint_source(&mut canvas, layout.view(), &executor)
+                            } else {
+                                handle.paint(&mut canvas, layout.view(), &executor)
+                            };
+                            let Some(frame) = frame else { continue };
+                            centres.push(rect.center());
+                            assert_eq!(frame.view().target(), target);
+                            assert!(frame.view().matches_photograph(if inspect {
+                                &source
+                            } else {
+                                &positive
+                            }));
+                            assert!(!viewer.showing_source());
                         }
-                        .expect("a drawable for this surface");
-                        assert_eq!(frame.view().target(), target);
-                        assert!(frame.view().matches_photograph(if inspect {
-                            &source
-                        } else {
-                            &positive
-                        }));
-                        assert!(!viewer.showing_source());
-                    }
-                });
-            },
-        );
-        renderer.handle_delta(&mut output.textures_delta);
-        let image = renderer.render(&context, &output).unwrap();
+                    });
+                },
+            );
+            renderer.handle_delta(&mut output.textures_delta);
+            let image = renderer.render(&context, &output).unwrap();
+            if centres.len() == 4 {
+                break (image, centres);
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "only {centres:?} painted"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        };
         let green = |p: egui::Pos2| image.get_pixel(p.x as u32, p.y as u32)[1];
         assert!(green(centres[0]) > 0);
         assert_eq!(

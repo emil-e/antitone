@@ -3,7 +3,9 @@ use crate::acquisition::Acquisition;
 #[cfg(test)]
 use crate::gpu::submission::Queue;
 use crate::rendering::preview::PhotographRequest;
-use crate::rendering::preview::{CameraCalculation, DisplayTexture, PreviewRenderer};
+use crate::rendering::preview::{
+    CameraCalculation, DisplayTexture, PreparedCamera, PreviewRenderer,
+};
 #[cfg(test)]
 pub(super) use crate::source::FileKey;
 #[cfg(test)]
@@ -68,6 +70,9 @@ pub(super) struct Thumbnails {
     pub(super) processed: Processed,
     work: work::ThumbnailWork,
     composing: Vec<ResidentCalculation>,
+    // An upload can replace a visible camera before its first draw is ready.
+    // Retain just the old texture through that handoff, not its working storage.
+    handoffs: Vec<(std::sync::Weak<CameraCalculation>, Arc<DisplayTexture>)>,
     sources: Arc<crate::source::PixelCache>,
     #[cfg(test)]
     seed_guard: Option<crate::source::ProxyProtection>,
@@ -95,6 +100,7 @@ impl Default for Thumbnails {
             processed: Processed::new(card_limit),
             work: Default::default(),
             composing: Vec::new(),
+            handoffs: Vec::new(),
             #[cfg(test)]
             sources: Arc::new(crate::source::PixelCache::new(test_source_limit)),
             #[cfg(not(test))]
@@ -119,6 +125,13 @@ impl Default for Thumbnails {
 }
 
 impl Thumbnails {
+    #[cfg(test)]
+    fn finish_visible_draws(&self) {
+        for pending in &self.composing {
+            pollster::block_on(pending.drawing.clone()).unwrap();
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn visible_order(&self) -> &[SourceId] {
         &self.visible
@@ -155,6 +168,7 @@ impl Thumbnails {
     pub(super) fn clear_visible(&mut self) {
         self.visible.clear();
         self.composing.clear();
+        self.handoffs.clear();
         self.embedded.request_visible(&[]);
         self.protect_visible(&[]);
     }
@@ -387,6 +401,15 @@ impl Thumbnails {
             .count()
     }
 
+    fn painted_camera(&self, image: &Arc<CameraCalculation>) -> Option<Arc<DisplayTexture>> {
+        image.painted_texture().cloned().or_else(|| {
+            self.handoffs
+                .iter()
+                .find(|(next, _)| next.as_ptr() == Arc::as_ptr(image))
+                .map(|(_, texture)| texture.clone())
+        })
+    }
+
     fn complete(&mut self, outcome: Outcome, document: &Document, target: OutputTarget) -> bool {
         let source_current = document
             .project
@@ -395,8 +418,21 @@ impl Thumbnails {
             .is_some_and(|source| {
                 ThumbnailSourceKey::for_document(source, document) == outcome.key.source
             });
+        let handoff = outcome.image.as_ref().ok().and_then(|image| {
+            let Product::Camera(next) = image.as_deref()? else {
+                return None;
+            };
+            if !self.visible.contains(&outcome.key.source.id) {
+                return None;
+            }
+            let (_, previous) = self.processed.previous_product(&outcome.key)?;
+            let Product::Camera(old) = previous.as_ref() else {
+                return None;
+            };
+            Some((Arc::downgrade(next), self.painted_camera(old)?))
+        });
         let preview = &self.preview;
-        self.processed.complete(outcome, source_current, |key| {
+        let accepted = self.processed.complete(outcome, source_current, |key| {
             if key.target != target {
                 return false;
             }
@@ -404,7 +440,11 @@ impl Thumbnails {
                 Some(recipe) => key.version.recipe() == Some(recipe),
                 None => key.current_recipe(document),
             }
-        })
+        });
+        if accepted && let Some(handoff) = handoff {
+            self.handoffs.push(handoff);
+        }
+        accepted
     }
 }
 
@@ -522,8 +562,8 @@ pub(super) struct ThumbnailProvider {
 struct ResidentCalculation {
     image: Arc<CameraCalculation>,
     request: PhotographRequest,
-    graph: futures_util::future::Shared<
-        futures_util::future::LocalBoxFuture<'static, Result<crate::evaluation::Value, Error>>,
+    drawing: futures_util::future::Shared<
+        futures_util::future::LocalBoxFuture<'static, Result<ThumbnailPixels, Error>>,
     >,
 }
 
@@ -598,12 +638,10 @@ pub(super) struct ThumbnailDraw<'a> {
     presentation: &'a Result<Presentation, Error>,
 }
 
+#[derive(Clone)]
 enum ThumbnailPixels {
     Finished(Arc<DisplayTexture>),
-    Camera {
-        image: Arc<CameraCalculation>,
-        root: crate::evaluation::Value,
-    },
+    Camera(Arc<PreparedCamera>),
 }
 
 impl ThumbnailDraw<'_> {
@@ -632,14 +670,13 @@ impl ThumbnailDraw<'_> {
     }
 
     fn paint(self, mapping: crate::geometry::TextureMapping) -> Result<ImagePaint, String> {
+        let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
         let paint = match self.pixels {
             ThumbnailPixels::Finished(texture) => {
-                let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
                 ImagePaint::finished_texture(presentation, &texture, mapping)
             }
-            ThumbnailPixels::Camera { image, root } => {
-                let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
-                ImagePaint::camera_calculation(presentation, image, root, mapping)
+            ThumbnailPixels::Camera(camera) => {
+                ImagePaint::camera_calculation(presentation, camera, mapping)
             }
         };
         paint.map_err(|error| error.to_string())
@@ -700,34 +737,43 @@ impl ThumbnailProvider {
 
         // Shared wakes every waiter on completion, including the paint polling it.
         // Only share calculations that actually suspend across paints.
-        let mut graph = thumbnails
+        let mut drawing = thumbnails
             .composing
             .iter()
             .find(|pending| Arc::ptr_eq(&pending.image, image) && pending.request == request)
-            .map(|pending| Either::Left(pending.graph.clone()))
+            .map(|pending| Either::Left(pending.drawing.clone()))
             .unwrap_or_else(|| {
                 let image = image.clone();
                 let request = request.clone();
                 Either::Right(
-                    async move { image.capture_calculation(&request).await }.boxed_local(),
+                    async move {
+                        let root = image.capture_calculation(&request).await?;
+                        if image.prepared(&root) {
+                            return Ok(ThumbnailPixels::Finished(image.texture().clone()));
+                        }
+                        image
+                            .request_calculation(root)
+                            .await
+                            .map(ThumbnailPixels::Camera)
+                    }
+                    .boxed_local(),
                 )
             });
         let wake = Waker::from(Arc::new(Repaint(thumbnails.repaint.clone())));
-        match std::pin::Pin::new(&mut graph).poll(&mut Context::from_waker(&wake)) {
-            Poll::Ready(result) => Ok(Some(ThumbnailPixels::Camera {
-                image: image.clone(),
-                root: result.map_err(|error| error.to_string())?,
-            })),
+        match std::pin::Pin::new(&mut drawing).poll(&mut Context::from_waker(&wake)) {
+            Poll::Ready(result) => result.map(Some).map_err(|error| error.to_string()),
             Poll::Pending => {
                 self.composing.push(ResidentCalculation {
                     image: image.clone(),
                     request,
-                    graph: match graph {
+                    drawing: match drawing {
                         Either::Left(shared) => shared,
                         Either::Right(started) => started.shared(),
                     },
                 });
-                Ok(None)
+                Ok(thumbnails
+                    .painted_camera(image)
+                    .map(ThumbnailPixels::Finished))
             }
         }
     }
@@ -834,10 +880,14 @@ impl ThumbnailProvider {
             camera_previews_wanted,
             composing,
         } = self;
-        editor.document.thumbnails.composing = composing;
-        editor.document.thumbnails.processed.touch_visible(&wanted);
-
         let thumbnails = &mut editor.document.thumbnails;
+        thumbnails.handoffs.retain(|(next, _)| {
+            composing
+                .iter()
+                .any(|pending| next.as_ptr() == Arc::as_ptr(&pending.image))
+        });
+        thumbnails.composing = composing;
+        thumbnails.processed.touch_visible(&wanted);
         thumbnails.repaint.get_or_init(|| context.clone());
         thumbnails.visible = wanted.iter().map(|key| key.source.id).collect();
         thumbnails.embedded.request_visible(&camera_previews_wanted);

@@ -47,12 +47,7 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
         frame.output,
     ))
     .unwrap();
-    let detail = pollster::block_on(view.produce(|| false))
-        .unwrap()
-        .unwrap()
-        .detail
-        .display()
-        .unwrap();
+    let detail = pollster::block_on(view).unwrap().detail.display().unwrap();
     assert!(renderer.finish_frame(&detail, &|| false).unwrap());
     let ev = recipe.neutral.starting_exposure().unwrap().ev();
     assert!((ev - 1.3).abs() < 0.07);

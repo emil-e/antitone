@@ -16,33 +16,35 @@ fn z_fits_without_text_focus_but_does_not_intercept_numeric_text() {
     add_ready_fixture(&mut editor);
     let context = egui::Context::default();
     editor.document.viewer.viewport_mut().zoom = Some(1.);
-    app_frame(&mut editor, &context, vec![]);
-    let key = |pressed| egui::Event::Key {
-        key: egui::Key::Z,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    };
-    app_frame(&mut editor, &context, vec![key(true), key(false)]);
-    assert!(editor.document.viewer.viewport().zoom.is_none());
+    with_application(editor, |app| {
+        app_frame(app, &context, vec![]);
+        let key = |pressed| egui::Event::Key {
+            key: egui::Key::Z,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        app_frame(app, &context, vec![key(true), key(false)]);
+        app.read(|editor| assert!(editor.document.viewer.viewport().zoom.is_none()));
 
-    let focus = egui::Id::new("numeric");
-    context.memory_mut(|memory| memory.request_focus(focus));
-    let mut text = String::new();
-    let mut output = context.run_ui(
-        egui::RawInput {
-            events: vec![key(true), egui::Event::Text("z".into()), key(false)],
-            ..Default::default()
-        },
-        |ui| {
-            ui.add(egui::TextEdit::singleline(&mut text).id(focus));
-            paint_controller(&mut editor, ui);
-        },
-    );
-    output.textures_delta.clear();
-    assert!(editor.document.viewer.viewport().zoom.is_none());
-    assert_eq!(text, "z");
+        let focus = egui::Id::new("numeric");
+        context.memory_mut(|memory| memory.request_focus(focus));
+        let mut text = String::new();
+        let mut output = context.run_ui(
+            egui::RawInput {
+                events: vec![key(true), egui::Event::Text("z".into()), key(false)],
+                ..Default::default()
+            },
+            |ui| {
+                ui.add(egui::TextEdit::singleline(&mut text).id(focus));
+                paint_controller(app, ui);
+            },
+        );
+        output.textures_delta.clear();
+        app.read(|editor| assert!(editor.document.viewer.viewport().zoom.is_none()));
+        assert_eq!(text, "z");
+    });
 }
 
 pub(super) fn set_fixture_correction(
@@ -74,47 +76,48 @@ pub(super) fn pending_correction(
     resources
 }
 
-fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, bool) {
+fn mapping(app: &TestApplication<'_, Editor>) -> Option<(TextureMapping, FrameRaster, bool)> {
     let context = egui::Context::default();
     let mut result = None;
-    let mut output = context.run_ui(Default::default(), |ui| {
-        app.enter(|editor, cx| {
-            let ready = editor.document.viewer.loaded().unwrap();
-            let composition = editor.document.viewer.framing(ready.area()).unwrap();
-            let size = composition.size();
-            let canvas = egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(size[0] as f32, size[1] as f32),
-            );
-            let geometry =
-                editor
-                    .document
-                    .viewer
-                    .viewport_mut()
-                    .layout_composition(canvas, composition, 1.);
+    let mut output =
+        context.run_ui(Default::default(), |ui| {
+            app.enter(|editor, cx| {
+                let ready = editor.document.viewer.loaded().unwrap();
+                let composition = editor.document.viewer.framing(ready.area()).unwrap();
+                let size = composition.size();
+                let canvas = egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(size[0] as f32, size[1] as f32),
+                );
+                let geometry = editor.document.viewer.viewport_mut().layout_composition(
+                    canvas,
+                    composition,
+                    1.,
+                );
 
-            let response = ui.allocate_rect(canvas, egui::Sense::hover());
-            let mut canvas = Canvas::new(
-                ui,
-                &response,
-                None,
-                editor.display.destination(editor.document.target()),
-            );
-            let paint = editor
-                .document
-                .viewer
-                .handle()
-                .paint(&mut canvas, geometry.view(), &cx.executor())
-                .expect("canvas presents a frame");
-            result = Some((
-                paint.mapping(),
-                paint.view().frame(),
-                editor.document.viewer.preview().working.displayed.is_some(),
-            ));
+                let response = ui.allocate_rect(canvas, egui::Sense::hover());
+                let mut canvas = Canvas::new(
+                    ui,
+                    &response,
+                    None,
+                    editor.display.destination(editor.document.target()),
+                );
+                let Some(paint) = editor.document.viewer.handle().paint(
+                    &mut canvas,
+                    geometry.view(),
+                    &cx.executor(),
+                ) else {
+                    return;
+                };
+                result = Some((
+                    paint.mapping(),
+                    paint.view().frame(),
+                    editor.document.viewer.preview().working.displayed.is_some(),
+                ));
+            });
         });
-    });
     output.textures_delta.clear();
-    result.unwrap()
+    result
 }
 
 #[test]
@@ -346,7 +349,12 @@ fn provisional_then_physical(app: &mut TestApplication<'_, Editor>) {
     });
     let crop = app.read(|editor| editor.photo_crop().unwrap());
     let admission = crate::background::testing::pause();
-    let (uv, frame, physical) = mapping(app);
+    let (uv, frame, physical) = mapping(app).unwrap_or_else(|| {
+        app.run_until(Duration::from_secs(20), |editor| {
+            !editor.document.viewer.preview().fallback.pending()
+        });
+        mapping(app).expect("the proxy paints independently of physical acquisition")
+    });
     assert!(
         !physical,
         "exercise the provisional renderer before original acquisition"
@@ -358,7 +366,7 @@ fn provisional_then_physical(app: &mut TestApplication<'_, Editor>) {
     app.run_until(Duration::from_secs(20), |editor| {
         editor.document.viewer.preview().working.support_ready()
     });
-    let (uv, frame, physical) = mapping(app);
+    let (uv, frame, physical) = mapping(app).unwrap();
     assert!(
         physical,
         "compare the accepted original-derived working view too"
@@ -479,6 +487,39 @@ fn panicking_proxy_production_settles_without_a_paint_or_a_frame() {
 }
 
 #[test]
+fn a_last_surface_can_consume_its_proxy_after_another_surface_draws_first() {
+    let (editor, _, _) = pollster::block_on(crate::editor::processing::tests::fixture());
+    with_application(editor, |app| {
+        let last = app.enter(|editor, cx| {
+            let viewer = &editor.document.viewer;
+            viewer.preview_mut().fallback.begin_canvas(1);
+            viewer.preview_mut().fallback.retire_current();
+            viewer.preview_mut().fallback.begin_canvas(1);
+            hold_proxy(editor, cx, OutputTarget::DisplayP3)
+        });
+        app.run_until(Duration::from_secs(15), |_| last.produced());
+        assert!(last.release());
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.viewer.preview().fallback.rendered().is_some()
+        });
+        app.enter(|editor, cx| {
+            let mut view = editor.document.viewer.preview_mut();
+            let renderer = view.renderer();
+            let preview = &mut view.fallback;
+            let demand = preview.demand().unwrap().clone();
+            let delivered = preview.rendered().unwrap().clone();
+            preview.begin_canvas(2);
+            preview.retire_current(); // The first surface already has its working view.
+            preview.begin_canvas(2);
+            let painted = preview
+                .request_frame(demand, renderer, &cx.executor())
+                .unwrap();
+            assert!(Arc::ptr_eq(&delivered, &painted));
+        });
+    });
+}
+
+#[test]
 fn replaced_proxy_cannot_publish_into_a_new_request_for_the_same_capture() {
     let (editor, _, _) = pollster::block_on(crate::editor::processing::tests::fixture());
     let request =
@@ -545,44 +586,106 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         .preview_mut()
         .set_proxy(proxy.clone());
     let context = egui::Context::default();
-    let cx = UiContext::<Editor>::render_only();
-    let capture = PhotographRequest::Inspection(
-        InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap(),
-        None,
-    );
+    with_application((), |app| {
+        let cx = app.access();
+        let capture = PhotographRequest::Inspection(
+            InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap(),
+            None,
+        );
 
-    let paint = |editor: &mut Editor, capture: &PhotographRequest| {
-        let target = editor.preview_target();
-        let mut preview = editor.document.viewer.preview_mut();
-        preview
-            .preview_paint(
-                fallback::Demand {
-                    proxy: proxy.clone(),
-                    frame: preview_frame(layout.composition, proxy.size()).unwrap(),
-                    capture: capture.clone(),
-                    target,
-                },
-                layout.view(),
-                layout.view().visible(),
-                &context,
-                &cx.executor(),
+        let mut paint = |editor: &mut Editor, capture: &PhotographRequest| {
+            let target = editor.preview_target();
+            let draw = || {
+                editor.document.viewer.preview_mut().preview_paint(
+                    fallback::Demand {
+                        proxy: proxy.clone(),
+                        frame: preview_frame(layout.composition, proxy.size()).unwrap(),
+                        capture: capture.clone(),
+                        target,
+                    },
+                    layout.view(),
+                    layout.view().visible(),
+                    &context,
+                    &cx.executor(),
+                )
+            };
+            if draw().is_none() {
+                app.run_until(Duration::from_secs(15), |_| {
+                    !editor.document.viewer.preview().fallback.pending()
+                });
+                draw().expect("the compiled inspection is drawable");
+            }
+        };
+        paint(&mut editor, &capture);
+        let original = editor
+            .document
+            .viewer
+            .preview()
+            .fallback
+            .rendered()
+            .unwrap()
+            .clone();
+        let original_pixels = crate::preview_readback::frame_pixels(&device, &queue, &original);
+        paint(&mut editor, &capture);
+        assert!(
+            Arc::ptr_eq(
+                &original,
+                editor
+                    .document
+                    .viewer
+                    .preview()
+                    .fallback
+                    .rendered()
+                    .unwrap()
+            ),
+            "unchanged inspection must reuse the current rendered value"
+        );
+
+        let id = editor.document.viewer.id().unwrap();
+        let document = editor.document.accepted();
+        let source = document.project.source(id).unwrap();
+        let map = Arc::new(
+            crate::flat_field::FlatField::from_nodes(
+                document.fixture_area(source.id),
+                [2, 2],
+                vec![glam::DVec3::new(0.8, 1.1, 1.2); 4],
             )
-            .unwrap();
-    };
-    paint(&mut editor, &capture);
-    let original = editor
-        .document
-        .viewer
-        .preview()
-        .fallback
-        .rendered()
-        .unwrap()
-        .clone();
-    let original_pixels = crate::preview_readback::frame_pixels(&device, &queue, &original);
-    paint(&mut editor, &capture);
-    assert!(
-        Arc::ptr_eq(
-            &original,
+            .unwrap(),
+        );
+        let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+        set_fixture_correction(&mut editor, Some(settings));
+        pollster::block_on(editor.correction().wait_until_ready()).unwrap();
+        let corrected_capture = capture
+            .clone()
+            .with_inspection_correction(editor.correction().map().cloned());
+
+        paint(&mut editor, &corrected_capture);
+        let corrected = editor
+            .document
+            .viewer
+            .preview()
+            .fallback
+            .rendered()
+            .unwrap()
+            .clone();
+        assert!(!Arc::ptr_eq(&original, &corrected));
+        let corrected_pixels = crate::preview_readback::frame_pixels(&device, &queue, &corrected);
+        assert_eq!(original_pixels.len(), corrected_pixels.len());
+        assert!(
+            original_pixels
+                .iter()
+                .zip(&corrected_pixels)
+                .any(|(a, b)| (0..3).any(|channel| (a[channel] - b[channel]).abs() > 1e-4)),
+            "a correction edit must refresh pixels even when proxy, inspection transform and geometry stay the same"
+        );
+        assert_eq!(
+            original_pixels,
+            crate::preview_readback::frame_pixels(&device, &queue, &original),
+            "the prior rendered value remains valid for its held consumer"
+        );
+        paint(&mut editor, &corrected_capture);
+        assert!(Arc::ptr_eq(
+            &corrected,
             editor
                 .document
                 .viewer
@@ -590,83 +693,28 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
                 .fallback
                 .rendered()
                 .unwrap()
-        ),
-        "unchanged inspection must reuse the current rendered value"
-    );
+        ));
 
-    let id = editor.document.viewer.id().unwrap();
-    let document = editor.document.accepted();
-    let source = document.project.source(id).unwrap();
-    let map = Arc::new(
-        crate::flat_field::FlatField::from_nodes(
-            document.fixture_area(source.id),
-            [2, 2],
-            vec![glam::DVec3::new(0.8, 1.1, 1.2); 4],
-        )
-        .unwrap(),
-    );
-    let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
-    set_fixture_correction(&mut editor, Some(settings));
-    pollster::block_on(editor.correction().wait_until_ready()).unwrap();
-    let corrected_capture = capture
-        .clone()
-        .with_inspection_correction(editor.correction().map().cloned());
-
-    paint(&mut editor, &corrected_capture);
-    let corrected = editor
-        .document
-        .viewer
-        .preview()
-        .fallback
-        .rendered()
-        .unwrap()
-        .clone();
-    assert!(!Arc::ptr_eq(&original, &corrected));
-    let corrected_pixels = crate::preview_readback::frame_pixels(&device, &queue, &corrected);
-    assert_eq!(original_pixels.len(), corrected_pixels.len());
-    assert!(
-        original_pixels
-            .iter()
-            .zip(&corrected_pixels)
-            .any(|(a, b)| (0..3).any(|channel| (a[channel] - b[channel]).abs() > 1e-4)),
-        "a correction edit must refresh pixels even when proxy, inspection transform and geometry stay the same"
-    );
-    assert_eq!(
-        original_pixels,
-        crate::preview_readback::frame_pixels(&device, &queue, &original),
-        "the prior rendered value remains valid for its held consumer"
-    );
-    paint(&mut editor, &corrected_capture);
-    assert!(Arc::ptr_eq(
-        &corrected,
+        set_fixture_correction(&mut editor, None);
         editor
+            .document
+            .correction
+            .publisher()
+            .publish(Default::default());
+
+        paint(&mut editor, &capture);
+        let cleared = editor
             .document
             .viewer
             .preview()
             .fallback
             .rendered()
             .unwrap()
-    ));
-
-    set_fixture_correction(&mut editor, None);
-    editor
-        .document
-        .correction
-        .publisher()
-        .publish(Default::default());
-
-    paint(&mut editor, &capture);
-    let cleared = editor
-        .document
-        .viewer
-        .preview()
-        .fallback
-        .rendered()
-        .unwrap()
-        .clone();
-    assert_eq!(
-        original_pixels,
-        crate::preview_readback::frame_pixels(&device, &queue, &cleared)
-    );
-    assert!(proxy.same_source(editor.document.viewer.preview().developed_proxy().unwrap()));
+            .clone();
+        assert_eq!(
+            original_pixels,
+            crate::preview_readback::frame_pixels(&device, &queue, &cleared)
+        );
+        assert!(proxy.same_source(editor.document.viewer.preview().developed_proxy().unwrap()));
+    });
 }

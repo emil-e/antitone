@@ -255,7 +255,10 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
             e.set_selection_timing(Some(timing.clone()));
             timing
         });
-        h.step();
+        wait_for(&mut h, |e| {
+            e.canvas_frame.displayed.is_some()
+                && e.document.viewer.preview().fallback.rendered().is_some()
+        });
         h.read(|e| {
             let photo_preview = e.document.viewer.preview();
             assert!(e.document.viewer.pending_proxy().is_some());

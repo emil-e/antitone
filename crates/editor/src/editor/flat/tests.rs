@@ -276,37 +276,39 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
         height: 320,
     };
     editor.install_flat_fixture(Some(image), Some(Coverage::rectangle(region)));
-    let context = egui::Context::default();
-    let mut output = context.run_ui(
-        egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1100., 800.),
-            )),
-            ..Default::default()
-        },
-        |ui| crate::editor::tests::paint_controller(&mut editor, ui),
-    );
-    output.textures_delta.clear();
-    let layout = editor.canvas_frame.layout.unwrap().0;
-    let mut ordinary = editor.document.viewer.viewport();
-    let restored = ordinary.layout_composition(canvas, composition, 1.);
-    assert_eq!(restored.image, working_layout.image);
-    assert_eq!(restored.scale, working_layout.scale);
-    assert_eq!(
-        layout.composition,
-        Composition::new(area, Orientation::default(), Orientation::default()).unwrap()
-    );
-    assert_eq!(
-        layout.frame_bounds(editor.test_pick_region().unwrap()),
-        (
-            crate::geometry::FramePoint([25., 19.]),
-            crate::geometry::FramePoint([565., 339.])
-        )
-    );
-    assert_eq!(editor.document.accepted().project, original);
-    editor.set_test_pick_region(Some(editor.photo_crop().unwrap().coverage().unwrap()));
     with_application(editor, |app| {
+        let context = egui::Context::default();
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1100., 800.),
+                )),
+                ..Default::default()
+            },
+            |ui| crate::editor::tests::paint_controller(app, ui),
+        );
+        output.textures_delta.clear();
+        app.update(|editor| {
+            let layout = editor.canvas_frame.layout.unwrap().0;
+            let mut ordinary = editor.document.viewer.viewport();
+            let restored = ordinary.layout_composition(canvas, composition, 1.);
+            assert_eq!(restored.image, working_layout.image);
+            assert_eq!(restored.scale, working_layout.scale);
+            assert_eq!(
+                layout.composition,
+                Composition::new(area, Orientation::default(), Orientation::default()).unwrap()
+            );
+            assert_eq!(
+                layout.frame_bounds(editor.test_pick_region().unwrap()),
+                (
+                    crate::geometry::FramePoint([25., 19.]),
+                    crate::geometry::FramePoint([565., 339.])
+                )
+            );
+            assert_eq!(editor.document.accepted().project, original);
+            editor.set_test_pick_region(Some(editor.photo_crop().unwrap().coverage().unwrap()));
+        });
         app.enter(|editor, cx| {
             editor.apply_flat_edit(cx);
             assert!(!editor.interaction_blocked());

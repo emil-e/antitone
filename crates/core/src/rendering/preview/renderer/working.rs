@@ -4,9 +4,10 @@ use crate::rendering::preview::{
     DisplayFrame, PhotographRequest,
     view::{PreparedRaster, rendering},
 };
-use crate::{
-    Error, frame_raster::FrameRaster, gpu::submission::Queue, rendering::OutputTarget,
-    scan::DevelopedSource,
+use crate::{Error, frame_raster::FrameRaster, rendering::OutputTarget, scan::DevelopedSource};
+use futures_util::{
+    FutureExt,
+    future::{BoxFuture, Shared},
 };
 use std::sync::Arc;
 
@@ -14,12 +15,7 @@ use std::sync::Arc;
 mod tests;
 
 /// A viewport and, when only part of the photograph is visible, its matching Fit image.
-pub struct ViewWork {
-    request: rendering::Request,
-    queue: Queue,
-    capture: PhotographRequest,
-    target: OutputTarget,
-}
+pub type ViewWork = Shared<BoxFuture<'static, Result<ViewImages, Error>>>;
 
 #[derive(Clone)]
 pub struct PreparedView {
@@ -28,6 +24,7 @@ pub struct PreparedView {
     target: OutputTarget,
 }
 
+#[derive(Clone)]
 pub struct ViewImages {
     pub detail: PreparedView,
     pub underlay: Option<PreparedView>,
@@ -55,38 +52,56 @@ impl PreviewRenderer {
                 fit_output,
             )
             .await?;
-            Ok(ViewWork {
-                request,
-                queue: renderer.queue.clone(),
-                capture,
-                target,
-            })
+            Ok(async move {
+                let images = request.images(&renderer.queue).await?;
+                Ok(ViewImages::new(images, &capture, target))
+            }
+            .boxed()
+            .shared())
         }
+    }
+
+    /// A superseded viewport is useful only if it can be regraded without
+    /// acquiring or producing inputs for a second grid.
+    pub async fn regrade_view(
+        &self,
+        source: &Arc<DevelopedSource>,
+        capture: &PhotographRequest,
+        frame: FrameRaster,
+        target: OutputTarget,
+        fit_output: [u32; 2],
+    ) -> Result<Option<ViewImages>, Error> {
+        let request = rendering::Request::photograph(
+            self.evaluation.clone(),
+            source,
+            self.preview(target)?,
+            capture,
+            frame,
+            fit_output,
+        )
+        .await?;
+        Ok(request
+            .resident_images()
+            .await?
+            .map(|images| ViewImages::new(images, capture, target)))
     }
 }
 
-impl ViewWork {
-    fn images(&self, images: Vec<Arc<PreparedRaster>>) -> ViewImages {
+impl ViewImages {
+    fn new(
+        images: Vec<Arc<PreparedRaster>>,
+        capture: &PhotographRequest,
+        target: OutputTarget,
+    ) -> Self {
         let mut images = images.into_iter().map(|raster| PreparedView {
             raster,
-            capture: self.capture.clone(),
-            target: self.target,
+            capture: capture.clone(),
+            target,
         });
-        ViewImages {
+        Self {
             detail: images.next().expect("detail image product"),
             underlay: images.next(),
         }
-    }
-
-    pub fn ready(&self) -> Option<ViewImages> {
-        self.request.ready().map(|images| self.images(images))
-    }
-
-    pub async fn produce(&self, cancelled: impl Fn() -> bool) -> Result<Option<ViewImages>, Error> {
-        self.request
-            .produce(&self.queue, cancelled)
-            .await
-            .map(|images| images.map(|images| self.images(images)))
     }
 }
 

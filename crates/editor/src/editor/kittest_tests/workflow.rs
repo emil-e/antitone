@@ -399,6 +399,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         let working = metadata.camera_to_ap1().unwrap() * DVec3::splat(8. * 3000. / 4031.);
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             select_target(&mut harness, target);
+            wait_settled(&mut harness);
             let timing = harness.read(|editor| {
                 Arc::new(SelectionTiming::new(
                     editor.document.viewer.id(),
@@ -832,6 +833,13 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
         });
         stage(&mut harness, "Rendering");
         select_target(&mut harness, OutputTarget::Srgb);
+        wait_for(&mut harness, |editor| {
+            let working = &editor.document.viewer.preview().working;
+            working
+                .displayed
+                .as_ref()
+                .is_some_and(|frame| frame.target() == OutputTarget::Srgb)
+        });
         harness.render().unwrap();
         let srgb = harness.read(|editor| {
             editor

@@ -35,6 +35,36 @@ pub struct CameraCalculation {
     last_calculation: std::sync::Mutex<Option<crate::evaluation::Value>>,
 }
 
+/// A resident calculation whose programs and bindings are ready for a paint encoder.
+/// Preparing it never writes the shared card texture; only an accepted draw does.
+pub struct PreparedCamera {
+    image: Arc<CameraCalculation>,
+    root: Value,
+    processing: evaluation::Recorded,
+    display: evaluation::Recorded,
+}
+
+impl PreparedCamera {
+    pub fn texture(&self) -> &Arc<DisplayTexture> {
+        self.image.texture()
+    }
+
+    pub fn encode(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Result<(), Error> {
+        self.image.prepare_if_changed(&self.root, || {
+            self.processing
+                .encode_result(device, encoder, &self.image.working)?;
+            self.display
+                .encode_work(device, encoder, &[&self.image.working])?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+}
+
 impl CameraCalculation {
     pub fn texture(&self) -> &Arc<DisplayTexture> {
         &self.texture
@@ -314,6 +344,64 @@ impl CameraCalculation {
         Ok(())
     }
 
+    /// An upload alone has no display pixels to show during replacement.
+    pub fn painted_texture(&self) -> Option<&Arc<DisplayTexture>> {
+        self.last_calculation
+            .lock()
+            .unwrap()
+            .is_some()
+            .then_some(&self.texture)
+    }
+
+    pub fn prepared(&self, root: &Value) -> bool {
+        self.last_calculation
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|old| old.same_definition(root))
+    }
+
+    /// Request the processing and display recordings together, without changing
+    /// which calculation occupies the texture while either is pending.
+    pub async fn request_calculation(
+        self: &Arc<Self>,
+        root: Value,
+    ) -> Result<Arc<PreparedCamera>, Error> {
+        self.require_calculation(&root)?;
+        let bounds = root.domain().finite()?;
+        let grid = root.domain().grid;
+        let request = self.evaluation.request(
+            root.clone(),
+            evaluation::Region { bounds, grid },
+            evaluation::Tiling {
+                tile: [bounds.width, bounds.height],
+            },
+        )?;
+        let processing = self
+            .evaluation
+            .request_recording(request.clone(), Vec::new(), None)
+            .await?;
+        let source =
+            evaluation::SuppliedImage::resident_buffer(root.clone(), bounds, self.working.clone())?;
+        let display = self
+            .evaluation
+            .request_recording(
+                request,
+                vec![source],
+                Some((
+                    &self.texture.linear,
+                    crate::rendering::attachment::pixels(grid),
+                )),
+            )
+            .await?;
+        Ok(Arc::new(PreparedCamera {
+            image: self.clone(),
+            root,
+            processing,
+            display,
+        }))
+    }
+
     /// Record the calculation only if it differs from the last prepared definition.
     pub fn prepare_calculation(
         &self,
@@ -322,6 +410,16 @@ impl CameraCalculation {
         root: &Value,
     ) -> Result<bool, Error> {
         self.require_calculation(root)?;
+        self.prepare_if_changed(root, || {
+            self.record_calculation(device, encoder, root.clone())
+        })
+    }
+
+    fn prepare_if_changed(
+        &self,
+        root: &Value,
+        encode: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<bool, Error> {
         let mut previous = self.last_calculation.lock().unwrap();
         let same_pixels = previous
             .as_ref()
@@ -329,7 +427,7 @@ impl CameraCalculation {
         if same_pixels {
             return Ok(false);
         }
-        self.record_calculation(device, encoder, root.clone())?;
+        encode()?;
         *previous = Some(root.clone());
         Ok(true)
     }

@@ -105,19 +105,26 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
                         ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
                     let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
                     let paint = tools.canvas(&mut canvas, &cx).unwrap();
-                    layout = Some(paint.layout);
-                    let request = PhotographRequest::Recipe(Arc::new(expected.clone()));
-                    assert!(paint.displayed.unwrap().view().matches_photograph(&request));
+                    if let Some(painted) = paint.displayed {
+                        let request = PhotographRequest::Recipe(Arc::new(expected.clone()));
+                        assert!(painted.view().matches_photograph(&request));
+                        layout = Some(paint.layout);
+                    }
                 },
             );
             renderer.handle_delta(&mut output.textures_delta);
             renderer.render(&ctx, &output).unwrap();
-            layout.unwrap()
+            layout
         };
-        let layout = frame(vec![]);
+        let layout = frame(vec![]).unwrap_or_else(|| {
+            app.run_until(Duration::from_secs(30), |_| {
+                !viewer.preview().fallback.pending()
+            });
+            frame(vec![]).expect("painted picker after preview delivery")
+        });
         let point = layout.image.center();
-        frame(pointer(point, true));
-        frame(pointer(point, false));
+        frame(pointer(point, true)).unwrap();
+        frame(pointer(point, false)).unwrap();
         assert!(!host.occupied());
         assert_eq!(picker.display(), None);
         drop(edit);

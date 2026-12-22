@@ -11,20 +11,34 @@ type Entry = OnceLock<Result<Arc<Library>, Error>>;
 pub(in crate::evaluation) struct Libraries(Mutex<HashMap<Arc<str>, Arc<Entry>>>);
 
 impl Libraries {
-    pub(in crate::evaluation) fn get(&self, code: &str) -> Result<Arc<Library>, Error> {
+    #[cfg(test)]
+    fn get(&self, code: &str) -> Result<Arc<Library>, Error> {
+        self.lookup(code, Compilation::Allow)
+    }
+
+    pub(in crate::evaluation) fn lookup(
+        &self,
+        code: &str,
+        compilation: Compilation,
+    ) -> Result<Arc<Library>, Error> {
         let entry = {
             let mut libraries = self.0.lock().unwrap();
             if let Some(entry) = libraries.get(code) {
                 entry.clone()
+            } else if matches!(compilation, Compilation::Cached) {
+                return Err(Compilation::missing());
             } else {
                 let entry = Arc::new(Entry::new());
                 libraries.insert(code.into(), entry.clone());
                 entry
             }
         };
-        entry
-            .get_or_init(|| Library::parse(code).map(Arc::new))
-            .clone()
+        let library = compilation.resolve(&entry, || Library::parse(code).map(Arc::new))?;
+        // Validation is lazy and may still be running after the parse was published.
+        if matches!(compilation, Compilation::Cached) && library.info.get().is_none() {
+            return Err(Compilation::missing());
+        }
+        Ok(library.clone())
     }
 }
 

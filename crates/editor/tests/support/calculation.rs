@@ -103,7 +103,8 @@ pub fn image_paint(
     uv: impl Into<TextureMapping>,
 ) -> Result<ImagePaint, Error> {
     let root = calculation(&image)?;
-    ImagePaint::camera_calculation(presentation, image, root, uv)
+    let prepared = pollster::block_on(image.request_calculation(root))?;
+    ImagePaint::camera_calculation(presentation, prepared, uv)
 }
 
 pub fn scope_paint(

@@ -1,7 +1,7 @@
 //! Immutable image graphs, bounded evaluation and GPU result ownership.
 
 // Test codegen can exhaust the default budget tracing wgpu's recursive resource types.
-#![cfg_attr(test, recursion_limit = "256")]
+#![recursion_limit = "256"]
 
 pub mod evaluation;
 pub use evaluation::*;

@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::evaluation as e;
+use futures_util::FutureExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct Coordinates(Arc<AtomicUsize>);
@@ -129,9 +130,10 @@ fn view_records_from_a_transient_native_source() {
                 )
                 .unwrap(),
             ],
-        )
-        .unwrap();
-        let product = request.ready().unwrap().remove(0);
+        );
+        let product = pollster::block_on(request.images(&queue))
+            .unwrap()
+            .remove(0);
         drop(lease);
 
         assert!(product.image.has_pending_work());
@@ -170,10 +172,8 @@ fn live_view_buffers_are_reused_without_retaining_unused_source_inputs() {
         let request = Request::new(
             renderer.evaluation().clone(),
             vec![ImageRequest::new(endpoint(input.clone(), delta), spec.clone()).unwrap()],
-        )
-        .unwrap();
-        let product = pollster::block_on(request.produce(&queue, || false))
-            .unwrap()
+        );
+        let product = pollster::block_on(request.images(&queue))
             .unwrap()
             .remove(0);
         let capture = crate::photographic::graph::request::PhotographRequest::inspection(
@@ -253,15 +253,11 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
             context.clone(),
             vec![ImageRequest::new(definition, SourceRequest::for_frame(frame).unwrap()).unwrap()],
         )
-        .unwrap()
     };
 
-    let cold = request(endpoint(input.clone(), 3.));
-    assert!(cold.ready().is_none());
-    let first = pollster::block_on(cold.produce(&queue, || false))
-        .unwrap()
-        .unwrap()
-        .remove(0);
+    let mut cold = Box::pin(request(endpoint(input.clone(), 3.)).images(&queue));
+    assert!(cold.as_mut().now_or_never().is_none());
+    let first = pollster::block_on(cold).unwrap().remove(0);
     assert_eq!(
         crate::evaluation_gpu::read_rgba32f(&device, &queue, first.pixels())[0],
         [3., 0., -2., 8.]
@@ -276,7 +272,12 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
         .unwrap()
         .clone();
     let hot = request(selected.clone());
-    let next = hot.ready().unwrap().remove(0);
+    let next = hot
+        .images(&queue)
+        .now_or_never()
+        .unwrap()
+        .unwrap()
+        .remove(0);
     assert!(next.definition.same_definition(&selected));
     assert!(
         scope
@@ -308,12 +309,12 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
         )
         .unwrap()
     };
-    let view = Request::new(cold_context, vec![make_cold(7.), make_cold(9.)]).unwrap();
-    assert!(view.ready().is_none());
+    let view = Request::new(cold_context, vec![make_cold(7.), make_cold(9.)])
+        .images(&queue)
+        .shared();
+    assert!(view.clone().now_or_never().is_none());
     assert_eq!(reads.load(Ordering::Relaxed), 0);
-    let detail = pollster::block_on(view.produce(&queue, || false))
-        .unwrap()
-        .unwrap();
+    let detail = pollster::block_on(view.clone()).unwrap();
     assert_eq!(detail.len(), 2);
     assert_eq!(
         crate::evaluation_gpu::read_rgba32f(&device, &queue, detail[0].pixels())[0][0],
@@ -323,7 +324,7 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
         (1..=detail.len()).contains(&reads.load(Ordering::Relaxed)),
         "without retention, each endpoint may need its own regional read"
     );
-    let ready = view.ready().unwrap();
+    let ready = view.now_or_never().unwrap().unwrap();
     assert_eq!(ready.len(), 2);
     assert!(Arc::ptr_eq(&detail[0], &ready[0]));
     assert_eq!(
@@ -370,13 +371,13 @@ fn worker_production_preserves_memory_failure_without_publishing_a_view() {
             )
             .unwrap(),
         ],
-    )
-    .unwrap();
-    assert!(request.ready().is_none());
-    let result = pollster::block_on(request.produce(&queue, || false));
-    assert!(matches!(result, Err(Error::GpuOutOfMemory(_))));
-    assert!(
-        request.ready().is_none(),
-        "a failed production cannot publish an image"
     );
+    let work = request.images(&queue).shared();
+    assert!(work.clone().now_or_never().is_none());
+    let result = pollster::block_on(work.clone());
+    assert!(matches!(result, Err(Error::GpuOutOfMemory(_))));
+    assert!(matches!(
+        work.now_or_never(),
+        Some(Err(Error::GpuOutOfMemory(_)))
+    ));
 }

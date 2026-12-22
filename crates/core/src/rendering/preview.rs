@@ -17,7 +17,7 @@ pub use crate::{
     photographic::graph::{composition::DisplayIssue, request::PhotographRequest},
     refinement::ViewRequest as OriginalViewRequest,
 };
-pub use calculation::CameraCalculation;
+pub use calculation::{CameraCalculation, PreparedCamera};
 pub use presentation::{Draw, Presentation};
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use renderer::{

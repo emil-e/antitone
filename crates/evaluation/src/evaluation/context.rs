@@ -39,7 +39,7 @@ mod source_residency;
 mod traversal;
 pub use traversal::{BlockProbe, SourceLayoutChanges, Traversal};
 mod prepared;
-pub use prepared::{ImageDelivery, PendingImages, RecordedImage};
+pub use prepared::RecordedImage;
 
 #[derive(Clone)]
 pub struct Context {
@@ -189,27 +189,15 @@ impl Context {
 
     pub fn record(
         &self,
-        mut evaluation: Evaluation,
+        evaluation: Evaluation,
         scope: Materializations,
         supplied: Vec<SuppliedImage>,
     ) -> Result<Recorded, Error> {
-        evaluation.job = evaluation.job.with_supplied(supplied.into());
-        if !scope.belongs_to(self) {
-            return Err(Error::InvalidParameter(
-                "materializations belong to a different evaluation context",
-            ));
-        }
-        let evaluation = evaluation.with_materializations(scope.clone());
-        let mut plans = evaluation.plans();
-        let plan = plans
-            .next()
-            .ok_or(Error::InvalidParameter("empty recorded evaluation"))??;
-        if plans.next().is_some() {
-            return Err(Error::InvalidParameter(
-                "record-only execution requires one bounded tile",
-            ));
-        }
-        Executor::with_scope(self.programs.clone(), scope).prepare(&self.device, plan)
+        let job = evaluation
+            .job
+            .with_supplied(supplied.into())
+            .with_materializations(scope);
+        self.recording(&job, None, Compilation::Allow)
     }
 
     pub fn prewarm_texture(&self, image: Value, write: TextureWrite) -> Result<(), Error> {
@@ -237,7 +225,7 @@ impl Context {
         )?
         .with_policy(Policy::Composed)
         .with_limits(self.device.limits());
-        for tile in job.texture_plan(&texture, write)?.tiles {
+        for tile in job.texture_plan(&texture, write, Compilation::Allow)?.tiles {
             self.prewarm(&tile.fragment.work)?;
         }
         Ok(())
@@ -245,23 +233,79 @@ impl Context {
 
     pub fn record_to_texture(
         &self,
-        mut evaluation: Evaluation,
+        evaluation: Evaluation,
         scope: Materializations,
         supplied: Vec<SuppliedImage>,
         texture: &wgpu::Texture,
         write: TextureWrite,
     ) -> Result<Recorded, Error> {
+        let job = evaluation
+            .job
+            .with_supplied(supplied.into())
+            .with_materializations(scope);
+        self.recording(&job, Some((texture, write)), Compilation::Allow)
+    }
+
+    /// Prepare a single resident recording for the caller's encoder. As with
+    /// image batches, only already compiled work can finish on the first poll.
+    pub async fn request_recording(
+        &self,
+        evaluation: Evaluation,
+        supplied: Vec<SuppliedImage>,
+        attachment: Option<(&wgpu::Texture, TextureWrite)>,
+    ) -> Result<Recorded, Error> {
+        let job = evaluation
+            .job
+            .with_supplied(supplied.into())
+            .with_materializations(self.materializations());
+        match self.recording(&job, attachment, Compilation::Cached) {
+            Err(error) if Compilation::required(&error) => (),
+            result => return result,
+        }
+        let context = self.clone();
+        let attachment = attachment.map(|(texture, write)| (texture.clone(), write));
+        worker::run(move |stop, _| {
+            if stop.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            let attachment = attachment
+                .as_ref()
+                .map(|(texture, write)| (texture, *write));
+            context.recording(&job, attachment, Compilation::Allow)
+        })
+        .await
+        .map_err(|_| Error::Gpu("recording worker panicked".into()))?
+    }
+
+    fn recording(
+        &self,
+        job: &Job,
+        attachment: Option<(&wgpu::Texture, TextureWrite)>,
+        compilation: Compilation,
+    ) -> Result<Recorded, Error> {
+        let scope = job.materializations().expect("recording scope");
         if !scope.belongs_to(self) {
             return Err(Error::InvalidParameter(
                 "materializations belong to a different evaluation context",
             ));
         }
-        evaluation.job = evaluation
-            .job
-            .with_supplied(supplied.into())
-            .with_materializations(scope.clone());
-        let plan = evaluation.job.texture_plan(texture, write)?;
-        Executor::with_scope(self.programs.clone(), scope).prepare(&self.device, plan)
+        let plan = if let Some((texture, write)) = attachment {
+            job.texture_plan(texture, write, compilation)?
+        } else {
+            let region = job.region();
+            let [width, height] = job.tiling().tile;
+            if width < region.width || height < region.height {
+                return Err(Error::InvalidParameter(
+                    "record-only execution requires one bounded tile",
+                ));
+            }
+            job.plan_image(region, compilation)?
+        };
+        Executor::with_scope(self.programs.clone(), scope.clone()).prepare_using(
+            &self.device,
+            plan,
+            compilation,
+        )
     }
 
     pub(crate) fn record_work(

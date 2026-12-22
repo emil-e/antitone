@@ -71,15 +71,13 @@ impl PreviewRenderer {
         frame: FrameRaster,
         capture: PhotographRequest,
         target: OutputTarget,
-    ) -> Result<Option<Arc<DisplayFrame>>, Error> {
+    ) -> Result<Arc<DisplayFrame>, Error> {
         let request = self
             .proxy_request(proxy, &capture, SourceRequest::for_frame(frame)?, target)
             .await?;
-        let Some(images) = request.produce(&self.queue, || false).await? else {
-            return Ok(None);
-        };
+        let images = request.images(&self.queue).await?;
         let image = images.into_iter().next().expect("one proxy frame raster");
-        DisplayFrame::from_image(self.evaluation.device(), image, capture, target).map(Some)
+        DisplayFrame::from_image(self.evaluation.device(), image, capture, target)
     }
 
     async fn proxy_request(
@@ -99,9 +97,9 @@ impl PreviewRenderer {
             .preview(target)?
             .proxy(capture, &proxy.source, &spec)
             .await?;
-        Request::new(
+        Ok(Request::new(
             self.evaluation.clone(),
             vec![ImageRequest::new(definition, spec)?],
-        )
+        ))
     }
 }

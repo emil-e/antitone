@@ -655,7 +655,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
     }
     // Controller tests supply a synthetic proxy, not a matching native RAW.
     editor.document.viewer.preview_mut().working.proxy_only = proxy_only;
-    let renderer = editor.display.renderer.as_ref().unwrap();
+    let renderer = editor.display.renderer.clone().unwrap();
     let pixels = Arc::new(
         crate::scan::CameraPixels::from_cached(
             [1, 1],
@@ -698,6 +698,26 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         developed: developed_fixture(),
         key: editor.document.accepted().source_key(id).unwrap(),
     }));
+    if proxy_only {
+        // Controller-only surfaces have no executor. Supply a ready synthetic
+        // photograph for both the ordinary canvas and source pickers.
+        use crate::rendering::preview::PhotographRequest;
+        let viewer = &editor.document.viewer;
+        let mut frame =
+            crate::frame_raster::FrameRaster::full(viewer.composition().unwrap()).unwrap();
+        frame.output = [1, 1];
+        let target = editor.display.target(editor.document.target());
+        let inspection = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
+        let prepare = |capture| {
+            pollster::block_on(renderer.request_frame(&proxy, frame, capture, target)).unwrap()
+        };
+        prepare(inspection);
+        if editor.dmin().is_some() || !editor.document.accepted().project.input.is_negative() {
+            prepare(PhotographRequest::Recipe(Arc::new(
+                viewer.photograph().unwrap(),
+            )));
+        }
+    }
     editor.document.viewer.preview_mut().set_proxy(proxy);
 }
 
@@ -1176,32 +1196,33 @@ fn picker_toolbar_layout_does_not_rescale_a_fitted_composition() {
     editor.started = true;
     editor.document.viewer.set_source(false);
     let context = egui::Context::default();
-    for kind in [PickerCase::Gamma, PickerCase::Wb, PickerCase::Dmin] {
-        for _ in 0..3 {
-            app_frame(&mut editor, &context, vec![]);
+    crate::application::test_support::with_application(editor, |app| {
+        for kind in [PickerCase::Gamma, PickerCase::Wb, PickerCase::Dmin] {
+            for _ in 0..3 {
+                app_frame(app, &context, vec![]);
+            }
+            let (before, _) = app.read(|e| e.canvas_frame.layout.unwrap());
+            let viewport = app.read(|e| e.document.viewer.viewport());
+            let source = before.source_point(before.canvas.center());
+            app.update(|e| e.preview_picker(kind));
+            app_frame(app, &context, vec![]);
+            let (after, _) = app.read(|e| e.canvas_frame.layout.unwrap());
+            assert_eq!(after.canvas, before.canvas);
+            assert_eq!(after.scale, before.scale);
+            assert!((after.source_point(after.canvas.center()) - source).length() < 0.002);
+            app.enter(|e, cx| e.finish_pick(cx));
+            assert_eq!(app.read(|e| e.document.viewer.viewport()), viewport);
+            for _ in 0..3 {
+                app_frame(app, &context, vec![]);
+            }
+            let restored = app.read(|e| e.canvas_frame.layout.unwrap().0);
+            assert_eq!(
+                restored.image, before.image,
+                "{kind:?}: canvas {:?} -> {:?}",
+                before.canvas, restored.canvas
+            );
         }
-        let (before, _) = editor.canvas_frame.layout.unwrap();
-        let viewport = editor.document.viewer.viewport();
-        let source = before.source_point(before.canvas.center());
-        editor.preview_picker(kind);
-        app_frame(&mut editor, &context, vec![]);
-        let (after, _) = editor.canvas_frame.layout.unwrap();
-        assert_eq!(after.canvas, before.canvas);
-        assert_eq!(after.scale, before.scale);
-        assert!((after.source_point(after.canvas.center()) - source).length() < 0.002);
-        editor.finish_pick(&crate::application::UiContext::render_only());
-        assert_eq!(editor.document.viewer.viewport(), viewport);
-        for _ in 0..3 {
-            app_frame(&mut editor, &context, vec![]);
-        }
-        assert_eq!(
-            editor.canvas_frame.layout.unwrap().0.image,
-            before.image,
-            "{kind:?}: canvas {:?} -> {:?}",
-            before.canvas,
-            editor.canvas_frame.layout.unwrap().0.canvas
-        );
-    }
+    });
 }
 
 #[test]
@@ -1498,27 +1519,31 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         editor.photo_settings(),
         editor.dmin(),
     );
-    for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
-        editor.canvas_frame.layout = Some((original, 2.));
-        editor.preview_picker(kind);
-        let layout = paint_picker(&mut editor, canvas, &UiContext::render_only());
-        assert_eq!(layout.composition, composition);
-        assert_eq!(layout.scale, original.scale);
-        assert!((layout.source_point(canvas.center()) - source_anchor).length() < 0.002);
-        assert_eq!(layout.image, original.image);
-        assert!(!editor.document.viewer.showing_source());
-        editor.finish_pick(&crate::application::UiContext::render_only());
-        assert_eq!(editor.document.viewer.viewport(), viewport);
-        assert_eq!(
-            (
-                editor.photo_crop(),
-                editor.document.accepted().project.input.film_baseline(),
-                editor.photo_settings(),
-                editor.dmin(),
-            ),
-            state
-        );
-    }
+    crate::application::test_support::with_application(editor, |app| {
+        for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
+            app.enter(|editor, cx| {
+                editor.canvas_frame.layout = Some((original, 2.));
+                editor.preview_picker(kind);
+                let layout = paint_picker(editor, canvas, cx);
+                assert_eq!(layout.composition, composition);
+                assert_eq!(layout.scale, original.scale);
+                assert!((layout.source_point(canvas.center()) - source_anchor).length() < 0.002);
+                assert_eq!(layout.image, original.image);
+                assert!(!editor.document.viewer.showing_source());
+                editor.finish_pick(cx);
+                assert_eq!(editor.document.viewer.viewport(), viewport);
+                assert_eq!(
+                    (
+                        editor.photo_crop(),
+                        editor.document.accepted().project.input.film_baseline(),
+                        editor.photo_settings(),
+                        editor.dmin(),
+                    ),
+                    state
+                );
+            });
+        }
+    });
 }
 
 #[test]

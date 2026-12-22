@@ -224,7 +224,6 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                     photograph.clone(),
                     target,
                 ))
-                .unwrap()
                 .unwrap();
                 assert_eq!(view.target(), target);
                 assert!(view.matches_photograph(&photograph));

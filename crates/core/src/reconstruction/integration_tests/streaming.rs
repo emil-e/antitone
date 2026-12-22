@@ -32,10 +32,10 @@ fn produce_batch(
     queue: &crate::gpu::submission::Queue,
     evaluations: Vec<Evaluation>,
 ) -> Vec<SuppliedImage> {
-    let ImageDelivery::Pending(work) = context.request_images(evaluations.clone()).unwrap() else {
-        panic!("the cold batch must need source production before it can draw");
-    };
-    let images = pollster::block_on(work.finish(queue, || false)).unwrap();
+    let mut work = Box::pin(context.request_images(queue, evaluations.clone()));
+    assert!(futures_util::FutureExt::now_or_never(work.as_mut()).is_none());
+    let images = pollster::block_on(work).unwrap();
+    assert!(images.iter().all(|image| !image.has_pending_work()));
     assert_eq!(images.len(), evaluations.len());
     images
         .iter()
@@ -61,10 +61,12 @@ fn nested_workers_execute_without_a_parent_residual_byte_allowance() {
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let request = super::request(&context, root, [1, 1]);
-    assert!(matches!(
-        context.request_images(vec![request.clone()]).unwrap(),
-        ImageDelivery::Pending(_)
-    ));
+    assert!(
+        futures_util::FutureExt::now_or_never(
+            context.request_images(&queue, vec![request.clone()])
+        )
+        .is_none()
+    );
     assert!(
         reads.lock().unwrap().is_empty(),
         "planning remains metadata-only"

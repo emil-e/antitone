@@ -87,11 +87,15 @@ fn uploaded_samples_outlive_their_renderer_and_only_the_frame_needs_display_targ
 
     let display = renderer();
     let _hold = crate::background::testing::pause();
+    let cold = display.request_frame(&proxy, frame, capture.clone(), OutputTarget::Srgb);
+    let mut cold = std::pin::pin!(cold);
+    assert!(cold.as_mut().now_or_never().is_none());
+    let first = pollster::block_on(cold).unwrap();
+    assert!(display.finish_frame(&first, &|| false).unwrap());
     let image = display
         .request_frame(&proxy, frame, capture.clone(), OutputTarget::Srgb)
         .now_or_never()
         .expect("ready inputs stay in the current paint")
-        .unwrap()
         .unwrap();
     assert!(image.matches_photograph(&capture));
     assert!(display.finish_frame(&image, &|| false).unwrap());
@@ -150,7 +154,10 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
         let request =
             pollster::block_on(display.proxy_request(&proxy, &capture, spec.clone(), target))
                 .unwrap();
-        let image = request.ready().expect("small resident proxy").remove(0);
+        let image = pollster::block_on(request.images(&queue))
+            .unwrap()
+            .remove(0);
+        assert!(image.has_pending_work());
         DisplayFrame::from_image(&device, image, capture, target).unwrap()
     };
     let srgb = make(OutputTarget::Srgb, ProcessingParameters::source());
@@ -243,7 +250,6 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
             capture.clone().with_inspection_correction(Some(map)),
             OutputTarget::Srgb,
         ))
-        .unwrap()
         .unwrap();
         assert!(
             lifetime.upgrade().is_some(),
@@ -390,7 +396,9 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
     ))
     .unwrap();
     assert_eq!(count.load(Ordering::Relaxed), 0);
-    let source = request.ready().expect("small resident proxy").remove(0);
+    let source = pollster::block_on(request.images(&queue))
+        .unwrap()
+        .remove(0);
     assert!(source.has_pending_work());
     assert!(
         crate::photographic::stages::interpretation::has_filtered_inspection(&source.definition)

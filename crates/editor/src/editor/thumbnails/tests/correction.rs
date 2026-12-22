@@ -81,6 +81,8 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
     complete_service_request(&mut editor.document.thumbnails, &document, job);
     let context = egui::Context::default();
     with_application(editor, |app| {
+        filmstrip_frame(app, &context, budgets);
+        app.read(|e| e.document.thumbnails.finish_visible_draws());
         let frame = filmstrip_frame(app, &context, budgets);
         assert!(
             frame
@@ -189,6 +191,8 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
             "painting must not run preparation synchronously"
         );
         app.run_until(Duration::from_secs(30), |_| !correction.pending());
+        filmstrip_frame(app, &context, budgets);
+        app.read(|e| e.document.thumbnails.finish_visible_draws());
         let ready = filmstrip_frame(app, &context, budgets);
         assert!(
             ready

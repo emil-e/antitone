@@ -2022,6 +2022,14 @@ fn warm_normal_roll_survives_rapid_forward_and_reverse_scrolling() {
             );
         }
         let context = egui::Context::default();
+        // Warm the actual inspection programs before measuring uninterrupted scrolling.
+        context
+            .run_ui(Default::default(), |ui| {
+                editor.filmstrip(ui, &crate::application::UiContext::render_only());
+            })
+            .textures_delta
+            .clear();
+        editor.document.thumbnails.finish_visible_draws();
         let mut names = std::collections::HashSet::new();
         for delta in [0., -4000., -4000., 4000., 4000., -4000., 4000.] {
             for frame in 0..12 {

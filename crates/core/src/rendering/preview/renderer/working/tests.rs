@@ -4,6 +4,7 @@ use crate::{
         CachePolicy, Context, Image, ImageBacking, ImageFormat, ImageLayout, RetainedKey,
     },
     geometry::{Composition, FramePoint},
+    gpu::submission::Queue,
     photographic::stages::look::Looks,
     processing::{Calibration, NegativeInput},
     project::{Project, Source, SourceId},
@@ -70,7 +71,7 @@ fn request(
 }
 
 fn produce(work: &ViewWork) -> ViewImages {
-    pollster::block_on(work.produce(|| false)).unwrap().unwrap()
+    pollster::block_on(work.clone()).unwrap()
 }
 
 fn prepare(images: &ViewImages, device: &wgpu::Device, queue: &Queue) {
@@ -143,7 +144,7 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
         let store = context.materializations();
         let make = || request(&context, &queue, &developed, &capture, frame, &looks);
         let first = make();
-        assert!(first.ready().is_none());
+        assert!(first.clone().now_or_never().is_none());
         let images = produce(&first);
         prepare(&images, &device, &queue);
         let first = {
@@ -167,8 +168,10 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
 
         let revisited = make();
         let ready = revisited
-            .ready()
-            .expect("both exact rasters are already drawable");
+            .clone()
+            .now_or_never()
+            .expect("both exact rasters are already drawable")
+            .unwrap();
         for (view, (_, _, previous)) in [&ready.detail, ready.underlay.as_ref().unwrap()]
             .into_iter()
             .zip(&first)
@@ -308,7 +311,7 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
     );
     assert!(
         request(&context, &queue, &developed, &small, frame, &looks)
-            .ready()
+            .now_or_never()
             .is_none()
     );
     let wide = request(&context, &queue, &developed, &large, frame, &looks);
@@ -317,8 +320,9 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
 
     let narrow = request(&context, &queue, &developed, &small, frame, &looks);
     let ready = narrow
-        .ready()
-        .expect("smaller demand does not reacquire originals");
+        .now_or_never()
+        .expect("smaller demand does not reacquire originals")
+        .unwrap();
     assert!(ready.detail.display().unwrap().matches_photograph(&small));
     assert_ne!(
         output_identity(&full_support.detail),
@@ -363,11 +367,7 @@ fn painted_snapshot_keeps_its_binding_when_a_new_mapping_is_bound() {
 #[test]
 fn cancelled_view_keeps_native_lease_until_in_flight_submission_can_finish() {
     use std::{
-        sync::{
-            Mutex,
-            atomic::{AtomicBool, Ordering},
-            mpsc,
-        },
+        sync::{Mutex, mpsc},
         time::{Duration, Instant},
     };
 
@@ -383,23 +383,24 @@ fn cancelled_view_keeps_native_lease_until_in_flight_submission_can_finish() {
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let work = request(&context, &queue, &developed, &capture, frame, &looks);
 
-    let (submitted, observe) = mpsc::sync_channel(1);
+    let (submitted, observe) = futures_channel::oneshot::channel();
     let (release, resume) = mpsc::channel::<()>();
-    let once = Mutex::new(Some(resume));
+    let once = Mutex::new(Some((submitted, resume)));
     let _submissions_observation = queue.observe_submissions(move || {
         let gate = once.lock().unwrap().take();
-        if let Some(gate) = gate {
+        if let Some((submitted, gate)) = gate {
             submitted.send(()).unwrap();
-            let _ = gate.recv_timeout(Duration::from_secs(15));
+            gate.recv_timeout(Duration::from_secs(15)).unwrap();
         }
     });
-    let stop = AtomicBool::new(false);
-    let mut pending = Box::pin(work.produce(|| stop.load(Ordering::Acquire)));
-    assert!(pollster::block_on(futures_lite::future::poll_once(&mut pending)).is_none());
-    observe.recv_timeout(Duration::from_secs(15)).unwrap();
-    stop.store(true, Ordering::Release);
-    assert!(pollster::block_on(pending).unwrap().is_none());
-    drop((work, developed));
+    pollster::block_on(futures_lite::future::or(
+        async { observe.await.unwrap() },
+        async {
+            let _ = work.await;
+            panic!("a blocked submission cannot finish");
+        },
+    ));
+    drop(developed);
     assert!(
         native.upgrade().is_some(),
         "retirement cannot free a submitted native lease"
@@ -540,9 +541,11 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
             ),
         )
         .unwrap();
-        let ready = changed
-            .ready()
-            .expect("display-only edits do not reacquire repaired support");
+        let ready = pollster::block_on(changed).unwrap();
+        assert!(
+            ready.detail.raster.has_pending_work(),
+            "display-only edits record against repaired support without submitting new work"
+        );
         let view = ready.detail.display().unwrap();
         assert!(view.matches_photograph(&capture));
         assert_eq!(view.target(), target);
@@ -635,7 +638,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
             );
             assert!(first.is_none(), "must exercise worker production");
         }
-        let view = pollster::block_on(request).unwrap().unwrap();
+        let view = pollster::block_on(request).unwrap();
         assert!(view.matches_photograph(&capture));
         assert_eq!(view.frame(), frame);
         assert_eq!(view.target(), target);
